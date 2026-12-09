@@ -1,5 +1,7 @@
 // Table tests of the turn-end codec: one fact per turn end, and per envelope what is sent and
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.test.ts.
+// Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
+// input no current sender produces (a newer or forged peer, or a mutated error).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failure-model.ts'
@@ -18,6 +20,7 @@ import {
   type TurnEnd,
 } from '#/agents/shared-vm/turn-end.ts'
 
+// Claude's failed result (session-adapters.ts:316–323).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
 
 function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
@@ -31,43 +34,63 @@ function renamed(code: string, message: string) {
   return error
 }
 
+/** An unavailable resume carrying detail of its own. */
+function resumeWith(message: string, cause?: string) {
+  const error = new SessionResumeUnavailable()
+  error.message = message
+  if (cause) {
+    Object.defineProperty(error, 'cause', { value: nse(cause) })
+  }
+  return error
+}
+
 test('turnEndOf maps each error to one turn end', () => {
   const cases: [string, unknown, TurnEnd][] = [
+    // produced: session-adapters.ts:331
     ['an unavailable resume', new SessionResumeUnavailable(), { outcome: 'resume_unavailable' }],
+    // produced: native-turn.ts:46
     ['a login failure', nse('agent_login_required'), { outcome: 'agent_login_required' }],
+    // injected: Claude's login carries `authentication_failed` (session-adapters.ts:289–291)
     [
       'a login failure with a provider error',
       nse('agent_login_required', { providerError: listed }),
       { outcome: 'agent_login_required', providerError: listed },
     ],
+    // produced: session-adapters.ts:317–323
     [
       'a failed turn with a provider error',
       nse('agent_turn_failed', { providerError: listed }),
       { outcome: 'agent_turn_failed', providerError: listed },
     ],
+    // produced: the supervisor's rebuild of a memory kill's worker frame (tool-client.ts)
     [
       'a wrapped cause',
       nse('agent_turn_failed', { cause: nse('agent_memory_exhausted') }),
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     ],
+    // produced: child.ts:337
     [
       'a specific code',
       nse('agent_protocol_invalid'),
       { outcome: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
     ],
+    // produced: any untyped throw, such as worker-turn.ts's invalid_tool_worker_route
     [
       'an untyped error',
       new Error('secret detail'),
       { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
     ],
+    // injected: no VM turn throws it untyped
     [
       'an untyped error named like a login',
       new Error('agent_login_required'),
       { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
     ],
+    // produced: session-adapters.ts:308 and :584
     ['a tool refusal', nse('agent_tool_refused'), { outcome: 'agent_tool_refused' }],
     ['a policy refusal', nse('agent_policy_refused'), { outcome: 'agent_policy_refused' }],
-    // The fact keeps the refusal's provider error; each envelope decides whether to send it.
+    // injected: the fact keeps the refusal's provider error; each envelope decides whether to
+    // send it.
     [
       'a refusal with a provider error and a cause',
       nse('agent_tool_refused', { providerError: listed, cause: nse('agent_timeout') }),
@@ -79,7 +102,8 @@ test('turnEndOf maps each error to one turn end', () => {
   }
 })
 
-test('the worker takes a login from the message and the guest from the code', () => {
+// All injected: mutated errors, which pin the worker's own order against the guest's.
+test("the worker decides a failure's outcome in its own order, the guest in another", () => {
   const cases: [string, unknown, Record<string, unknown>, TurnEnd][] = [
     [
       'a failed turn whose message is the login code',
@@ -99,6 +123,19 @@ test('the worker takes a login from the message and the guest from the code', ()
       { outcome: 'agent_tool_refused' },
       { outcome: 'agent_tool_refused' },
     ],
+    // The worker reads an unavailable resume's message and cause; the guest reads neither.
+    [
+      'an unavailable resume whose message is the login code',
+      resumeWith('agent_login_required'),
+      { outcome: 'agent_login_required', cause: 'resume_unavailable' },
+      { outcome: 'resume_unavailable' },
+    ],
+    [
+      'an unavailable resume with a wrapped cause',
+      resumeWith('resume_unavailable', 'agent_timeout'),
+      { outcome: 'resume_unavailable', cause: 'agent_timeout' },
+      { outcome: 'resume_unavailable' },
+    ],
   ]
   for (const [name, error, worker, guest] of cases) {
     assert.deepEqual(workerFailure(error), worker, name)
@@ -106,6 +143,8 @@ test('the worker takes a login from the message and the guest from the code', ()
   }
 })
 
+// The ends are codec inputs; each is one a sender can be handed today except the refusal's
+// provider error and an empty cause, which are injected.
 test('the worker and final envelopes send the same fields under their own keys', () => {
   const cases: [string, TurnEnd, Record<string, unknown>, Record<string, unknown>][] = [
     ['done', { outcome: 'done' }, { outcome: 'done' }, { done: true }],
@@ -173,6 +212,7 @@ function read(envelope: 'worker' | 'final', outcome: string, fields: Record<stri
 
 test('each provider error shape is kept, normalized or dropped with its reason', () => {
   for (const envelope of ['worker', 'final'] as const) {
+    // Only `listed` is produced; every other shape is injected by a forged peer.
     const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
       ['listed', listed, { outcome: 'agent_turn_failed', providerError: listed }, []],
       // An unlisted kind is normalized to unknown, not dropped.
@@ -220,6 +260,7 @@ test('each provider error shape is kept, normalized or dropped with its reason',
 })
 
 test("each reader checks a provider error against the turn's own provider", () => {
+  // produced on a Codex route (session-adapters.ts:640–655); the cross-route rows are injected.
   const codex = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
   const cases: [string, 'claude' | 'codex', unknown, unknown][] = [
     ['a Codex kind on a Codex turn', 'codex', codex, codex],
@@ -252,6 +293,7 @@ test("each reader checks a provider error against the turn's own provider", () =
   }
 })
 
+// injected: no sender on a route without a provider sends one.
 test('a provider error is dropped on a route with no provider', () => {
   for (const [envelope, reader, key] of [
     ['worker', readWorkerFrame, 'outcome'],
@@ -269,6 +311,7 @@ test('a provider error is dropped on a route with no provider', () => {
 test('each cause is kept or dropped with its reason', () => {
   for (const envelope of ['worker', 'final'] as const) {
     const unregistered: FieldDrop[] = [{ hop: envelope, field: 'cause', reason: 'unregistered' }]
+    // produced: a memory kill (child-lifecycle.ts:531) and an untyped error; the rest injected.
     const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
       [
         'registered',
@@ -302,6 +345,7 @@ test('each cause is kept or dropped with its reason', () => {
   }
 })
 
+// injected: every row carries both fields, to show which outcomes accept them.
 test('each envelope accepts fields only on the outcomes it carries them for', () => {
   const both = { provider_error: listed, cause: 'agent_timeout' }
   const kept = { providerError: listed, cause: 'agent_timeout' }
@@ -339,18 +383,25 @@ test('a frame that is not a turn end reads as none, with nothing dropped', () =>
 
   const report = (drop: FieldDrop) => drops.push(drop)
 
+  // produced: the worker's relayed request (worker-turn.ts)
   assert.equal(readWorkerFrame({ request: { mcp: '{}' } }, 'claude', report), undefined)
+  // injected: a newer peer's outcome
   assert.equal(
     readWorkerFrame({ outcome: 'agent_timeout', cause: 'x' }, 'claude', report),
     undefined,
   )
+  // produced: the progress request (native-turn.ts:90), as the guest relays it
   assert.equal(readFinalFrame({ progress: true }, 'claude', report), undefined)
+  // injected: `done` as a failure
   assert.equal(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
+  // produced: the removal receipt (guest-turn.ts:153); an empty answer is injected
   assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
   assert.equal(readProbeAnswer({}, report), undefined)
   assert.deepEqual(drops, [])
 })
 
+// produced: the guest's probe answer (guest-turn.ts); the answer with detail is injected, a newer
+// guest's.
 test('a probe answer carries the outcome alone', () => {
   for (const outcome of [
     'done',
@@ -391,6 +442,7 @@ test('a dropped field is logged as a fixed event without its value', (t) => {
   t.after(() => {
     process.stderr.write = write
   })
+  // injected: a forged peer's cause
   const end = readFinalFrame(
     { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },
     'claude',

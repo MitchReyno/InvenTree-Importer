@@ -50,15 +50,40 @@ function logDrop(drop: FieldDrop) {
  * before mapping.
  */
 export function turnEndOf(error: unknown): TurnEnd {
-  return endOf(error, (failure) => failure.code === 'agent_login_required')
-}
-
-/** `turnEndOf`, with the test that makes a failure a login failure. */
-function endOf(error: unknown, isLogin: (failure: NativeSessionError) => boolean): TurnEnd {
   if (error instanceof SessionResumeUnavailable) {
     return { outcome: 'resume_unavailable' }
   }
-  const outcome = failureOutcome(error, isLogin)
+  return withDetail(guestOutcome(error), error)
+}
+
+function guestOutcome(error: unknown): TurnOutcome {
+  if (!(error instanceof NativeSessionError)) {
+    return 'agent_turn_failed'
+  }
+  if (error.code === 'agent_login_required') {
+    return 'agent_login_required'
+  }
+  // A tool-policy refusal keeps its code, so the operator sees why the turn stopped.
+  return refusalOutcome(error.code) ?? 'agent_turn_failed'
+}
+
+/**
+ * The tool worker's turn end for a failed turn. It decides the outcome in its own order: an
+ * unavailable resume, then a login by the error's message, then a refusal by its code; and an
+ * unavailable resume keeps any detail its error carries.
+ */
+function workerEnd(error: unknown): TurnEnd {
+  let outcome: TurnOutcome =
+    error instanceof SessionResumeUnavailable ? 'resume_unavailable' : 'agent_turn_failed'
+  if (error instanceof NativeSessionError && error.message === 'agent_login_required') {
+    outcome = 'agent_login_required'
+  }
+  outcome = (error instanceof NativeSessionError && refusalOutcome(error.code)) || outcome
+  return withDetail(outcome, error)
+}
+
+/** An outcome with the error's provider error and, when it differs, its specific code. */
+function withDetail(outcome: TurnOutcome, error: unknown): TurnEnd {
   const providerError = error instanceof NativeSessionError ? error.providerError : undefined
   // The specific code the outcome would otherwise hide; an untyped error is agent_unknown.
   const cause = failureCauseCode(error)
@@ -67,21 +92,6 @@ function endOf(error: unknown, isLogin: (failure: NativeSessionError) => boolean
     ...(providerError ? { providerError } : {}),
     ...(cause !== outcome ? { cause } : {}),
   }
-}
-
-function failureOutcome(
-  error: unknown,
-  isLogin: (failure: NativeSessionError) => boolean,
-): TurnOutcome {
-  if (!(error instanceof NativeSessionError)) {
-    return 'agent_turn_failed'
-  }
-  // A tool-policy refusal keeps its code, so the operator sees why the turn stopped.
-  const refusal = refusalOutcome(error.code)
-  if (refusal) {
-    return refusal
-  }
-  return isLogin(error) ? 'agent_login_required' : 'agent_turn_failed'
 }
 
 /** The error a turn end stands for, or undefined for a turn that is done. */
@@ -164,12 +174,9 @@ export function workerFrame(end: TurnEnd) {
   return { outcome: end.outcome, ...sentFields(end, true) }
 }
 
-/**
- * The tool worker's frame for a failed turn. Unlike `turnEndOf`, it takes a failure whose message
- * is `agent_login_required` as a login, as the worker always has.
- */
+/** The tool worker's frame for a failed turn. */
 export function workerFailure(error: unknown) {
-  return workerFrame(endOf(error, (failure) => failure.message === 'agent_login_required'))
+  return workerFrame(workerEnd(error))
 }
 
 /**
