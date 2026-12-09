@@ -128,9 +128,14 @@ In both branches, never create the root as a side effect: do not run `openspec i
      and the plan PR's body.
    - Each one that is a defect in merged behaviour, including a deferred
      limit whose behaviour this change built, has a known issue cited by its
-     number. Add any that are missing, each with the `known-issue` label and
-     exactly one `priority:` label, using the known-issue form or
-     `gh issue create`.
+     number. Search open and closed issues before adding one, and do not add
+     a duplicate. Add any that are missing, each with an issue type, the
+     `known-issue` label, exactly one `priority:` label, and the Priority
+     field set to that same value, using the known-issue form or
+     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort only
+     when a rough estimate can be given, and leave Start date and Target date
+     empty unless a real date applies. Link a related issue, and add a
+     sub-issue when the new one is part of an existing one, as that guide says.
    - Each one about behaviour still unbuilt is not a known issue: the final
      notes link the follow-up plan or backlog item that owns it. Add any
      missing links.
