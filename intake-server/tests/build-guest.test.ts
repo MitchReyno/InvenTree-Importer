@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SCRIPT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../scripts/build-guest.cjs')
+const PACKAGE_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
+const SCRIPT = join(PACKAGE_ROOT, 'scripts/build-guest.cjs')
 const BUILD_MS = 60_000
 
 function workspace(t: { after: (cleanup: () => void) => void }) {
@@ -37,6 +38,7 @@ test('a named entry is bundled with its TypeScript imports and runs without type
   )
   assert.equal(result.status, 0, result.stderr)
   assert.ok(existsSync(join(outdir, 'tool-worker.mjs.map')))
+  assert.ok(existsSync(join(outdir, 'metafile.json')))
   assert.match(
     readFileSync(join(outdir, 'tool-worker.mjs'), 'utf8'),
     /sourceMappingURL=tool-worker\.mjs\.map/,
@@ -64,6 +66,17 @@ test('a package that does not resolve from the output directory fails the build'
   )
   assert.equal(result.status, 1)
   assert.match(result.stderr, /not-a-real-package-for-guest-build does not resolve from /)
+})
+
+test('a package subpath only esbuild resolves fails the build', (t) => {
+  const root = workspace(t)
+  writeFileSync(join(root, 'entry.mjs'), 'import "ajv/dist/2020"\n')
+  // Inside the package, so ajv itself resolves and only the missing extension can fail.
+  const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-test-${process.pid}`)
+  t.after(() => rmSync(outdir, { recursive: true, force: true }))
+  const result = build('--entry', join(root, 'entry.mjs'), '--name', 'entry', '--outdir', outdir)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /guest_bundle_external_unresolved:\najv\/dist\/2020/)
 })
 
 test('incomplete or unknown options are refused', () => {

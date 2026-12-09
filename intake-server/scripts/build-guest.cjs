@@ -8,7 +8,7 @@
 //   node scripts/build-guest.cjs --entry <file> --name <basename> --outdir <dir>
 
 const { execFile } = require('node:child_process')
-const { mkdir, mkdtemp, rm } = require('node:fs/promises')
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { basename, extname, join, resolve } = require('node:path')
 const { promisify } = require('node:util')
@@ -30,6 +30,36 @@ const BARE_SPECIFIER = /^[^./#]/
 const WORKSPACE_PACKAGE = /^@invimport\//
 const PROBE_SOURCE = 'src/agents/shared-vm/source-map-probe.ts'
 const PROBE_RUN_MS = 10_000
+const RESOLVE_RUN_MS = 30_000
+// Kept beside the bundles, for tracing an import edge later.
+const METAFILE = 'metafile.json'
+const RESOLVE_CHECK = '.resolve-check.mjs'
+// Run from the output directory: resolves each external as Node will when a bundle loads it.
+// import.meta.resolve doesn't check the file exists, so the check stats what it returns.
+const RESOLVE_CHECK_SOURCE = `import { statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+const require = createRequire(import.meta.url)
+const failed = []
+for (const [kind, specifier] of JSON.parse(process.argv[2])) {
+  try {
+    if (kind === 'require') {
+      require.resolve(specifier)
+    } else {
+      const found = new URL(import.meta.resolve(specifier))
+      if (found.protocol === 'file:' && !statSync(fileURLToPath(found)).isFile()) {
+        throw new Error('not a file')
+      }
+    }
+  } catch {
+    failed.push(specifier)
+  }
+}
+if (failed.length > 0) {
+  console.error(failed.join(String.fromCharCode(10)))
+  process.exit(1)
+}
+`
 
 function usage() {
   return new Error('usage: build-guest.cjs [--entry <file> --name <basename> --outdir <dir>]')
@@ -131,6 +161,33 @@ function refuseTypeScriptImports(metafile) {
   }
 }
 
+/**
+ * Fails when Node can't resolve an external import from the output directory. esbuild's resolver
+ * is looser: it finds `ajv/dist/2020` as `2020.js`, which Node's ESM loader does not.
+ */
+async function checkNodeResolution(metafile, outdir) {
+  const externals = new Map()
+  for (const details of Object.values(metafile.outputs)) {
+    for (const imported of details.imports) {
+      if (imported.external && !imported.path.startsWith('node:')) {
+        const kind = imported.kind.startsWith('require') ? 'require' : 'import'
+        externals.set(`${kind} ${imported.path}`, [kind, imported.path])
+      }
+    }
+  }
+  const check = join(outdir, RESOLVE_CHECK)
+  await writeFile(check, RESOLVE_CHECK_SOURCE)
+  try {
+    await run(process.execPath, [check, JSON.stringify([...externals.values()])], {
+      timeout: RESOLVE_RUN_MS,
+    })
+  } catch (failure) {
+    throw new Error(`guest_bundle_external_unresolved:\n${failure.stderr || failure.message}`)
+  } finally {
+    await rm(check, { force: true })
+  }
+}
+
 /** Fails unless a bundle built with these settings reports a thrown error at its source line. */
 async function checkSourceMaps() {
   const directory = await mkdtemp(join(tmpdir(), 'guest-source-map-'))
@@ -174,7 +231,9 @@ async function main() {
   await mkdir(outdir, { recursive: true })
   const result = await esbuild.build(buildOptions(entries, outdir))
   refuseTypeScriptImports(result.metafile)
+  await checkNodeResolution(result.metafile, outdir)
   await checkSourceMaps()
+  await writeFile(join(outdir, METAFILE), JSON.stringify(result.metafile))
 }
 
 main().catch((error) => {

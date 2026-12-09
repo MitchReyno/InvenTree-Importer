@@ -10,6 +10,7 @@ import type { TestContext } from 'node:test'
 import { processingFixture } from './processing.ts'
 import { ownedResources } from './owned-resources.ts'
 import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
+import { relayLaunches, type Launch } from './relay-launches.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -152,33 +153,9 @@ async function laneWitness(listenPort: number, bridgePort: number) {
   return { openOffers, records, close }
 }
 
-/** One guest launch from the relay's `guest_launch` line: its run ID and the lane it serves. */
-export interface Launch {
-  runId: string
-  lanePort?: number
-}
-
-/**
- * The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`).
- * The relay forwards `tool-turn.sh`'s per-container records under the same run ID; only the first
- * record of a run, the relay's own, written before it starts the guest, is a launch.
- */
-export async function relayLaunches(): Promise<Launch[]> {
-  const text = await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8')
-  const launches: Launch[] = []
-  const seen = new Set<string>()
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('{"event":"guest_launch"')) {
-      continue
-    }
-    const entry = JSON.parse(line) as { run_id: string; lane_port?: number }
-    if (seen.has(entry.run_id)) {
-      continue
-    }
-    seen.add(entry.run_id)
-    launches.push({ runId: entry.run_id, lanePort: entry.lane_port })
-  }
-  return launches
+/** The relay's own launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
+async function loggedLaunches() {
+  return relayLaunches(await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8'))
 }
 
 /**
@@ -252,8 +229,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(() => lanes.close())
   const claimsOf = await claimWitness(fixture.db.pool)
   // Launches logged before this world are other steps'; only later ones can be this world's.
-  const launchBase = (await relayLaunches()).length
-  const worldLaunches = async () => (await relayLaunches()).slice(launchBase)
+  const launchBase = (await loggedLaunches()).length
+  const worldLaunches = async () => (await loggedLaunches()).slice(launchBase)
   const sessions: SmokeSession[] = []
   const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
   while (sessions.length < options.sessions) {

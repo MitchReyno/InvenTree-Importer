@@ -5,13 +5,15 @@
 #
 # Sourced by the provider scripts; relay.mjs puts it in front of tool-turn.sh. It uses shell
 # built-ins only, so a launch starts no extra process, and never writes to standard output,
-# which carries a turn's TLS stream. Control characters other than newline, tab and carriage
-# return are not escaped: no launch argument carries one.
+# which carries a turn's TLS stream.
 
 launch_newline='
 '
 launch_tab=$(printf '\t')
 launch_return=$(printf '\r')
+# The other control characters JSON requires escaped, by hex code. Their values are made only
+# when an argument holds one, since each costs a subshell.
+launch_codes='01 02 03 04 05 06 07 08 0b 0c 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f'
 
 # Sets launch_replaced to $1 with every $2 replaced by $3.
 launch_replace() {
@@ -38,6 +40,14 @@ launch_string() {
   launch_replace "$launch_replaced" "$launch_newline" '\n'
   launch_replace "$launch_replaced" "$launch_tab" '\t'
   launch_replace "$launch_replaced" "$launch_return" '\r'
+  case $launch_replaced in
+    *[[:cntrl:]]*)
+      for launch_code in $launch_codes; do
+        launch_control=$(printf "\\$(printf %o "0x$launch_code")")
+        launch_replace "$launch_replaced" "$launch_control" "\\u00$launch_code"
+      done
+      ;;
+  esac
   launch_json=\"$launch_replaced\"
 }
 

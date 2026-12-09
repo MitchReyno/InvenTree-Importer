@@ -153,13 +153,13 @@ class ToolTurnMounts(unittest.TestCase):
                 self.assertEqual(self.stdout, GUEST_BYTES + "\n")
                 self.assertIn("rm -f worker-id\n", self.log)
 
-    def test_records_escape_quotes_backslashes_and_newlines(self):
-        self.run_turn("claude", guest_name='guest "q\\x\ny')
+    def test_records_escape_quotes_backslashes_and_control_characters(self):
+        self.run_turn("claude", guest_name='guest "q\\x\ny\x01z\x1b')
         records = self.launch_records()
         self.assertEqual(len(records), 3, self.stderr)
         self.assertEqual([record["args"] for record in records], self.run_calls())
         worker = records[1]["args"]
-        self.assertTrue(any('guest "q\\x\ny/tool-sessions:' in arg for arg in worker), worker)
+        self.assertTrue(any('guest "q\\x\ny\x01z\x1b/tool-sessions:' in arg for arg in worker), worker)
 
     def test_file_delivery_reaches_only_the_tool_worker(self):
         for provider in ("claude", "codex"):
