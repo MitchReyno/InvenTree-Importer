@@ -326,7 +326,12 @@ const snapshot = (withSessions: boolean) =>
         imagesState,
         lot(1),
         withSessions
-          ? { session_state: imagesState, attempt_number: '3', start_fresh: { allowed: true } }
+          ? {
+              session_state: imagesState,
+              attempt_number: '3',
+              start_fresh: { allowed: true },
+              ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
+            }
           : {},
       ),
       ...(withSessions
@@ -433,6 +438,24 @@ const imagesCrash =
         }
       : null
 const imagesState = imagesCrash?.state ?? 'failed'
+
+/** Under a crash variant, the Images session's answered question it hadn't read when it stopped. */
+function unreadAnswer() {
+  const prompt = 'Is the bag label the part’s own?'
+  return {
+    ...question(4, lot(1), prompt),
+    state: 'answered',
+    revision: '2',
+    answer: {
+      answer_id: id(97),
+      answered_at: '2026-11-07T01:40:00.000Z',
+      values: [{ step_id: 'answer', prompt, text: 'Yes, it came off the reel', truncated: false }],
+      effects: [],
+      delivery: { state: 'waiting', read_at: null },
+    },
+    session_history: true,
+  }
+}
 
 const providerFailure: SessionFailureDto = {
   id: id(90),
