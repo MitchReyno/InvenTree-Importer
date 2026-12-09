@@ -78,7 +78,7 @@
 - [x] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.
 - [x] 1.2 RED: update `test_tool_turn.py` to expect the bundle launch, add the runner-digest case for `build-guest.cjs`, and update `test_operator_key.py`. Run each and record the expected failures.
 - [ ] 1.3 GREEN: deliver the build and launch changes.
-  - [ ] 1.3.1 Add the esbuild dependency and `scripts/build-guest.cjs`, and confirm `pnpm-lock.yaml` gains no new package.
+  - [x] 1.3.1 Add the esbuild dependency and `scripts/build-guest.cjs`, and confirm `pnpm-lock.yaml` gains no new package.
   - [ ] 1.3.2 Add the `guest-build` stage, the `runner` copy and the `controlled-lifecycle` override.
   - [ ] 1.3.3 Switch every guest launch command, and update the dispatch smoke matchers.
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.

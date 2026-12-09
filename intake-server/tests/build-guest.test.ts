@@ -1,0 +1,81 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const SCRIPT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../scripts/build-guest.cjs')
+const BUILD_MS = 60_000
+
+function workspace(t: { after: (cleanup: () => void) => void }) {
+  const root = mkdtempSync(join(tmpdir(), 'build-guest-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
+function build(...args: string[]) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: BUILD_MS })
+}
+
+test('a named entry is bundled with its TypeScript imports and runs without type stripping', (t) => {
+  const root = workspace(t)
+  writeFileSync(join(root, 'frames.ts'), 'export const frame: string = "bundled"\n')
+  writeFileSync(
+    join(root, 'fixture.mjs'),
+    'import { frame } from "./frames.ts"\nconsole.log(frame)\n',
+  )
+  const outdir = join(root, 'out')
+  const result = build(
+    '--entry',
+    join(root, 'fixture.mjs'),
+    '--name',
+    'tool-worker',
+    '--outdir',
+    outdir,
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(existsSync(join(outdir, 'tool-worker.mjs.map')))
+  assert.match(
+    readFileSync(join(outdir, 'tool-worker.mjs'), 'utf8'),
+    /sourceMappingURL=tool-worker\.mjs\.map/,
+  )
+  const ran = spawnSync(
+    process.execPath,
+    ['--no-experimental-strip-types', join(outdir, 'tool-worker.mjs')],
+    {
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(ran.stdout, 'bundled\n', ran.stderr)
+})
+
+test('a package that does not resolve from the output directory fails the build', (t) => {
+  const root = workspace(t)
+  writeFileSync(join(root, 'entry.ts'), 'import "not-a-real-package-for-guest-build"\n')
+  const result = build(
+    '--entry',
+    join(root, 'entry.ts'),
+    '--name',
+    'entry',
+    '--outdir',
+    join(root, 'out'),
+  )
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /not-a-real-package-for-guest-build does not resolve from /)
+})
+
+test('incomplete or unknown options are refused', () => {
+  for (const args of [
+    ['--entry', 'x.ts'],
+    ['--entry', 'x.ts', '--name', 'x', '--outdir'],
+    ['--entry', 'x.ts', '--name', 'Bad/Name', '--outdir', 'out'],
+    ['--entry', 'x.ts', '--name', 'x', '--outdir', 'out', '--extra', 'y'],
+    ['--entry', 'x.ts', '--entry', 'y.ts', '--name', 'x', '--outdir', 'out'],
+  ]) {
+    const result = build(...args)
+    assert.equal(result.status, 1, args.join(' '))
+    assert.match(result.stderr, /^usage: build-guest\.cjs/, args.join(' '))
+  }
+})
