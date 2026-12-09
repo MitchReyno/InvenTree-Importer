@@ -639,9 +639,13 @@ async function readyInstance(h, overrides = {}) {
 }
 
 async function currentState(h) {
-  await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify({ ...validState, tokens }), {
-    mode: 0o600,
-  })
+  await writeFile(
+    join(h.stateDir, 'inventree-dev.json'),
+    JSON.stringify({ ...validState, tokens }),
+    {
+      mode: 0o600,
+    },
+  )
 }
 
 function ranInit(h) {
