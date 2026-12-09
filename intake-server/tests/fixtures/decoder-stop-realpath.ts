@@ -1,8 +1,8 @@
 /**
  * Preload for the development decoder's stop-path tests: `realpath`, the first effect of
- * `readDevState`, rejects with the value `DECODER_STOP_FIXTURE` names. Each value has fixed
- * fields and a fixed stack, so a test can expect the decoder's exact standard error bytes
- * without depending on Node's own frames.
+ * `readDevState`, rejects with the value `DECODER_STOP_FIXTURE` names. Each error has fixed
+ * fields and a fixed stack, and the `string` kind is a thrown string, so a test can expect the
+ * decoder's exact standard error bytes without depending on Node's own frames.
  */
 import { promises } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'

@@ -30,6 +30,7 @@ export function stopReport(error: unknown): StopReport {
   if (!(error instanceof Error)) {
     return { name: 'unknown', message: 'unknown' }
   }
+  // TODO(#488): field types are trusted, so a null or undefined message throws here.
   const report: StopReport = {
     name: clip(error.name || 'Error', NAME_MAX),
     message: clip(error.message, MESSAGE_MAX),
