@@ -1524,11 +1524,15 @@ export async function runSessionTurn(
     // them), then Match allowing it.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
-        // Capture first, as its edits lock it: a note edit that makes a lot's identity stale
-        // either commits before this check sees it, or waits until the frame has gone.
-        await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
-          current.manifest.batch_id,
-        ])
+        // Capture first, as its edits lock it: a note edit or an archive either commits before
+        // this check sees it, or waits until the frame has gone. An archived batch starts nothing.
+        const batch = await client.query<{ archived: boolean }>(
+          'SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE',
+          [current.manifest.batch_id],
+        )
+        if (batch.rows[0]?.archived !== false) {
+          throw new SessionCapacityUnavailable()
+        }
         try {
           await requireTurnOwned(client, attemptId, turnNumber, deps.fence)
         } catch (error) {

@@ -859,6 +859,17 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Locks:** appends take the capture batch for share, then the lineage's job or group lineage row for update (`tools/inbox.ts`). The gate takes the capture batch for share, job and attempt for share, then slot, Match rows and inbox lanes `NOWAIT`; it never waits on a row an append holds, so no cycle.
 - **Put-back:** as for a Match hold; the next claim builds the prompt with the current count.
 
+### PR-G2a base moved to `main` (2026-12-09)
+
+- **Mitch, 2026-12-09:** `interactive-app` has been merged into `main`, which is now the trunk. PR-G2a, PR-G2b and PR-G2c target `main`; the delivery map's open rows say so (merged rows keep their history). `origin/main` was merged into the branch (`afb716a2`, a clean merge that brought the explicit-agent-turn-state work and the rewritten synthetic lead); on it the gate files (80), the intake fast suite (1,084) and the tooling tests (369) pass.
+
+### PR-G2a review round 7 (Codex gpt-6.2-sol, `afb716a2`, against `origin/main`, 2026-12-09)
+
+- **Fixed — an Examine lead could start after its batch was archived.** The claim checked the batch, but an archive while the lead waited for a VM peer didn't change the attempt, and the gate locked the batch without reading it. The gate now reads `archived` in its Capture share lock and puts the turn back unsent; the scheduler's session selection skips archived batches, so it waits there rather than being claimed again. Test: archiving through Capture's own edit before the send leaves the lead queued, unsent and holding no slot (red without the check). Same rule as rounds 1–6: every fact that authorizes the send is read under the locks held through it.
+- **Fixed — docs:** the agents architecture says the launcher recognises `/4` but nothing selects it; the delivery map's open rows target `main`.
+- **Registered:** KI-113 (Low: the `/4` release tests bypass the isolated worker socket and the packaged tool worker's `/4` admission).
+- Codex found no incompatibility with main's synthetic lead state or explicit cancellation, and confirmed round 6's recount.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)

@@ -15,6 +15,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { transaction } from '#/db/database.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import { captureRepository } from '#/capture/repository.ts'
 
 /** What can land in a gap between the calls a VM turn makes before its command is sent. */
 type GateEvent = 'none' | 'cancel' | 'hold' | 'locked'
@@ -336,4 +337,49 @@ test('a chat sent while a VM turn waits to send puts it back, and its next promp
   await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
   assert.equal(sent, 1)
   assert.deepEqual(prompts, [0, 1])
+})
+
+test('a lead whose batch is archived before the send is put back unsent, holding no slot', async (t) => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  t.after(() => fixture.dispose())
+  fixture.config.stageInputs = 'local'
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
+  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const {
+    rows: [lead],
+  } = await fixture.db.pool.query<{ attempt_id: string }>(
+    `SELECT current_attempt_id AS attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'`,
+    [batchId],
+  )
+  let sent = 0
+  const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
+  t.after(() => rm(stateRoot, { recursive: true, force: true }))
+  const deps = {
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
+    toolUrl: 'http://127.0.0.1:1/mcp',
+    drivers: {
+      'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        // The operator archives the batch while the lead waits for a VM peer.
+        const repository = captureRepository(fixture.api.pool, fixture.config)
+        const current = await repository.read(batchId)
+        await repository.edit(batchId, randomUUID(), {
+          expected_revision: current.revision,
+          change: { kind: 'batch', archived: true },
+        })
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  const settled = await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
+  assert.equal(sent, 0)
+  assert.equal(settled, 'queued')
+  const slots = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
+    lead.attempt_id,
+  ])
+  assert.equal(slots.rowCount, 0)
 })

@@ -146,7 +146,7 @@ The image tools run the media decoder's operations on a page preview of a photo 
 
 ## The stage profile `shared-vm-agent/4`
 
-`shared-vm-agent/4` is the stage profile `/7` work will run under (OpenSpec change `agent-stage-inputs-outputs`). Until switch-on, `INTAKE_PROCESSING_PROFILE` admits it only with the test switch `INTAKE_TEST_STAGE_INPUTS=local`, and the launcher offers it without selecting it by default. It seals only `/7` inputs; asked for `/6`, sealing refuses it as `unsupported_processing_profile`.
+`shared-vm-agent/4` is the stage profile `/7` work will run under (OpenSpec change `agent-stage-inputs-outputs`). Until switch-on, `INTAKE_PROCESSING_PROFILE` admits it only with the test switch `INTAKE_TEST_STAGE_INPUTS=local`, and the launcher recognises it as a VM profile (`tooling/dev/profile.cjs`), though nothing it or Settings sets selects it yet. It seals only `/7` inputs; asked for `/6`, sealing refuses it as `unsupported_processing_profile`.
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules). Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/session-policy.ts` and `processing/stage-policy.ts` hold their digests, which the input seals and the claim checks.
 - **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so a `/4` opening leaves those out, and the generic line naming `propose` as the publishing tool, keeping the brief, status-line, inbox and description-style lines, and the per-session web lines, as `/3`'s opening does. `synthetic-session/1` keeps its opening.
