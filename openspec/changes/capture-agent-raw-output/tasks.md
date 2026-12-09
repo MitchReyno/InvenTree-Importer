@@ -146,7 +146,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Outcome: VM turns on the tool-worker and direct routes store their record. Each hop re-checks it and drops an invalid one. Mixed versions settle as before. Journal-recovered and disconnected-cancelled turns have no record. The canary credential test proves nothing leaks on the subscription routes.
 - Scope and approach: each row of the design's boundary table. If BI-032 (`name-agent-failure-causes`) has already landed its shared VM turn-end codec (`shared-vm/turn-end.ts`), the trailing `{ raw_output }` frame is added to that codec as its own optional frame type instead of at each hop; otherwise BI-032 moves these hops into its codec later. The checks and drops below apply either way:
   - `native-turn.ts` reads its sink in `finally`, after `proxy.close()`, whichever error wins;
-  - `tool-worker.ts` and `worker-outcome.ts`;
+  - the tool worker's turn and frames: `worker-turn.ts` (`runToolWorker`, `serveWorkerTurn`) and the codec in `turn-end.ts`, which since BI-032 PR-C replaces `worker-outcome.ts` (`tool-worker.ts` is only the entrypoint);
   - `tool-client.ts` (`isolatedToolTurnAt`);
   - `native-outcome.ts`, with the new `onRawOutput` step;
   - `guest-turn.ts` (`finalFrame`);

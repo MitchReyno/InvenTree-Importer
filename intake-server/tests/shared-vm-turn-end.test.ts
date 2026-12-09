@@ -34,13 +34,13 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 
 type Provider = 'claude' | 'codex'
 
-// Claude's failed result (session-adapters.ts:316–323).
+// Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
 // Codex's turn error `{ codexErrorInfo: { rateLimitExceeded: { httpStatusCode: 429 } } }`
-// (session-adapters.ts:640–655, codexTurnError). A Claude reader keeps only the status.
+// (session-adapters.ts:684–705, codexTurnError). A Claude reader keeps only the status.
 const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
 const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
-// Claude's sign-in failure (session-adapters.ts:284–291).
+// Claude's sign-in failure (session-adapters.ts:255–262).
 const login = { kind: 'authentication_failed', result: null, http_status: null }
 const forgedProviderError = { kind: 'API Error: secret', result: 'x', http_status: 7 }
 const normalizedForgery = { kind: 'unknown', result: null, http_status: null }
@@ -93,7 +93,7 @@ const SENT: {
 }[] = [
   {
     name: 'an unavailable resume',
-    source: 'produced: session-adapters.ts:331',
+    source: 'produced: session-adapters.ts:354',
     error: new SessionResumeUnavailable(),
     worker: { outcome: 'resume_unavailable' },
     final: { failure: 'resume_unavailable' },
@@ -101,7 +101,7 @@ const SENT: {
   },
   {
     name: 'a login failure',
-    source: 'produced: native-turn.ts:46',
+    source: 'produced: native-turn.ts:62',
     error: nse('agent_login_required'),
     worker: { outcome: 'agent_login_required' },
     final: { failure: 'agent_login_required' },
@@ -109,7 +109,7 @@ const SENT: {
   },
   {
     name: 'a login failure with a provider error',
-    source: 'produced: session-adapters.ts:289–291',
+    source: 'produced: session-adapters.ts:260–262',
     error: nse('agent_login_required', { providerError: login }),
     worker: { outcome: 'agent_login_required', provider_error: login },
     final: { failure: 'agent_login_required', provider_error: login },
@@ -126,7 +126,7 @@ const SENT: {
   },
   {
     name: 'a failed turn with a provider error',
-    source: 'produced: session-adapters.ts:317–323',
+    source: 'produced: session-adapters.ts:289–296',
     error: nse('agent_turn_failed', { providerError: listed }),
     worker: { outcome: 'agent_turn_failed', provider_error: listed },
     final: { failure: 'agent_turn_failed', provider_error: listed },
@@ -153,7 +153,7 @@ const SENT: {
   },
   {
     name: 'a memory kill',
-    source: 'produced: child-lifecycle.ts:531',
+    source: 'produced: child-lifecycle.ts:532',
     error: nse('agent_memory_exhausted'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     final: { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
@@ -161,7 +161,7 @@ const SENT: {
   },
   {
     name: 'an invalid protocol',
-    source: 'produced: child.ts:337',
+    source: 'produced: child.ts:343',
     error: nse('agent_protocol_invalid'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
     final: { failure: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
@@ -202,7 +202,7 @@ const SENT: {
   },
   {
     name: 'a tool refusal',
-    source: 'produced: session-adapters.ts:308',
+    source: 'produced: session-adapters.ts:279',
     error: nse('agent_tool_refused'),
     worker: { outcome: 'agent_tool_refused' },
     final: { failure: 'agent_tool_refused' },
@@ -210,7 +210,7 @@ const SENT: {
   },
   {
     name: 'a policy refusal',
-    source: 'produced: session-adapters.ts:584',
+    source: 'produced: session-adapters.ts:606',
     error: nse('agent_policy_refused'),
     worker: { outcome: 'agent_policy_refused' },
     final: { failure: 'agent_policy_refused' },
@@ -291,7 +291,7 @@ const RECEIVED: {
 }[] = [
   {
     name: 'an unavailable resume',
-    source: "produced: the senders' frame for session-adapters.ts:331",
+    source: "produced: the senders' frame for session-adapters.ts:354",
     fields: { outcome: 'resume_unavailable' },
     worker: { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
     final: { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
@@ -312,7 +312,7 @@ const RECEIVED: {
   },
   {
     name: 'a listed provider error',
-    source: "produced: the senders' frame for session-adapters.ts:317–323",
+    source: "produced: the senders' frame for session-adapters.ts:289–296",
     fields: { outcome: 'agent_turn_failed', provider_error: listed },
     worker: { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
     final: { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
@@ -348,7 +348,7 @@ const RECEIVED: {
   },
   {
     name: 'a registered cause',
-    source: "produced: the senders' frame for child-lifecycle.ts:531",
+    source: "produced: the senders' frame for child-lifecycle.ts:532",
     fields: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     worker: {
       type: 'NativeSessionError',
@@ -432,7 +432,7 @@ const RECEIVED: {
   },
   {
     name: 'a policy refusal',
-    source: "produced: the senders' frame for session-adapters.ts:584",
+    source: "produced: the senders' frame for session-adapters.ts:606",
     fields: { outcome: 'agent_policy_refused' },
     worker: { type: 'NativeSessionError', code: 'agent_policy_refused' },
     final: { type: 'NativeSessionError', code: 'agent_policy_refused' },
@@ -726,7 +726,7 @@ test("the tool worker keeps its proxy through a held request, until its turn's e
   const events: string[] = []
   const worker = await toolWorker(t, (port) => async (_context, _opening, request) => {
     proxied.push(await viaProxy(port))
-    // A progress request (native-turn.ts:90), without its optional fields.
+    // A progress request (native-turn.ts:104), without its optional fields.
     const reply = await request({ progress: true })
     events.push('reply ' + JSON.stringify(reply))
     proxied.push(await viaProxy(port))
@@ -799,7 +799,7 @@ test(
 )
 
 test('a Codex rate limit crosses the real worker sender and the isolated guest with its detail', async (t) => {
-  // Produced: a Codex turn error (session-adapters.ts:640–655), normalized as codexTurnError does.
+  // Produced: a Codex turn error (session-adapters.ts:684–705), normalized as codexTurnError does.
   const codexFailure = () =>
     nse('agent_turn_failed', {
       providerError: providerError('codex', { kind: 'rateLimitExceeded', httpStatus: 429 }),
@@ -1211,7 +1211,7 @@ test('a resent command gets the journaled outcome alone, without running again',
 })
 
 test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
-  // Produced: a Codex turn's failed frame (session-adapters.ts:640–655, through workerFailure).
+  // Produced: a Codex turn's failed frame (session-adapters.ts:684–705, through workerFailure).
   const frame = { outcome: 'agent_turn_failed', provider_error: codexRateLimit }
   assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), {
     type: 'NativeSessionError',
@@ -1276,8 +1276,8 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     ),
     [dropped('worker', 'cause', 'not_accepted')],
   )
-  // Produced: a memory kill's frame (child-lifecycle.ts:531) and Claude's failed result's
-  // (session-adapters.ts:317–323).
+  // Produced: a memory kill's frame (child-lifecycle.ts:532) and Claude's failed result's
+  // (session-adapters.ts:289–296).
   for (const frame of [
     { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     { outcome: 'agent_turn_failed', provider_error: listed },

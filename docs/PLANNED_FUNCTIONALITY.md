@@ -249,6 +249,46 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 - Prerequisites: None. The earlier intake readability pass (#44) is already merged and is not a blocker. No BI item has to land first.
 - OpenSpec: [improve-markdown-readability](../openspec/changes/improve-markdown-readability/)
 
+#### BI-038 — Faster VM agent turns
+
+Each VM guest starts its containers from cold, and most turns wait for that start-up; and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, aiming to roughly halve the guest's code load (a probe import went from about 1.2 s to 0.6 s); live timings land with PR-1 and PR-2. Keeping a guest ready ahead of demand is BI-036.
+
+- Change: `faster-vm-agent-turns`
+- Status: Proposed
+- Size: S — a build step, then an import split in the guest: two PRs after the plan.
+- Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
+- OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
+
+#### BI-036 — Prepared VM guests
+
+Even with prebuilt code, a VM turn still waits for its three containers and Node to start. Keep one guest per tool route started, connected and idle, so a turn takes it instead of starting one; every turn still gets containers of its own. A draft design (the coordinator owns the prepared guest as an idle connection) came out of BI-038's planning with four open review findings: probes at relay capacity 1, refresh races on the generation check, dead worker or egress containers while idle, and memory reused before removal is confirmed. Plan it when picked up, starting from BI-038's measured timings.
+
+- Change: `prepared-vm-guests`
+- Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
+- Size: M — coordinator state, a memory reserve and VM evidence, with the open findings resolved first.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
+- OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
+
+#### BI-037 — Automatic cleanup for VM qualification
+
+VM qualification is run by hand, and after a failed or timed-out row the operator checks the VM for leftover containers. Automatic confirmation would let qualification run unattended: every container a row starts carries a row label, and the row is clean once a label query in the VM returns nothing. A draft design came out of BI-038's plan review with two open findings: long-lived provider services, and the label not crossing the relay's hop into the VM. Plan it when unattended qualification is wanted.
+
+- Change: `automatic-qualification-cleanup`
+- Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
+- Size: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
+- OpenSpec: [automatic-qualification-cleanup](../openspec/changes/automatic-qualification-cleanup/)
+
+#### BI-039 — One checkout owns the agent VM at a time
+
+Every checkout on a machine points the agent VM at the same runner tag, and nothing stops one checkout from refreshing the image while another checkout's relays are using it. Once BI-038 requires launchers and runner from the same version, that makes the first checkout's guests fail before they greet. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
+
+- Change: `vm-checkout-ownership`
+- Status: Proposed — deferred limit from BI-038's plan review; planned in full when picked up.
+- Size: S — an ownership record in the VM, a refusal in setup and refresh, and a two-checkout regression.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; not yet satisfied.
+- OpenSpec: [vm-checkout-ownership](../openspec/changes/vm-checkout-ownership/)
+
 ### Unassessed
 
 #### BI-019 — Agent interaction improvements
