@@ -90,7 +90,7 @@ Compatibility and authority:
 
 - **Bundle with esbuild.** The bundle tool is already in the lockfile, has the measured load time, and keeps the same TypeScript transform the code runs under today.
 - **Split out the database layer.** The bundle alone cannot drop it.
-- **No Ajv standalone code for now.** Its cost (about 0.5 s on a cold guest's first check) is measured again after this change; `prepared-vm-guests` decides how, if at all, to remove it.
+- **No Ajv standalone code for now.** Its cost (about 0.5 s on a cold guest's first check) is measured again after this change, by a separately labelled cold `ProcessingInputV6` validation probe; `prepared-vm-guests` decides how, if at all, to remove it.
 
 ## Capabilities
 

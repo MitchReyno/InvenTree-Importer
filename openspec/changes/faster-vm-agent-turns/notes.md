@@ -240,6 +240,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** PR-1 makes `live-tools.sh` wait up to 30 s for its relay after signalling it, so the next L2 case can't start beside it.
   - **Minor:** rounds 22 to 24 now carry the review files' completion times with offsets.
 
+- **2026-12-09T12:00+11:00, plan review round 26 (GPT-6.2 Sol, on b74e0c46): 1 blocker, 1 minor, both fixed; loop paused.**
+  - **Blocker:** L3's first host poll after the Codex restart could return a status cached for 5 s from before it. Third freshness gap in this check (rounds 24 to 26), each at a different layer. Rule now stated once: every status read L3 counts is a forced `?refresh=true` read started after any restart, which bypasses the host cache and never joins an earlier read (`provider-status.ts` `PROVIDER_STATUS_CACHE_MS` and the refresh branch; `coordinator.ts` `sharedRead`). Applied to both providers. Impact check: `grep -n "status read\|poll" design.md tasks.md` matched only the L3 row (its status bullet and its catalogue poll, which reads database rows, not the status cache).
+  - **Minor:** the promised remeasure of the first validation now has a task: 1.6 times a cold `ProcessingInputV6` validation with a separately labelled probe.
+  - **Loop paused for Mitch:** rounds 22 to 26 each found one blocker in the live qualification steps, not in the design. Asked whether to run another round or mark #373 ready.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
