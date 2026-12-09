@@ -48,9 +48,12 @@ export function stopReport(error: unknown): StopReport {
   return report
 }
 
-/** One JSON line. Stack newlines stay escaped, so the dev terminal keeps one event per line. */
-export function stopEventLine(event: string, error: unknown) {
-  return JSON.stringify({ event, ...stopReport(error) })
+/**
+ * One JSON line. Stack newlines stay escaped, so the dev terminal keeps one event per line. It
+ * takes a built report, so the summary after it describes the same snapshot of the error.
+ */
+export function stopEventLine(event: string, report: StopReport) {
+  return JSON.stringify({ event, ...report })
 }
 
 /** C0, DEL and C1 controls: a raw one could break the line or drive the terminal. */

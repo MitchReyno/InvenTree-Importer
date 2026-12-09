@@ -24,7 +24,7 @@ test('a stopped decoder reports its name, message, code and stack, and nothing e
   })
   error.stack = 'Error: socket hang up\n    at reserve'
 
-  const line = stopEventLine('development_decoder_stopped', error)
+  const line = stopEventLine('development_decoder_stopped', stopReport(error))
   assert.equal(line.includes('\n'), false)
   const report = JSON.parse(line) as Record<string, unknown>
   assert.deepEqual(report, {
@@ -121,6 +121,122 @@ test('a summary escapes control characters so it stays on one line', () => {
   assert.doesNotMatch(summary, RAW_CONTROL)
 })
 
+/** Every C0 control, DEL and every C1 control, each with its escaped form written out. */
+const CONTROL_ESCAPES: [string, string][] = [
+  ['\u0000', '\\u0000'],
+  ['\u0001', '\\u0001'],
+  ['\u0002', '\\u0002'],
+  ['\u0003', '\\u0003'],
+  ['\u0004', '\\u0004'],
+  ['\u0005', '\\u0005'],
+  ['\u0006', '\\u0006'],
+  ['\u0007', '\\u0007'],
+  ['\u0008', '\\u0008'],
+  ['\u0009', '\\u0009'],
+  ['\u000a', '\\u000a'],
+  ['\u000b', '\\u000b'],
+  ['\u000c', '\\u000c'],
+  ['\u000d', '\\u000d'],
+  ['\u000e', '\\u000e'],
+  ['\u000f', '\\u000f'],
+  ['\u0010', '\\u0010'],
+  ['\u0011', '\\u0011'],
+  ['\u0012', '\\u0012'],
+  ['\u0013', '\\u0013'],
+  ['\u0014', '\\u0014'],
+  ['\u0015', '\\u0015'],
+  ['\u0016', '\\u0016'],
+  ['\u0017', '\\u0017'],
+  ['\u0018', '\\u0018'],
+  ['\u0019', '\\u0019'],
+  ['\u001a', '\\u001a'],
+  ['\u001b', '\\u001b'],
+  ['\u001c', '\\u001c'],
+  ['\u001d', '\\u001d'],
+  ['\u001e', '\\u001e'],
+  ['\u001f', '\\u001f'],
+  ['\u007f', '\\u007f'],
+  ['\u0080', '\\u0080'],
+  ['\u0081', '\\u0081'],
+  ['\u0082', '\\u0082'],
+  ['\u0083', '\\u0083'],
+  ['\u0084', '\\u0084'],
+  ['\u0085', '\\u0085'],
+  ['\u0086', '\\u0086'],
+  ['\u0087', '\\u0087'],
+  ['\u0088', '\\u0088'],
+  ['\u0089', '\\u0089'],
+  ['\u008a', '\\u008a'],
+  ['\u008b', '\\u008b'],
+  ['\u008c', '\\u008c'],
+  ['\u008d', '\\u008d'],
+  ['\u008e', '\\u008e'],
+  ['\u008f', '\\u008f'],
+  ['\u0090', '\\u0090'],
+  ['\u0091', '\\u0091'],
+  ['\u0092', '\\u0092'],
+  ['\u0093', '\\u0093'],
+  ['\u0094', '\\u0094'],
+  ['\u0095', '\\u0095'],
+  ['\u0096', '\\u0096'],
+  ['\u0097', '\\u0097'],
+  ['\u0098', '\\u0098'],
+  ['\u0099', '\\u0099'],
+  ['\u009a', '\\u009a'],
+  ['\u009b', '\\u009b'],
+  ['\u009c', '\\u009c'],
+  ['\u009d', '\\u009d'],
+  ['\u009e', '\\u009e'],
+  ['\u009f', '\\u009f'],
+]
+
+test('a summary escapes every C0, DEL and C1 control character', () => {
+  assert.equal(CONTROL_ESCAPES.length, 65)
+  for (const [control, escaped] of CONTROL_ESCAPES) {
+    const error = Object.assign(new Error(`before${control}after`), { code: `E${control}` })
+
+    assert.equal(
+      stopSummary(stopReport(error)),
+      `Development decoder stopped: E${escaped}: before${escaped}after. Inspect retained commands.`,
+    )
+  }
+})
+
+test('a summary keeps the printable neighbours of the control ranges', () => {
+  const error = new Error(' ~\u00a0')
+
+  assert.equal(
+    stopSummary(stopReport(error)),
+    'Development decoder stopped: Error:  ~\u00a0. Inspect retained commands.',
+  )
+})
+
+test('one report serves both stop lines even when a field changes on a second read', () => {
+  let reads = 0
+  const error = new Error('socket hang up')
+  Object.defineProperty(error, 'code', {
+    get() {
+      reads += 1
+      if (reads > 1) {
+        throw new Error('code read twice')
+      }
+      return 'ECONNRESET'
+    },
+  })
+
+  const report = stopReport(error)
+  const line = JSON.parse(stopEventLine('development_decoder_stopped', report)) as Record<
+    string,
+    unknown
+  >
+  assert.equal(line.code, 'ECONNRESET')
+  assert.equal(
+    stopSummary(report),
+    'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
+  )
+  assert.equal(reads, 1)
+})
+
 test('an escaped control character in a name is kept when the name is the label', () => {
   const error = new Error('stopped')
   error.name = 'Bad\u009bName'
@@ -160,6 +276,9 @@ async function runDevelopmentDecoder(env: NodeJS.ProcessEnv): Promise<DecoderRun
   }
 }
 
+/** A stack with at least one frame; Node's exact frames are not pinned. */
+const STACK_WITH_FRAME = /\n {4}at \S/
+
 /** Standard error must be one JSON event line followed by exactly one summary line. */
 function stopLines(run: DecoderRun) {
   assert.equal(run.code, 1)
@@ -180,9 +299,12 @@ test(
   async () => {
     const { report, summary } = stopLines(await runDevelopmentDecoder({}))
 
-    assert.equal(typeof report.name, 'string')
-    assert.equal(typeof report.message, 'string')
+    assert.deepEqual(Object.keys(report).sort(), ['code', 'event', 'message', 'name', 'stack'])
+    assert.equal(report.name, 'TypeError')
     assert.equal(report.code, 'ERR_INVALID_ARG_TYPE')
+    assert.equal(typeof report.message, 'string')
+    assert.notEqual(report.message, '')
+    assert.match(String(report.stack), STACK_WITH_FRAME)
     assert.match(
       summary,
       /^Development decoder stopped: ERR_INVALID_ARG_TYPE: \S.*\. Inspect retained commands\.$/,
@@ -198,8 +320,11 @@ test(
 
     const { report, summary } = stopLines(await runDevelopmentDecoder({ INTAKE_APP_STATE: root }))
 
+    assert.deepEqual(Object.keys(report).sort(), ['code', 'event', 'message', 'name', 'stack'])
+    assert.equal(report.name, 'Error')
     assert.equal(report.code, 'ENOENT')
     assert.equal(report.message, `ENOENT: no such file or directory, realpath '${root}'`)
+    assert.match(String(report.stack), STACK_WITH_FRAME)
     const escapedRoot = join(
       tmpdir(),
       'missing-decoder-state\\u000asecond line\\u000d\\u001b[31m\\u0085',

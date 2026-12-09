@@ -44,7 +44,8 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${stopEventLine('development_decoder_stopped', error)}\n`)
-  process.stderr.write(`${stopSummary(stopReport(error))}\n`)
+  const report = stopReport(error)
+  process.stderr.write(`${stopEventLine('development_decoder_stopped', report)}\n`)
+  process.stderr.write(`${stopSummary(report)}\n`)
   process.exitCode = 1
 })
