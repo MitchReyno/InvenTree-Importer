@@ -56,6 +56,36 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
   Impact check: `idempotent`'s result is read only by `mutate`; its callers already return `mutate`'s result. `payload_conflict` is the code the receipt read already used.
 
+## PR-B impact check before round 1
+
+- **2026-12-09T13:40+11:00, PR-B:** Search for request APIs in runtime source: `rg -n -g '*.ts' -g '*.tsx' --glob '!*.test.*' --glob '!src/test/**' '\bfetch\(|XMLHttpRequest|sendBeacon|new WebSocket|EventSource' frontend/src`. Matches: `lifecycle/write-gate.ts` (the two `fetch` calls in `sendToIntake`) and `components/operations/LiveUpdates.tsx` (`new WebSocket`). Both are the allowed sites in `request-targets.test.ts`.
+- Search for client construction: `rg -n 'intakeClient\(|agentsClient\(|createWriteGate\(' frontend/src` (runtime). `App.tsx` bootstrap and health wrappers and `context/IntakeConnection.tsx` send through `sendToIntake`; `debug/useReadiness.ts` through the gate or `sendToIntake`; `App.tsx`'s `agentsClient` through `scopedFetch` (the gate bound to its epoch); `createWriteGate` defaults to `sendToIntake`. Every site follows the rule.
+- Search for leftovers: `rg -n 'personal-runner|managementKey|management key|KEY_PAUSE' frontend/src frontend/tests frontend/scripts`. Only tests that assert the key is absent and a refused `/personal-runner` target remain; a stale comment in `useProviderStatus.ts` was removed.
+- Readers of the changed state: the Claude dialog's `revision` is read by Save and Remove only, set by each read and cleared on close; the Codex `deviceCode` is read by `shown` only and replaced in `adopt` when the login id changes. Neither enters the query cache. The module-scoped Codex queue is reset in tests by `resetCodexQueue`.
+- What moved: the Codex dialog's first read is now on mount, not after a key pause; a bootstrap refetch that rebuilds the client no longer remounts the dialog (the client is read from a ref). The Vite transform now runs only for client modules outside Vitest.
+
+## PR-B review rounds
+
+- **2026-12-09T14:30+11:00, PR-B round 1** (GPT-6.2 Sol, read-only, on `b7ce34b1`): three Important and two Minor findings.
+  - Fixed, Important: `credential_unavailable` can follow a change that applied. The guest's runner and `serveCredentialCommands` answer `unavailable` for any exception, including one after `account/logout` or a store write. The dialogs now treat it as "may have applied" for every change (Claude save and remove; Codex start, cancel and disconnect) and as a refusal only for reads. The server-side split is #495 (Medium). New tests cover a Claude save, a Codex start and a Codex disconnect answered `credential_unavailable`; the seeded Codex model now holds a refused change as unresolved. Disabling the fix failed all four, the seeded test included.
+  - Fixed, Minor: the browser check loaded `/settings/agents` and `/agents`, but the app routes by hash. It now loads `#settings/agents` and `#agents`, each as a fresh document (a distinct query), and fails a route where the app did not mount. A route chunk can't be required: the check's standalone Vite server has no API, so the app stops at its bootstrap error.
+  - Fixed, Minor: `frontend/README.md` still said source-driven reload.
+  - Declined, Important: a Claude save with an unknown outcome keeps the token, so a second click sends it again. That is an explicit click against the revision just read, the documented way to replace a token, and the dialog already says the earlier change may have applied. The old dialog kept the token the same way. Nothing resends on its own.
+  - Declined, Important: closing after an unconfirmed Cancel sends a second Cancel when the final poll still reports the login pending. The guest runs one command at a time, status reads included (`running` in `serveCredentialCommands`, `busy` in `CodexAccount`), so a poll that overlaps the first Cancel is answered busy and ends cleanup. A poll that reports the login pending means the first Cancel had no effect, and a second one aims at the same end state.
+  - The seeded Codex test took 5.2 s once under parallel load (2.7 s alone, before and after this change); it now has a 30 s timeout like the App sequence tests.
+  - Impact check: the classifier's new `change` flag has three callers. Claude's `changeCredential` passes it; `readCredential` doesn't. In the Codex hook `callCodex` converts `credential_unavailable` on start, cancel and disconnect to `UnconfirmedChange`, so every reader of the error (`startedLogin`, `request`, `finishTrackedOp`, the close path) sees "unknown"; status reads are unchanged. Search: `rg -n "classifyCredentialFailure|refusedBeforeEffect|refusedBeforeSending" frontend/src`. All matches are in the two hooks and `credential-failure.ts`, and each now follows the rule.
+- **2026-12-09T15:10+11:00, PR-B round 2** (GPT-6.2 Sol, read-only, on `6af8459a`): approved, with three Minor findings below the bar.
+  - Fixed: the Claude dialog's unconfirmed message said the status was read again, also when a history boundary skipped the read or the read failed. It now says only that the change may or may not have applied; the status line or its own failure line shows the read.
+  - Recorded, #496 (Medium): a Codex status poll that may have promoted an approved login, then failed with `credential_unavailable`, counts as a refusal, so the draft lock is not held across a following boundary.
+  - Recorded, #497 (Medium): the browser check's standalone Vite server has no API, so the Settings and Agents route code never loads.
+  - Impact check: `UNCONFIRMED` is read only by the two unconfirmed branches of `changeCredential`'s failure path in `usePersonalClaudeCredential.ts` (`rg -n UNCONFIRMED frontend/src`); tests match on "may or may not have applied".
+- **2026-12-09T15:40+11:00, PR-B round 3** (GPT-6.2 Sol, read-only, on `7ec4f18a`): one Important and one Minor finding, and one out of scope.
+  - Recorded, #500 (Medium): after a lost Cancel, another tab's completed login makes Check again close this dialog as confirmed. The VM is signed in, so the card is right; the dialog on `main` confirmed on an unscoped read the same way, so this change does not introduce it.
+  - Fixed, Minor: the revision-conflict message also claimed the status was read again; it now says only that nothing was changed, the sibling of round 2's fix. Search: `rg -n "read again" frontend/src/components/agents` (runtime); no other message claims a read.
+  - Recorded, #502 (Medium, out of scope): a token typed while a save runs is dropped when that save is confirmed. The dialog on `main` behaves the same way.
+  - Stopping here, per the review-loop rule for a PR (about three rounds): round 3 found no defect this change introduces, and the fix since is a message string.
+- **2026-12-09T17:10+11:00, PR-B, before merge:** merged `main`, which moved known issues to GitHub issues. KI-018 is #403 (its reached-by line no longer mentions editing a key), and this PR's KI-117 to KI-121 are filed as #495, #496, #497, #500 and #502, with the PG flake seen in CI as #505. Under the new priority scale, where Low means fixtures or deliberate misuse only, all six are Medium. Related links: #495 with #476, #496 with #495, #500 with #403, #505 with #426.
+
 ## Task 1.1 confirmation
 
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
@@ -66,6 +96,11 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-08T17:06+11:00, PR-A:** `node:test` runs `t.after` hooks in the order they were registered, so a fixture disposed first waited forever for connections a later hook would have returned. The PG test runs its cleanups in reverse order before disposing the fixture.
 - **2026-12-08T17:06+11:00, PR-A:** The relay's new command pump made the process tier's fake `limactl` route that pump to the status socket. Each fake now routes or refuses `command.sock` on its own.
 
+- **2026-12-09T12:56+11:00, PR-B:** Removing Vite's development client also removed `define` values in development: Vite installs them through `/@vite/env`, which only the client imports, so the page stopped at `__APP_BUILD__ is not defined` with nothing rendered. The request-target check had passed, because a page that never runs sends nothing. The plugin now loads `/@vite/env` in the client's place, and the check also fails a development page its CSS modules did not style.
+- **2026-12-09T12:56+11:00, PR-B:** A served CSS module styles the page through `updateStyle` from `/@vite/client`, so dropping that import alone would leave the page unstyled. The plugin replaces it with a local style injector keyed the same way.
+- **2026-12-09T12:56+11:00, PR-B:** The contract client's request middleware is asynchronous, so a command's `POST` reaches the transport a tick after the click. Dialog tests that close the dialog or adopt a history "during a save" wait for the request to be sent first.
+
+- **2026-12-09T16:40+11:00, PR-B:** In CI the browser check passed but then failed removing its Chrome profile (`ENOTEMPTY`): Chrome's helper processes can still write after the main process exits. It now retries the removal, as `check-screenshots.cjs` and `check-masthead-mask.cjs` already do.
 ## Decisions made during implementation
 
 The review decisions are in `design.md`. These settle what it left open:
@@ -77,13 +112,26 @@ The review decisions are in `design.md`. These settle what it left open:
 - **2026-12-08T17:06+11:00, PR-A:** The guest keeps its own copy of the token pattern, since its image may not carry the contracts. A fast test checks it equals the contract's.
 - **2026-12-08T17:06+11:00, PR-A:** Task 1.4: the status listener's extra-channel handlers now receive the payload (`undefined` after a relisten), and `notifyBefore` is shared by the status and command replies. The status socket gained no action.
 - **2026-12-08T17:06+11:00, PR-A:** A Codex start that finds the account signed in is refused (`codex_already_signed_in`) and keeps no receipt, as the expired-attempt cleanup does (`codex_sign_in_expired`).
+- **2026-12-09T12:56+11:00, PR-B:** Task 2.1: the task 1 routes and `agentsClient` methods are as the design says. The contract's operation timeouts are already the browser abort the design asks for (25 s for Claude, 100 s for Codex: the API's wait, its 5 s socket margin and the 5 s client margin), so the dialogs drop their own timers. The old dialog tests stubbed global `fetch` and typed a key; the rewrites drive a real `agentsClient` over a mocked transport (`src/test/credential-api.ts`), so the contract validates every reply.
+- **2026-12-09T12:56+11:00, PR-B:** Which refusals changed nothing is one list in `credential-failure.ts`, shared by both dialogs. An unknown code counts as "may have applied", so a new server refusal is never taken for a clean no-op.
+- **2026-12-09T12:56+11:00, PR-B:** With no key to type, a failed read is retried with a Check again button in each dialog. The Codex dialog reads the status when it opens, as the key pause used to.
+- **2026-12-09T12:56+11:00, PR-B:** The Codex dialog calls through the newest client held in a ref and opens once per mount. A bootstrap refetch rebuilds the agents client; keying the dialog's lifetime on the client would have retired it and cancelled a pending sign-in.
+- **2026-12-09T12:56+11:00, PR-B:** `sendToIntake` in `write-gate.ts` is the page's only `fetch`. It refuses, before sending, a target outside the page origin's `/api/v1` (another origin, another path, credentials in the URL) and never follows a redirect. It is the gate's default transport, and bootstrap and health send through it directly, because they must still run during a history boundary. The gate also checks the target itself, so an injected transport cannot bypass the refusal.
+- **2026-12-09T12:56+11:00, PR-B:** The development server has no hot reload at all (`server.hmr: false`), so the `sourceHmrGuard` plugin that suppressed unchanged-source updates is gone. A frontend edit needs a page reload.
+- **2026-12-09T12:56+11:00, PR-B:** The browser check (`scripts/check-request-targets.cjs`) watches Chrome's network events rather than wrapping the request APIs in the page, so a request a bundler injects counts as well as one in `src`. It runs in CI after the build. With the plugin removed and the polyfill on, it reported Vite's client, its socket and the polyfill's asset fetches. The Chrome helpers it shares with the screenshot check moved to `scripts/chrome.cjs`.
 
 ## Open items
 
 - A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. Accepted in the design.
 - #403 stays: closing a Codex dialog can still cancel another tab's sign-in. Not fixed here.
 - #475 (Low): a credential command's receipt write is not bounded by its route deadline.
+- #495 (Medium): the guest answers `unavailable`, so the API reports `credential_unavailable`, even after a change applied. The dialogs treat it as unconfirmed for a change.
+- #496 (Medium): a failed Codex status poll that may have promoted a login counts as a refusal.
+- #497 (Medium): the browser check never loads the Settings or Agents route code.
+- #500 (Medium): Check again can close a Codex dialog as confirmed on another tab's completed login.
+- #502 (Medium): a token typed during a Claude save is dropped when the save is confirmed.
 - #476 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
+- #505 (Medium): an intermittent "settled" failure in `provider-status.test.ts`, seen once in CI on this PR.
 - A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
 - No live Claude or ChatGPT sign-in is part of this change.
 - Review bar for the remaining rounds: a blocking finding is one that would let a credential command report success it did not get, store or log a token, run a captured command a second time, or leave a programmatic frontend request off the page origin's `/api/v1`. Docs, sibling text and wording are should-fix. Scope stays the proposal's included and not-included lists: no verified login, no #403 fix, no live sign-in.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import styled from 'styled-components'
 import type {
@@ -22,7 +22,7 @@ import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import { space } from '#/theme/generated/tokens'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
-import { fakeCodexCheck, fakeProviderStatus, installFakeRunner } from './fake-runner'
+import { fakeCodexCheck, fakeCredentialCommands, fakeProviderStatus } from './fake-runner'
 import { fakeModelCatalog, fixtureListState, fixtureSettings } from './fake-model-catalog'
 
 const scope = {
@@ -43,10 +43,7 @@ const listState = fixtureListState()
 const models = fakeModelCatalog(listState)
 let saved: AgentSettingsDto = fixtureSettings(listState)
 
-/**
- * An in-memory agents client. The sign-in dialogs POST to `/personal-runner/*`, which the
- * fixture page's fake runner answers (`fake-runner.ts`).
- */
+/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the sign-in dialogs. */
 const agents = {
   settings: async () => saved,
   saveSettings: async ({
@@ -84,6 +81,7 @@ const agents = {
     await new Promise((resolve) => setTimeout(resolve, 150))
     return fakeProviderStatus()
   },
+  ...fakeCredentialCommands,
   ...models,
 } as unknown as ReturnType<typeof agentsClient>
 
@@ -230,8 +228,6 @@ const batchDefaults = {
 
 export function SettingsProof() {
   const [cache] = useState(batchReads)
-  // Syncs the page's fetch with the fake VM while the fixture is shown.
-  useEffect(() => installFakeRunner(), [])
   // The app's guard follows the hash, so the sub-nav's scrolling replaces the address as in the app.
   const { route, routeFromScroll, replaceSubsection, reopenSubsection } = useNavigationGuard()
 

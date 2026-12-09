@@ -1,7 +1,9 @@
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 /**
- * The fixture's stand-in for the agent VM: the read-only provider status, and the management
- * endpoints the sign-in dialogs call. Staged for the demo: any management key works, a Claude
- * token saves when its shape is right, and a ChatGPT sign-in is confirmed on the second poll.
+ * The fixture's stand-in for the agent VM: the read-only provider status, and the credential
+ * commands the sign-in dialogs send through the intake API. Staged for the demo: a Claude token
+ * saves when its shape is right, and a ChatGPT sign-in is confirmed on the third status read after a start.
  */
 export const fakeVm = {
   claudeSaved: true,
@@ -65,71 +67,68 @@ export function fakeProviderStatus() {
   }
 }
 
-const challenge = {
-  state: 'pending',
-  loginId: 'fixture-login',
-  userCode: 'BENCH-4821',
-  verificationUrl: 'https://auth.openai.com/codex/device',
+const LOGIN_ID = '6d1f2a40-0000-4000-8000-000000000001'
+const DEVICE_URL = 'https://auth.openai.com/codex/device'
+
+/** How long the fake VM takes over a credential command. */
+const COMMAND_MS = 500
+
+const commandDelay = () => new Promise((resolve) => setTimeout(resolve, COMMAND_MS))
+
+/** The revision as the intake API names it: an id, never the token. */
+function revisionId() {
+  return `7a000000-0000-4000-8000-${String(fakeVm.claudeRevision).padStart(12, '0')}`
 }
 
-function claude(body: { action: string; token?: string }) {
-  if (body.action === 'save') {
-    fakeVm.claudeSaved = true
-    fakeVm.claudeSavedAt = new Date().toISOString()
+/** The dialogs' credential commands, as the in-memory agents client answers them. */
+export const fakeCredentialCommands = {
+  claudeCredential: async () => {
+    await commandDelay()
+    return { saved: fakeVm.claudeSaved, revision: revisionId() }
+  },
+  changeClaudeCredential: async (input: { action: 'save' | 'remove'; revision: string }) => {
+    await commandDelay()
+    if (input.revision !== revisionId()) {
+      throw new IntakeRequestError(409, 'credential_revision_conflict')
+    }
+    fakeVm.claudeSaved = input.action === 'save'
+    if (input.action === 'save') {
+      fakeVm.claudeSavedAt = new Date().toISOString()
+    }
     fakeVm.claudeRevision += 1
-  } else if (body.action === 'remove') {
-    fakeVm.claudeSaved = false
-    fakeVm.claudeRevision += 1
-  }
-  return { configured: fakeVm.claudeSaved, revision: String(fakeVm.claudeRevision) }
-}
-
-function codex(body: { action: string }) {
-  if (body.action === 'start') {
-    fakeVm.codex = 'pending'
-    fakeVm.polls = 0
-  } else if (body.action === 'cancel' || body.action === 'disconnect') {
+    return { outcome: input.action === 'save' ? 'saved' : 'removed', revision: revisionId() }
+  },
+  codexSignIn: async (input: { action: 'start' | 'cancel' | 'disconnect' }) => {
+    await commandDelay()
+    if (input.action === 'start') {
+      fakeVm.codex = 'pending'
+      fakeVm.polls = 0
+      return { state: 'pending', login_id: LOGIN_ID, verification_url: DEVICE_URL }
+    }
     fakeVm.codex = 'disconnected'
-  } else if (fakeVm.codex === 'pending') {
-    fakeVm.polls += 1
-    if (fakeVm.polls >= 2) {
-      fakeVm.codex = 'connected'
-      // Like the real VM, a sign-in forgets the last check, so the next reads say checking.
-      fakeVm.codexForgotten = true
-      fakeVm.codexCheckEndsAt = Date.now() + CODEX_CHECK_MS
+    return input.action === 'cancel'
+      ? { state: 'disconnected', login_id: LOGIN_ID }
+      : { state: 'disconnected' }
+  },
+  codexSignInStatus: async () => {
+    await commandDelay()
+    if (fakeVm.codex === 'pending') {
+      fakeVm.polls += 1
+      if (fakeVm.polls >= 3) {
+        fakeVm.codex = 'connected'
+        // Like the real VM, a sign-in forgets the last check, so the next reads say checking.
+        fakeVm.codexForgotten = true
+        fakeVm.codexCheckEndsAt = Date.now() + CODEX_CHECK_MS
+      }
     }
-  }
-  if (fakeVm.codex === 'pending') {
-    return challenge
-  }
-  return { state: fakeVm.codex }
-}
-
-function requestUrl(input: RequestInfo | URL) {
-  if (typeof input === 'string') {
-    return input
-  }
-  return input instanceof URL ? input.href : input.url
-}
-
-/**
- * Answers the dialogs' `/personal-runner/*` calls in the fixture page; others pass through.
- * Returns the uninstall.
- */
-export function installFakeRunner() {
-  const original = window.fetch
-  const real = original.bind(window)
-  window.fetch = async (input, init) => {
-    const path = new URL(requestUrl(input), window.location.href).pathname
-    if (path !== '/personal-runner/claude' && path !== '/personal-runner/codex') {
-      return real(input, init)
+    if (fakeVm.codex === 'pending') {
+      return {
+        state: 'pending',
+        login_id: LOGIN_ID,
+        verification_url: DEVICE_URL,
+        user_code: 'BENCH-4821',
+      }
     }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const body = JSON.parse(String(init?.body ?? '{}'))
-    const answer = path.endsWith('claude') ? claude(body) : codex(body)
-    return Response.json(answer)
-  }
-  return () => {
-    window.fetch = original
-  }
+    return { state: fakeVm.codex }
+  },
 }
