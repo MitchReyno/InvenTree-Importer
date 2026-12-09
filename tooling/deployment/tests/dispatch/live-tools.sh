@@ -20,10 +20,25 @@ guest install -d -m 0700 -o 1000 -g 1000 "$dir/tool-sessions"
 fixture=$(guest mktemp -d "$dir/tool-sessions/qualification.XXXXXXXX")
 db="bench-tool-test-$(openssl rand -hex 6)"
 relay=''
+# The relay's own teardown: a guest-exit timer of up to 60 s already armed, then 10 s for removal.
+RELAY_EXIT_S=90
 cleanup() {
-  if [[ -n $relay ]]; then kill "$relay" 2>/dev/null || true; fi
+  local status=$?
+  if [[ -n $relay ]]; then
+    kill "$relay" 2>/dev/null || true
+    for ((waited = 0; waited < RELAY_EXIT_S; waited++)); do
+      kill -0 "$relay" 2>/dev/null || break
+      sleep 1
+    done
+    # The next case must not start beside it.
+    if kill -0 "$relay" 2>/dev/null; then
+      echo "live-tools: relay $relay still running ${RELAY_EXIT_S}s after it was stopped" >&2
+      status=1
+    fi
+  fi
   docker rm -f "$db" >/dev/null 2>&1 || true
   guest rm -rf "$fixture"
+  exit "$status"
 }
 trap cleanup EXIT
 guest chown 1000:1000 "$fixture"
