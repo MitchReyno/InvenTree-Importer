@@ -89,15 +89,49 @@ function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
   return { method: init?.method ?? 'GET', url: new URL(String(input), location.origin) }
 }
 
+/** Thrown, before sending, for a request whose target is not this page's intake API. */
+export class ForeignTarget extends Error {
+  constructor() {
+    super('foreign_request_target')
+  }
+}
+
+/** The request's URL when it is this page's origin under `/api/v1`; anything else is refused. */
+function intakeTarget(input: RequestInfo | URL) {
+  const url =
+    input instanceof Request ? new URL(input.url) : new URL(String(input), location.origin)
+  const intake =
+    url.origin === location.origin &&
+    url.username === '' &&
+    url.password === '' &&
+    INTAKE_API.test(url.pathname)
+  if (!intake) {
+    throw new ForeignTarget()
+  }
+  return url
+}
+
+/**
+ * The page's only call to `fetch`. It sends to this page's intake API and nowhere else, and
+ * never follows a redirect, so no response can come from another target.
+ */
+export const sendToIntake: typeof fetch = async (input, init) => {
+  const url = intakeTarget(input)
+  if (input instanceof Request) {
+    return fetch(new Request(input, { ...init, redirect: 'error' }))
+  }
+  return fetch(url.href, { ...init, redirect: 'error' })
+}
+
 type ObservedHistory = { kind: 'unobserved' } | { kind: 'none' } | { kind: 'history'; id: string }
 
 /**
  * The page's write latch. Once latched it stays latched for the page's lifetime, across batch
- * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch:
- * queued saves, retries and the runner's direct calls included.
+ * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch,
+ * queued saves and retries included. It sends only to this page's intake API.
  */
 export function createWriteGate(
-  transport: typeof fetch = (...args) => fetch(...args),
+  transport: typeof fetch = sendToIntake,
   onUnqualified?: () => void,
 ) {
   let blocked: WriteBlock | null = null
@@ -264,6 +298,7 @@ export function createWriteGate(
     init?: RequestInit,
     owner?: number,
   ): Promise<Response> => {
+    intakeTarget(input)
     if (owner !== undefined && owner !== epoch) {
       throw new HistoryChanged()
     }
@@ -277,14 +312,13 @@ export function createWriteGate(
 
     const dispatched = generation
     const currentHistory = observed.kind === 'history' ? observed.id : undefined
-    const intake = request.url.origin === location.origin && INTAKE_API.test(request.url.pathname)
     let response: Response
     try {
-      if (intake && currentHistory !== undefined && input instanceof Request) {
+      if (currentHistory !== undefined && input instanceof Request) {
         const stamped = new Request(input, init)
         stamped.headers.set(HISTORY_HEADER, currentHistory)
         response = await transport(stamped)
-      } else if (intake && currentHistory !== undefined) {
+      } else if (currentHistory !== undefined) {
         const headers = new Headers(init?.headers)
         headers.set(HISTORY_HEADER, currentHistory)
         response = await transport(input, { ...init, headers: Object.fromEntries(headers) })
@@ -302,7 +336,7 @@ export function createWriteGate(
     if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
     }
-    const named = intake ? response.headers.get(HISTORY_HEADER) : null
+    const named = response.headers.get(HISTORY_HEADER)
     if (named === 'none') {
       observeNoDatabase()
     } else if (named !== null) {
@@ -323,19 +357,13 @@ export function createWriteGate(
     }
     // Once history is observed, unmarked Intake responses cannot enter history-owned views;
     // ask bootstrap to distinguish a rollback from a transient proxy failure.
-    if (intake && observed.kind !== 'unobserved' && named === null) {
+    if (observed.kind !== 'unobserved' && named === null) {
       onUnqualified?.()
       if (isUpdateRequired()) {
         throw new WritesBlocked('update_required')
       }
       throw new UnqualifiedHistory(response.status)
     }
-    const sameOriginRunner =
-      request.url.origin === location.origin && request.url.pathname.startsWith('/personal-runner/')
-    if (!intake && !sameOriginRunner) {
-      return response
-    }
-
     // The body is read here, and decoding is fenced, so nothing decoded after a boundary returns.
     let body: ArrayBuffer | null = null
     if (!NULL_BODY_STATUS.has(response.status)) {

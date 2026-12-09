@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import type { agentsClient } from '@invimport/contracts/client'
 import { Button } from '#/components/ui'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
 
 type Props = {
+  client: ReturnType<typeof agentsClient>
   /**
    * The VM confirmed the ChatGPT account after a sign-in in the dialog; the dialog closes once
    * what it returns settles, or, answering false, stays open to say the model list may be out of
@@ -17,7 +19,7 @@ type Props = {
 }
 
 /** "Sign in to ChatGPT…" on the Codex card, and the dialog it opens. */
-export function ChatGPTSignIn({ onConfirmed, onChanged }: Props) {
+export function ChatGPTSignIn({ client, onConfirmed, onChanged }: Props) {
   // Which opening of the dialog is shown, so a late confirmation closes only its own.
   const [opening, setOpening] = useState<number | null>(null)
   const [openings, setOpenings] = useState(0)
@@ -54,6 +56,7 @@ export function ChatGPTSignIn({ onConfirmed, onChanged }: Props) {
       {opening !== null && (
         <ChatGPTSignInDialog
           key={opening}
+          client={client}
           settling={settling === opening}
           listNotMarked={unmarked.has(opening)}
           onChanged={onChanged}

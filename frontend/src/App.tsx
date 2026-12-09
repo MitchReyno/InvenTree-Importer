@@ -39,6 +39,7 @@ import {
   HistoryChanged,
   isValidHistoryUuid,
   NO_DATABASE_HEADER,
+  sendToIntake,
 } from './lifecycle/write-gate'
 import {
   clearUnsavedDrafts,
@@ -174,7 +175,7 @@ export default function App() {
       let value: BootstrapRead
       try {
         value = await intakeClient(location.origin, async (input, init) => {
-          const response = await fetch(input, {
+          const response = await sendToIntake(input, {
             ...init,
             signal: init?.signal ?? signal,
           })
@@ -376,7 +377,7 @@ export default function App() {
 
     try {
       const health = await intakeClient(location.origin, async (input, init) => {
-        const response = await fetch(input, init)
+        const response = await sendToIntake(input, init)
         if (superseded()) {
           throw new HistoryChanged(response.status)
         }

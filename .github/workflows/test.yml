@@ -68,6 +68,8 @@ jobs:
         run: pnpm --filter @invimport/frontend test
       - name: Build
         run: pnpm --filter @invimport/frontend build
+      - name: Request targets in the browser
+        run: pnpm --filter @invimport/frontend check:request-targets
 
   intake:
     name: Intake contracts and HTTP
