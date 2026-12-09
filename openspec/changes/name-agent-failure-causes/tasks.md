@@ -42,7 +42,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 ## 1. Describe failures by where they came from
 
 - PR delivery: PR-A.
-- Outcome: a VM failed turn takes its category and guidance from its registered cause; `agent_output_capacity` and `agent_frame_capacity` are `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` are `interrupted`; `agent_process_failed` has its own summary, and an `interrupted` failure's recovery follows the session's state when read (#490).
+- Outcome: a VM failed turn takes its category and guidance from its registered cause; `agent_output_capacity` and `agent_frame_capacity` are `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` are `interrupted`; `agent_process_failed` has its own summary, and an `interrupted` failure's recovery follows the session as it is when read: its state, its attempt still being current, and its batch being paused or archived (#490).
 - Scope and approach: `agents/failure-model.ts` (`categories`, `codeDescriptions`, `described`, removing `DESCRIBING_CAUSES`), as the design's "Categories" decision describes. No contract change: every category and code already exists. Update `agents/ARCHITECTURE.md` where it says only the memory cause describes a failed turn (line 195) and wherever it names these categories.
 - Prerequisites: None.
 - Acceptance: the two added requirements' scenarios, including "No relay for the route keeps its guidance", "A failure stored before the change" and "An older build reads a failure stored after the change".

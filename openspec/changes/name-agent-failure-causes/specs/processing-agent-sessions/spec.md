@@ -64,13 +64,13 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: Resume advice is offered only where a session can resume
 
-An `interrupted` failure's recovery SHALL say what continues the session in the state it is in when read, with no advice conditional on whether it can resume. It SHALL offer a message only where one resumes the session (`interrupted`, `waiting_input`, `finished`), and SHALL tell a `failed`, `resume_unavailable`, `waiting_for_login` or `cancelled` session to start a fresh one. The retained diagnostic SHALL keep the recovery it was stored with.
+An `interrupted` failure's recovery SHALL say what continues the session as it is when read, from its state, whether its attempt is still a job's current one, and whether its batch is paused or archived, with no advice conditional on whether it can resume. It SHALL offer a message only where one resumes the session now. Every read that returns the failure, its details included, SHALL give that advice, and the retained diagnostic SHALL keep the recovery its writer stored.
 
 #### Scenario: A host crash can resume
 
 - **GIVEN** a host session whose CLI stops, so the session settles `interrupted`
-- **WHEN** its failure is read
-- **THEN** its recovery says to send the session a message to continue it, or start a fresh session
+- **WHEN** its failure is read, as a summary or as its details
+- **THEN** its recovery says to send the session a message to continue it, or start a fresh session, while the stored diagnostic keeps the writer's recovery
 
 #### Scenario: The same crash on a VM can't resume
 
@@ -78,19 +78,31 @@ An `interrupted` failure's recovery SHALL say what continues the session in the 
 - **WHEN** its failure is read
 - **THEN** it is in the `interrupted` category, and its recovery says the session can't continue and to start a fresh session
 
-#### Scenario: The advice follows a later change of state
+#### Scenario: The advice follows what happens next
 
-- **GIVEN** an `interrupted` failure retained for a session's current turn, including one stored with the earlier conditional wording
-- **WHEN** the session is read while queued again, running with its process not yet confirmed stopped, failed or cancelled
-- **THEN** its recovery says, in turn, that it is queued to continue, to wait until the process is confirmed stopped, that it can't continue and needs a fresh session, or that it was cancelled and a fresh session runs the step again
+- **GIVEN** an `interrupted` failure retained for a session's current turn
+- **WHEN** the session is read after a message wakes it, after its unconfirmed turn is confirmed stopped, or after it is cancelled
+- **THEN** its recovery says, in turn, that it is queued to continue, that a message continues it, or that it was cancelled and a fresh session runs the step again; while the turn is unconfirmed it says to wait until the process is confirmed stopped
+
+#### Scenario: A paused or archived batch
+
+- **GIVEN** an `interrupted` session in a batch whose agents are paused, or in an archived batch
+- **WHEN** its failure is read
+- **THEN** its recovery names Resume, and says a message sent meanwhile waits until then, or says to resume the batch first; a message sent while paused leaves the session as it was until Resume
+
+#### Scenario: A replaced session
+
+- **GIVEN** an `interrupted` session that Start fresh has replaced
+- **WHEN** its failure is read
+- **THEN** its recovery says a newer session took over and this one won't continue, offering neither a message nor Start fresh
 
 ### Requirement: The session page says what continues a stopped session
 
-The session page, a session job's card, their state pills and an unread answer's note SHALL follow the same rule as the failure's recovery: a message continues an `interrupted` session, which a fresh session can also replace, and a `failed`, `resume_unavailable` or `waiting_for_login` session needs a fresh one. An `interrupted` session's pill SHALL NOT read Failed.
+The session page, the drawer, a session job's card, their state pills and an unread answer's note SHALL follow the same rule as the failure's recovery, from the same facts. An `interrupted` session's pill SHALL NOT read Failed, and an interrupted job whose session can't resume SHALL read Failed on every surface that shows its state.
 
 #### Scenario: An interrupted session's page
 
-- **GIVEN** an `interrupted` session
+- **GIVEN** an `interrupted` session in a live batch
 - **WHEN** its page or its job's card is shown
 - **THEN** it says a message continues the session or a fresh session can replace it, and its message box stays open
 
@@ -100,17 +112,29 @@ The session page, a session job's card, their state pills and an unread answer's
 - **WHEN** its page is shown
 - **THEN** it says the session needs a fresh one and offers Start a fresh session, without offering a message to continue it
 
+#### Scenario: A paused or archived batch's interrupted session
+
+- **GIVEN** an `interrupted` session in a batch whose agents are paused, or in an archived batch
+- **WHEN** its page, its drawer or its job's card is shown, or a message is sent to it
+- **THEN** it says a message waits until you press Resume, or to resume the batch, instead of promising that the session resumes
+
+#### Scenario: A replaced session's page
+
+- **GIVEN** a session that Start fresh has replaced, opened from a link pinned to it
+- **WHEN** its page or drawer is shown
+- **THEN** it says a newer session took over and keeps it as history, with no Start fresh, no advice to send a message and its message box closed
+
 #### Scenario: An interrupted session's pill
 
 - **GIVEN** an `interrupted` session, and another whose interrupted attempt can't resume (`resume_unavailable`)
-- **WHEN** its page header, its job's card or its row in the step's sessions is shown
-- **THEN** the first reads Interrupted, and the second reads Failed
+- **WHEN** its page header, its drawer, its job's card, its lot's cell in the lot table, its step's summary and counts, or a group lot's pill is shown
+- **THEN** the first reads Interrupted, or Waiting for you where only the shared state words show, and the second reads Failed, while a group's held or departed lot keeps its own pill
 
 #### Scenario: An answer a stopped session hasn't read
 
 - **GIVEN** an answer the asking session hasn't read
-- **WHEN** the session is `interrupted`, `waiting_input` or `finished`, or is `failed`, `resume_unavailable`, `waiting_for_login` or cancelled
-- **THEN** the answer's note says the session reads it when it resumes, or once a fresh session starts, since Start fresh keeps the session's inbox
+- **WHEN** the session is `interrupted`, `waiting_input` or `finished`, or is `failed`, `resume_unavailable`, `waiting_for_login` or cancelled, or its batch is paused or archived
+- **THEN** the answer's note says the session reads it when it resumes, once a fresh session starts (since Start fresh keeps the session's inbox), once you press Resume, or once the batch is resumed
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
