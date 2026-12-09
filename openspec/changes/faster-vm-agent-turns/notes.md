@@ -225,6 +225,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Blocker:** a row that times out during `pnpm vm:setup` can leave a detached provider script running, so the manual check could pass just before it starts another service. Fix: the operator first confirms setup and provisioning have finished, stays stopped while they run or their outcome is unknown, and after L3 checks the provider services run on the candidate image. Impact check: only the matrix preamble and task 1.4 describe the check (`grep -n "by hand" design.md tasks.md`); both updated.
   - **Minor:** archive task 3.2 now also repoints BI-037's links.
 
+- **2026-12-09, plan review round 23 (GPT-6.2 Sol, on e9846ca5): 2 blockers, 1 minor, all fixed.**
+  - **Timing routes:** `pnpm dev` starts only the Claude and Codex subscription relays, both in one mode set by `INTAKE_VM_AGENT_TOOLS` (default on, `tooling/dev/settings.cjs`). Timing now names the four subscription routes and two matched configurations per revision; `none:plain` stays O1's functional coverage. Impact check: `grep -n "each route\|every route\|per route" design.md tasks.md` matched the latency row, the live-turn and timing bullets and 1.6; all updated, and 2.5 points at 1.6.
+  - **L3 image identity:** a tag-only launch line can't prove the build, so L3 inspects the running management and catalogue containers' `.Image` and command. Launch lines are supporting evidence. No other row reuses old launch lines (`grep -n "reuse" design.md tasks.md`).
+  - **Minor:** repository rollback reverts PR-2 before PR-1, or restores the last matched release.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.

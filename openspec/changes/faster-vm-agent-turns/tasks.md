@@ -68,8 +68,8 @@
   - `pnpm lint:tooling`
   - `pnpm typecheck:intake`
   - `pnpm vm:setup` to rebuild the runner, then every row of the design's qualification matrix: O1 and O2 through `tests/dispatch/smoke.sh` on the controlled targets, and L1–L3 on the personal image. The fake-Lima process tier runs too, as regressions.
-  - A live turn on each route through `pnpm dev`.
-  - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching peer, for a few turns per route, attached to the PR.
+  - A live turn on each of the four subscription routes through `pnpm dev`: Claude and Codex, with `INTAKE_VM_AGENT_TOOLS` on and off.
+  - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching peer, for a few turns on each of the four subscription routes (two `pnpm dev` configurations, as in 1.6), attached to the PR.
 - **Risks and decisions:** a path-relative read or dynamic import in the guest graph would fail only in the bundle. The qualification matrix is the gate. The one eval `Worker` (`claude-store-reader.ts`) takes a source string and is unaffected.
 
 - [ ] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.
@@ -81,7 +81,7 @@
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
 - [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1, O2, L1–L3) under its outer deadline. A failed or timed-out row stops qualification on that VM until the operator has checked by hand that its `pnpm vm:setup` and provisioning scripts have finished, its relays exited, no container it started remains and the provider services run on the candidate image, removed any leftover, and recorded it on the PR. Record each row's result, with its `guest_launch` lines, for the PR.
 - [ ] 1.5 Update the deployment README and agents architecture. In the README, cover the matched-version rules, the one version-switch order for every switch, in place or across checkouts (drain, stop the relays, refresh or restore the image and provider services, start the matching launchers, confirm one turn), and the "Verify a release or roll back the image pair" section's matching launcher checkout and provider reprovision.
-- [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
+- [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, on the four subscription routes, in two matched `pnpm dev` configurations with `INTAKE_VM_AGENT_TOOLS` on and off. `none:plain` is not timed. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 1.8 CI green and PR-1 merged.
 
@@ -113,7 +113,7 @@
 - [ ] 2.2 RED: add the guard test and record its failure naming the database packages.
 - [ ] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
 - [ ] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row.
-- [ ] 2.5 Measure both timing intervals before and after, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
+- [ ] 2.5 Measure both timing intervals before and after on the same four routes and two configurations as 1.6, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
 - [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
 
