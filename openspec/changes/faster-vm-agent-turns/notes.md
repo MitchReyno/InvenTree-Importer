@@ -247,7 +247,7 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **2026-12-09, merged `main` (46569808) into the plan branch.** Main moved under the plan: `relay.mjs` now writes a `guest_launch` line (`run_id`, `lane_port`); the runner image gained the `controlled-greeting` target, whose `held-guest-main.sh` matches the source path `src/agents/shared-vm/guest-main.ts`; `smoke.sh` gained four scenario modes (`capacity`, `admission`, `gate-cancel`, `greeting-cancel`); and `relay.mjs` gained `INTAKE_VM_STATUS_FORWARDING`. Updated the plan: PR-1 extends the existing launch line, retargets the greeting fixture at the bundle path (otherwise the hold would be skipped silently), the matrix gains O3 for the scenario modes, and rows clear the forwarding setting. Impact check: a script listing every backticked path in the plan against `git ls-files` found only files the plan creates (`build-guest.cjs`, the `.mjs` bundles, `turn-runtime.ts`, the guard test); `grep -n "O1, O2\|O1 and O2" *.md` matched the README task, 1.4 and the PR-1 checks, all updated except the deadline sentence, which keeps O1 and O2's 20 minutes. `synthetic-lead-state.ts`, split out of `synthetic-lead.ts`, imports only `node:fs` and contracts, so PR-2's database edges are unchanged.
 
-- **2026-12-09, plan review round 27 (GPT-6.2 Sol, on 0d7c470f): 3 blockers, 2 non-blocking, all fixed.**
+- **2026-12-09T16:25+11:00, plan review round 27 (GPT-6.2 Sol, on 0d7c470f): 3 blockers, 2 non-blocking, all fixed.**
   - **ID collision:** the merge brought main's BI-035 (Route the app through the intake API). This change is renumbered BI-038, the next unused ID on any branch (`git log --remotes -S "BI-038"` found none); BI-036 and BI-037 keep their IDs, and their prerequisite links now name BI-038. Earlier entries in these notes are updated to BI-038 as well, so the notes name one item throughout.
   - **O2 forwarding:** forwarding is on by default and the smoke guard refuses the status relays' calls (issue #477), so O2 sets `INTAKE_VM_STATUS_FORWARDING=0`. O3's modes turn it off themselves; L3 keeps it on.
   - **O3 capacity:** `capacity` needs the README's 4 GiB VM (turn capacity 3); the row records the warm-up capacity and stops on any other value.
@@ -255,28 +255,34 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Cold-validation probe:** same manifest and a fresh process on both launch paths, contracts load and first validation reported separately.
   - **Impact check:** `grep -rn "BI-035" openspec/changes/{faster-vm-agent-turns,prepared-vm-guests,automatic-qualification-cleanup} docs/PLANNED_FUNCTIONALITY.md` leaves only main's entry and `route-frontend-through-intake-api`; `grep -n "FORWARDING" design.md tasks.md` matches O2, O3 and the README task, consistent.
 
-- **2026-12-09, plan review round 28 (GPT-6.2 Sol, on 9f3ce133): 1 blocker, 2 minor, all fixed.**
+- **2026-12-09T16:43+11:00, plan review round 28 (GPT-6.2 Sol, on 9f3ce133): 1 blocker, 2 minor, all fixed.**
   - **Blocker:** task 1.4 required provider services on the candidate image after any failed row, which a dedicated offline VM (O1–O3) can't satisfy. The provider-service check now applies only after a failed L3; offline rows check processes and containers only. The design's matrix preamble says the same.
   - **Minor:** the BI-038 links in the proposal and task context now use `#bi-038--faster-vm-agent-turns`.
   - **Minor:** `runner.Dockerfile.dockerignore` already admits `intake-server/scripts/build-guest.cjs` through `!intake-server/` (as it admits `held-guest-main.sh`), so the planned ignore exception is dropped; the digest regression stays.
   - **Impact check:** `grep -n "dockerignore" design.md tasks.md` now matches only the design's two explanations and the fixture note, and the proposal's affected-file list drops the ignore file; `grep -n "bi-035" *.md` matches only notes history; `grep -n "candidate image" design.md tasks.md` matches L3 and the two cleanup statements, consistent.
 
-- **2026-12-09, plan review round 29 (GPT-6.2 Sol, on 38b062d0): 2 blockers, 1 minor, all fixed.**
+- **2026-12-09T17:37+11:00, plan review round 29 (GPT-6.2 Sol, on 38b062d0): 2 blockers, 1 minor, all fixed.**
   - **Blocker:** after a failed L3 the rule asked both that no container the row started remains and that the reprovisioned provider services run on the candidate image. The named long-lived services are now exempt from the no-container check and verified by image instead; every other container must be gone. Task 1.4 says the same.
   - **Blocker:** the design said offline rows never complete a native tool turn, but `smoke.sh` turns the Claude tool route on for `controlled` and every target mode with a sentinel token (lines 386–397). O3's expected launches now require the worker bundle in every mode, naming the production worker for `admission` and `gate-cancel` (`controlled-provider`) and the fixture worker for `capacity` and `greeting-cancel`; L2 is the production worker's proof with real subscriptions.
   - **Minor:** Codex's `current` is derived by `model-catalog/api.ts`, not stored, so L3 reads it from `GET /api/v1/agents/models` after the database poll; Claude's check names `failure='not_listed'`.
   - **Impact check:** `grep -n "offline\|fixture worker\|production worker" design.md tasks.md` matched the O2 and O3 rows and the corrected paragraph, consistent; `grep -n "current" design.md` in L3 matches only the corrected Codex bullet.
 
-- **2026-12-09, plan review round 30 (GPT-6.2 Sol, on 8fe85187): 2 blockers, 1 minor, all fixed.**
+- **2026-12-09T17:44+11:00, plan review round 30 (GPT-6.2 Sol, on 8fe85187): 2 blockers, 1 minor, all fixed.**
   - **Blocker:** `@sinclair/typebox`, `ajv` and `jsonc-parser` become direct `intake-server` dependencies, but no intake-server source imports them, so `pnpm lint:unused` (run by `lint.yml`) would reject them. `build-guest.cjs` sits under Knip's `scripts/**` entry (`knip.json`), so it resolves each by name; PR-1's verification now lists `pnpm lint:unused`.
   - **Blocker (source accuracy):** `smoke.sh` seeds the sentinel token only for `admission` and `gate-cancel`; the paragraph now says so.
   - **Minor:** `relay.mjs` may already have armed its 60 s guest-exit timer (`GUEST_EXIT_MS`) before the signal, then spends up to 10 s removing (`GUEST_REMOVE_MS`), so the `live-tools.sh` wait is 90 s, within L2's 30-minute deadline.
   - **Impact check:** `grep -n "typebox\|jsonc-parser\|lint:unused" design.md tasks.md` matches the resolver bullet, the dependencies task, and PR-1's and PR-2's verification lists, consistent; `grep -n "sentinel" design.md` matches only the corrected paragraph.
 
-- **2026-12-09, plan review round 31 (GPT-6.2 Sol, on ef3bc20f): 1 blocker, 1 minor, both fixed.**
+- **2026-12-09T17:49+11:00, plan review round 31 (GPT-6.2 Sol, on ef3bc20f): 1 blocker, 1 minor, both fixed.**
   - **Blocker:** on a tool route the relay's `guest_launch` line marks the `limactl … tool-turn` dispatch, not a container launch, and the O3 tests read its `lane_port` to find the run (`vm-smoke-world.ts`). The record is kept and marked `role: dispatch` with no command; the plain route's record names the supervisor it starts; tool-turn container commands come from `tool-turn.sh`'s per-container records joined by `run_id`. Egress is `python3 /opt/guest-tools/guest-egress.py`, as every launcher runs it. Same evidence-boundary class as earlier rounds; rule stated once: each record proves only what its writer launches.
   - **Minor:** the old-launcher claim is limited to the personal runner; controlled targets need matched launchers to exercise their fixtures.
   - **Impact check:** `grep -n "guest_launch" design.md tasks.md` matches the launch-evidence bullet, the fixture note, the tests task, the README task and 1.4; each now refers to records by writer, consistent.
+
+- **2026-12-09T17:56+11:00, plan review round 32 (GPT-6.2 Sol, on 65216405): 1 blocker, 2 minor, all fixed.**
+  - **Blocker:** the plan named each record's writer but not its stream. `tool-turn.sh`'s stdout is the TLS stream to the coordinator, and `worker_id=$(isolated -d …)` captures the worker ID from stdout (line 50), so a record there would break the greeting or corrupt the removal receipt. Records are JSON lines on stderr only, built from the `docker run` argument array; `test_tool_turn.py` checks clean stdout and exact-ID cleanup.
+  - **Minor:** the design's per-row reset list now includes `INTAKE_VM_STATUS_FORWARDING`, matching the task, with L3 leaving it at its default of on.
+  - **Minor:** rounds 27 to 31 now carry the review files' completion times with offsets. The merge-of-main entry has no recorded time and keeps its date.
+  - **Impact check:** `grep -n "stderr\|stdout" design.md tasks.md` matches the stream rule, the tests task and the plain relay (which already writes to stderr), consistent; `grep -n "STATUS_FORWARDING" design.md tasks.md` matches the reset list, O2, O3 and the README task.
 
 ## Open items
 
