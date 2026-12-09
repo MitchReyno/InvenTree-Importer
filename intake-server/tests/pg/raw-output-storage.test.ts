@@ -13,6 +13,7 @@ import { legacySessionQuestion, lotSession } from '../support/sessions.ts'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as sleep } from 'node:timers/promises'
 import {
   runSessionTurn,
   type SessionDriver,
@@ -274,9 +275,13 @@ test('turns that ran no CLI, kept an unconfirmed reap, or had retention off stor
   t.after(() => fixture.dispose())
 
   const unstarted = await session(fixture)
-  const noCapacity = frameDriver(() => {
-    throw new SessionCapacityUnavailable()
-  })
+  const noCapacity = frameDriver(
+    () => {
+      throw new SessionCapacityUnavailable()
+    },
+    'unstarted',
+    false,
+  )
   assert.equal(await runTurn(fixture, unstarted, noCapacity), 'queued')
   assert.deepEqual(await storedRows(fixture, unstarted), [])
 
@@ -425,10 +430,9 @@ test('a settlement replayed after a fence refusal stores one row', async (t) => 
 
 // 3.2.5 Refusals and timeouts lose only the record.
 
-test('a refused insert logs only its SQLSTATE and keeps no canary', async (t) => {
+test('a store for a session that does not exist keeps nothing and logs no value', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
-  // No such session: the foreign key refuses the row, whose detail names only the key.
   const { result, written } = await capturingStderr(() =>
     retainRawOutput(fixture.runner.pool, {
       attemptId: '00000000-0000-4000-8000-000000000000',
@@ -458,6 +462,20 @@ test('a store over the size limit or of an invalid record is refused before the 
   )
   assert.equal(result, 'invalid')
   assert.match(written, /"event":"raw_output_store_refused"/)
+
+  // Within the text limits, but control characters escape to six bytes each when serialized.
+  const escaped = capture('\u0001'.repeat(200 * 1024))
+  assert.equal(
+    await retainRawOutput(fixture.runner.pool, {
+      attemptId: attempt,
+      turn: 1n,
+      provider: 'claude',
+      state: 'failed',
+      capture: escaped,
+    }),
+    'invalid',
+  )
+  assert.deepEqual(await storedRows(fixture, attempt), [])
 })
 
 const execute = promisify(execFile)
@@ -593,7 +611,7 @@ test('a locked capture table loses only the record, within the store deadline', 
   assert.ok(elapsed < 6_000, `took ${elapsed} ms`)
 })
 
-test('a store that starts late gets only the time left, not a fresh lock wait', async (t) => {
+test('a slow parameter check leaves the insert only the time left, not a fresh lock wait', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const attempt = await session(fixture)
@@ -613,15 +631,130 @@ test('a store that starts late gets only the time left, not a fresh lock wait', 
   const result = await retainRawOutput(
     fixture.runner.pool,
     { attemptId: attempt, turn: 1n, provider: 'claude', state: 'failed', capture: capture('x') },
-    { deadlineMs: 300 },
+    // The check takes 1.4 s of the 2 s, as on a loaded server.
+    { between: (step) => (step === 'checked' ? sleep(1400) : Promise.resolve()) },
   )
   const elapsed = performance.now() - started
   await blocker.query('ROLLBACK')
   blocker.release()
 
   assert.equal(result, 'unavailable')
-  // Under the 1 s lock limit: the insert waited only what was left of the 300 ms.
-  assert.ok(elapsed < 900, `took ${elapsed} ms`)
+  // Within the 2 s deadline, not the check's 1.4 s plus a fresh 1 s lock wait.
+  assert.ok(elapsed < 2300, `took ${elapsed} ms`)
+})
+
+test('a store is skipped while a plan logger could show its values', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  await runTurn(
+    fixture,
+    attempt,
+    frameDriver(() => {
+      throw new NativeSessionError('agent_turn_failed')
+    }),
+    { retention: false },
+  )
+  await fixture.db.pool.query(
+    `ALTER ROLE ${fixture.runner.name} SET session_preload_libraries = 'auto_explain';
+     ALTER ROLE ${fixture.runner.name} SET auto_explain.log_min_duration = 0;
+     ALTER ROLE ${fixture.runner.name} SET auto_explain.log_verbose = on`,
+  )
+  const explained = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const result = await retainRawOutput(explained, {
+    attemptId: attempt,
+    turn: 1n,
+    provider: 'claude',
+    state: 'failed',
+    capture: capture(CANARY),
+  }).finally(() => explained.end())
+  assert.equal(result, 'parameter_logging')
+  assert.deepEqual(await storedRows(fixture, attempt), [])
+})
+
+// Events that can land between the store's statements, from a fixed seed.
+const STORE_STEPS = ['checked', 'locked', 'inserted'] as const
+type StoreEvent = 'claim' | 'cancel' | 'sweep' | 'none'
+const STORE_EVENTS: StoreEvent[] = ['claim', 'cancel', 'sweep', 'none']
+
+/** A small seeded generator, so a failing sequence can be replayed from its seed. */
+function seeded(seed: number) {
+  let state = seed >>> 0
+  return (n: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state % n
+  }
+}
+
+test('events between the store statements never keep a row for a turn a claim moved past', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const seed = Number(process.env.RAW_OUTPUT_STORE_SEED ?? 20261209)
+  const next = seeded(seed)
+  for (let round = 0; round < 24; round += 1) {
+    const ids = await sessionIds(fixture)
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count = 1 WHERE attempt_id=$1', [
+      ids.attempt,
+    ])
+    const step = STORE_STEPS[next(STORE_STEPS.length)]!
+    const event = STORE_EVENTS[next(STORE_EVENTS.length)]!
+    const context = `seed ${seed} round ${round}: ${event} at ${step}`
+    // A claim moves the turn on in a transaction of its own; it may wait on the store's lock.
+    let claim: Promise<{ moved: boolean; at: number }> | undefined
+    const result = await retainRawOutput(
+      fixture.runner.pool,
+      {
+        attemptId: ids.attempt,
+        turn: 1n,
+        provider: 'claude',
+        state: 'failed',
+        capture: capture('seeded'),
+      },
+      {
+        between: async (at) => {
+          if (at !== step) {
+            return
+          }
+          if (event === 'claim') {
+            claim = fixture.db.pool
+              .query(
+                'UPDATE agent_session SET turn_count = turn_count + 1 WHERE attempt_id=$1 AND turn_count = 1',
+                [ids.attempt],
+              )
+              .then((updated) => ({ moved: updated.rowCount === 1, at: performance.now() }))
+            // Before the lock the claim commits at once; after it, it waits for the store.
+            if (at === 'checked') {
+              await claim
+            }
+          } else if (event === 'cancel') {
+            await fixture.db.pool.query(
+              "UPDATE processing_attempt SET state='cancelled' WHERE id=$1",
+              [ids.attempt],
+            )
+          } else if (event === 'sweep') {
+            await sweepRawOutput(fixture.runner.pool, new AbortController().signal)
+          }
+        },
+      },
+    )
+    const claimed = await claim
+    const rows = await storedRows(fixture, ids.attempt)
+    if (event === 'claim' && step === 'checked') {
+      assert.equal(result, 'not_current', context)
+      assert.deepEqual(rows, [], context)
+    } else {
+      // A claim after the lock waited for the store, so the row is for the turn that ran.
+      assert.equal(result, 'stored', context)
+      assert.deepEqual(
+        rows.map((row) => row.turn_count),
+        ['1'],
+        context,
+      )
+    }
+    if (claimed) {
+      assert.ok(claimed.moved, context)
+    }
+  }
 })
 
 test('the raw output table has no CHECK constraint to quote a refused row', async (t) => {
@@ -704,6 +837,40 @@ test('the sweep stops at shutdown', async (t) => {
   const sweep = startRawOutputSweep(fixture.runner.pool, running.signal, { intervalMs: 60_000 })
   running.abort()
   await sweep.close()
+})
+
+test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  await seedRows(fixture, attempt, [20])
+  const blocker = await fixture.db.pool.connect()
+  await blocker.query('BEGIN')
+  await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
+  const shutdown = new AbortController()
+  const sweep = startRawOutputSweep(fixture.runner.pool, shutdown.signal)
+  try {
+    // The batch's delete is sent and waiting on the lock.
+    for (let tries = 0; tries < 100; tries += 1) {
+      const waiting = await blocker.query(
+        `SELECT 1 FROM pg_stat_activity
+          WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE 'DELETE%'`,
+        [fixture.runner.name],
+      )
+      if (waiting.rowCount) {
+        break
+      }
+      await sleep(50)
+    }
+    const started = performance.now()
+    shutdown.abort()
+    await sweep.close()
+    assert.ok(performance.now() - started < 1000)
+  } finally {
+    await blocker.query('ROLLBACK')
+    blocker.release()
+  }
+  assert.equal((await turnsLeft(fixture, attempt)).length, 1)
 })
 
 test('at the row cap a store is skipped, and stored again once the sweep frees room', async (t) => {

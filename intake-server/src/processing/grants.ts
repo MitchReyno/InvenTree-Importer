@@ -91,10 +91,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Each provider's model list as this worker reads it.
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
       -- Raw output records: stored and swept by key and age, their text never read back.
-      GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};
-      -- A stored record's bound values must not reach the server log; the store checks both.
-      ALTER ROLE ${role} SET log_parameter_max_length = 0;
-      ALTER ROLE ${role} SET log_parameter_max_length_on_error = 0;`,
+      GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};`,
     )
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,
@@ -121,6 +118,25 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       GRANT UPDATE(revision) ON capture_batch TO ${role};`)
     // PostgreSQL SELECT FOR UPDATE requires UPDATE privilege on at least one column.
     // An unchanged revision column is enough; human title/archive/selection remain denied.
+    await restrictParameterLogging(pool, role)
+  }
+}
+
+/**
+ * Keeps the runner role's bound values out of the server log, so a stored raw output record can't
+ * reach it. Last, and apart from the grants: `log_parameter_max_length` is a superuser setting, so
+ * a provisioner without that right still grants everything else, and the store, which checks both
+ * limits on every connection, stores nothing until a superuser sets them.
+ */
+async function restrictParameterLogging(pool: Pool, role: string) {
+  try {
+    await pool.query(`ALTER ROLE ${role} SET log_parameter_max_length = 0;
+      ALTER ROLE ${role} SET log_parameter_max_length_on_error = 0;`)
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== '42501') {
+      throw error
+    }
+    process.stderr.write(`${JSON.stringify({ event: 'raw_output_parameter_logging_unset' })}\n`)
   }
 }
 

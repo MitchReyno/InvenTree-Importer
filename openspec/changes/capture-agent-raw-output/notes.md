@@ -184,9 +184,9 @@ Post-merge review of PR-A (`13440e72^..13440e72`, no clean final round before th
 
 - KI-108 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
 - KI-109 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
-- KI-110 (Medium): doubly JSON-escaped padding ends the `Bearer` span before the token.
+- KI-110 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
 
-KI-108 and KI-109 must be fixed before raw output capture is turned on in production.
+KI-108, KI-109 and KI-110 must be fixed before raw output capture is turned on in production.
 
 Task 3.2/3.3 decisions and departures:
 
@@ -219,3 +219,24 @@ Checks run on `1e4731c2` (code identical to the tested tree; the last edits were
 - `tests/operations-tools.test.ts`, `tests/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
 - `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
 - Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
+
+Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, all in scope and all fixed.
+
+1. The sweep could hold shutdown on a queued or stalled `DELETE`. Each batch now runs on a connection with its own 30 s app-side deadline, and shutdown's abort destroys the connection; a test holds a batch on a table lock and checks `close()` returns within 1 s.
+2. `ALTER ROLE ... SET log_parameter_max_length` in the runner's grant batch would stop a provisioner without that superuser right from granting the rest. It is now a separate last step that logs `raw_output_parameter_logging_unset` on 42501 and rethrows anything else; unit tests cover both.
+3. Verbose `auto_explain` could print bound values in a custom plan. The store now refuses while `auto_explain.log_min_duration` is set in the session, and forces generic plans for its transaction; a PG test turns `auto_explain` on for the role.
+4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
+6. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
+7. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
+8. KI-110 raised to High and named, with KI-108 and KI-109, as a blocker for turning capture on.
+
+Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
+
+Impact check before round 2:
+
+- Readers of the changed code: `retainRawOutput` (runner only), `sweepRawOutput` and `startRawOutputSweep` (worker and tests), `grantProcessing` (deployment provision (api only, unaffected), dev setup, read-only setup, retained-dev upgrade, PG fixtures).
+- Siblings: searched `pool.connect(` in `src/agents` for other post-settlement waits without an app deadline; the settlement and claim paths use `transaction`, which runs under the pool's server-side timeout, and are outside this change.
+- What moved: the log-limit settings now run after the runner's grants instead of inside them. The session-row share lock adds a wait of at most the store's 2 s to a claim or other `agent_session` row update that lands during a store; a settlement never overlaps its own turn's store.
+- Set and cleared: unchanged; a row is still set only by the store and cleared only by the sweep.
+
+Checks on the fixed tree: both raw-output PG files 32 passed; `tests/raw-output-grants.test.ts` 2 passed; tsc, eslint, prettier, `lint:unused`, `test:known-issues`, remark clean.

@@ -86,19 +86,30 @@ class StoreDeadline extends Error {
   }
 }
 
-/** Bounds the next statement by the time left: the statement and its lock wait alike. */
+const LOCK_NOT_AVAILABLE = '55P03'
+/** One sweep batch's limit, so a stalled delete never holds the worker. */
+const SWEEP_BATCH_DEADLINE_MS = 30_000
+
+/** Points in a store between its statements, where a test can land other work. */
+export type RawOutputStoreStep = 'checked' | 'locked' | 'inserted'
+
+/**
+ * Bounds the next statement by the time left: the statement and its lock wait alike. A plan with
+ * bound values substituted is never built, so no plan log can show them.
+ */
 async function boundNext(client: PoolClient, until: number) {
   const left = Math.floor(until - performance.now())
   if (left <= 0) {
     throw new StoreDeadline()
   }
   await client.query(
-    "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true)",
+    `SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true),
+            set_config('plan_cache_mode', 'force_generic_plan', true)`,
     [`${left}ms`, `${Math.min(left, LOCK_WAIT_MAX_MS)}ms`],
   )
 }
 
-/** A pooled connection within the deadline; one that arrives later goes straight back. */
+/** A pooled connection by `until`; one that arrives later goes straight back. */
 async function connectBy(pool: Pool, until: number) {
   const connecting = pool.connect()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -116,13 +127,85 @@ async function connectBy(pool: Pool, until: number) {
 }
 
 /**
+ * Runs `work` on a pooled connection that it must finish with by `until`, checkout included. Past
+ * it, or once `signal` aborts, the connection is destroyed, so an unanswered statement or an
+ * uncertain commit never holds the caller, and the call rejects. A connection that failed or was
+ * cut is never reused.
+ */
+async function boundedClient<T>(
+  pool: Pool,
+  until: number,
+  signal: AbortSignal | undefined,
+  work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new StoreDeadline()
+  }
+  const client = await connectBy(pool, until)
+  let broken: Error | undefined
+
+  // A dropped socket also emits `error`; unhandled, it would end the worker.
+  const onError = (error: Error) => {
+    broken ??= error
+  }
+
+  client.on('error', onError)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cut: (() => void) | undefined
+  const ended = new Promise<never>((_, reject) => {
+    cut = () => {
+      broken ??= new StoreDeadline()
+      reject(broken)
+    }
+    timer = setTimeout(cut, Math.max(0, until - performance.now()))
+    signal?.addEventListener('abort', cut, { once: true })
+  })
+  const running = work(client)
+  running.catch(() => undefined)
+  try {
+    return await Promise.race([running, ended])
+  } catch (error) {
+    broken ??= error instanceof Error ? error : new Error('raw_output_store_failed')
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cut!)
+    client.release(broken)
+    client.removeListener('error', onError)
+  }
+}
+
+/** Whether this session could log a bound value: by its parameter limits, or a plan logger. */
+async function parametersLogged(client: PoolClient) {
+  const settings = await client.query<{
+    success: string
+    error: string
+    explain: string | null
+  }>(
+    `SELECT current_setting('log_parameter_max_length') AS success,
+            current_setting('log_parameter_max_length_on_error') AS error,
+            current_setting('auto_explain.log_min_duration', true) AS explain`,
+  )
+  const row = settings.rows[0]
+  const explaining = row?.explain !== null && row?.explain !== undefined && row.explain !== '-1'
+  return row?.success !== '0' || row?.error !== '0' || explaining
+}
+
+/**
  * Stores one settled turn's record in a transaction of its own, after its settlement committed.
- * Never throws: a record that can't be stored is lost, and the turn is unaffected.
+ * The session's row is share-locked first, so a claim can't move the turn on before the insert
+ * commits; a claim that holds it already wins, and the record is dropped. Never throws: a record
+ * that can't be stored is lost, and the turn is unaffected.
  */
 export async function retainRawOutput(
   pool: Pool,
   row: RawOutputRow,
-  options: { cap?: number; deadlineMs?: number } = {},
+  options: {
+    cap?: number
+    deadlineMs?: number
+    /** For tests: runs between the store's statements. */
+    between?: (step: RawOutputStoreStep) => Promise<void>
+  } = {},
 ): Promise<RawOutputStoreResult> {
   const columns = serialize(row)
   if (!columns) {
@@ -130,101 +213,121 @@ export async function retainRawOutput(
     return 'invalid'
   }
   const until = performance.now() + (options.deadlineMs ?? RAW_OUTPUT_STORE_DEADLINE_MS)
-  let client: PoolClient
+  const key = [row.attemptId, row.turn.toString()]
   try {
-    client = await connectBy(pool, until)
-  } catch (error) {
-    report('raw_output_store_failed', error)
-    return 'unavailable'
-  }
-  let broken: Error | undefined
-  try {
-    await client.query('BEGIN')
-    await boundNext(client, until)
-    // A bound capture must never reach the server log, on success or on error.
-    const logging = await client.query<{ success: string; error: string }>(
-      `SELECT current_setting('log_parameter_max_length') AS success,
-              current_setting('log_parameter_max_length_on_error') AS error`,
-    )
-    if (logging.rows[0]?.success !== '0' || logging.rows[0]?.error !== '0') {
+    const result = await boundedClient(pool, until, undefined, async (client) => {
+      await client.query('BEGIN')
+      await boundNext(client, until)
+      if (await parametersLogged(client)) {
+        await client.query('ROLLBACK')
+        return 'parameter_logging' as const
+      }
+      await options.between?.('checked')
+      await boundNext(client, until)
+      let current: number
+      try {
+        const locked = await client.query(
+          `SELECT 1 FROM agent_session WHERE attempt_id = $1 AND turn_count = $2
+              FOR SHARE NOWAIT`,
+          key,
+        )
+        current = locked.rowCount ?? 0
+      } catch (error) {
+        // A claim holds the row: it is moving the turn on.
+        if ((error as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) {
+          throw error
+        }
+        current = 0
+      }
+      if (current === 0) {
+        await client.query('ROLLBACK')
+        return 'not_current' as const
+      }
+      await options.between?.('locked')
+      await boundNext(client, until)
+      const inserted = await client.query(
+        `INSERT INTO agent_session_raw_output
+           (attempt_id, turn_count, provider, settled_state, meta, capture)
+         SELECT $1, $2, $3, $4, $5, $6
+          WHERE (SELECT count(*) FROM agent_session_raw_output) < $7
+         ON CONFLICT DO NOTHING
+         RETURNING turn_count`,
+        [
+          ...key,
+          row.provider,
+          row.state,
+          columns.meta,
+          columns.capture,
+          options.cap ?? RAW_OUTPUT_ROW_CAP,
+        ],
+      )
+      if (inserted.rowCount === 1) {
+        await options.between?.('inserted')
+        await boundNext(client, until)
+        await client.query('COMMIT')
+        return 'stored' as const
+      }
+      await boundNext(client, until)
+      const duplicate = await client.query(
+        `SELECT 1 FROM agent_session_raw_output WHERE attempt_id = $1 AND turn_count = $2`,
+        key,
+      )
       await client.query('ROLLBACK')
+      return duplicate.rowCount ? ('duplicate' as const) : ('storage_full' as const)
+    })
+    if (result === 'parameter_logging') {
       report('raw_output_parameter_logging')
-      return 'parameter_logging'
+    } else if (result === 'storage_full') {
+      report('raw_output_storage_full')
     }
-    await boundNext(client, until)
-    const key = [row.attemptId, row.turn.toString()]
-    const inserted = await client.query(
-      `INSERT INTO agent_session_raw_output
-         (attempt_id, turn_count, provider, settled_state, meta, capture)
-       SELECT $1, $2, $3, $4, $5, $6
-        WHERE EXISTS (SELECT 1 FROM agent_session WHERE attempt_id = $1 AND turn_count = $2)
-          AND (SELECT count(*) FROM agent_session_raw_output) < $7
-       ON CONFLICT DO NOTHING
-       RETURNING turn_count`,
-      [
-        ...key,
-        row.provider,
-        row.state,
-        columns.meta,
-        columns.capture,
-        options.cap ?? RAW_OUTPUT_ROW_CAP,
-      ],
-    )
-    if (inserted.rowCount === 1) {
-      await client.query('COMMIT')
-      return 'stored'
-    }
-    await boundNext(client, until)
-    const why = await client.query<{ duplicate: boolean; current: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM agent_session_raw_output
-                       WHERE attempt_id = $1 AND turn_count = $2) AS duplicate,
-              EXISTS (SELECT 1 FROM agent_session
-                       WHERE attempt_id = $1 AND turn_count = $2) AS current`,
-      key,
-    )
-    await client.query('ROLLBACK')
-    if (why.rows[0]?.duplicate) {
-      return 'duplicate'
-    }
-    if (!why.rows[0]?.current) {
-      return 'not_current'
-    }
-    report('raw_output_storage_full')
-    return 'storage_full'
+    return result
   } catch (error) {
-    // The connection's state is unknown after a failed statement, so it is not reused.
-    broken = error instanceof Error ? error : new Error('raw_output_store_failed')
     report('raw_output_store_failed', error)
     return 'unavailable'
-  } finally {
-    client.release(broken)
   }
 }
 
 /**
  * Deletes expired records oldest first, in bounded batches, until none are left, the batches are
- * spent or the worker stops. Returns how many were deleted.
+ * spent or `signal` aborts, which cuts a batch in flight. Returns how many were deleted.
  */
 export async function sweepRawOutput(
   pool: Pool,
   signal: AbortSignal,
-  options: { batches?: number; batchSize?: number } = {},
+  options: { batches?: number; batchSize?: number; batchDeadlineMs?: number } = {},
 ) {
   const batches = options.batches ?? 20
   const batchSize = options.batchSize ?? 500
   let deleted = 0
   for (let batch = 0; batch < batches && !signal.aborted; batch += 1) {
-    const result = await pool.query(
-      `DELETE FROM agent_session_raw_output
-        WHERE (attempt_id, turn_count) IN (
-          SELECT attempt_id, turn_count FROM agent_session_raw_output
-           WHERE captured_at < now() - make_interval(days => $1)
-           ORDER BY captured_at
-           LIMIT $2)`,
-      [RAW_OUTPUT_RETENTION_DAYS, batchSize],
-    )
-    deleted += result.rowCount ?? 0
-    if ((result.rowCount ?? 0) < batchSize) {
+    const until = performance.now() + (options.batchDeadlineMs ?? SWEEP_BATCH_DEADLINE_MS)
+    let count: number
+    try {
+      count = await boundedClient(pool, until, signal, async (client) => {
+        await client.query('BEGIN')
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [
+          `${Math.max(1, Math.floor(until - performance.now()))}ms`,
+        ])
+        const result = await client.query(
+          `DELETE FROM agent_session_raw_output
+            WHERE (attempt_id, turn_count) IN (
+              SELECT attempt_id, turn_count FROM agent_session_raw_output
+               WHERE captured_at < now() - make_interval(days => $1)
+               ORDER BY captured_at
+               LIMIT $2)`,
+          [RAW_OUTPUT_RETENTION_DAYS, batchSize],
+        )
+        await client.query('COMMIT')
+        return result.rowCount ?? 0
+      })
+    } catch (error) {
+      if (signal.aborted) {
+        break
+      }
+      throw error
+    }
+    deleted += count
+    if (count < batchSize) {
       break
     }
   }
@@ -266,7 +369,7 @@ export function startRawOutputSweep(
   signal.addEventListener('abort', stop, { once: true })
   run()
   return {
-    /** Waits for a run in progress, which stops at its next batch once `signal` aborts. */
+    /** Waits for a run in progress, which `signal`'s abort cuts at once. */
     async close() {
       closed = true
       stop()
