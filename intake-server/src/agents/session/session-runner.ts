@@ -231,7 +231,7 @@ export interface SessionRunnerDeps {
   turnCapacity?: () => number
   /**
    * Given each turn's raw output record once its outcome is classified, or undefined when the
-   * turn has none. Without it no capture runs.
+   * turn has none. A capture runs when this is set or records are stored.
    */
   onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
   /** Overrides `RAW_OUTPUT_RETENTION`, for tests: whether settled turns' records are stored. */

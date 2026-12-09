@@ -276,3 +276,8 @@ Round-4 impact check:
 - Siblings: search `grep -rn "client.query\|pool.query" intake-server/src/agents/raw-output-storage.ts` finds no query outside the guarded statements. Search `grep -rn "REFERENCES agent_session\|references(() => agentSessions" intake-server/migrations intake-server/src` for other tables a store writes: only earlier migrations' tables, which the store doesn't write.
 - Moved: the foreign key's existence check is now only the insert's `EXISTS`; a new `'bound'` test step sits between the insert's bounds and the insert.
 - Set and cleared: migration `0067` changed before merge; no database outside tests has it (task 3.5's copies were dropped), so no checksum conflict.
+
+Round 4 (GPT-6.2 Sol, on `933175c7`): one blocking finding, one minor.
+
+- Minor, fixed: the `onRawOutput` comment said capture needs the observer (storage alone now turns it on), and two test comments still described the dropped foreign key's lock.
+- Blocking, waiting on Mitch's decision: stores and the sweep take connections from the agent worker's 4-connection runner pool, of which the supervisor lock and the status listener hold two for the worker's life. Two slow stores, or a stalled sweep batch (up to 30 s) alongside ordinary work, can make a turn wait for a connection before its settlement begins, and a dispatch that can't check out within 3 s stops the worker. Same class as round 3's lock finding: diagnostic work must not make claims or settlements wait. The runner role's connection limit is 4 in dev setup, so a separate pool needs a higher limit or a share of the existing one.
