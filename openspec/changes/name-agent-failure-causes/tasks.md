@@ -124,7 +124,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 5.1 Write the codec's table tests against its interface, per envelope; if BI-029 PR-C has merged, test each trailer rule at the encoder or reader that runs it, through a real `Frames` pair: an unchanged terminal frame on a negotiated turn, no trailer on an unnegotiated one, and a stalled or corrupt trailer leaving the latched outcome unchanged. At both receiving hops, the guest supervisor and the coordinator, the trailer is held behind a barrier and the test shows the terminal result already returned or thrown before releasing it; at the coordinator, a worker shutdown forced in that gap loses only the capture, and the runner classifies the known failure rather than `agent_worker_interrupted`.
 - [x] 5.2 Implement `turn-end.ts` and move each hop onto it.
 - [x] 5.3 Run task 4's tests with their bindings rebound, the existing tests unchanged, and the migrated `shared-vm-native-outcome` tests.
-- [ ] 5.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
+- [x] 5.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
 
 ## 6. Journal the turn's detail
 
