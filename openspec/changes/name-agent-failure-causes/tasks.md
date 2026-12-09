@@ -171,7 +171,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 - [ ] PR-B reviewed independently at its exact head, smoke output attached, CI green, merged.
 - [ ] PR-C reviewed independently at its exact head, smoke output attached, CI green, merged.
 - [ ] PR-D reviewed independently at its exact head, PG, process and smoke results attached, CI green, merged.
-- [ ] PR-E reviewed independently at its exact head, CI green, merged.
+- [x] PR-E reviewed independently at its exact head, CI green, merged. Merged as `0417e2dd` ([#486](https://github.com/MitchReyno/InvenTree-Importer/pull/486)); the round-3 fixes were reviewed after the merge (see notes.md, PR-E post-merge review).
 
 Two steps after the five PRs, owned outside them:
 
