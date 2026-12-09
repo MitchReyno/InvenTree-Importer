@@ -4,6 +4,7 @@ import {
   keepPreviousData,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryKey,
   type UseQueryResult,
 } from '@tanstack/react-query'
@@ -13,6 +14,24 @@ export type FreshPhase = 'empty' | 'cached' | 'refreshing' | 'current' | 'failed
 
 /** How often a visible read that failed tries again on its own key. */
 export const FAILED_READ_RECOVERY_MS = 15_000
+
+/**
+ * The poll interval for a tracked read: a failed read, or one the registry marks unavailable,
+ * retries every 15 s on its own key while visible (`enabled`), however its owner otherwise polls.
+ */
+export function recoveryInterval(
+  client: QueryClient,
+  queryKey: QueryKey,
+  enabled: boolean,
+  refetchInterval: number | false | undefined,
+) {
+  const recovering =
+    client.getQueryState(queryKey)?.status === 'error' ||
+    (enabled && freshReads(client).unavailableSinceRead(queryKey))
+  return recovering
+    ? Math.min(refetchInterval || FAILED_READ_RECOVERY_MS, FAILED_READ_RECOVERY_MS)
+    : refetchInterval
+}
 
 /** Why a read's commands wait: a read still to land, or one that failed. */
 export type FreshReason = 'Updating…' | 'Status unavailable'
@@ -104,17 +123,11 @@ export function useFreshRead<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, hash, enabled, observer])
 
-  // A failed read, or one an awaited reload gave up on, retries on its own key while visible.
-  const recovering =
-    client.getQueryState(queryKey)?.status === 'error' ||
-    (enabled && registry.unavailableSinceRead(queryKey))
   const query = useQuery({
     queryKey,
     queryFn: registry.track(queryKey, () => queryFn()),
     enabled,
-    refetchInterval: recovering
-      ? Math.min(refetchInterval || FAILED_READ_RECOVERY_MS, FAILED_READ_RECOVERY_MS)
-      : refetchInterval,
+    refetchInterval: recoveryInterval(client, queryKey, enabled, refetchInterval),
     placeholderData:
       keepPrevious === 'unless-failed'
         ? keepUnlessFailed

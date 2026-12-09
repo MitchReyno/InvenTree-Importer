@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { clearPending } from '#/processing/pending-messages'
 import { clearUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { onlineManager } from '@tanstack/react-query'
@@ -12,7 +12,8 @@ import {
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { createServerQueryClient } from '#/queries/client'
+import { createServerQueryClient, RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+import { RetainedPollIntervalContext } from '#/context'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
 import { setDebugMode } from '#/test/debug-mode'
@@ -138,20 +139,24 @@ function mount(
   cache = createServerQueryClient(),
   attemptId?: string,
   capture = batch,
+  /** The retained poll interval; `false` is a healthy live socket, which suspends routine polls. */
+  poll: number | false = RETAINED_POLL_INTERVAL_MS,
 ) {
   const onSaved = vi.fn().mockResolvedValue(undefined)
   render(
     <ServerStateProvider scope={scope} client={cache}>
-      <ProcessingWorkspace
-        batch={capture}
-        client={processing}
-        view="research"
-        sessionPageJobId={H.job}
-        sessionPageAttemptId={attemptId}
-        navigate={vi.fn()}
-        onDirtyChange={vi.fn()}
-        onSaved={onSaved}
-      />
+      <RetainedPollIntervalContext.Provider value={poll}>
+        <ProcessingWorkspace
+          batch={capture}
+          client={processing}
+          view="research"
+          sessionPageJobId={H.job}
+          sessionPageAttemptId={attemptId}
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={onSaved}
+        />
+      </RetainedPollIntervalContext.Provider>
     </ServerStateProvider>,
   )
 
@@ -466,6 +471,31 @@ test('loading older entries after a failed re-read still says the history could 
   await user.click(screen.getByRole('button', { name: 'Load older' }))
   await screen.findByText('One')
   expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+})
+
+test('a failed re-read of the newest page retries on its own, with no further frame or focus', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  let newest = history([status(3, 3, 'Three')])
+  let fail = false
+  const processing = client(() =>
+    fail ? Promise.reject(new Error('offline')) : Promise.resolve(newest),
+  )
+  const { invalidate } = mount(processing, undefined, undefined, batch, false)
+  await screen.findByText('Three')
+  fail = true
+  await invalidate()
+  expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument()
+
+  fail = false
+  newest = history([status(4, 4, 'Four'), status(3, 3, 'Three')])
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
+  expect(await screen.findByText('Four')).toBeInTheDocument()
+  expect(screen.queryByText(/could not be refreshed/)).toBeNull()
 })
 
 test('a change re-reads the newest page, keeping loaded older entries without duplicates', async () => {

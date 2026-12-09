@@ -537,7 +537,7 @@ test('a failed read with no poll of its own retries every 15 s until it recovers
   }
 })
 
-test('a read an awaited reload gave up on retries every 15 s, though its query holds a success', async () => {
+test('a read whose deadline expired retries every 15 s, though its query holds a success', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
     const { read, pending } = scriptedReads<{ value: string }>()
@@ -550,9 +550,15 @@ test('a read an awaited reload gave up on retries every 15 s, though its query h
     await act(async () => pending[0].resolve({ value: 'one' }))
     await waitFor(() => expect(state('A')).toContain('verified'))
 
-    act(() => freshReads(client!).noteUnavailable(key))
+    // A hint no read answers: the key's deadline expires after 10 s.
+    act(() => freshReads(client!).noteHint())
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_500)
+      await vi.advanceTimersByTimeAsync(10_100)
+    })
+    expect(state('A')).toContain('failed')
+    expect(pending).toHaveLength(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
     })
     expect(pending).toHaveLength(2)
     await act(async () => pending[1].resolve({ value: 'two' }))

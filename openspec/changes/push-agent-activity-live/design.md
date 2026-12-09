@@ -288,6 +288,16 @@ client: on changed → noteHint(relevant) ─▶ debounce ─▶ unprotected: ca
         on changed → publish buffered progress of that sequence ─▶ overlay (display only)
 ```
 
+- **Fresh-read registry state added by PR-B3** (in memory, per key, `queries/fresh-reads.ts`):
+
+  | Field | Meaning | Set by | Cleared by | Read by | Invariant |
+  | --- | --- | --- | --- | --- | --- |
+  | `firstCommandStamp` | The key's first command-relevant stamp | `#stamp` | query removal | the fence | the fence cancels only reads started before it |
+  | `lastRead`, `lastReadData` | The last adopted network read's start order and its own data | adoption | `lastReadData` at query removal; neither by cache writes | `readSince` | an awaited reload returns what its qualifying read returned |
+  | `overdue` (deadline timer) | The key has a command cutoff no read has met while it is shown or awaited | a command-relevant stamp; a registry cancel of an in-flight read; an awaited reload that joins a read already overtaken or started before its save, or whose read returns without qualifying. Each only while the query is active or a reload awaits it, and only when none is armed | a read that makes `nonStatusCurrent` true while no reload awaits the key; expiry; query removal; detach | the expiry | one deadline per wait, never extended by later hints or replacements; on expiry a shown or awaited key still unmet is marked unavailable, and a key nothing shows or awaits is left alone |
+  | `expiredAt` | The order at which the key's deadline last expired | expiry | query removal | `expiredSince`, by awaited reloads | a reload fails once the key's deadline expires after it began; reloads own no timer |
+  | `overdueExpired` | The deadline expired and no read has met the command cutoff since | expiry | a read that makes `nonStatusCurrent` true; query removal | `unavailableSinceRead` | the key reads unavailable, so its owner's 15 s recovery runs, until a qualifying read lands; a newer read a hint overtook doesn't clear it |
+
 - **Authority:** unchanged. Topics and progress come from the same repeatable-read, read-only transaction as the heads, scoped to the configured actor, target and context. Outbox rows are read only through references in that scope's events, and the event reference alone is not trusted. The progress query joins each referenced outbox row's session and attempt to its job and capture batch, and requires that batch to be the covering batch, within the configured actor, target and context, as history reads already do (`agents/tools/history.ts:89–110, 383–387`). A mismatch is treated as undelivered progress.
 - **Ordering:** progress precedes its `changed` frame and carries the same sequence. A sequence regression sends the client to update-required as today. A duplicate (`changed` with the stream's current sequence) is accepted today (`LiveUpdates.tsx:163–169`, which rejects only `<`); task 3 makes it update-required too, as the main spec already says.
 - **Multi-stream publication:** `appendEvent` requires heads in stream-ID order (`db/authority.ts:126`). Pause all publishes in batch-ID order (`agents/pause.ts:45–48, 81–95`) and instruction relay in insertion order (`agents/instructions.ts:313–326`). Task 1 sorts both by stream ID after their domain work.

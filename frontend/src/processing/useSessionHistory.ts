@@ -1,6 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { freshReads } from '#/queries/fresh-reads'
+import { recoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
@@ -57,12 +58,14 @@ export function useNewestHistory(
   const pollInterval = useRetainedPollInterval()
   const queryClient = useQueryClient()
   const queryKey = newestHistoryKey(scope, batchId, jobId, attemptId)
+  useRegistryUpdates()
   const query = useQuery({
     queryKey,
     queryFn: freshReads(queryClient).track(queryKey, () =>
       readNewestHistory(read, batchId, jobId, attemptId),
     ),
-    refetchInterval: pollInterval,
+    // Reconciliation leaves a failed read to this owner, so it retries while failed.
+    refetchInterval: recoveryInterval(queryClient, queryKey, true, pollInterval),
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
   return query
@@ -91,6 +94,8 @@ export function useSessionPageHistory(
     attemptId ?? 'all',
   )
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const registry = freshReads(queryClient)
+  useRegistryUpdates()
   const query = useQuery({
     queryKey,
     queryFn: freshReads(queryClient).track(queryKey, async () => {
@@ -99,13 +104,12 @@ export function useSessionPageHistory(
       const merged = mergeNewestPage(queryClient.getQueryData<HeldHistory>(queryKey), page)
       return { ...merged, readOrder: page.readOrder }
     }),
-    refetchInterval: pollInterval,
+    // Reconciliation leaves a failed read to this owner, so it retries while failed.
+    refetchInterval: recoveryInterval(queryClient, queryKey, true, pollInterval),
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
-  const registry = freshReads(queryClient)
-  const subscribe = useCallback((notify: () => void) => registry.subscribe(notify), [registry])
   // Load older writes the cache, which clears the query's error; the registry keeps the failure.
-  const unavailable = useSyncExternalStore(subscribe, () => registry.unavailableSinceRead(queryKey))
+  const unavailable = registry.unavailableSinceRead(queryKey)
 
   async function loadOlder() {
     const cursor = queryClient.getQueryData<HeldHistory>(queryKey)?.before
@@ -134,4 +138,13 @@ export function useSessionPageHistory(
     /** The newest page's last re-read failed or paused; what is shown is the last copy. */
     refreshFailed: query.isRefetchError || query.fetchStatus === 'paused' || unavailable,
   }
+}
+
+/** Re-renders on registry changes, so a read the registry marks unavailable starts recovering. */
+function useRegistryUpdates() {
+  const registry = freshReads(useQueryClient())
+  useSyncExternalStore(
+    useCallback((notify: () => void) => registry.subscribe(notify), [registry]),
+    () => registry.version(),
+  )
 }

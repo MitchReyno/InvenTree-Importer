@@ -8,7 +8,10 @@ import {
 } from '@tanstack/react-query'
 import { isWriteGateError } from '#/lifecycle/write-gate'
 
-/** How long an awaited read waits, from its first cancel, for the read that replaced it. */
+/**
+ * How long a watched key may go without a qualifying read once a relevant hint, a cancel or an
+ * awaited reload finds it stale; the fresh-read registry owns the one deadline per key.
+ */
 export const REPLACED_READ_WAIT_MS = 10_000
 
 /**
@@ -48,14 +51,13 @@ export interface ReplacedReadOptions<T> {
   read: () => Promise<T>
   /** The caller's lifetime: once aborted it stops waiting with `ReadAbandoned`. */
   signal: AbortSignal
-  /** Told when a replacement didn't settle in time, so the key reads as unavailable. */
-  onTimeout?: () => void
 }
 
 /**
  * Awaits a read of a key. When live reconciliation cancels it, it waits for the read that replaced
  * it instead of failing: the next settled result of the same query from a request started after
- * the cancel, for at most `REPLACED_READ_WAIT_MS` from the first cancel. From the start it stops
+ * the cancel. Its time limit is the registry's deadline for the key, which the caller races (see
+ * `readReplacingCancels`). From the start it stops
  * with `ReadAbandoned` once the caller's signal aborts or the query is removed, and with
  * `ReadUnavailable` once the read pauses. A cancelled request still never verifies a command; the
  * replacement verifies through its own generation in the registry. Errors other than a cancel are
@@ -66,7 +68,6 @@ export function awaitReadReplacingCancels<T>({
   queryKey,
   read,
   signal,
-  onTimeout,
 }: ReplacedReadOptions<T>): Promise<T> {
   if (signal.aborted) {
     return Promise.reject(new ReadAbandoned())
@@ -79,7 +80,7 @@ export function awaitReadReplacingCancels<T>({
   }
 
   return new Promise<T>((resolve, reject) => {
-    const wait = new ReplacementWait({ client, query, read, signal, onTimeout, resolve, reject })
+    const wait = new ReplacementWait({ client, query, read, signal, resolve, reject })
     wait.failIfPaused()
     reading.then(
       (data) => wait.firstReadSettled(() => resolve(data)),
@@ -88,7 +89,7 @@ export function awaitReadReplacingCancels<T>({
   })
 }
 
-type WaitOptions<T> = Pick<ReplacedReadOptions<T>, 'client' | 'read' | 'signal' | 'onTimeout'> & {
+type WaitOptions<T> = Pick<ReplacedReadOptions<T>, 'client' | 'read' | 'signal'> & {
   query: Query
   resolve: (data: T) => void
   reject: (error: unknown) => void
@@ -102,7 +103,6 @@ class ReplacementWait<T> {
   #replacing = false
   /** A request started since the last cancel is running. */
   #replacementRunning = false
-  #deadline: ReturnType<typeof setTimeout> | undefined
   #startTimer: ReturnType<typeof setTimeout> | undefined
   readonly #unsubscribe: () => void
 
@@ -139,10 +139,6 @@ class ReplacementWait<T> {
       return
     }
     this.#replacing = true
-    this.#deadline = setTimeout(() => {
-      this.#options.onTimeout?.()
-      this.#fail(new ReadUnavailable('timeout'))
-    }, REPLACED_READ_WAIT_MS)
     // A request running now started after the cancel, which set the query idle.
     this.#replacementRunning = query.state.fetchStatus === 'fetching'
     if (query.state.fetchStatus === 'paused') {
@@ -165,7 +161,6 @@ class ReplacementWait<T> {
       return
     }
     this.#settled = true
-    clearTimeout(this.#deadline)
     clearTimeout(this.#startTimer)
     this.#unsubscribe()
     this.#options.signal.removeEventListener('abort', this.#abandon)
@@ -227,7 +222,7 @@ class ReplacementWait<T> {
         }
         return
       case 'setState':
-        // Another cancel's revert: keep waiting, under the first deadline.
+        // Another cancel's revert: keep waiting, under the key's one deadline.
         if (query.state.fetchStatus === 'idle') {
           this.#replacementRunning = false
           this.#startIfNoneStarts()

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from './client'
 import { freshReads, readReplacingCancels } from './fresh-reads'
-import { ReadUnavailable } from './replaced-reads'
+import { REPLACED_READ_WAIT_MS, ReadUnavailable } from './replaced-reads'
 import type { Relevance } from './live-relevance'
 
 const keyA = ['intake', 'fixture', 'capture', 'a']
@@ -312,6 +312,9 @@ test('an awaited reload gives up at one deadline after its first overtaken resul
   await settle(a.pending[0], 'a1')
   // An earlier hint, so the reload's read is a replacement a later hint keeps, not cancels.
   registry.noteHint(only(keyA, COMMAND))
+  // Reconciliation's read settles that hint, so no deadline runs when the reload starts.
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the earlier hint')
 
   let failure: unknown
   void readReplacingCancels({
@@ -326,9 +329,9 @@ test('an awaited reload gives up at one deadline after its first overtaken resul
   // Overtaken after 9 s, then the next read never lands.
   await vi.advanceTimersByTimeAsync(9_000)
   registry.noteHint(only(keyA, COMMAND))
-  await settle(a.pending[1], 'retained')
+  await settle(a.pending[2], 'retained')
   await vi.advanceTimersByTimeAsync(200)
-  expect(a.pending).toHaveLength(3)
+  expect(a.pending).toHaveLength(4)
   await vi.advanceTimersByTimeAsync(9_700)
   expect(failure).toBeUndefined()
   await vi.advanceTimersByTimeAsync(200)
@@ -336,7 +339,7 @@ test('an awaited reload gives up at one deadline after its first overtaken resul
   expect(registry.unavailableSinceRead(keyA)).toBe(true)
 
   // A result after the deadline doesn't revive the wait.
-  await settle(a.pending[2], 'late')
+  await settle(a.pending[3], 'late')
   expect(failure).toBeInstanceOf(ReadUnavailable)
 })
 
@@ -345,6 +348,9 @@ test('an awaited reload’s deadline runs from when its retained read is overtak
   const a = observe(keyA)
   await settle(a.pending[0], 'a1')
   registry.noteHint(only(keyA, COMMAND))
+  // Reconciliation's read settles that hint, so no deadline runs when the reload starts.
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the earlier hint')
 
   let failure: unknown
   void readReplacingCancels({
@@ -359,8 +365,8 @@ test('an awaited reload’s deadline runs from when its retained read is overtak
   // Overtaken at 1 s; the retained read lands at 9 s and its replacement never does.
   registry.noteHint(only(keyA, COMMAND))
   await vi.advanceTimersByTimeAsync(8_000)
-  await settle(a.pending[1], 'retained')
-  expect(a.pending).toHaveLength(3)
+  await settle(a.pending[2], 'retained')
+  expect(a.pending).toHaveLength(4)
   await vi.advanceTimersByTimeAsync(1_800)
   expect(failure).toBeUndefined()
   await vi.advanceTimersByTimeAsync(300)
@@ -434,4 +440,241 @@ test('an awaited reload returns its read’s own data, not a receipt written bef
   expect(client.getQueryData(keyA)).toBe('receipt')
   expect(resolved).toBe('read after the save')
   unsubscribe()
+})
+
+test('a watched key a hint leaves without a qualifying read reads unavailable 10 s after it, not after later hints', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(5_000)
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(4_900)
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the hints')
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  expect(registry.settledAfterHint(keyA, a.mountOrder)).toBe(true)
+})
+
+test('a qualifying read in time ends the deadline, and an unwatched key gets none', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  const b = observe(keyB)
+  await settle(a.pending[0], 'a1')
+  await settle(b.pending[0], 'b1')
+  b.unsubscribe()
+
+  registry.noteHint()
+  void a.observer.refetch()
+  await vi.advanceTimersByTimeAsync(2_000)
+  await settle(a.pending[1], 'in time')
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  expect(registry.unavailableSinceRead(keyB)).toBe(false)
+})
+
+test('an overtaken read landing after the deadline does not end the unavailability', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the first hint')
+
+  void a.observer.refetch()
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+  await settle(a.pending[2], 'overtaken')
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+})
+
+test('a reload joining a read a hint already overtook gives up 10 s after joining it', async () => {
+  const registry = freshReads(client)
+  // Nothing observes the key, so the hint arms no deadline; the reload's join does.
+  const pending: ReturnType<typeof deferred<string>>[] = []
+  const queryFn = registry.track(keyA, () => {
+    const next = deferred<string>()
+    pending.push(next)
+    return next.promise
+  })
+
+  const fetch = () => client.fetchQuery({ queryKey: keyA, queryFn })
+
+  void fetch()
+  pending[0].resolve('first')
+  await vi.advanceTimersByTimeAsync(0)
+  registry.noteHint(only(keyA, COMMAND))
+  void fetch().catch(() => undefined)
+  // A later hint keeps that read but overtakes it, so it can't satisfy a reload.
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(5_000)
+
+  let failure: unknown
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    read: fetch,
+    signal: new AbortController().signal,
+  }).catch((error: unknown) => (failure = error))
+  await vi.advanceTimersByTimeAsync(9_900)
+  expect(pending).toHaveLength(2)
+  expect(failure).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(failure).toBeInstanceOf(ReadUnavailable)
+})
+
+test('one expired deadline fails every reload waiting on it', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+
+  const reload = () =>
+    readReplacingCancels({
+      client,
+      queryKey: keyA,
+      after: registry.nextOrder(),
+      read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+      signal: new AbortController().signal,
+    }).catch((error: unknown) => error)
+
+  const first = reload()
+  const second = reload()
+  await vi.advanceTimersByTimeAsync(0)
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(await first).toBeInstanceOf(ReadUnavailable)
+  expect(await second).toBeInstanceOf(ReadUnavailable)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+})
+
+/** A deterministic random source, so a failing seed replays exactly. */
+function seededRandom(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state * 1664525 + 1013904223) % 4294967296
+    return state / 4294967296
+  }
+}
+
+type Step = 'hint' | 'status' | 'refetch' | 'settle' | 'fail' | 'reload' | 'advance'
+const STEPS: Step[] = [
+  'hint',
+  'status',
+  'refetch',
+  'settle',
+  'fail',
+  'reload',
+  'advance',
+  'advance',
+]
+
+test('seeded sequences: no watched key or awaited reload outlives one deadline after a hint', async () => {
+  for (let seed = 1; seed <= 60; seed += 1) {
+    client.clear()
+    freshReads(client).detach()
+    client = createServerQueryClient()
+    const registry = freshReads(client)
+    registry.attach()
+    const random = seededRandom(seed)
+    const a = observe(keyA)
+    let next = 0
+    const log: string[] = []
+    // When the key's command cutoff first went unmet since it last qualified.
+    let unmetSince: number | undefined
+    const reloads: { firstHint?: number; outcome?: 'resolved' | 'failed' }[] = []
+
+    try {
+      for (let step = 0; step < 50; step += 1) {
+        const kind = STEPS[Math.floor(random() * STEPS.length)]
+        const now = Date.now()
+        log.push(kind)
+        switch (kind) {
+          case 'hint':
+            registry.noteHint(only(keyA, COMMAND))
+            unmetSince ??= now
+            for (const reload of reloads) {
+              if (reload.outcome === undefined) {
+                reload.firstHint ??= now
+              }
+            }
+            break
+          case 'status':
+            registry.noteHint(only(keyA, DISPLAY))
+            break
+          case 'refetch':
+            void a.observer.refetch({ cancelRefetch: false })
+            break
+          case 'settle':
+          case 'fail': {
+            const read = a.pending[next]
+            if (read) {
+              next += 1
+              if (kind === 'settle') {
+                read.resolve(`read ${next}`)
+              } else {
+                read.reject(new Error('offline'))
+              }
+            }
+            break
+          }
+          case 'reload': {
+            const reload: (typeof reloads)[number] = {}
+            reloads.push(reload)
+            void readReplacingCancels({
+              client,
+              queryKey: keyA,
+              after: registry.nextOrder(),
+              read: async () =>
+                (await a.observer.refetch({ throwOnError: true, cancelRefetch: false })).data!,
+              signal: new AbortController().signal,
+            }).then(
+              () => (reload.outcome = 'resolved'),
+              () => (reload.outcome = 'failed'),
+            )
+            break
+          }
+          case 'advance':
+            await vi.advanceTimersByTimeAsync(Math.floor(random() * 4_000))
+            break
+        }
+        await vi.advanceTimersByTimeAsync(0)
+        if (registry.nonStatusCurrent(keyA)) {
+          unmetSince = undefined
+        }
+        const at = Date.now()
+        if (unmetSince !== undefined && at - unmetSince > REPLACED_READ_WAIT_MS) {
+          expect(registry.unavailableSinceRead(keyA), 'watched key past its deadline').toBe(true)
+        }
+        for (const reload of reloads) {
+          if (reload.firstHint !== undefined && at - reload.firstHint > REPLACED_READ_WAIT_MS) {
+            expect(reload.outcome, 'reload past its deadline').toBeDefined()
+          }
+        }
+      }
+    } catch (error) {
+      throw new Error(`Seed ${seed} failed after [${log.join(', ')}]: ${String(error)}`, {
+        cause: error,
+      })
+    } finally {
+      a.unsubscribe()
+    }
+  }
+})
+
+test('a key nothing shows or awaits when its deadline ends is not marked unavailable', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(5_000)
+  a.unsubscribe()
+  await vi.advanceTimersByTimeAsync(5_100)
+  // A page that mounts it later reads it fresh rather than showing a failure.
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
 })
