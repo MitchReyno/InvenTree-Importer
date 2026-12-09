@@ -640,3 +640,28 @@ Pre-review impact check:
 #529 conflicted with `main` again after #511, #515, #518 and #520 landed. Merged `origin/main` at `9cc220e0`. The only conflict was this file; both sides are kept, with the PR-B post-merge review section before the PR-C sections. The merge is not reviewed.
 
 #511 removed the guest management listener: `managementServer` and `credential-http.ts`, its ports 14315 and 14317, `INTAKE_OPERATOR_ORIGIN` and the operator key at `/run/operator/key`. Search over every file this PR changes (`git diff --name-only origin/main...HEAD`), after the merge: `git grep -n -E "managementServer|credential-http|management listener|management server|1431[57]|INTAKE_OPERATOR_ORIGIN|/run/operator|operator key|operator_key"`. No matches. `providerProxy`'s callers after the merge are `catalog-main.ts`, `credential-main.ts` (now `() => providerProxy('codex')`), `guest-main.ts` and `tool-worker.ts`; none passes options, so each keeps port 14316 and `/run/egress`.
+
+## 2026-12-09T18:36+11:00 — PR-D implementation (task 6)
+
+Built on `fix/name-agent-failure-causes-journal` from `main` at `fc48c0fa`, which has PR-A, PR-B, PR-C and PR-E. BI-029 PR-C has not merged, so the codec has no raw-output trailer and task 6.2.4's trailer cases don't apply yet; BI-029 PR-C adds them with its trailer.
+
+Departures and decisions:
+
+- **The outcome list moved into the codec.** `TURN_OUTCOMES`, `REFUSAL_OUTCOMES`, `refusalOutcome` and `TurnOutcome` moved from `journal.ts` to `turn-end.ts`, since the journal now imports the codec's journal envelope and the codec imported the list from the journal. Nothing outside the two files imported them.
+- **`journalTurn` neither writes nor reads a detail record.** The design said it writes none; reading none as well keeps a re-sent command through it from logging a dropped provider error it has no route to check against. Its string result and the journal bytes are unchanged, so the deployment scripts call it as before.
+- **A record-level problem is a drop of field `detail`.** `turn_end_field_dropped` keeps its shape: on hop `journal`, field `detail` names the whole record, with reason `oversized`, `malformed`, `other_command` or `unreadable`; a field the record carries but the envelope refuses is logged as on the other hops. `journal_detail_unavailable` names the failed publication step: `oversized`, `create`, `write`, `sync`, `close`, `rename` or `directory_sync`.
+- **The guest reads its journal as a receiver.** `recordedEnd` checks a recorded provider error against the turn's own route (`manifest.agent.provider`) and keeps only a registered cause, so a probe answer or replayed final frame never carries a cause the first report sent unregistered. The coordinator would have dropped it either way.
+- **The live final frame is unchanged.** `journalTurnEnd` returns the end the turn produced, so the first report keeps its fields even when the record couldn't be published.
+- **The PG requeue tests decode with the coordinator's functions.** The probe test passes `{ terminalOutcome, cause }` through `readProbeAnswer` and `turnEndError`, the calls the coordinator's probe branch makes, rather than an already-built error. The replay test does the same with `readFinalFrame`, which task 4 pins, for the frame the fast test shows the guest replays.
+
+RED evidence, at `fc48c0fa` with only the tests changed:
+
+- Journal unit tests and codec tests: fail to load (`journalTurnEnd`, `MAX_JOURNAL_DETAIL_BYTES`, `journalDetail` absent), 1 of 1 each.
+- `shared-vm-turn-end`: 5 of 13 fail: the guest's probe answer and replayed frame carry the outcome alone, and the coordinator drops a probe answer's cause.
+- `process/shared-vm-terminal` and `pg/startup-timeouts`: 4 of 17 fail: the cause-only, provider-error-only and combined probe answers store a generic failed turn, and the probed admission timeout fails the session instead of requeuing it. The outcome-only probe and the replayed final frame pass, as characterizations.
+
+GREEN: the same files, 42 of 42 fast and 17 of 17 PG and process.
+
+Open items:
+
+- #531 (Medium): journal detail recovery after a dropped connection is tested only against the process tier's inline guest peer, not a real paired guest (task 6.6, the design's deferred limit).

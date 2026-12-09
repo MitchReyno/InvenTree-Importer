@@ -90,6 +90,8 @@ const SENT: {
   worker: Record<string, unknown>
   final: Record<string, unknown>
   synthetic: Record<string, unknown>
+  /** The probe answer, when it isn't the final frame's fields under `terminalOutcome`. */
+  answer?: Record<string, unknown>
 }[] = [
   {
     name: 'an unavailable resume',
@@ -183,6 +185,8 @@ const SENT: {
     worker: { outcome: 'agent_turn_failed', cause: 'agent_invented_code' },
     final: { failure: 'agent_turn_failed', cause: 'agent_invented_code' },
     synthetic: { failure: 'agent_turn_failed', cause: 'agent_invented_code' },
+    // The guest reads its journal as a receiver, so it keeps only a registered cause.
+    answer: { terminalOutcome: 'agent_turn_failed' },
   },
   {
     name: 'an untyped error',
@@ -979,16 +983,20 @@ test("the guest's final frame and probe answer for each error, as sent", async (
     final: { done: true },
     answer: { terminalOutcome: 'done' },
   })
+  // The probe answer carries what the final frame did, from the journal's detail record.
+  const answerFor = (final: Record<string, unknown>) => {
+    const { failure, done: _done, ...fields } = final
+    return { terminalOutcome: failure ?? 'done', ...fields }
+  }
   for (const sent of SENT) {
-    const outcome = (sent.final.failure as string | undefined) ?? 'done'
     assert.deepEqual(
       await guestEnds(t, root, 'shared-vm-agent/1', sent.error),
-      { final: sent.final, answer: { terminalOutcome: outcome } },
+      { final: sent.final, answer: sent.answer ?? answerFor(sent.final) },
       sent.name,
     )
     assert.deepEqual(
       await guestEnds(t, root, 'synthetic-session/1', sent.error),
-      { final: sent.synthetic, answer: { terminalOutcome: outcome } },
+      { final: sent.synthetic, answer: sent.answer ?? answerFor(sent.synthetic) },
       sent.name + ' (synthetic)',
     )
   }
@@ -1114,9 +1122,10 @@ test("the coordinator's reading of each final frame", async (t) => {
 
 test("the coordinator's reading of each probe answer", async (t) => {
   const fixture = await bridgeFixture(t)
-  // The first six are produced by the guest's probe (guest-turn.ts, probeAnswer of the journal's
-  // outcome); the rest are injected: a newer guest's detail, a removal receipt on a plain probe,
-  // an unknown outcome and an empty answer.
+  // The first nine are produced by the guest's probe (guest-turn.ts, probeAnswer of the journal's
+  // recorded end): an older guest's outcome alone, then a newer guest's detail records. The rest
+  // are injected: fields no guest records, a removal receipt on a plain probe, an unknown outcome
+  // and an empty answer.
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [
     [{ terminalOutcome: 'done' }, { settled: 'done' }],
     [
@@ -1139,14 +1148,38 @@ test("the coordinator's reading of each probe answer", async (t) => {
       { terminalOutcome: 'agent_policy_refused' },
       { type: 'NativeSessionError', code: 'agent_policy_refused' },
     ],
-    // Today's answer carries only the outcome; other fields are ignored.
     [
+      { terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+      { type: 'NativeSessionError', code: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+    ],
+    [
+      { terminalOutcome: 'agent_turn_failed', provider_error: listed },
+      { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
+    ],
+    [
+      { terminalOutcome: 'agent_login_required', provider_error: login },
+      { type: 'NativeSessionError', code: 'agent_login_required', provider_error: login },
+    ],
+    [
+      { terminalOutcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
       {
-        terminalOutcome: 'agent_turn_failed',
+        type: 'NativeSessionError',
+        code: 'agent_turn_failed',
         provider_error: listed,
-        cause: 'agent_memory_exhausted',
+        cause: 'agent_timeout',
       },
+    ],
+    [
+      { terminalOutcome: 'agent_turn_failed', provider_error: forgedProviderError },
+      { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: normalizedForgery },
+    ],
+    [
+      { terminalOutcome: 'agent_turn_failed', cause: 'agent_invented_code' },
       { type: 'NativeSessionError', code: 'agent_turn_failed' },
+    ],
+    [
+      { terminalOutcome: 'resume_unavailable', cause: 'agent_timeout' },
+      { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
     ],
     [
       { terminalOutcome: 'worker_removed' },
@@ -1167,7 +1200,65 @@ test("the coordinator's reading of each probe answer", async (t) => {
   }
 })
 
-test('a resent command gets the journaled outcome alone, without running again', async (t) => {
+test("a resent command gets the first report's outcome, cause and provider error, without running again", async (t) => {
+  const root = await guestRoot(t)
+  const cases: [string, unknown][] = [
+    // Produced: a memory kill (child-lifecycle.ts:531) and Claude's failed result
+    // (session-adapters.ts:316–323).
+    ['a memory kill', nse('agent_turn_failed', { cause: nse('agent_memory_exhausted') })],
+    ['a failed result', nse('agent_turn_failed', { providerError: listed })],
+    // Produced: an admission timeout (claude-session-admission.ts:110).
+    ['an admission timeout', nse('agent_admission_timeout')],
+    // Injected: both fields, so a replay that drops either is caught.
+    [
+      'both fields',
+      nse('agent_turn_failed', { providerError: listed, cause: nse('agent_memory_exhausted') }),
+    ],
+    // Produced: an untyped error, sent with the cause agent_unknown.
+    ['an untyped failure', new Error('untyped')],
+  ]
+  for (const [name, error] of cases) {
+    const command = {
+      protocol,
+      attemptId: randomUUID(),
+      lineage: randomUUID(),
+      turn: '1',
+      manifest: guestManifest('shared-vm-agent/1'),
+      text: 'Opening',
+      instructions: 'Rules',
+      tools: [],
+    }
+    let runs = 0
+    const serve = async () => {
+      const turn = await pairedGuestSocket(t, root)
+      const serving = serveGuestTurn(turn.socket, {
+        ...guestOptions(root),
+        runNative: async () => {
+          runs += 1
+          throw error
+        },
+      })
+      assert.equal((await turn.coordinator.frame()).ready, protocol)
+      turn.coordinator.send(command)
+      const final = await turn.coordinator.frame()
+      assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
+      await serving
+      return final
+    }
+
+    const fieldsOf = (frame: Record<string, unknown>) => ({
+      failure: frame.failure,
+      provider_error: frame.provider_error,
+      cause: frame.cause,
+    })
+    const first = await serve()
+    const replayed = await serve()
+    assert.deepEqual(fieldsOf(replayed), fieldsOf(first), name)
+    assert.equal(runs, 1, name)
+  }
+})
+
+test('a replayed admission timeout carries its cause in the final frame', async (t) => {
   const root = await guestRoot(t)
   const command = {
     protocol,
@@ -1179,35 +1270,26 @@ test('a resent command gets the journaled outcome alone, without running again',
     instructions: 'Rules',
     tools: [],
   }
-  let runs = 0
   const serve = async () => {
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root),
       runNative: async () => {
-        runs += 1
-        // Injected: both fields, so a replay that leaks either is caught.
-        throw nse('agent_turn_failed', {
-          providerError: listed,
-          cause: nse('agent_memory_exhausted'),
-        })
+        throw nse('agent_admission_timeout')
       },
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     turn.coordinator.send(command)
     const final = await turn.coordinator.frame()
-    assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
     await serving
     return final
   }
-
+  await serve()
+  // The frame startup-timeouts.test.ts decodes as an older coordinator does.
   assert.deepEqual(await serve(), {
     failure: 'agent_turn_failed',
-    provider_error: listed,
-    cause: 'agent_memory_exhausted',
+    cause: 'agent_admission_timeout',
   })
-  assert.deepEqual(await serve(), { failure: 'agent_turn_failed' })
-  assert.equal(runs, 1)
 })
 
 test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
@@ -1308,21 +1390,26 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     )
   }
 
-  // Injected: a newer guest's probe detail, dropped until the probe accepts it.
+  // Injected: a cause no guest records.
   assert.deepEqual(
     await dropEvents(() =>
       coordinatorReadsProbe(fixture, {
         terminalOutcome: 'agent_turn_failed',
-        cause: 'agent_memory_exhausted',
+        cause: 'agent_invented_code',
       }),
     ),
-    [dropped('probe', 'cause', 'not_accepted')],
+    [dropped('probe', 'cause', 'unregistered')],
   )
-  // Produced: the guest's probe answer (guest-turn.ts, probeAnswer).
-  assert.deepEqual(
-    await dropEvents(() =>
-      coordinatorReadsProbe(fixture, { terminalOutcome: 'agent_turn_failed' }),
-    ),
-    [],
-  )
+  // Produced: the guest's probe answers, an older guest's and a newer one's with detail
+  // (guest-turn.ts, probeAnswer).
+  for (const answer of [
+    { terminalOutcome: 'agent_turn_failed' },
+    { terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+  ]) {
+    assert.deepEqual(
+      await dropEvents(() => coordinatorReadsProbe(fixture, answer)),
+      [],
+      JSON.stringify(answer),
+    )
+  }
 })

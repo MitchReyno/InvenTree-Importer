@@ -1229,7 +1229,7 @@ export async function startSessionBridge(
             command,
             AbortSignal.any([context.signal, closing.signal]),
           ).finally(probe.leave)
-          const end = answer && readProbeAnswer(answer)
+          const end = answer && readProbeAnswer(answer, context.manifest.agent?.provider)
           if (end?.outcome === 'done') {
             return
           }

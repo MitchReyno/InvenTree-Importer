@@ -1,10 +1,10 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
+import { connect, type TLSSocket } from 'node:tls'
 import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
@@ -13,7 +13,8 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
+import { journalTurn, recordedEnd } from '#/agents/shared-vm/journal.ts'
+import { probeAnswer } from '#/agents/shared-vm/turn-end.ts'
 
 test(
   'a replacement paired peer resolves a lost terminal ACK without a second provider start',
@@ -77,7 +78,7 @@ test(
     const next = await peer()
     const probe = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
-    await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
+    await next.frames.send(probeAnswer(await recordedEnd(path, command)))
     assert.equal(await session, 'finished')
     assert.equal(starts, 1)
     next.socket.destroy()
@@ -166,3 +167,181 @@ for (const [reported, retained] of [
     },
   )
 }
+
+/** A Claude VM session whose turn ends through an inline guest peer, and its stored failure. */
+async function settledFrom(
+  t: TestContext,
+  end: (guest: InlineGuest) => Promise<void>,
+): Promise<{ state: string; diagnostic: Record<string, unknown> | undefined }> {
+  const root = await mkdtemp(join(tmpdir(), 'bench-journal-detail-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+  t.after(() => fixture.dispose())
+  const port = await freePort()
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+  t.after(() => bridge.close())
+  const capture = await fixture.seedCapture()
+  const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: {
+      id: 'shared-vm-agent/1',
+      agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      settingsRevision: '1',
+    },
+  })
+  const session = runSessionTurn(
+    {
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+      toolUrl: 'http://127.0.0.1:1',
+      drivers: { 'shared-vm-agent/1': bridge.driver },
+    },
+    attempt,
+    AbortSignal.timeout(30000),
+  )
+  const peer = async () => {
+    const socket = connect({
+      ...(await pairing(join(root, 'bench-guest'))),
+      port,
+      host: '127.0.0.1',
+      servername: 'bench-coordinator',
+    })
+    t.after(() => socket.destroy())
+    await once(socket, 'secureConnect')
+    const frames = new Frames(socket)
+    await frames.send({ ready: protocol, claudeSubscription: true, terminalProbe: true })
+    return { socket, frames }
+  }
+  await end({ peer })
+  const state = await session
+  const failure = await fixture.db.pool.query(
+    'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+    [attempt],
+  )
+  return { state, diagnostic: failure.rows[0]?.diagnostic }
+}
+
+interface InlineGuest {
+  peer: () => Promise<{ socket: TLSSocket; frames: Frames }>
+}
+
+/** The turn starts, then its connection drops and another peer answers the probe with `answer`. */
+function lostReport(answer: Record<string, unknown>) {
+  return async ({ peer }: InlineGuest) => {
+    const first = await peer()
+    const command = await first.frames.read()
+    await first.frames.send({
+      provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
+    })
+    assert.equal((await first.frames.read()).ok, true)
+    const next = await peer()
+    first.socket.destroy()
+    assert.deepEqual(await next.frames.read(), { inspectTerminal: command })
+    await next.frames.send(answer)
+  }
+}
+
+/** The turn's final report arrives as `frame`. */
+function finalReport(frame: Record<string, unknown>) {
+  return async ({ peer }: InlineGuest) => {
+    const guest = await peer()
+    await guest.frames.read()
+    await guest.frames.send({
+      provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
+    })
+    assert.equal((await guest.frames.read()).ok, true)
+    await guest.frames.send(frame)
+  }
+}
+
+/** The stored fields a journal probe answer decides. */
+function retained(diagnostic: Record<string, unknown> | undefined) {
+  const causes = (diagnostic?.causes ?? []) as { code: string }[]
+  return {
+    code: diagnostic?.code,
+    category: diagnostic?.category,
+    provider_error: diagnostic?.provider_error ?? null,
+    cause: causes[0]?.code ?? null,
+  }
+}
+
+// Produced: the guest's probe answer for an entry with a detail record (guest-turn.ts, probeAnswer
+// of recordedEnd). The rate limit is Claude's failed result's provider error, reduced to the list.
+const rateLimit = { kind: 'rate_limit', result: 'error_during_execution', http_status: 429 }
+
+test(
+  'a probe answer with a cause stores the turn with that cause',
+  { timeout: 60000 },
+  async (t) => {
+    const { state, diagnostic } = await settledFrom(
+      t,
+      lostReport({ terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }),
+    )
+    assert.equal(state, 'failed')
+    assert.deepEqual(retained(diagnostic), {
+      code: 'agent_turn_failed',
+      category: 'resources',
+      provider_error: null,
+      cause: 'agent_memory_exhausted',
+    })
+  },
+)
+
+test(
+  'a probe answer with a provider error stores the turn with it',
+  { timeout: 60000 },
+  async (t) => {
+    const { state, diagnostic } = await settledFrom(
+      t,
+      lostReport({ terminalOutcome: 'agent_turn_failed', provider_error: rateLimit }),
+    )
+    assert.equal(state, 'failed')
+    assert.deepEqual(retained(diagnostic), {
+      code: 'agent_turn_failed',
+      category: 'provider_network',
+      provider_error: rateLimit,
+      cause: null,
+    })
+  },
+)
+
+test(
+  'a probe answer with both fields stores them as the final report would',
+  { timeout: 90000 },
+  async (t) => {
+    const fields = { provider_error: rateLimit, cause: 'agent_frame_capacity' }
+    const probed = await settledFrom(
+      t,
+      lostReport({ terminalOutcome: 'agent_turn_failed', ...fields }),
+    )
+    const reported = await settledFrom(t, finalReport({ failure: 'agent_turn_failed', ...fields }))
+    assert.equal(probed.state, 'failed')
+    assert.deepEqual(retained(probed.diagnostic), {
+      code: 'agent_turn_failed',
+      // Compared with the final report's, since the category follows the failure model.
+      category: retained(reported.diagnostic).category,
+      provider_error: rateLimit,
+      cause: 'agent_frame_capacity',
+    })
+  },
+)
+
+test(
+  'a probe answer with the outcome alone stores a generic failed turn',
+  { timeout: 60000 },
+  async (t) => {
+    const { state, diagnostic } = await settledFrom(
+      t,
+      lostReport({ terminalOutcome: 'agent_turn_failed' }),
+    )
+    assert.equal(state, 'failed')
+    assert.deepEqual(retained(diagnostic), {
+      code: 'agent_turn_failed',
+      category: 'provider_network',
+      provider_error: null,
+      cause: null,
+    })
+  },
+)

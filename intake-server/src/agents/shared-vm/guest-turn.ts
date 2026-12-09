@@ -9,7 +9,7 @@ import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
-import { commandDigest, journalTurn, recordedOutcome, type TurnOutcome } from './journal.ts'
+import { commandDigest, journalTurnEnd, recordedEnd } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { nativeTurn } from './native-turn.ts'
@@ -132,6 +132,8 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   }
   const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
+  // A recorded provider error is checked against the route the turn ran on.
+  const journal = { provider: manifest.agent?.provider }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
   if (probe) {
@@ -152,7 +154,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
-    await frames.send(probeAnswer(await recordedOutcome(path, command)))
+    await frames.send(probeAnswer(await recordedEnd(path, command, journal)))
     socket.end()
     return
   }
@@ -160,11 +162,9 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const opening = manifest.profile_id === 'synthetic-session/1' ? undefined : nativeOpening(command)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
-  // Set only when this turn ran; a journaled replay has only the recorded outcome.
-  let ran: TurnEnd | undefined
   socket.once('close', () => abort.abort())
 
-  const execute = async (): Promise<TurnOutcome> => {
+  const execute = async (): Promise<TurnEnd> => {
     if (reapProof) {
       // This directory is visible only to the paired supervisor and the VM-side launcher.
       await writeFile(
@@ -202,7 +202,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         return result
       }
 
-      ran = await nativeTurnOutcome({
+      return nativeTurnOutcome({
         // The egress proxy allows only provider hosts until this file exists.
         publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
         run: async () => {
@@ -219,7 +219,6 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           )
         },
       })
-      return ran.outcome
     } else {
       await frames.send({ started: true })
       if ((await frames.read()).ok !== true) {
@@ -245,12 +244,12 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       })
       // A synthetic turn has no provider, so it reports no provider error.
       const { providerError: _none, ...synthetic } = end
-      ran = synthetic
-      return ran.outcome
+      return synthetic
     }
   }
 
-  const outcome = await journalTurn(path, command, execute, abort.signal)
-  await frames.send(finalFrame(ran ?? { outcome }))
+  // A replayed command gets the recorded end, with its detail when the entry has a record.
+  const end = await journalTurnEnd(path, command, execute, { ...journal, signal: abort.signal })
+  await frames.send(finalFrame(end))
   socket.end()
 }

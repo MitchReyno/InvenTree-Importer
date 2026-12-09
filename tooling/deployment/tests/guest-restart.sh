@@ -11,12 +11,27 @@ trap 'guest docker volume rm "$volume" >/dev/null' EXIT
 run() {
   guest docker run --rm --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:size=8m -v "$volume:/home/node" "$1" node --input-type=module -e '
-      import { journalTurn } from "./src/agents/shared-vm/journal.ts";
-      const outcome = await journalTurn("/home/node/restart-entry",{turn:"1",case:"restart"},async () => {
-        if (process.argv[1] !== "first") throw Error("attempt to replay completed turn");
+      import * as journal from "./src/agents/shared-vm/journal.ts";
+      const phase = process.argv[1];
+      const replayed = async () => { throw Error("attempt to replay completed turn"); };
+      const outcome = await journal.journalTurn("/home/node/restart-entry",{turn:"1",case:"restart"},async () => {
+        if (phase !== "first") return replayed();
         return "done";
       });
       if (outcome !== "done") throw Error("unexpected terminal outcome");
+      // A failed turn with a cause: the candidate records it with its detail record, and the
+      // previous image reads the same entry through the outcome-only journalTurn.
+      const failed = {turn:"1",case:"detail"};
+      if (phase === "rollback") {
+        const recorded = await journal.journalTurn("/home/node/restart-detail",failed,replayed);
+        if (recorded !== "agent_turn_failed") throw Error("unexpected rollback outcome");
+      } else {
+        const end = await journal.journalTurnEnd("/home/node/restart-detail",failed,async () => {
+          if (phase !== "first") return replayed();
+          return {outcome:"agent_turn_failed",cause:"agent_memory_exhausted"};
+        });
+        if (end.outcome !== "agent_turn_failed" || end.cause !== "agent_memory_exhausted") throw Error("unexpected recorded detail");
+      }
     ' "$2"
 }
 run "$candidate" first
@@ -25,4 +40,4 @@ limactl start --tty=false "$vm"
 test "$boot" != "$(guest cat /proc/sys/kernel/random/boot_id)"
 run "$previous" rollback
 run "$candidate" replacement
-echo 'Verified guest reboot, compatible runner rollback and no repeat execution.'
+echo 'Verified guest reboot, compatible runner rollback, a recorded cause kept across it and no repeat execution.'

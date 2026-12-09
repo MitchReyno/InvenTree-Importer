@@ -1,10 +1,19 @@
 import { once, EventEmitter } from 'node:events'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { journalTurn } from '#/agents/shared-vm/journal.ts'
+import { basename, join } from 'node:path'
+import {
+  commandDigest,
+  journalTurn,
+  journalTurnEnd,
+  MAX_JOURNAL_DETAIL_BYTES,
+  recordedEnd,
+  type JournalFiles,
+} from '#/agents/shared-vm/journal.ts'
+import type { TurnEnd } from '#/agents/shared-vm/turn-end.ts'
 
 test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'turn-journal-'))
@@ -77,20 +86,424 @@ test('disconnect during final progress leaves reconciliation required even if th
 })
 
 test('a terminal probe never creates or completes a journal, and verifies the exact command', async (t) => {
-  const { recordedOutcome } = await import('#/agents/shared-vm/journal.ts')
-  const { readFile } = await import('node:fs/promises')
   const root = await mkdtemp(join(tmpdir(), 'turn-probe-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const path = join(root, 'journal')
   const command = { turn: '1', lineage: 'lineage', text: 'original' }
-  await assert.rejects(recordedOutcome(path, command), { code: 'ENOENT' })
+  await assert.rejects(recordedEnd(path, command), { code: 'ENOENT' })
   await assert.rejects(readFile(path), { code: 'ENOENT' })
   await journalTurn(path, command, async () => 'done')
-  assert.equal(await recordedOutcome(path, command), 'done')
+  assert.deepEqual(await recordedEnd(path, command), { outcome: 'done' })
   const bytes = await readFile(path)
   await assert.rejects(
-    recordedOutcome(path, { ...command, text: 'changed' }),
+    recordedEnd(path, { ...command, text: 'changed' }),
     /requires_reconciliation/,
   )
   assert.deepEqual(await readFile(path), bytes)
+})
+
+// A guest's turn command, and the failed turn ends it records (guest-turn.ts). The memory kill's
+// cause is produced (child-lifecycle.ts:531); the Claude failed result's provider error is
+// produced (session-adapters.ts:317–323).
+const command = { turn: '1', lineage: 'lineage', text: 'opening' }
+const memoryKill: TurnEnd = { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }
+const failedResult: TurnEnd = {
+  outcome: 'agent_turn_failed',
+  providerError: { kind: 'rate_limit', result: 'error_during_execution', http_status: 429 },
+}
+const outcomeAlone: TurnEnd = { outcome: 'agent_turn_failed' }
+
+async function journalRoot(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'turn-detail-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return { root, path: join(root, 'attempt-1') }
+}
+
+/** The fixed events written to stderr while `run` settles, and its result. */
+async function withEvents<T>(run: () => Promise<T>) {
+  const events: unknown[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+    const line = chunk.toString()
+    if (line.startsWith('{"event":')) {
+      events.push(JSON.parse(line))
+      return true
+    }
+    return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
+  }) as typeof process.stderr.write
+  try {
+    const value = await run()
+    return { value, events }
+  } finally {
+    process.stderr.write = write
+  }
+}
+
+/** What a probe and a replayed command each read for the entry at `path`. */
+async function recovered(path: string, files?: JournalFiles) {
+  const probe = await recordedEnd(path, command, { provider: 'claude', files })
+  const replay = await journalTurnEnd(path, command, async () => assert.fail('executed twice'), {
+    provider: 'claude',
+    files,
+  })
+  return { probe, replay }
+}
+
+const unavailable = (reason: string) => ({ event: 'journal_detail_unavailable', reason })
+const dropped = (reason: string) => ({
+  event: 'turn_end_field_dropped',
+  hop: 'journal',
+  field: 'detail',
+  reason,
+})
+
+/** The files in the journal's directory, by name. */
+async function entries(root: string) {
+  return (await readdir(root)).sort()
+}
+
+test('a failed turn publishes its detail record before its outcome line', async (t) => {
+  const { root, path } = await journalRoot(t)
+  const steps: string[] = []
+  const files: JournalFiles = {
+    ...fs,
+    open: async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode)
+      const name = basename(String(file))
+      return Object.assign(Object.create(handle), {
+        writeFile: async (data: string) => {
+          steps.push(`write ${name.replace(/tmp-[0-9a-f]+$/, 'tmp')}: ${JSON.stringify(data)}`)
+          return handle.writeFile(data)
+        },
+      })
+    },
+    rename: async (from, to) => {
+      steps.push(`rename to ${basename(String(to))}`)
+      return fs.rename(from, to)
+    },
+  }
+  const end = await journalTurnEnd(path, command, async () => memoryKill, {
+    provider: 'claude',
+    files,
+  })
+  assert.deepEqual(end, memoryKill)
+  const digest = commandDigest(command)
+  const record = digest + '\n' + '{"cause":"agent_memory_exhausted"}\n'
+  assert.deepEqual(steps, [
+    `write attempt-1: ${JSON.stringify(digest + '\n')}`,
+    `write attempt-1.detail.tmp: ${JSON.stringify(record)}`,
+    'rename to attempt-1.detail',
+    `write attempt-1: ${JSON.stringify('agent_turn_failed\n')}`,
+  ])
+  // The journal keeps exactly the bytes an older guest reads.
+  assert.equal(await readFile(path, 'utf8'), digest + '\nagent_turn_failed\n')
+  assert.equal(await readFile(path + '.detail', 'utf8'), record)
+  assert.deepEqual(await entries(root), ['attempt-1', 'attempt-1.detail'])
+})
+
+test('a probe and a replayed command return the recorded detail', async (t) => {
+  for (const end of [memoryKill, failedResult]) {
+    const { path } = await journalRoot(t)
+    await journalTurnEnd(path, command, async () => end, { provider: 'claude' })
+    const { events, value } = await withEvents(() => recovered(path))
+    assert.deepEqual(value, { probe: end, replay: end })
+    assert.deepEqual(events, [])
+  }
+})
+
+test('a turn without detail writes no record and recovers its outcome alone', async (t) => {
+  for (const end of [{ outcome: 'done' } as const, outcomeAlone]) {
+    const { root, path } = await journalRoot(t)
+    await journalTurnEnd(path, command, async () => end, { provider: 'claude' })
+    assert.deepEqual(await entries(root), ['attempt-1'])
+    const { events, value } = await withEvents(() => recovered(path))
+    assert.deepEqual(value, { probe: end, replay: end })
+    assert.deepEqual(events, [])
+  }
+})
+
+test('an entry an older guest wrote recovers its outcome alone, with nothing logged', async (t) => {
+  const { path } = await journalRoot(t)
+  assert.equal(
+    await journalTurn(path, command, async () => 'agent_turn_failed'),
+    'agent_turn_failed',
+  )
+  const { events, value } = await withEvents(() => recovered(path))
+  assert.deepEqual(value, { probe: outcomeAlone, replay: outcomeAlone })
+  assert.deepEqual(events, [])
+  // journalTurn keeps its string result for the deployment scripts.
+  assert.equal(
+    await journalTurn(path, command, async () => assert.fail('executed twice')),
+    'agent_turn_failed',
+  )
+})
+
+test("a record that is not this entry's valid detail is dropped and logged", async (t) => {
+  const digest = commandDigest(command)
+  const valid = '{"cause":"agent_memory_exhausted"}'
+  const cases: [string, string, unknown[]][] = [
+    [
+      'oversized',
+      digest + '\n' + valid + ' '.repeat(MAX_JOURNAL_DETAIL_BYTES) + '\n',
+      [dropped('oversized')],
+    ],
+    ['no JSON line', digest + '\n', [dropped('malformed')]],
+    ['a truncated JSON line', digest + '\n' + valid.slice(0, 10), [dropped('malformed')]],
+    ['a JSON line without its newline', digest + '\n' + valid, [dropped('malformed')]],
+    [
+      'JSON that is not an object',
+      digest + '\n["agent_memory_exhausted"]\n',
+      [dropped('malformed')],
+    ],
+    ['an extra line', digest + '\n' + valid + '\n\n', [dropped('malformed')]],
+    [
+      "another command's digest",
+      commandDigest({ turn: '2' }) + '\n' + valid + '\n',
+      [dropped('other_command')],
+    ],
+    [
+      'an unregistered cause',
+      digest + '\n{"cause":"agent_invented_code"}\n',
+      [{ event: 'turn_end_field_dropped', hop: 'journal', field: 'cause', reason: 'unregistered' }],
+    ],
+  ]
+  for (const [name, record, expected] of cases) {
+    const { path } = await journalRoot(t)
+    await journalTurn(path, command, async () => 'agent_turn_failed')
+    await writeFile(path + '.detail', record)
+    const { events, value } = await withEvents(() => recovered(path))
+    assert.deepEqual(value, { probe: outcomeAlone, replay: outcomeAlone }, name)
+    // Once for the probe and once for the replay; no record text is logged.
+    assert.deepEqual(events, [...expected, ...expected], name)
+  }
+})
+
+test('a stop after the detail and before the outcome leaves the entry for reconciliation', async (t) => {
+  const { root, path } = await journalRoot(t)
+  const files = faulty({ outcomeLine: 'nothing' })
+  await assert.rejects(
+    journalTurnEnd(path, command, async () => memoryKill, { provider: 'claude', files }),
+    /outcome_line_failed/,
+  )
+  assert.deepEqual(await entries(root), ['attempt-1', 'attempt-1.detail'])
+  await assert.rejects(recordedEnd(path, command), /turn_requires_reconciliation/)
+  await assert.rejects(
+    journalTurnEnd(path, command, async () => assert.fail('replayed')),
+    /turn_requires_reconciliation/,
+  )
+})
+
+interface Faults {
+  /** The detail publication step that fails. */
+  detail?: 'create' | 'write' | 'sync' | 'rename' | 'directory_sync'
+  /** After a failed directory sync: the removal fails, or the next directory sync does. */
+  cleanup?: 'removal' | 'directory_sync'
+  /** The outcome line: none of it written, part of it written, or written but not synced. */
+  outcomeLine?: 'nothing' | 'partial' | 'unsynced'
+  /** Held until released, while the detail's temporary file is created. */
+  holdDetail?: Promise<void>
+}
+
+/** File operations that fail at the given steps, as a full disk or a crash would. */
+function faulty(faults: Faults): JournalFiles {
+  let published = false
+  let journalWrites = 0
+  let journalSyncs = 0
+  let directorySyncs = 0
+
+  const fail = (step: string) => {
+    throw Object.assign(new Error(step + '_failed'), { code: 'EIO' })
+  }
+
+  return {
+    ...fs,
+    open: async (file, flags, mode) => {
+      const name = String(file)
+      const temporary = /\.detail\.tmp-[0-9a-f]+$/.test(name)
+      if (temporary) {
+        await faults.holdDetail
+        if (faults.detail === 'create') {
+          fail('create')
+        }
+      }
+      const handle = await fs.open(file, flags, mode)
+      const directory = flags === 'r' && !name.includes('attempt-1')
+      return Object.assign(Object.create(handle), {
+        writeFile: async (data: string) => {
+          if (temporary && faults.detail === 'write') {
+            await handle.writeFile(data.slice(0, 5))
+            fail('write')
+          }
+          if (!temporary && !directory && journalWrites++ === 1) {
+            if (faults.outcomeLine === 'nothing') {
+              fail('outcome_line')
+            }
+            if (faults.outcomeLine === 'partial') {
+              await handle.writeFile(data.slice(0, 4))
+              fail('outcome_line')
+            }
+          }
+          return handle.writeFile(data)
+        },
+        sync: async () => {
+          if (temporary && faults.detail === 'sync') {
+            fail('sync')
+          }
+          if (directory && published) {
+            directorySyncs += 1
+            if (faults.detail === 'directory_sync' && directorySyncs === 1) {
+              fail('directory_sync')
+            }
+            if (faults.cleanup === 'directory_sync' && directorySyncs === 2) {
+              fail('directory_sync')
+            }
+          }
+          if (
+            !temporary &&
+            !directory &&
+            journalSyncs++ === 1 &&
+            faults.outcomeLine === 'unsynced'
+          ) {
+            fail('outcome_sync')
+          }
+          return handle.sync()
+        },
+      })
+    },
+    rename: async (from, to) => {
+      if (faults.detail === 'rename') {
+        fail('rename')
+      }
+      await fs.rename(from, to)
+      published = true
+    },
+    unlink: async (file) => {
+      if (faults.cleanup === 'removal' && String(file).endsWith('.detail')) {
+        fail('removal')
+      }
+      return fs.unlink(file)
+    },
+  }
+}
+
+test('a detail record that is not confirmed falls back to the outcome alone', async (t) => {
+  for (const step of ['create', 'write', 'sync', 'rename', 'directory_sync'] as const) {
+    const { root, path } = await journalRoot(t)
+    const written = await withEvents(() =>
+      journalTurnEnd(path, command, async () => memoryKill, {
+        provider: 'claude',
+        files: faulty({ detail: step }),
+      }),
+    )
+    // The live report keeps its detail; only the record is lost.
+    assert.deepEqual(written.value, memoryKill, step)
+    assert.deepEqual(written.events, [unavailable(step)], step)
+    // The outcome line is still appended, and nothing is left at the final name.
+    assert.equal(
+      await readFile(path, 'utf8'),
+      commandDigest(command) + '\nagent_turn_failed\n',
+      step,
+    )
+    assert.equal((await entries(root)).includes('attempt-1.detail'), false, step)
+    const read = await withEvents(() => recovered(path))
+    assert.deepEqual(read.value, { probe: outcomeAlone, replay: outcomeAlone }, step)
+    assert.deepEqual(read.events, [], step)
+  }
+})
+
+test('after a failed directory sync, recovery follows what is at the final name', async (t) => {
+  // The removal fails, so the confirmed record stays: both read its cause.
+  const kept = await journalRoot(t)
+  const written = await withEvents(() =>
+    journalTurnEnd(kept.path, command, async () => memoryKill, {
+      provider: 'claude',
+      files: faulty({ detail: 'directory_sync', cleanup: 'removal' }),
+    }),
+  )
+  assert.deepEqual(written.events, [unavailable('directory_sync')])
+  assert.deepEqual(await recovered(kept.path), { probe: memoryKill, replay: memoryKill })
+
+  // A crash then loses the name: both read the outcome alone, with nothing logged.
+  await rm(kept.path + '.detail')
+  const lost = await withEvents(() => recovered(kept.path))
+  assert.deepEqual(lost.value, { probe: outcomeAlone, replay: outcomeAlone })
+  assert.deepEqual(lost.events, [])
+
+  // The removal succeeds but its directory sync fails, and a crash brings the name back.
+  const undone = await journalRoot(t)
+  await withEvents(() =>
+    journalTurnEnd(undone.path, command, async () => memoryKill, {
+      provider: 'claude',
+      files: faulty({ detail: 'directory_sync', cleanup: 'directory_sync' }),
+    }),
+  )
+  assert.deepEqual(await entries(undone.root), ['attempt-1'])
+  await writeFile(
+    undone.path + '.detail',
+    commandDigest(command) + '\n{"cause":"agent_memory_exhausted"}\n',
+  )
+  assert.deepEqual(await recovered(undone.path), { probe: memoryKill, replay: memoryKill })
+})
+
+test('a temporary detail file is never read', async (t) => {
+  const { path } = await journalRoot(t)
+  await journalTurn(path, command, async () => 'agent_turn_failed')
+  await writeFile(
+    path + '.detail.tmp-0123456789abcdef',
+    commandDigest(command) + '\n{"cause":"agent_memory_exhausted"}\n',
+  )
+  const { events, value } = await withEvents(() => recovered(path))
+  assert.deepEqual(value, { probe: outcomeAlone, replay: outcomeAlone })
+  assert.deepEqual(events, [])
+})
+
+test('an abort while the detail is being written still completes the entry', async (t) => {
+  const { path } = await journalRoot(t)
+  const abort = new AbortController()
+  let release = () => {}
+  const holdDetail = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const writing = journalTurnEnd(path, command, async () => memoryKill, {
+    signal: abort.signal,
+    provider: 'claude',
+    files: faulty({ holdDetail }),
+  })
+  // Let the turn reach the held detail write, then abort and release it.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  abort.abort()
+  release()
+  assert.deepEqual(await writing, memoryKill)
+  assert.deepEqual(await recovered(path), { probe: memoryKill, replay: memoryKill })
+})
+
+test('a partial outcome line leaves the entry for reconciliation, with or without detail', async (t) => {
+  for (const end of [memoryKill, outcomeAlone]) {
+    const { path } = await journalRoot(t)
+    await assert.rejects(
+      journalTurnEnd(path, command, async () => end, {
+        provider: 'claude',
+        files: faulty({ outcomeLine: 'partial' }),
+      }),
+      /outcome_line_failed/,
+    )
+    await assert.rejects(recordedEnd(path, command), /turn_requires_reconciliation/)
+    await assert.rejects(
+      journalTurnEnd(path, command, async () => assert.fail('replayed')),
+      /turn_requires_reconciliation/,
+    )
+  }
+})
+
+test('an outcome line whose sync fails propagates, and a probe still reads it with its detail', async (t) => {
+  const { path } = await journalRoot(t)
+  await assert.rejects(
+    journalTurnEnd(path, command, async () => memoryKill, {
+      provider: 'claude',
+      files: faulty({ outcomeLine: 'unsynced' }),
+    }),
+    /outcome_sync_failed/,
+  )
+  // The known limit (#422): the unconfirmed line still reads as complete.
+  assert.deepEqual(await recovered(path), { probe: memoryKill, replay: memoryKill })
 })

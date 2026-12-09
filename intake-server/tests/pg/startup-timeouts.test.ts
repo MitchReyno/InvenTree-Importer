@@ -16,6 +16,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { singleProvider } from '../support/agent-settings.ts'
+import { readFinalFrame, readProbeAnswer, turnEndError } from '#/agents/shared-vm/turn-end.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -107,6 +108,61 @@ test('an admission timeout goes back to the queue twice, then fails as a startup
   assert.equal(failure.category, 'timeout')
   assert.match(failure.summary, /didn't start in time/)
   assert.equal(await heldSlots(fixture, attempt), 0)
+})
+
+/**
+ * A driver whose VM turn ends with `frame`, decoded as the coordinator decodes it: `probe` for a
+ * journal probe's answer after a lost report, `final` for a final frame.
+ */
+function decodedBy(hop: 'probe' | 'final', frame: Record<string, unknown>): SessionDriver {
+  return async (_turn, context) => {
+    await context.recordChild!({ kind: 'vm', command: '{}' })
+    const provider = context.manifest.agent?.provider
+    const end = hop === 'probe' ? readProbeAnswer(frame, provider) : readFinalFrame(frame, provider)
+    assert.ok(end, 'a turn end')
+    const error = turnEndError(end)
+    if (error) {
+      throw error
+    }
+  }
+}
+
+/** Runs the session three times with `driver` and checks it is requeued twice, then fails. */
+async function requeuedTwiceThenFails(fixture: Fixture, attempt: string, driver: SessionDriver) {
+  for (const expectedTurns of ['1', '2']) {
+    assert.equal(await runWith(fixture, attempt, driver), 'queued')
+    assert.equal((await sessionRow(fixture, attempt)).turn_count, expectedTurns)
+    assert.equal(await heldSlots(fixture, attempt), 0)
+    assert.deepEqual(await failures(fixture, attempt), [])
+  }
+  assert.equal(await runWith(fixture, attempt, driver), 'failed')
+  const [failure] = await failures(fixture, attempt)
+  assert.equal(failure.code, 'agent_admission_timeout')
+  assert.equal(failure.category, 'timeout')
+  assert.equal(await heldSlots(fixture, attempt), 0)
+}
+
+test('an admission timeout recovered by the journal probe goes back to the queue', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+  // Produced: the guest's probe answer for an entry whose detail record holds the cause
+  // (guest-turn.ts, probeAnswer of recordedEnd).
+  const answer = { terminalOutcome: 'agent_turn_failed', cause: 'agent_admission_timeout' }
+  await requeuedTwiceThenFails(fixture, attempt, decodedBy('probe', answer))
+})
+
+test('an admission timeout replayed in a final frame goes back to the queue', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+  // Produced: the guest's final frame for a command replayed to a journalled entry with that
+  // cause (shared-vm-turn-end.test.ts checks the guest sends it). The final-frame decoding is the
+  // one an older coordinator runs, so this is how an older coordinator settles it too.
+  const frame = { failure: 'agent_turn_failed', cause: 'agent_admission_timeout' }
+  await requeuedTwiceThenFails(fixture, attempt, decodedBy('final', frame))
 })
 
 test('a turn that runs resets the startup timeouts', async (t) => {
