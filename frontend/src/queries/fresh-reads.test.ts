@@ -340,6 +340,44 @@ test('an awaited reload gives up at one deadline after its first overtaken resul
   expect(failure).toBeInstanceOf(ReadUnavailable)
 })
 
+test('an awaited reload’s deadline runs from when its retained read is overtaken, not from its result', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+
+  let failure: unknown
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+    signal: new AbortController().signal,
+  }).catch((error: unknown) => (failure = error))
+  await vi.advanceTimersByTimeAsync(1_000)
+
+  // Overtaken at 1 s; the retained read lands at 9 s and its replacement never does.
+  registry.noteHint(only(keyA, COMMAND))
+  await vi.advanceTimersByTimeAsync(8_000)
+  await settle(a.pending[1], 'retained')
+  expect(a.pending).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(1_800)
+  expect(failure).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(failure).toBeInstanceOf(ReadUnavailable)
+})
+
+test('a removed query keeps no payload for awaited reloads', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  expect(registry.readSince(keyA, 0)).toEqual({ data: 'a1' })
+
+  a.unsubscribe()
+  client.removeQueries({ queryKey: keyA, exact: true })
+  expect(registry.readSince(keyA, 0)).toBeUndefined()
+})
+
 test('an awaited reload returns its read’s own data, not a receipt written before it resolved', async () => {
   const registry = freshReads(client)
   const a = observe(keyA)

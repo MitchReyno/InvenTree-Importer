@@ -214,18 +214,18 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       }
     }
 
+    const fetching = (hash: string) =>
+      queryClient.getQueryCache().get(hash)?.state.fetchStatus === 'fetching'
+
     /** Resolves once the key has no read in flight. */
     const idle = (hash: string) =>
       new Promise<void>((resolve) => {
-        const fetching = () =>
-          queryClient.getQueryCache().get(hash)?.state.fetchStatus === 'fetching'
-
-        if (!fetching()) {
+        if (!fetching(hash)) {
           resolve()
           return
         }
         const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-          if (event.query.queryHash === hash && !fetching()) {
+          if (event.query.queryHash === hash && !fetching(hash)) {
             unsubscribe()
             resolve()
           }
@@ -251,6 +251,15 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           while (pass.queued && !stopped) {
             pass.queued = false
             const tracked = registry.tracked(queryKey)
+
+            const current = () =>
+              registry.adoptedAfterHint(queryKey) && registry.adoptedAfterCommand(queryKey)
+
+            // A read that started after every hint so far (an owner's, or this pass's follow-up)
+            // already settled the hints queued during it.
+            if (tracked && current() && !fetching(hash)) {
+              continue
+            }
             // `noteHint` fenced a tracked read already; an untracked one is cancelled here, so its
             // pre-hint result is never adopted as current.
             if (pass.command && !tracked) {
@@ -265,7 +274,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
               !stopped &&
               tracked &&
               !pass.queued &&
-              !(registry.adoptedAfterHint(queryKey) && registry.adoptedAfterCommand(queryKey)) &&
+              !current() &&
               !registry.failedAfterHint(queryKey)
             ) {
               await queryClient.invalidateQueries(

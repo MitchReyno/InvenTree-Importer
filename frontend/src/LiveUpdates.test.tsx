@@ -1199,6 +1199,46 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test('a read that settles inside the next hint’s debounce gets one follow-up, not two', async () => {
+    const { reads, held, view, socket } = twoBatches()
+    await live(socket)
+    const before = reads.a.mock.calls.length
+    const first = deferred<string>()
+    held.a = first
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 1)
+
+    act(() => socket.frame(changedFrame('3', { topics: ['capture'] })))
+    await act(async () => {
+      first.resolve('before the second hint')
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 2)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 2)
+    view.unmount()
+  })
+
+  test('a read its owner starts after the hint, landing in the debounce, is not read again', async () => {
+    const { client, reads, keys, view, socket } = twoBatches()
+    await live(socket)
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      await client.refetchQueries({ queryKey: keys.a })
+    })
+    const after = reads.a.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(after)
+    view.unmount()
+  })
+
   /** A tracked Processing read whose responses carry the batch stream cursor the test gives. */
   function processingReader(client: QueryClient, registry: ReturnType<typeof freshReads>) {
     const key = serverQueryKey(fixtureScope, 'processing', batch)

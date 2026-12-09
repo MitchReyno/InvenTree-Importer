@@ -80,7 +80,10 @@ interface KeyEntry {
   startBoundary: number
   /** The key's first command-relevant stamp: the fence never cancels a read started after it. */
   firstCommandStamp: number
-  /** The data the last adopted network read returned; a later cache write doesn't replace it. */
+  /**
+   * The data the last adopted network read returned; a later cache write doesn't replace it.
+   * Dropped when the query is removed.
+   */
   lastReadData?: unknown
   /** Relevant hints since the adopted read started, for cursor coverage. */
   hints: StampedHint[]
@@ -232,6 +235,7 @@ export class FreshReadRegistry {
     // A read started before the key's latest command stamp is the one a hint overtook.
     const qualifies =
       lastRead !== undefined &&
+      entry!.lastReadData !== undefined &&
       lastRead > after &&
       lastRead > entry!.commandStamp &&
       lastRead > entry!.startBoundary
@@ -483,6 +487,15 @@ export class FreshReadRegistry {
     this.#changed()
   }
 
+  /** Whether a read of the key a command-relevant hint overtook is still in flight. */
+  overtakenInFlight(queryKey: QueryKey) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    return (
+      entry?.newest?.overtaken === true &&
+      this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
+    )
+  }
+
   /** Records that the live channel stopped covering the scope: a boundary for every read. */
   noteCoverageLost() {
     this.#lastLoss = this.#stamp(EVERY_READ, true)
@@ -617,8 +630,8 @@ export class FreshReadRegistry {
           generations: entry.generations,
           cancelled: new Set(),
           failedAt: entry.failedAt,
+          // The order outlives the query; its payload doesn't, and no waiter outlives the removal.
           lastRead: entry.lastRead,
-          lastReadData: entry.lastReadData,
           observers: entry.observers,
           followUpScheduled: false,
         })
@@ -799,44 +812,59 @@ export async function readReplacingCancels<T>(
 
   const onTimeout = () => registry.noteUnavailable(options.queryKey)
 
-  // One deadline from the first overtaken result bounds every read after it, so a late result
-  // can't land past it; the first read is bounded only by its own replacement wait.
+  // One deadline bounds every read once the reload is overtaken: from the moment a hint overtakes
+  // a read it waits on, else from its first overtaken result. A cancelled first read is bounded
+  // by its own replacement wait until then.
   let deadline: number | undefined
-  for (;;) {
-    const wait = awaitReadReplacingCancels({ ...read, onTimeout })
-    const data = deadline === undefined ? await wait : await beforeDeadline(wait, deadline)
-    if (!registry.tracked(options.queryKey)) {
-      return data
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  let expire: (error: ReadUnavailable) => void = () => undefined
+
+  const expired = new Promise<never>((_, reject) => {
+    expire = reject
+  })
+  expired.catch(() => undefined)
+
+  const arm = () => {
+    if (deadline !== undefined) {
+      return
     }
-    const qualifying = registry.readSince(options.queryKey, after ?? 0)
-    if (qualifying) {
-      return qualifying.data as T
-    }
-    if (options.signal.aborted) {
-      throw new ReadAbandoned()
-    }
-    deadline ??= Date.now() + REPLACED_READ_WAIT_MS
-    if (Date.now() >= deadline) {
+    deadline = Date.now() + REPLACED_READ_WAIT_MS
+    timer = setTimeout(() => {
       onTimeout()
-      throw new ReadUnavailable('timeout')
+      expire(new ReadUnavailable('timeout'))
+    }, REPLACED_READ_WAIT_MS)
+  }
+
+  const armIfOvertaken = () => {
+    if (registry.overtakenInFlight(options.queryKey)) {
+      arm()
     }
   }
 
-  async function beforeDeadline<V>(wait: Promise<V>, at: number) {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const expired = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        onTimeout()
-        reject(new ReadUnavailable('timeout'))
-      }, at - Date.now())
-    })
-    // A wait the deadline ends may still settle or fail later; nothing reads it then.
-    wait.catch(() => undefined)
-    try {
-      return await Promise.race([wait, expired])
-    } finally {
-      clearTimeout(timer)
+  const stopWatching = registry.subscribe(armIfOvertaken)
+  armIfOvertaken()
+  try {
+    for (;;) {
+      const wait = awaitReadReplacingCancels({ ...read, onTimeout })
+      // A wait the deadline ends may still settle or fail later; nothing reads it then.
+      wait.catch(() => undefined)
+      const data = await Promise.race([wait, expired])
+      if (!registry.tracked(options.queryKey)) {
+        return data
+      }
+      const qualifying = registry.readSince(options.queryKey, after ?? 0)
+      if (qualifying) {
+        return qualifying.data as T
+      }
+      if (options.signal.aborted) {
+        throw new ReadAbandoned()
+      }
+      arm()
     }
+  } finally {
+    clearTimeout(timer)
+    stopWatching()
   }
 }
 
