@@ -261,6 +261,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** `runner.Dockerfile.dockerignore` already admits `intake-server/scripts/build-guest.cjs` through `!intake-server/` (as it admits `held-guest-main.sh`), so the planned ignore exception is dropped; the digest regression stays.
   - **Impact check:** `grep -n "dockerignore" design.md tasks.md` now matches only the design's two explanations and the fixture note, and the proposal's affected-file list drops the ignore file; `grep -n "bi-035" *.md` matches only notes history; `grep -n "candidate image" design.md tasks.md` matches L3 and the two cleanup statements, consistent.
 
+- **2026-12-09, plan review round 29 (GPT-6.2 Sol, on 38b062d0): 2 blockers, 1 minor, all fixed.**
+  - **Blocker:** after a failed L3 the rule asked both that no container the row started remains and that the reprovisioned provider services run on the candidate image. The named long-lived services are now exempt from the no-container check and verified by image instead; every other container must be gone. Task 1.4 says the same.
+  - **Blocker:** the design said offline rows never complete a native tool turn, but `smoke.sh` turns the Claude tool route on for `controlled` and every target mode with a sentinel token (lines 386–397). O3's expected launches now require the worker bundle in every mode, naming the production worker for `admission` and `gate-cancel` (`controlled-provider`) and the fixture worker for `capacity` and `greeting-cancel`; L2 is the production worker's proof with real subscriptions.
+  - **Minor:** Codex's `current` is derived by `model-catalog/api.ts`, not stored, so L3 reads it from `GET /api/v1/agents/models` after the database poll; Claude's check names `failure='not_listed'`.
+  - **Impact check:** `grep -n "offline\|fixture worker\|production worker" design.md tasks.md` matched the O2 and O3 rows and the corrected paragraph, consistent; `grep -n "current" design.md` in L3 matches only the corrected Codex bullet.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
