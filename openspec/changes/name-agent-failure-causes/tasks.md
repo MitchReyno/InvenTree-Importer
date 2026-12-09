@@ -159,9 +159,9 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: `pnpm test:intake` (`decoder-stop-report`), typecheck, lint, format.
 - Risks and decisions: none.
 
-- [ ] 7.1 RED: add the summary tests and update the child-process test's expected line.
-- [ ] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
-- [ ] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
+- [x] 7.1 RED: add the summary tests and update the child-process test's expected line.
+- [x] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
+- [x] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
 
 ## Delivery evidence and lifecycle follow-up
 
