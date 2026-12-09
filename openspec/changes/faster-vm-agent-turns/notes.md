@@ -273,6 +273,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** `relay.mjs` may already have armed its 60 s guest-exit timer (`GUEST_EXIT_MS`) before the signal, then spends up to 10 s removing (`GUEST_REMOVE_MS`), so the `live-tools.sh` wait is 90 s, within L2's 30-minute deadline.
   - **Impact check:** `grep -n "typebox\|jsonc-parser\|lint:unused" design.md tasks.md` matches the resolver bullet, the dependencies task, and PR-1's and PR-2's verification lists, consistent; `grep -n "sentinel" design.md` matches only the corrected paragraph.
 
+- **2026-12-09, plan review round 31 (GPT-6.2 Sol, on ef3bc20f): 1 blocker, 1 minor, both fixed.**
+  - **Blocker:** on a tool route the relay's `guest_launch` line marks the `limactl … tool-turn` dispatch, not a container launch, and the O3 tests read its `lane_port` to find the run (`vm-smoke-world.ts`). The record is kept and marked `role: dispatch` with no command; the plain route's record names the supervisor it starts; tool-turn container commands come from `tool-turn.sh`'s per-container records joined by `run_id`. Egress is `python3 /opt/guest-tools/guest-egress.py`, as every launcher runs it. Same evidence-boundary class as earlier rounds; rule stated once: each record proves only what its writer launches.
+  - **Minor:** the old-launcher claim is limited to the personal runner; controlled targets need matched launchers to exercise their fixtures.
+  - **Impact check:** `grep -n "guest_launch" design.md tasks.md` matches the launch-evidence bullet, the fixture note, the tests task, the README task and 1.4; each now refers to records by writer, consistent.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
