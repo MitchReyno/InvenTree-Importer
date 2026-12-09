@@ -267,6 +267,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** Codex's `current` is derived by `model-catalog/api.ts`, not stored, so L3 reads it from `GET /api/v1/agents/models` after the database poll; Claude's check names `failure='not_listed'`.
   - **Impact check:** `grep -n "offline\|fixture worker\|production worker" design.md tasks.md` matched the O2 and O3 rows and the corrected paragraph, consistent; `grep -n "current" design.md` in L3 matches only the corrected Codex bullet.
 
+- **2026-12-09, plan review round 30 (GPT-6.2 Sol, on 8fe85187): 2 blockers, 1 minor, all fixed.**
+  - **Blocker:** `@sinclair/typebox`, `ajv` and `jsonc-parser` become direct `intake-server` dependencies, but no intake-server source imports them, so `pnpm lint:unused` (run by `lint.yml`) would reject them. `build-guest.cjs` sits under Knip's `scripts/**` entry (`knip.json`), so it resolves each by name; PR-1's verification now lists `pnpm lint:unused`.
+  - **Blocker (source accuracy):** `smoke.sh` seeds the sentinel token only for `admission` and `gate-cancel`; the paragraph now says so.
+  - **Minor:** `relay.mjs` may already have armed its 60 s guest-exit timer (`GUEST_EXIT_MS`) before the signal, then spends up to 10 s removing (`GUEST_REMOVE_MS`), so the `live-tools.sh` wait is 90 s, within L2's 30-minute deadline.
+  - **Impact check:** `grep -n "typebox\|jsonc-parser\|lint:unused" design.md tasks.md` matches the resolver bullet, the dependencies task, and PR-1's and PR-2's verification lists, consistent; `grep -n "sentinel" design.md` matches only the corrected paragraph.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.

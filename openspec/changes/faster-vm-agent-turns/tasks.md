@@ -43,7 +43,7 @@
 - **PR delivery:** PR-1.
 - **Outcome:** every guest entry point runs from an esbuild bundle built into the runner image, so no turn or guest service loads TypeScript through `tsx`.
 - **Scope and approach:**
-  - **Dependencies.** Add `esbuild` 0.28.2 as a direct `intake-server` dependency, at the version `tsx` already locks. Also add `@sinclair/typebox`, `ajv` and `jsonc-parser` at the versions `contracts` locks, because inlined contracts code resolves them from `intake-server`.
+  - **Dependencies.** Add `esbuild` 0.28.2 as a direct `intake-server` dependency, at the version `tsx` already locks. Also add `@sinclair/typebox`, `ajv` and `jsonc-parser` at the versions `contracts` locks, because inlined contracts code resolves them from `intake-server`; the build script resolves each by name so `pnpm lint:unused` sees them used.
   - **Build script.** Add `intake-server/scripts/build-guest.cjs`. It bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` to `dist/guest/*.mjs` with source maps, and writes a metafile beside them. It bundles `@invimport/*` packages, keeps third-party packages external, and targets the running Node's version. It fails the build if any external import doesn't resolve from `dist/guest`, keeps `#/*` and relative imports bundled, and fails if any output imports a TypeScript path. It takes an `--entry` option, which the `controlled-lifecycle` build stage uses to bundle the lifecycle fixture after copying it beside `frames.ts` (design "The test-only image stages follow the bundles").
   - **Image.** Add the `guest-build` stage to `runner.Dockerfile`, and copy `dist/guest` into `runner`. `controlled-lifecycle` copies its bundled fixture over `dist/guest/tool-worker.mjs`.
   - **Qualification.** Document the design's qualification matrix rows (O1–O3, L1–L3) in `tooling/deployment/README.md`, including L1's relay settings, and how to read each row's `guest_launch` lines. Each row runs in its own environment, clearing the route, tools, lifecycle, status-forwarding (`INTAKE_VM_STATUS_FORWARDING`, which L3 needs at its default of on) and live-test variables first (design "Qualification matrix").
@@ -51,7 +51,7 @@
   - **Launch commands.** Change the launches in `tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh` and the runner `CMD` to `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`. Launcher and image come from the same version (design "Launcher and image from the same version"); document the matched-version rules for unmanaged VMs and standalone launchers in the deployment README. The unmanaged stale-image warning already names `pnpm vm:setup`; check that, without changing it.
   - **Launch log.** Extend the `guest_launch` line `relay.mjs` already writes (keeping `run_id` and `lane_port`, and its `relay-turns.test.cjs` assertion) with role, image reference and argument list, and have the other launchers write the same shape before each container start.
   - **Greeting fixture.** Change `held-guest-main.sh` to hold on `dist/guest/guest-main.mjs` instead of the source path.
-  - **Relay wait in `live-tools.sh`.** Its cleanup signals its relay but doesn't wait for it. Wait up to 30 s for the relay to exit after the signal, and fail the run if it hasn't, so the next L2 case can't start beside it.
+  - **Relay wait in `live-tools.sh`.** Its cleanup signals its relay but doesn't wait for it. Wait for the relay to exit after the signal, for up to 90 s, which covers `relay.mjs`'s own teardown (a guest-exit timer of up to 60 s already armed before the signal, then 10 s for removal), within L2's 30-minute deadline; fail the run if it hasn't exited, so the next L2 case can't start beside it.
   - **Plain relay arguments.** Add a `relay-turns.test.cjs` case for the plain relay's argument list: bundle command and both flags.
   - **Image default.** After the build, assert the runner's `Config.Cmd` (`docker image inspect`) is the exact bundle command with both Node flags, since the matrix's launches all pass an explicit command.
   - **Tests.** Update `test_tool_turn.py`, `test_operator_key.py` and the dispatch smoke matchers to expect the bundle launch, including the flag and the `guest_launch` line.
@@ -68,6 +68,7 @@
   - `pnpm test:deployment`
   - `node --test tooling/tests/dev-runner-digest.test.cjs tooling/tests/relay-turns.test.cjs`
   - `pnpm lint:tooling`
+  - `pnpm lint:unused`
   - `pnpm typecheck:intake`
   - `pnpm vm:setup` to rebuild the runner, then every row of the design's qualification matrix: O1–O3 through `tests/dispatch/smoke.sh` on the controlled targets (O3 is its four scenario modes), and L1–L3 on the personal image. The fake-Lima process tier runs too, as regressions.
   - A live turn on each of the four subscription routes through `pnpm dev`: Claude and Codex, with `INTAKE_VM_AGENT_TOOLS` on and off.
