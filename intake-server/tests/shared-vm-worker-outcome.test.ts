@@ -2,7 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { workerFailure, workerOutcomeError } from '#/agents/shared-vm/worker-outcome.ts'
+import { readWorkerFrame, turnEndError, workerFailure } from '#/agents/shared-vm/turn-end.ts'
+
+/** The error the supervisor rebuilds from a worker frame, or undefined for any other frame. */
+function workerOutcomeError(message: Record<string, unknown>, provider: 'claude' | 'codex') {
+  const end = readWorkerFrame(message, provider)
+  return end && turnEndError(end)
+}
 
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
 

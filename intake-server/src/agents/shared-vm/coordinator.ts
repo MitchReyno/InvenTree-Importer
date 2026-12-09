@@ -9,14 +9,10 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
-import {
-  SessionCapacityUnavailable,
-  SessionResumeUnavailable,
-  type SessionTurn,
-} from '#/agents/session/session-adapters.ts'
+import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
-import { NativeSessionError, retainedCause, retainedProviderError } from '#/agents/failure-model.ts'
-import { refusalOutcome } from './journal.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
 import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
@@ -193,14 +189,6 @@ export type CodexBridgeStatus =
 export interface BridgeProviderStatuses {
   claude: ClaudeBridgeStatus
   codex: CodexBridgeStatus
-}
-
-/** The failure code a settled guest turn reports, or undefined for anything else. */
-function settledFailure(value: unknown) {
-  if (value === 'agent_login_required' || value === 'agent_turn_failed') {
-    return value
-  }
-  return refusalOutcome(value)
 }
 
 /**
@@ -895,7 +883,7 @@ export async function startSessionBridge(
         AbortSignal.any([signal, closing.signal]),
         true,
       )
-      return proof === 'worker_removed'
+      return proof?.terminalOutcome === 'worker_removed'
     } finally {
       probe.leave()
     }
@@ -1056,21 +1044,10 @@ export async function startSessionBridge(
       for (;;) {
         const msg = await frames.read()
         context.signal.throwIfAborted()
-        if (msg.failure === 'resume_unavailable') {
+        const end = readFinalFrame(msg, context.manifest.agent?.provider)
+        if (end && end.outcome !== 'done') {
           dispatched = false
-          throw new SessionResumeUnavailable()
-        }
-        const failure = settledFailure(msg.failure)
-        if (failure) {
-          dispatched = false
-          // Only a listed kind survives; anything else from the guest becomes `unknown`.
-          throw new NativeSessionError(failure, {
-            providerError: retainedProviderError(
-              context.manifest.agent?.provider,
-              msg.provider_error,
-            ),
-            cause: retainedCause(msg.cause),
-          })
+          throw turnEndError(end)
         }
         if (
           msg.provider &&
@@ -1194,7 +1171,7 @@ export async function startSessionBridge(
           await frames.send({ status: response.status, body, ...envelope }, maxBytes)
           continue
         }
-        if (msg.done === true) {
+        if (end?.outcome === 'done') {
           return
         }
         if (msg.started === true && context.manifest.profile_id === 'synthetic-session/1') {
@@ -1238,7 +1215,7 @@ export async function startSessionBridge(
             AbortSignal.any([AbortSignal.timeout(45_000), closing.signal]),
             true,
           ).finally(probe.leave)
-          if (proof === 'worker_removed') {
+          if (proof?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
         } else if (!cancelled && probePeers.has(socket)) {
@@ -1246,21 +1223,18 @@ export async function startSessionBridge(
           // record leaves the original interruption path in control.
           admitted()
           const probe = probeConnections(context.manifest, false)
-          const outcome = await probeTerminal(
+          const answer = await probeTerminal(
             probe.available,
             idle,
             command,
             AbortSignal.any([context.signal, closing.signal]),
           ).finally(probe.leave)
-          if (outcome === 'done') {
+          const end = answer && readProbeAnswer(answer)
+          if (end?.outcome === 'done') {
             return
           }
-          if (outcome === 'resume_unavailable') {
-            throw new SessionResumeUnavailable()
-          }
-          const failure = settledFailure(outcome)
-          if (failure) {
-            throw new NativeSessionError(failure)
+          if (end) {
+            throw turnEndError(end)
           }
         }
         // TODO(#441): the caught error is dropped, so the turn is recorded as an interruption without its cause.
@@ -1410,11 +1384,11 @@ async function probeTerminal(
           inspectTerminal: command,
           ...(requireReap ? { requireReap: true } : {}),
         })
-        const outcome = (await frames.read()).terminalOutcome
+        const answer = await frames.read()
         // A removal receipt can land after one relay has already given up. Ask the next one
         // until the budget ends; any other probe still takes the first answer it gets.
-        if (!requireReap || outcome === 'worker_removed') {
-          return outcome
+        if (!requireReap || answer.terminalOutcome === 'worker_removed') {
+          return answer
         }
       } catch {
         // A dropped relay, or a guest that has not seen the receipt yet.

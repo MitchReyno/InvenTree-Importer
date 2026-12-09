@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
-import { finalFrame } from '#/agents/shared-vm/guest-turn.ts'
+import { finalFrame } from '#/agents/shared-vm/turn-end.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
@@ -16,7 +16,7 @@ test('the policy is published before the provider turn starts', async () => {
       steps.push('run')
     },
   })
-  assert.equal(outcome, 'done')
+  assert.deepEqual(outcome, { outcome: 'done' })
   assert.deepEqual(steps, ['publish', 'run'])
 })
 
@@ -30,7 +30,7 @@ test('a policy that cannot be published is a recorded failure and the provider n
       runs++
     },
   })
-  assert.equal(outcome, 'agent_turn_failed')
+  assert.deepEqual(outcome, { outcome: 'agent_turn_failed', cause: 'agent_unknown' })
   assert.equal(runs, 0)
 })
 
@@ -52,7 +52,7 @@ test('provider failures keep their existing outcomes', async () => {
         throw error
       },
     })
-    assert.equal(outcome, expected)
+    assert.equal(outcome.outcome, expected)
   }
 })
 
@@ -69,61 +69,50 @@ test('a pending reap still escapes so the coordinator keeps the slot', async () 
 })
 
 test('a failed turn reports the provider error, and the final frame carries it', async () => {
-  const reported: unknown[] = []
   const providerError = { kind: 'rate_limit', result: 'error_during_execution', http_status: null }
   const outcome = await nativeTurnOutcome({
     run: async () => {
       throw new NativeSessionError('agent_turn_failed', { providerError })
     },
-    onProviderError: (error) => reported.push(error),
   })
-  assert.equal(outcome, 'agent_turn_failed')
-  assert.deepEqual(reported, [providerError])
-  assert.deepEqual(finalFrame('agent_turn_failed', providerError), {
+  assert.deepEqual(outcome, { outcome: 'agent_turn_failed', providerError })
+  assert.deepEqual(finalFrame(outcome), {
     failure: 'agent_turn_failed',
     provider_error: providerError,
   })
   // A refusal or a journaled replay carries the outcome alone.
-  assert.deepEqual(finalFrame('agent_tool_refused', providerError), {
+  assert.deepEqual(finalFrame({ outcome: 'agent_tool_refused', providerError }), {
     failure: 'agent_tool_refused',
   })
-  assert.deepEqual(finalFrame('agent_turn_failed'), { failure: 'agent_turn_failed' })
-  assert.deepEqual(finalFrame('done'), { done: true })
+  assert.deepEqual(finalFrame({ outcome: 'agent_turn_failed' }), { failure: 'agent_turn_failed' })
+  assert.deepEqual(finalFrame({ outcome: 'done' }), { done: true })
 })
 
 test('a failure more specific than its outcome reports its code, and the final frame carries it', async () => {
-  const causes: string[] = []
   const outcome = await nativeTurnOutcome({
     run: async () => {
       throw new NativeSessionError('agent_result_missing')
     },
-    onCause: (code) => causes.push(code),
   })
-  assert.equal(outcome, 'agent_turn_failed')
-  assert.deepEqual(causes, ['agent_result_missing'])
-  assert.deepEqual(finalFrame('agent_turn_failed', undefined, 'agent_result_missing'), {
+  assert.deepEqual(outcome, { outcome: 'agent_turn_failed', cause: 'agent_result_missing' })
+  assert.deepEqual(finalFrame(outcome), {
     failure: 'agent_turn_failed',
     cause: 'agent_result_missing',
   })
   // A refusal is already specific, so it reports no separate cause.
-  const refusals: string[] = []
-  await nativeTurnOutcome({
+  const refusal = await nativeTurnOutcome({
     run: async () => {
       throw new NativeSessionError('agent_tool_refused')
     },
-    onCause: (code) => refusals.push(code),
   })
-  assert.deepEqual(refusals, [])
+  assert.deepEqual(refusal, { outcome: 'agent_tool_refused' })
 })
 
 test('an out-of-memory kill is a failed turn that names its cause', async () => {
-  const causes: string[] = []
   const outcome = await nativeTurnOutcome({
     run: async () => {
       throw new NativeSessionError('agent_memory_exhausted')
     },
-    onCause: (code) => causes.push(code),
   })
-  assert.equal(outcome, 'agent_turn_failed')
-  assert.deepEqual(causes, ['agent_memory_exhausted'])
+  assert.deepEqual(outcome, { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' })
 })

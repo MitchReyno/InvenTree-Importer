@@ -106,9 +106,9 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: `pnpm test:intake`.
 - Risks and decisions: none.
 
-- [ ] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.
-- [ ] 4.2 Write the characterization tests for the worker, final and probe hops, including the asymmetric cases.
-- [ ] 4.3 Show one test discriminates by temporarily dropping the cause in `finalFrame`, restoring the file from a backup copy, not from git.
+- [x] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.
+- [x] 4.2 Write the characterization tests for the worker, final and probe hops, including the asymmetric cases.
+- [x] 4.3 Show one test discriminates by temporarily dropping the cause in `finalFrame`, restoring the file from a backup copy, not from git.
 
 ## 5. One turn-end codec
 
@@ -121,10 +121,10 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: fast suite with task 4's tests and the existing `shared-vm-worker-outcome`, `shared-vm-tool-client` and `shared-vm-journal` tests; the `shared-vm-native-outcome` tests migrated to assert the returned `TurnEnd` in place of the string and callbacks, including that a pending reap still escapes; typecheck, lint, format; `pnpm db:intake test:process` (`process/shared-vm-terminal`); rebuild the runner image and run the smoke default mode.
 - Risks and decisions: none. BI-029's task 4 supports either order (design, "Order against BI-029 and BI-031").
 
-- [ ] 5.1 Write the codec's table tests against its interface, per envelope; if BI-029 PR-C has merged, test each trailer rule at the encoder or reader that runs it, through a real `Frames` pair: an unchanged terminal frame on a negotiated turn, no trailer on an unnegotiated one, and a stalled or corrupt trailer leaving the latched outcome unchanged. At both receiving hops, the guest supervisor and the coordinator, the trailer is held behind a barrier and the test shows the terminal result already returned or thrown before releasing it; at the coordinator, a worker shutdown forced in that gap loses only the capture, and the runner classifies the known failure rather than `agent_worker_interrupted`.
-- [ ] 5.2 Implement `turn-end.ts` and move each hop onto it.
-- [ ] 5.3 Run task 4's tests with their bindings rebound, the existing tests unchanged, and the migrated `shared-vm-native-outcome` tests.
-- [ ] 5.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
+- [x] 5.1 Write the codec's table tests against its interface, per envelope; if BI-029 PR-C has merged, test each trailer rule at the encoder or reader that runs it, through a real `Frames` pair: an unchanged terminal frame on a negotiated turn, no trailer on an unnegotiated one, and a stalled or corrupt trailer leaving the latched outcome unchanged. At both receiving hops, the guest supervisor and the coordinator, the trailer is held behind a barrier and the test shows the terminal result already returned or thrown before releasing it; at the coordinator, a worker shutdown forced in that gap loses only the capture, and the runner classifies the known failure rather than `agent_worker_interrupted`.
+- [x] 5.2 Implement `turn-end.ts` and move each hop onto it.
+- [x] 5.3 Run task 4's tests with their bindings rebound, the existing tests unchanged, and the migrated `shared-vm-native-outcome` tests.
+- [x] 5.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
 
 ## 6. Journal the turn's detail
 
