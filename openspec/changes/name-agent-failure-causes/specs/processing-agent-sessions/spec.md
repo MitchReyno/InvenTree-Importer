@@ -90,13 +90,13 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: The provider's error comes first
 
-- **GIVEN** a running host session whose CLI reports a failed result with a provider error kind, and whose inbox read then fails before the turn ends
+- **GIVEN** a running host session whose turn has read a failed result with a provider error kind from the CLI, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_turn_failed` with that provider error kind, not `agent_delivery_failed`, and the session is `failed`, as before
 
 #### Scenario: The provider's success comes first
 
-- **GIVEN** a running host session whose CLI reports a successful result, and whose inbox read then fails before the turn ends
+- **GIVEN** a running Claude host session whose turn has read a successful result from the CLI, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
 - **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, rather than `agent_delivery_failed` and `interrupted` as before, and the operator message the delivery didn't acknowledge stays pending
 
@@ -150,7 +150,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: An authentication result before a refused write and a memory kill
 
-- **GIVEN** a Claude VM subscription session whose CLI reports an authentication error, after which a delivery write is refused and the kernel kills the CLI for memory
+- **GIVEN** a Claude VM subscription session whose turn has read an authentication error from the CLI, after which a delivery write is refused and the kernel kills the CLI for memory
 - **WHEN** the turn settles
 - **THEN** it waits for login, as it would without the write
 

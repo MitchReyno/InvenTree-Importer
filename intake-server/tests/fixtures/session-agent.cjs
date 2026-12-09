@@ -477,11 +477,8 @@ async function claudeOrderingMode(sessionId) {
       process.exit(3)
       return true
     case 'refused-write-then-oom':
-      // The app's SIGTERM after the refused write is when the kernel kills it for memory.
-      process.on('SIGTERM', () => {
-        log({ event: 'sigterm' })
-        process.kill(process.pid, 'SIGKILL')
-      })
+      // The test plays the kernel's kill once the write is refused; the app's SIGTERM can't end it.
+      process.on('SIGTERM', () => log({ event: 'sigterm' }))
       closeInput()
       await forever()
       return true

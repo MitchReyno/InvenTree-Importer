@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import type { ChildProcess } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -382,7 +383,35 @@ function heldTurn(h: Harness) {
     polled: polled.promise,
     reject: () => held.reject(new Error('inbox_unavailable')),
     item: (text: string) => held.resolve({ text, seq: 1n }),
+    none: () => held.resolve(undefined),
   }
+}
+
+/** The CLI process of each `AgentChild` the test's turns start, in order. */
+function childProcesses(t: TestContext) {
+  const original = AgentChild.prototype.send
+  const started: ChildProcess[] = []
+  t.after(() => {
+    AgentChild.prototype.send = original
+  })
+  AgentChild.prototype.send = function (this: AgentChild, frame: unknown) {
+    const process = (this as unknown as { child: ChildProcess }).child
+    if (!started.includes(process)) {
+      started.push(process)
+    }
+    return original.call(this, frame)
+  }
+  return started
+}
+
+/** How a CLI process ended, or `timeout` if it hasn't within five seconds. */
+async function exitOf(process: ChildProcess) {
+  if (process.exitCode !== null || process.signalCode !== null) {
+    return { code: process.exitCode, signal: process.signalCode }
+  }
+  const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
+  const exited = once(process, 'exit').then(([code, signal]) => ({ code, signal }))
+  return Promise.race([exited, timeout])
 }
 
 /** Waits for the fake CLI to log `name`; fails rather than waits forever. */
@@ -418,6 +447,25 @@ function holdChildFailures(t: TestContext) {
     }
   }
   return { release: () => gate.resolve() }
+}
+
+/**
+ * Plays the kernel's out-of-memory kill: SIGKILLs the CLI in the same step in which its child
+ * records `agent_input_closed`, before the app's own escalation timer can run.
+ */
+function killOnInputClosed(t: TestContext) {
+  const prototype = AgentChild.prototype as unknown as { apply(event: unknown): void }
+  const original = prototype.apply
+  t.after(() => {
+    prototype.apply = original
+  })
+  prototype.apply = function (this: AgentChild, event: unknown) {
+    const before = this.failure
+    original.call(this, event)
+    if (before === undefined && this.failure?.code === 'agent_input_closed') {
+      ;(this as unknown as { child: ChildProcess }).child.kill('SIGKILL')
+    }
+  }
 }
 
 /** A valid operator item, within the chat route's 4,096 characters. */
@@ -718,6 +766,7 @@ for (const provider of ['claude', 'codex'] as const) {
 test('claude: a refused write, then the kernel killing the CLI for memory, is memory exhaustion (characterization)', async (t) => {
   const h = await harness(t)
   await h.useMode('refused-write-then-oom')
+  killOnInputClosed(t)
   const oomKills = risingOomKills()
   const host = { ...h.host, containerOomKills: oomKills.read }
   const held = heldTurn(h)
@@ -752,21 +801,33 @@ for (const provider of ['claude', 'codex'] as const) {
     await assert.rejects(run(provider, h, held.turn, ending), /agent_delivery_failed/)
     assert.equal(ending.refusedWrite, true)
   })
-
-  test(`${provider}: a non-zero exit after the success settles as before (characterization)`, async (t) => {
-    const h = await harness(t)
-    await h.useMode('success-then-crash')
-    const ending = new WatchedEnding()
-    ending.onSucceed = () => later(() => h.release('release-crash'))
-    const running = run(provider, h, sessionTurn(h).turn, ending)
-    if (provider === 'claude') {
-      // The drain still reads the exit after the success.
-      await assert.rejects(running, /agent_process_failed/)
-    } else {
-      // Codex stops reading once it has the completion.
-      await running
-      assert.equal(ending.first, undefined)
-    }
-    assert.equal(ending.succeeded, true)
-  })
 }
+
+test('claude: a non-zero exit after the success is still read by the drain (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-crash')
+  const ending = new WatchedEnding()
+  ending.onSucceed = () => later(() => h.release('release-crash'))
+  await assert.rejects(run('claude', h, sessionTurn(h).turn, ending), /agent_process_failed/)
+  assert.equal(ending.succeeded, true)
+})
+
+test('codex: a non-zero exit after the completion leaves a successful turn (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-crash')
+  const children = childProcesses(t)
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  let exit: Awaited<ReturnType<typeof exitOf>> | undefined
+  // Teardown waits on the held read, so the CLI's own exit comes before the app can stop it.
+  ending.onSucceed = () =>
+    later(async () => {
+      await h.release('release-crash')
+      exit = await exitOf(children[0])
+      held.none()
+    })
+  await run('codex', h, held.turn, ending)
+  assert.deepEqual(exit, { code: 3, signal: null })
+  assert.equal(ending.succeeded, true)
+  assert.equal(ending.first, undefined)
+})
