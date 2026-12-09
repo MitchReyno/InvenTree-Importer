@@ -260,7 +260,7 @@ Accepted:
 ### Categories: let a VM cause describe its turn, and five remaps
 
 - **A VM cause describes its turn.** `described()` (`failure-model.ts:207–215`) uses the cause's category, summary and recovery for any `agent_turn_failed` with a cause other than itself, not only `agent_memory_exhausted`, and keeps the code. A turn with a provider error keeps `agent_turn_failed`'s category: the provider error is the more specific fact there (in practice the two don't occur together, since a provider error's cause is the outcome itself, `worker-outcome.ts:25–32`). An `agent_unknown` cause gives `internal`, which today reads as a provider connection problem. `DESCRIBING_CAUSES` goes.
-- **Five remaps**, from the table above: `agent_output_capacity` and `agent_frame_capacity` to `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` to `interrupted`. `agent_process_failed` gets its own summary naming the CLI stopping. Its stored recovery keeps its own text; every read of an `interrupted` failure, summary and details alike, gives the advice for the session as it is then ([#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490), see notes), by the contracts' `sessionContinuation`: its state, whether its attempt is still a job's current one, and whether its batch is paused or archived. A message continues an `interrupted` session in a live batch, and a `failed` one needs a fresh session.
+- **Five remaps**, from the table above: `agent_output_capacity` and `agent_frame_capacity` to `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` to `interrupted`. `agent_process_failed` gets its own summary naming the CLI stopping. Its stored recovery keeps its own text; every read of an `interrupted` failure, summary and details alike, gives the advice for the session as it is then ([#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490)), rendered from the session's continuation (below). A message continues an `interrupted` session in a live batch, and a `failed` one needs a fresh session.
 - **Typed no-connection errors.** `noConnection` (`coordinator.ts:1126–1139`) returns `agent_vm_unavailable` for a route that is neither a tool worker nor a subscription, in place of the untyped `paired_guest_unavailable`, and so does the check that the claimed connection is still open before sending (`coordinator.ts:884–886`). Both settle `failed`, as the untyped error does today.
 
 The admission timeout and the busy-route requeue are untouched: `failureCauseCode` and `SessionCapacityUnavailable` are not changed, and the regression tests pin both.
@@ -292,6 +292,37 @@ Rejected: advice per known cause. The cause of the crash under load is not known
 Why codec first is preferred: BI-029 then adds its trailer once rather than at each hop. BI-029's task 4 (at `58f07a32`) already names this codec and supports either order, so no change to its plan is needed. If BI-029 PR-C lands first, this change moves its already-written trailer handling into the codec, and the codec's characterization and trailer tests cover it.
 
 **Merging the two spec blocks.** BI-031 changes the requirement text ("unless output the CLI completed before the kill names another failure first") and the scenario "A write to the dying CLI fails first"; this change changes "The final report is lost" and the older-coordinator line of "The CLI is killed for memory". The edits don't overlap, so the merged block takes BI-031's text and that scenario, and this change's versions of those two scenarios. This change's own refused-write scenario, in "A delivery failure doesn't replace an earlier result", carries the same exception as BI-031's text: an authentication result the CLI completed before the kill wins, so the two specs agree.
+
+### The server works out how a session continues
+
+Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490) found advice worked out from part of the facts: the frontend and the failure reads each derived it from the session state and a few batch flags, and each round found a gate they missed (a committed cancel before the sweep, a requeued lot, a held group lot, a refused Start fresh). So the server alone decides. `decideContinuation` (`intake-server/src/agents/session/continuation.ts`) takes every fact the gates read, and `readContinuations` reads those facts in the caller's transaction. Each read that shows a session carries the result as an additive, optional `continuation` field: the Processing job, the Agents list row and its group lots, the history read's attempts and their group lots. `recoveryFor` renders an `interrupted` failure's recovery from it; the frontend renders it with the contracts' `continuationAdvice` and never works it out.
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `action` | What continues the session from this job's view | `message`, `queued`, `running`, `fresh`, `replaced`, `history`, `none` |
+| `needs` | Steps the operator takes first, in order | `resume_agents`, `unarchive`, `sign_in` |
+| `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login` |
+| `fresh_refusal` | Why Start fresh is refused now, other than an archived batch | a `StartFreshRefusal` |
+| `lot` | A group lot that can't message the session: its standing, and a lot to message instead or null | `held` or `departed`; `{ job_id, lot_id }` or null |
+
+The rule, in the order `decideContinuation` applies it:
+
+| Facts | Action |
+| --- | --- |
+| No session state | `none` |
+| The viewing job holds a newer attempt | `replaced` |
+| The job is back in the queue, or the attempt is `superseded` | `history` |
+| Attempt committed `cancelled` and the session not running or cancelling | `fresh`, stopped `cancelled` |
+| `waiting_input`, `finished`, `interrupted` | `message`; through a peer lot, or `none`, when the viewing group lot is held or has left |
+| `queued`, `waiting_for_capacity` | `queued` |
+| `running`, `cancelling` | `running` |
+| `failed`, `resume_unavailable`, `cancelled`, `waiting_for_login` | `fresh`, with what stopped it and any Start fresh refusal |
+
+`needs` puts `resume_agents` before `message` or `queued` in a paused batch, `unarchive` before `message`, `queued` or `fresh` in an archived one, and `sign_in` before a signed-out session's `fresh`. Start fresh's eligibility is read as if the batch were not archived, so an archived batch doesn't mask a second refusal such as `match_waiting`.
+
+This is not stored state: the field is derived on each read and never written. Nothing sets or clears it, so it has no lifecycle row.
+
+Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 1 and 2 had. Each surface held only some facts, so each gate the rule missed came back as a new case.
 
 ## State, authority and failure behavior
 

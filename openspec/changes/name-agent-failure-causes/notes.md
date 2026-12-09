@@ -845,3 +845,56 @@ On origin/main fc48c0fa they fail: frontend 47 of 146, intake unit 4 advice test
 ### Left open
 
 - The sweep that re-wakes a crashing session is [#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527) (High), and the masthead's count of an interrupted job as failed is [#528](https://github.com/MitchReyno/InvenTree-Importer/issues/528) (Low). Neither is changed here.
+
+## 2026-12-10T01:29+11:00 — #490 redesign: the server works out the continuation
+
+Round 2 found five more cases of round 1's class: advice worked out from part of the facts. Each surface, and the server's failure reads, held only some of what the gates read, so each round found a gate the shared rule missed: a cancellation committed before the worker's sweep, a lot back in the queue, a group lot Match holds or that has left, and a Start fresh that Match refuses. The loop was not converging, so the design changed: the server alone decides, and every read carries the result as an additive `continuation` field. `design.md` ("The server works out how a session continues") has the field and the rule table.
+
+### The rule table
+
+| Facts | Action | Steps first | Also |
+| --- | --- | --- | --- |
+| No session state | `none` | none | |
+| The viewing job holds a newer attempt | `replaced` | none | |
+| The job is back in the queue (`current_attempt_id` null), or the attempt is `superseded` | `history` | none | |
+| Attempt committed `cancelled`, session not `running` or `cancelling` | `fresh` | Resume archived batch | `stopped: cancelled` |
+| `waiting_input`, `finished`, `interrupted` | `message` | Resume the batch's agents, Resume archived batch | a held or departed group lot: `lot` with a peer to message, or `none` when no lot can |
+| `queued`, `waiting_for_capacity` | `queued` | Resume the batch's agents, Resume archived batch | |
+| `running`, `cancelling` | `running` | none | the failure's recovery says to wait until the process is confirmed stopped |
+| `failed`, `resume_unavailable`, `cancelled` | `fresh` | Resume archived batch | `stopped`, and `fresh_refusal` when Start fresh is refused for another reason |
+| `waiting_for_login` | `fresh` | Resume archived batch, sign in | `stopped: waiting_for_login` |
+
+### The generator's fact space
+
+`intake-server/tests/pg/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
+
+- **One-lot cases** (`CONTINUATION_CASES`, default 40): the session state (every `SessionState` except `waiting_for_capacity`, which no session path writes); the attempt's standing: current, replaced through the Start fresh route or a later attempt, back in the queue (hand-set as `queueLotWork` writes it, cited), or cancelled through the cancellation route before the sweep; the batch paused (`setBatchPause`) and archived (the batch edits route). After arranging, a case reads the Processing read, the Agents list row and its lots, and the history read's attempt and lots, and checks they agree; then it checks the gates: a `message` session wakes on a send once each step in `needs` is cleared in order, a `queued` one is enqueued by the wake sweep, a `fresh` one's Start fresh eligibility matches `fresh_refusal`, a `replaced` or `history` one refuses sends with `session_not_reading`, and any other wakes on no send.
+- **Group cases** (`CONTINUATION_GROUP_CASES`, default 16) on one formed batch of three research lots after its first turn: the session state (`waiting_input`, `finished`, `interrupted`, `failed`), Match holds on a random subset of lots through the `/match/checks` route, the viewing lot, pause and archive; halfway, a lot leaves through the cancellation route, and three quarters in, Match requeues one (hand-set as `lot-groups.test.ts` does). Read cursors are acknowledged directly before each case, as the session's `read_inbox` does, so each wake is decided by the case's own send.
+- **Named regressions**: nine one-lot cases (an interruption a message resumes; paused; archived and paused; an archived VM crash settled `failed`; cancelled before the sweep; replaced by Start fresh; back in the queue; `resume_unavailable`; queued while paused) and four group cases (a held lot through a peer; every lot held; a stopped group's held lot waiting for Match before Start fresh; the same in an archived and paused batch), plus the large run's find below.
+
+Found by the generator while building it: `waiting_for_capacity` is never written as a session state, so it can't be reached; a stopped group with a held lot has its Start fresh refused with `match_waiting`, so the continuation carries `fresh_refusal`; and in an archived batch `batch_archived` masked that refusal, so eligibility is read as if unarchived.
+
+### Generator results
+
+- Default seeds (490 one-lot, 491 group; 40 and 16 cases): all pass, with every named regression. One-lot actions seen: `replaced` 7, `history` 7, `fresh` 8 (+ `unarchive` 3, + `sign_in` 1), `running` 5, `message` 3 (+ `resume_agents` 3), `queued` 2 (+ `unarchive` 1). Group: `message` 6, through a peer from a held lot 1 and from a departed lot 2, `none` with every lot held 3, `fresh` 5, `replaced` 3.
+- Large run (`CONTINUATION_SEED=4900`, 400 one-lot and 80 group cases): all pass after one fix. It covered every action, every step combination including `resume_agents` then `unarchive`, held and departed lots through a peer (13 and 5), and with none (5 and 2).
+- The large run found one case: an idle (`waiting_input`) session cancelled in an archived batch. Before the sweep its row isn't replaceable, so Start fresh refuses `session_not_replaceable` ahead of the archive check. The continuation already said so (`fresh_refusal`); the generator's own expectation assumed the archive came first. Fixed in the test, with a named regression.
+- Not reached: a group continuation of `history` (a group every lot has left, which the sweep ends); a requeued group lot reads `replaced` once Match settles and a new attempt claims it.
+
+### Findings 6 and 7
+
+- `InterruptedSessionSurfaces.test.tsx` gives each group lot its own job ID, carries the continuation in both reads, and checks a held lot reads Waiting on Match from the Processing read and the history alike.
+- The proof fixture's list row carries the host metadata (`runs_on`, `web`) the history read gives, every read carries the continuation, worked out with the fixture's pause, and `ProcessingProof.test.ts` validates the Processing, list and history reads against the contracts under each variant and checks that the three reads agree for the same attempt. The validation found and fixed four drifts: the list row's failure carried the full diagnostic instead of the summary, its earlier attempts lacked `job_id` and `occupies_slot`, the Research history lacked `start_fresh`, and the Examine history's session state was `running` where the other reads say `waiting_input`.
+- The delta spec separates the stored crash (the writer's recovery) from the advice a read projects.
+
+### Frontend
+
+`processing/continuation.ts` renders the field; nothing in the frontend works out how a session continues. `SessionChatPanel` takes the shown attempt's continuation (pinned or not) from the latest history read; a send confirms only "Queued.", so a pause or Resume landing later changes only the advice above the box. Both headers read Replaced for a replaced session, and Ended for one kept as history whose attempt isn't superseded. The card, an unread answer's note and the snapshot's group lot pills read the Processing job's continuation. `sessionAwareState` stays only for pills and counts, which classify state and can't contradict the field. The test fixtures fill each history attempt's continuation with `serverContinuation` (`frontend/src/test/continuation.ts`), which follows `decideContinuation` for one job's session outside a group and cites it; group, held-lot and refused cases set theirs by hand.
+
+### Pre-review impact check
+
+- **Readers of changed code.** `continuation` is read by `recoveryFor` (both failure reads), `SessionChatPanel` (through `SessionPage` and `SessionPanel`), `attemptPill` (both headers), `ProcessingJobCard`, `answeredItems` and `answeredLine`, and the snapshot's group lots in `source.ts`. `readSessionLots` now takes the config and is read by the list and the history; `latestSessionFailures` takes views and runs in the caller's transaction.
+- **Siblings, by search.** `git grep -n -E "sessionContinuation|chatConfirmation|NEEDS_FRESH_SESSION|RESUMES_ON_MESSAGE|nextStep\(" -- frontend/src intake-server/src contracts/src`: only the chat panel's new `nextStep`. `git grep -n -E "fresh session|send a message|press Resume|Resume the batch" -- frontend/src`, tests and fixtures left out: the remaining matches are send and command gates (why a button is disabled), not continuation advice, and `ProcessingWorkspace`'s archived Start fresh reason now uses the contracts' refusal text.
+- **What moved.** The server reads continuations after eligibility in the list and Processing reads, in the same transaction, so they agree with the rest of each read. The failure reads now run in a transaction.
+- **Set and cleared.** Nothing is stored: the field is derived on each read.
+- **Adversarial pass.** Events that can land between a page's reads: a pause or Resume (the next read's continuation changes, the confirmation doesn't; tested in both orders), Start fresh (the pinned attempt reads `replaced`; tested), a cancel committed before the sweep (`fresh`, `stopped: cancelled`; named regression), Match holding or releasing a lot (group regressions and cases), a requeue (`history`; named regression and the group's three-quarter event).

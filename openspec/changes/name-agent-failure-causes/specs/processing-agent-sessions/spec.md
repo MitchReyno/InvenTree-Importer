@@ -62,79 +62,109 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **WHEN** a build from before this change reads it
 - **THEN** the read succeeds, because the category and code are both ones the older build lists
 
-### Requirement: Resume advice is offered only where a session can resume
+### Requirement: The server works out how each session continues
 
-An `interrupted` failure's recovery SHALL say what continues the session as it is when read, from its state, whether its attempt is still a job's current one, and whether its batch is paused or archived, with no advice conditional on whether it can resume. It SHALL offer a message only where one resumes the session now. Every read that returns the failure, its details included, SHALL give that advice, and the retained diagnostic SHALL keep the recovery its writer stored.
+The server alone SHALL work out how a session continues, from every fact the gates that continue it read: the session's and attempt's states, whether the viewing job holds the attempt, group membership and Match holds, pause, archive and Start fresh's eligibility. Every read that shows a session SHALL carry the result as an additive `continuation`.
 
-#### Scenario: A host crash can resume
+#### Scenario: A host crash is stored as the writer recorded it
 
-- **GIVEN** a host session whose CLI stops, so the session settles `interrupted`
+- **GIVEN** a host session whose CLI stops, so the runner settles it `interrupted`
+- **WHEN** its failure is recorded
+- **THEN** the retained diagnostic keeps the category `interrupted` and the recovery its writer stored, whatever the session does next
+
+#### Scenario: A read projects the crash's advice from the continuation
+
+- **GIVEN** that failure, on a session still current, in a live batch
 - **WHEN** its failure is read, as a summary or as its details
-- **THEN** its recovery says to send the session a message to continue it, or start a fresh session, while the stored diagnostic keeps the writer's recovery
+- **THEN** the session's continuation is `message`, and the failure's recovery says to send the session a message to continue it, while the retained diagnostic is unchanged
 
 #### Scenario: The same crash on a VM can't resume
 
 - **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_process_failed`, so the session settles `failed`
 - **WHEN** its failure is read
-- **THEN** it is in the `interrupted` category, and its recovery says the session can't continue and to start a fresh session
+- **THEN** it is in the `interrupted` category, its continuation is `fresh` with `failed` as what stopped it, and its recovery says the session can't continue and to start a fresh session
 
-#### Scenario: The advice follows what happens next
+#### Scenario: The continuation follows what happens next
 
-- **GIVEN** an `interrupted` failure retained for a session's current turn
-- **WHEN** the session is read after a message wakes it, after its unconfirmed turn is confirmed stopped, or after it is cancelled
-- **THEN** its recovery says, in turn, that it is queued to continue, that a message continues it, or that it was cancelled and a fresh session runs the step again; while the turn is unconfirmed it says to wait until the process is confirmed stopped
+- **GIVEN** an `interrupted` session whose failure is retained
+- **WHEN** it is read after a message wakes it, after its turn starts running, after its cancellation commits but before the worker settles its row, or after Start fresh replaces it
+- **THEN** its continuation is, in turn, `queued`, `running` (its recovery says to wait until the process is confirmed stopped), `fresh` with `cancelled` as what stopped it, and `replaced`, offering neither a message nor Start fresh
 
-#### Scenario: A paused or archived batch
+#### Scenario: Pause and archive come first, in order
 
-- **GIVEN** an `interrupted` session in a batch whose agents are paused, or in an archived batch
-- **WHEN** its failure is read
-- **THEN** its recovery names Resume, and says a message sent meanwhile waits until then, or says to resume the batch first; a message sent while paused leaves the session as it was until Resume
+- **GIVEN** an `interrupted` session in a batch whose agents are paused, in an archived batch, or both
+- **WHEN** it is read
+- **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; a stopped session in an archived batch needs only Resume archived batch before Start fresh
 
-#### Scenario: A replaced session
+#### Scenario: A lot back in the queue
 
-- **GIVEN** an `interrupted` session that Start fresh has replaced
-- **WHEN** its failure is read
-- **THEN** its recovery says a newer session took over and this one won't continue, offering neither a message nor Start fresh
+- **GIVEN** a session whose job went back to the queue, so no attempt holds it
+- **WHEN** its history is read
+- **THEN** its continuation is `history`: nothing sent to it is read, and the lot's next session takes it up
 
-### Requirement: The session page says what continues a stopped session
+#### Scenario: A group lot Match holds, or one that has left
 
-The session page, the drawer, a session job's card, their state pills and an unread answer's note SHALL follow the same rule as the failure's recovery, from the same facts. An `interrupted` session's pill SHALL NOT read Failed, and an interrupted job whose session can't resume SHALL read Failed on every surface that shows its state.
+- **GIVEN** a lot group's session waiting for a message, one of whose lots Match holds or has left
+- **WHEN** that lot's view of the session is read
+- **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none` until Match clears one
+
+#### Scenario: A fresh session refused for another reason
+
+- **GIVEN** a stopped group session whose Start fresh Match refuses while it holds a lot
+- **WHEN** it is read, also in an archived batch
+- **THEN** its continuation is `fresh` with that refusal, and in an archived batch also with Resume archived batch first
+
+### Requirement: Every surface renders the session's continuation
+
+Every surface that says how a session continues SHALL render only the continuation of its latest read, never working it out from other facts. A send SHALL confirm only that the message is queued. State pills MAY classify the session's state but SHALL NOT contradict the continuation.
+
+#### Scenario: Reads agree
+
+- **GIVEN** a session shown by the Processing read, the Agents list and the history read, pinned or not
+- **WHEN** each is read for the same job and attempt
+- **THEN** each carries the same continuation, and a client that doesn't know the field ignores it
+
+#### Scenario: A pill kept as history
+
+- **GIVEN** a session whose continuation is `replaced`, or `history` for an attempt that isn't superseded, or a group lot Match holds
+- **WHEN** its header or the lot's pill is shown
+- **THEN** it reads Replaced, Ended, or Waiting on Match
 
 #### Scenario: An interrupted session's page
 
-- **GIVEN** an `interrupted` session in a live batch
-- **WHEN** its page or its job's card is shown
-- **THEN** it says a message continues the session or a fresh session can replace it, and its message box stays open
+- **GIVEN** an `interrupted` session whose continuation is `message`
+- **WHEN** its page, drawer or card is shown
+- **THEN** it says to send the session a message to continue it, offers Start a fresh session, and its message box stays open
 
-#### Scenario: A failed session's page
+#### Scenario: A stopped session's page
 
-- **GIVEN** a `failed`, `resume_unavailable` or `waiting_for_login` session
+- **GIVEN** a session whose continuation is `fresh`
 - **WHEN** its page is shown
-- **THEN** it says the session needs a fresh one and offers Start a fresh session, without offering a message to continue it
+- **THEN** it says what stopped it and to start a fresh session, after any step the continuation lists, and offers Start a fresh session
 
-#### Scenario: A paused or archived batch's interrupted session
+#### Scenario: Pause or Resume lands after a send
 
-- **GIVEN** an `interrupted` session in a batch whose agents are paused, or in an archived batch
-- **WHEN** its page, its drawer or its job's card is shown, or a message is sent to it
-- **THEN** it says a message waits until you press Resume, or to resume the batch, instead of promising that the session resumes
+- **GIVEN** a message sent to an interrupted session, confirmed as queued
+- **WHEN** a pause lands and then Resume, or Resume and then a pause
+- **THEN** the confirmation still says only that it is queued, and the advice above the message box follows the latest read each time
 
-#### Scenario: A replaced session's page
+#### Scenario: A pinned session that was replaced
 
 - **GIVEN** a session that Start fresh has replaced, opened from a link pinned to it
 - **WHEN** its page or drawer is shown
-- **THEN** it says a newer session took over and keeps it as history, with no Start fresh, no advice to send a message and its message box closed
-
-#### Scenario: An interrupted session's pill
-
-- **GIVEN** an `interrupted` session, and another whose interrupted attempt can't resume (`resume_unavailable`)
-- **WHEN** its page header, its drawer, its job's card, its lot's cell in the lot table, its step's summary and counts, or a group lot's pill is shown
-- **THEN** the first reads Interrupted, or Waiting for you where only the shared state words show, and the second reads Failed, while a group's held or departed lot keeps its own pill
+- **THEN** it renders the pinned attempt's continuation, `replaced`: its header reads Replaced, it offers no Start fresh and no advice to send a message, and its message box is closed
 
 #### Scenario: An answer a stopped session hasn't read
 
 - **GIVEN** an answer the asking session hasn't read
-- **WHEN** the session is `interrupted`, `waiting_input` or `finished`, or is `failed`, `resume_unavailable`, `waiting_for_login` or cancelled, or its batch is paused or archived
-- **THEN** the answer's note says the session reads it when it resumes, once a fresh session starts (since Start fresh keeps the session's inbox), once you press Resume, or once the batch is resumed
+- **WHEN** its job's continuation is `running`, `message` or `queued`, `fresh`, has steps first, names a held or departed lot, or is `replaced` or `history`
+- **THEN** the answer's note says, in turn, that the session is reading it, reads it when it resumes, reads it once a fresh session starts (since Start fresh keeps the inbox), reads it once you take those steps, reads it once Match clears the lot or not while the lot is out, or reads it in the lot's next session
+
+#### Scenario: A group lot's pill
+
+- **GIVEN** a lot group whose lot Match holds
+- **WHEN** the lot's pill is shown from the Processing read and from the session reads
+- **THEN** both read Waiting on Match, and the lot's card says to send the message from a lot still in the session
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
