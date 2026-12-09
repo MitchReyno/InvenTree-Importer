@@ -99,15 +99,15 @@ Task 1 adds the command path while the guest HTTP listener still serves the curr
 
 - Risks and decisions: Do not delete `operator-key.sh` or existing operator key files. Do not change the `pnpm codex:login` flow or the browser policy. That command shares the settings formatter, so the retired-name message it prints changes with the formatter. Do not edit `openspec/specs/` in PR-C.
 
-- [ ] 3.1 Confirm the proxy, forwards, `personalManagementFlag`, `SERVICE_MOUNTS`, key checks, origin reprovision and provisioning scripts against `tooling/dev.cjs`, `tooling/dev/settings.cjs`, `tooling/dev/ui.cjs`, `tooling/dev/vm.cjs`, `tooling/dev/vm-provision.cjs`, `tooling/dev/vm-setup.cjs`, `tooling/deployment/bridge/personal-claude.sh`, `tooling/deployment/bridge/personal-codex.sh`, `tooling/deployment/bridge/operator-key.sh` and `tooling/deployment/tests/test_operator_key.py`.
+- [x] 3.1 Confirm the proxy, forwards, `personalManagementFlag`, `SERVICE_MOUNTS`, key checks, origin reprovision and provisioning scripts against `tooling/dev.cjs`, `tooling/dev/settings.cjs`, `tooling/dev/ui.cjs`, `tooling/dev/vm.cjs`, `tooling/dev/vm-provision.cjs`, `tooling/dev/vm-setup.cjs`, `tooling/deployment/bridge/personal-claude.sh`, `tooling/deployment/bridge/personal-codex.sh`, `tooling/deployment/bridge/operator-key.sh` and `tooling/deployment/tests/test_operator_key.py`.
 
-- [ ] 3.2 RED: failing launcher, dev-UI and deployment tests for the removed proxy, forwards, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and operator-key failure, plus a guest test that `/personal-runner/claude` and `/personal-runner/codex` are not served.
+- [x] 3.2 RED: failing launcher, dev-UI and deployment tests for the removed proxy, forwards, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and operator-key failure, plus a guest test that `/personal-runner/claude` and `/personal-runner/codex` are not served.
 
-- [ ] 3.3 GREEN: remove the listener, proxy (`personalManagementFlag`), tunnel, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and `operator-key.sh` requirement from provisioning, setup and refresh. Create the Claude store before status opens it. Leave `operator-key.sh` and existing key files untouched. Report `INTAKE_PERSONAL_MANAGEMENT` as unused. Update the docs listed above, including the root `README.md` and `docs/development.md`, and the dev-UI proxy test.
+- [x] 3.3 GREEN: remove the listener, proxy (`personalManagementFlag`), tunnel, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and `operator-key.sh` requirement from provisioning, setup and refresh. Create the Claude store before status opens it. Leave `operator-key.sh` and existing key files untouched. Report `INTAKE_PERSONAL_MANAGEMENT` as unused. Update the docs listed above, including the root `README.md` and `docs/development.md`, and the dev-UI proxy test.
 
-- [ ] 3.4 Refactor setup only as far as the key and origin checks that this task removes, and re-run the surrounding VM setup and deployment tests.
+- [x] 3.4 Refactor setup only as far as the key and origin checks that this task removes, and re-run the surrounding VM setup and deployment tests.
 
-- [ ] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
+- [x] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
 
 ## 4. Sync specs and archive
 
@@ -119,13 +119,13 @@ Task 1 adds the command path while the guest HTTP listener still serves the curr
 
 - Verification: `pnpm openspec:overlap --change route-frontend-through-intake-api`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
-- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [x] 4.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
-- [ ] 4.2 Before overlap and archive, make "VM credential management" say the UI does not proxy `/personal-runner` whether or not the VM switch is on. If `agent-stage-inputs-outputs` is still active, edit that scenario in its delta `openspec/changes/agent-stage-inputs-outputs/specs/development-launcher/spec.md` and record the edit in that change's `notes.md`, so a later sync cannot copy the proxy sentence back. If that change has already synced, edit the landed scenario in `openspec/specs/development-launcher/spec.md`. Do not edit `openspec/specs/` in PR-C.
+- [x] 4.2 Before overlap and archive, make "VM credential management" say the UI does not proxy `/personal-runner` whether or not the VM switch is on. If `agent-stage-inputs-outputs` is still active, edit that scenario in its delta `openspec/changes/agent-stage-inputs-outputs/specs/development-launcher/spec.md` and record the edit in that change's `notes.md`, so a later sync cannot copy the proxy sentence back. If that change has already synced, edit the landed scenario in `openspec/specs/development-launcher/spec.md`. Do not edit `openspec/specs/` in PR-C.
 
-- [ ] 4.3 Run `pnpm openspec:overlap --change route-frontend-through-intake-api`, then sync the delta specs into the main specs.
+- [x] 4.3 Run `pnpm openspec:overlap --change route-frontend-through-intake-api`, then sync the delta specs into the main specs.
 
-- [ ] 4.4 Record the final open items in `notes.md`, archive the change and update the BI-035 link to the archived path.
+- [x] 4.4 Record the final open items in `notes.md`, archive the change and update the BI-035 link to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 

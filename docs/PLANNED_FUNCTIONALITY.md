@@ -114,7 +114,7 @@ Give each processing agent its own job, the context earlier stages found, and an
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
-- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320) and the effects cutover (#328) have merged. The group views (PR-I2) are in progress. All-candidate Match pagination and the live requalification (PR-G2) are still open.
+- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320) the effects cutover (#328) and the lot group views (#338) have merged. The switch-on is split into the VM stage profile (PR-G2a, in progress), the activity popover's Match row (PR-G2b) and activation with the cutover and the live requalification on the VM (PR-G2c). All-candidate Match pagination is still open.
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, and multi-lot sessions with their caps, and a new profile with a live requalification, in eleven PRs after the plan.
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2 waits for, is satisfied. The live requalification needs Mitch's go-ahead.
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
@@ -222,10 +222,10 @@ Carry the refined design and design system into the app: a calmer masthead and b
 Settings › Agents asks for the personal runner management key because the sign-in dialogs post straight to the guest, through a dev proxy and an SSH tunnel, instead of the intake API. That is the only programmatic request the frontend sends outside `/api/v1`. Claude token save and removal, and ChatGPT sign-in, cancel and disconnect, become intake API commands that the paired session worker carries to the guest. The dialogs stop asking for the key. The dev proxy, the credential-port tunnel and the guest's browser-facing management listener go away, and every fetch and WebSocket the frontend opens stays on the intake API. Links the operator clicks, such as InvenTree, the ChatGPT device page and agent-cited web pages, stay ordinary navigation.
 
 - Change: `route-frontend-through-intake-api`
-- Status: Planned
+- Status: Done — PR-A to PR-C merged in #380, #483 and #511. Open items are #403, #475, #476, #495, #496, #497, #500, #502, #505 and #519.
 - Size: L — a paired credential-command channel, intake API commands, the Settings dialogs, and removal of the proxy, tunnel and guest management listener, in three delivery PRs and a final sync-and-archive PR.
 - Prerequisites: The paired provider-status path from BI-020 (`polish-ui-styling-and-loading`) is merged. None otherwise.
-- OpenSpec: [route-frontend-through-intake-api](../openspec/changes/route-frontend-through-intake-api/)
+- OpenSpec: [route-frontend-through-intake-api](../openspec/changes/archive/2026-12-09-route-frontend-through-intake-api/)
 
 ### Medium
 

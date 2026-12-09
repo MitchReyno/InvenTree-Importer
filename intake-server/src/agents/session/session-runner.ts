@@ -15,6 +15,7 @@ import {
   lotGroupOf,
   lotGroupOfLineage,
   sessionLineageFor,
+  type LotGroup,
 } from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
@@ -85,6 +86,7 @@ import {
   claimSessionSlot,
   recordSlotTurn,
   recordTurnChild,
+  requireTurnOwned,
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
@@ -204,6 +206,12 @@ export interface SessionDriverContext {
    * Called by a driver that hands images over itself, after it has; the runner provides it.
    */
   releaseView?: (viewSeq: string) => Promise<void>
+  /**
+   * Sends the turn under the lot's Match lock, after checking Match still lets it run, for a
+   * driver that waits between the runner's own check and the send. Throws
+   * `SessionCapacityUnavailable`, having sent nothing, when Match now holds it.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
   /** A lot group's lots, each with its own sealed input, in membership order; absent otherwise. */
   lots?: readonly MemberWork[]
   /** Where the turn's raw output record goes; absent when nothing keeps it. */
@@ -1283,7 +1291,7 @@ export async function runSessionTurn(
   // The modes this turn starts owing a continuation for: spent only when it settles having run,
   // so a turn that never reached the provider leaves them owed.
   // The modes this turn starts owing, read in the claim's own transaction.
-  const owedAtStart = current.owedAtStart
+  let owedAtStart = current.owedAtStart
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined
@@ -1453,17 +1461,97 @@ export async function runSessionTurn(
       }
     }
 
-    // A Match question or new identity since the claim holds the turn before it is sent.
-    if (
-      current.group
-        ? await transaction(
-            pool,
-            async (client) => (await deliveryLineages(client, current.group!, true)).length === 1,
-          )
-        : await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)
-    ) {
+    // A Match question or new identity since the claim holds the turn before it is sent. A
+    // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
+    // A turn's first prompt, built at claim, is built again: a changed inbox count, or for a
+    // fresh turn a lot that has left or a photo removed since, puts the turn back, and the next
+    // claim builds it from what is current.
+    const openingChanged = async (client: PoolClient) => {
+      // The count of new inbox items the first prompt gives, fresh or resumed.
+      const pending = current.group
+        ? await groupPendingInbox(client, current.group, true)
+        : await pendingSessionInbox(client, current.jobId)
+      if (pending !== current.pending) {
+        return true
+      }
+      if (resumed) {
+        return false
+      }
+      const opening = await openingManifest(client, current.manifest)
+      if (JSON.stringify(opening) !== JSON.stringify(current.opening)) {
+        return true
+      }
+      if (!current.openingLots) {
+        return false
+      }
+      const members = new Map((await memberWork(client, attemptId)).map((lot) => [lot.lotId, lot]))
+      for (const lot of current.openingLots) {
+        const member = members.get(lot.lotId)
+        if (
+          !member ||
+          JSON.stringify(await openingBriefForInput(client, member.manifest)) !==
+            JSON.stringify(lot.brief)
+        ) {
+          return true
+        }
+      }
+      return false
+    }
+
+    // The runnable lots are read once, and the same set decides the send and the debts spent.
+    const holds = async (client: PoolClient) => {
+      if (await openingChanged(client)) {
+        return true
+      }
+      if (!current.group) {
+        return matchHoldsTurn(client, current, attemptId)
+      }
+      const lots = await workingLots(client, current.group)
+      if (!lots.length) {
+        return true
+      }
+      const owed = new Set(await owedModes(client, attemptId, lots))
+      owedAtStart = owedAtStart.filter((id) => owed.has(id))
+      return false
+    }
+
+    if (await transaction(pool, holds)) {
       throw new SessionCapacityUnavailable()
     }
+
+    // The whole send decision, worked out again at the send under locks held until it has gone:
+    // the batch's Capture, the attempt running and holding its slot (as cancellation locks
+    // them), then Match allowing it.
+    // TODO(#516): Inventory's Research and Images prerequisites are checked at claim, not here.
+    const sendGate = (send: () => Promise<void>) =>
+      transaction(pool, async (client) => {
+        // Capture first, as its edits lock it: a note edit or an archive either commits before
+        // this check sees it, or waits until the frame has gone. An archived batch starts nothing.
+        const batch = await client.query<{ archived: boolean }>(
+          'SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE',
+          [current.manifest.batch_id],
+        )
+        if (batch.rows[0]?.archived !== false) {
+          throw new SessionCapacityUnavailable()
+        }
+        try {
+          await requireTurnOwned(client, attemptId, turnNumber, deps.fence)
+        } catch (error) {
+          if (error instanceof TurnAttemptNotRunning) {
+            turnControl.abort()
+          }
+          // A slot another change holds: put the turn back rather than wait on it.
+          if ((error as { code?: string }).code === '55P03') {
+            throw new SessionCapacityUnavailable()
+          }
+          throw error
+        }
+        if (!(await lockMatchRows(client, current, attemptId)) || (await holds(client))) {
+          throw new SessionCapacityUnavailable()
+        }
+        await send()
+      })
+
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
     await driver(turn, {
       manifest: current.manifest,
@@ -1472,6 +1560,7 @@ export async function runSessionTurn(
       identity: { attemptId, turn: turnNumber.toString(), lineage: current.lineageId! },
       recordChild,
       releaseView: (viewSeq) => recordPhotoRelease(pool, attemptId, viewSeq),
+      sendGate,
       ...(current.lots ? { lots: current.lots } : {}),
       ...(rawOutput ? { rawOutput } : {}),
     })
@@ -1685,13 +1774,13 @@ export async function runSessionTurn(
   return settled
 }
 
-/** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */
+/** Whether Match no longer allows a claimed single-lot `/7` stage turn, checked just before it is sent. */
 async function matchHoldsTurn(
-  pool: Pool,
-  manifest: SessionInputDto,
+  client: PoolClient,
+  current: { manifest: SessionInputDto; jobId: string },
   attemptId: string,
-  lineageId: string,
 ) {
+  const { manifest } = current
   if (
     manifest.schema_version !== 'bench-intake-input/7' ||
     manifest.subject_id === null ||
@@ -1699,21 +1788,67 @@ async function matchHoldsTurn(
   ) {
     return false
   }
-  const { subject_id: lotId, stage } = manifest
-  const gate = await transaction(pool, (client) =>
-    matchGate(
-      client,
-      lotId,
-      stage,
-      'match' in manifest ? manifest.match : undefined,
-      manifest.schema_version,
-      {
-        attemptId,
-        lineageId,
-      },
-    ),
+  const gate = await matchGate(
+    client,
+    manifest.subject_id,
+    manifest.stage,
+    'match' in manifest ? manifest.match : undefined,
+    manifest.schema_version,
+    { attemptId, lineageId: current.jobId },
   )
   return !gate.allowed
+}
+
+/** The lots of a group whose lineages can take this turn's work. */
+async function workingLots(client: PoolClient, group: LotGroup) {
+  const runnable = new Set(await deliveryLineages(client, group, true))
+  return (await memberWork(client, group.attemptId))
+    .filter((lot) => runnable.has(lot.jobId))
+    .map((lot) => lot.lotId)
+}
+
+/**
+ * Shares the Match rows of the turn's lots, which every Match change locks for update first,
+ * and the inbox lanes its opening counts.
+ * It never waits: a writer holding a row (in whatever order it locks its lots) puts the turn
+ * back instead, so the gate can't deadlock with it. Returns whether it holds them.
+ */
+async function lockMatchRows(
+  client: PoolClient,
+  current: { manifest: SessionInputDto; group?: LotGroup },
+  attemptId: string,
+) {
+  const lots = current.group
+    ? (await memberWork(client, attemptId)).map((member) => member.lotId)
+    : current.manifest.subject_id
+      ? [current.manifest.subject_id]
+      : []
+  await client.query('SAVEPOINT match_rows')
+  try {
+    await client.query(
+      'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
+      [lots],
+    )
+    // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
+    // and its lots' jobs. A single lot's job is already held by the ownership check.
+    if (current.group) {
+      await client.query(
+        `SELECT 1 FROM public.agent_session_lineage WHERE id=$1 FOR SHARE NOWAIT`,
+        [current.group.lineageId],
+      )
+      await client.query(
+        'SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE NOWAIT',
+        [(await memberWork(client, attemptId)).map((member) => member.jobId)],
+      )
+    }
+  } catch (error) {
+    if ((error as { code?: string }).code === '55P03') {
+      await client.query('ROLLBACK TO SAVEPOINT match_rows')
+      return false
+    }
+    throw error
+  }
+  return true
 }
 
 /**

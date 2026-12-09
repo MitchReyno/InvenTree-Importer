@@ -8,6 +8,8 @@ export interface EvidenceRelease {
   version: string
   /** The page the trusted tool server delivered; absent from a host that didn't report it. */
   page?: number
+  /** A `/7` fetch's photo view, whose release a citation needs; absent before `/7`. */
+  viewSeq?: string
 }
 
 export class TurnEvidenceReleases {
@@ -34,10 +36,12 @@ export class TurnEvidenceReleases {
       throw new Error('invalid_evidence_format')
     }
     const page = result.structuredContent?.delivered?.page
+    const viewSeq = result.structuredContent?.view_seq
     const releaseId = randomUUID()
     this.versions.set(releaseId, {
       version: source.version_id,
       ...(Number.isInteger(page) && page >= 1 ? { page: page as number } : {}),
+      ...(typeof viewSeq === 'string' && /^[0-9]{1,19}$/.test(viewSeq) ? { viewSeq } : {}),
     })
     return { releaseId, evidenceFormat }
   }

@@ -64,7 +64,7 @@ export function codexCatalogReader(account: CodexAccount): GuestCatalogReader {
 
 /**
  * Starts the catalogue endpoint with the guest pairing identity. A container provisioned without
- * that identity keeps serving credential management; its list then reads as unavailable.
+ * that identity serves no catalogue endpoint; its list then reads as unavailable.
  */
 export async function startCatalogService(
   provider: StatusProvider,
