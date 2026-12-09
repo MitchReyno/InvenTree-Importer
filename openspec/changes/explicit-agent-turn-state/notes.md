@@ -782,12 +782,13 @@ Left to CI: the full PG and process tiers.
 | spawn | a failed spawn destroys stdin, emits `error` instead of `exit`, then closes with -2 | probe `failedSpawn`; `onErrorNT` runs `onexit`'s path |
 | stdin | a write that the CLI reads completes | probe `writeAfterEnd`: `write ok` |
 | stdin | a write after `end()` calls back and errors the stream with `ERR_STREAM_WRITE_AFTER_END` | probe `writeAfterEnd`; `lib/internal/streams/writable.js`, `_write` |
+| stdin | once `end()`'s writes have finished, stdin is destroyed, and a later write calls back with `ERR_STREAM_WRITE_AFTER_END` alone | `lib/net.js` sets `autoDestroy`; `writable.js`, `_write` and `errorOrDestroy` (added in the post-merge review). The fake finishes on the next tick, where the real socket first completes its `_final` shutdown, so both states are reached, the second sooner |
 | stdin | a write on destroyed stdin calls back with `ERR_STREAM_DESTROYED` and nothing else | probes `failedSpawn`, `refusedInFlight`, `cancelledAtExit`, `cancelledAfterClose` |
-| stdin | a failed spawn's writes fail with `EPIPE`, callback only | probe `failedSpawn` |
+| stdin | a failed spawn's write before the error completes, or fails at once with `EPIPE` or `ENOTCONN`, or, when too large to finish at once, is cancelled with `ECANCELED` once the error destroys stdin; callback only in each case | probe `failedSpawn`, which accepts any of the four; measured on macOS in the post-merge review: a 6-byte write gave `EPIPE` 160, `ok` 35 and `ENOTCONN` 5 times in 200, and a 1 MiB write `EPIPE` 86, `ENOTCONN` 9 and `ECANCELED` 5 times in 100 (corrected there: this row said always `EPIPE`) |
 | stdin | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite` |
 | stdin | `exit` destroys stdin before its listeners run | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit` |
 | stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after on macOS; before in 1 of 30 Linux runs) |
-| stdout, stderr | `data` delivers Buffers of any size, a single write's many lines in one chunk | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more) |
+| stdout, stderr | `data` delivers a single write's many lines in one chunk, of at most 64 KiB from a pipe; the fake also sends larger chunks (up to 1 MiB of stdout, 70 KiB of stderr), which only widens the search | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more); the 64 KiB ceiling is libuv's read buffer, measured on Node 24.22.2 in the post-merge review (corrected there: this row said any size) |
 | stdout, stderr | output can arrive after the exit, until the close | real process: "output that arrives after the CLI exited cleanly is still read" |
 | stdout, stderr | no output after the close | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed |
 | exit, close | `exit` once, with a code or a signal | `onexit`: emitted once, with `exitCode` or `signalCode` |
@@ -803,7 +804,8 @@ Left to CI: the full PG and process tiers.
 | timers | a timer fires late when the loop is busy | Node's `setTimeout` documentation: no exact timing guarantee |
 | timers | a timer fires up to about a millisecond before its deadline by `performance.now()` | real process: "a drain timer that fires just before its deadline waits again, then ends the waiting read"; the parent's own comment on the coarser timer clock |
 | timers | `timers/promises` `setTimeout` uses the same timers | `lib/timers/promises.js` |
-| clocks | `performance.now()` and `Date.now()` never move backwards | monotonic clock; the early-fire clamp (finding 4) |
+| timers | due timers fire by deadline, then in the order they were armed | **not Node's order** (added in the post-merge review): Node runs every due timer of one duration's list before the next list, ordering lists by expiry, then list id (`lib/internal/timers.js`, `listOnTimeout`, `compareTimersLists`); [#482](https://github.com/MitchReyno/InvenTree-Importer/issues/482) |
+| clocks | `performance.now()` never moves backwards, and `Date.now()` follows it | `performance.now()` is monotonic; the early-fire clamp (finding 4). `Date.now()` is the wall clock, which can step either way, so the fake leaves out a step during `close()`'s reap (corrected in the post-merge review: this row called both monotonic); [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) |
 | abort | a real `AbortSignal` | not faked |
 
 **Impact check** (written before the checks below).
@@ -848,6 +850,37 @@ On `2b8abffb` (the change from `26396d3e` is that comparison test and this note)
 There was no VM guest turn this round: production code has not changed since round 3's guest turn on `d130c8b1`.
 
 Left to CI: the full PG and process tiers.
+
+### PR-C post-merge review
+
+**2026-12-09.** #385 merged after round 4 without a clean round, so the squash merge (`aeda3e6c`) had a fresh review against its parent, covering round 4's harness fixes, which no round had reviewed. `child.ts` and `child-lifecycle.ts` were read against the parent `AgentChild` (`support/parent-agent-child.ts`, which matches `child.ts` at `0fda81bd` except for its two imports), event by event and report by report, and every row of the fake-world table was checked against the Node 24.22.2 sources it cites. The checks already run on `26a49b9a`, the merge head, and the earlier differential searches and Linux loop were not rerun.
+
+No blocking finding under the agreed bar. No observable difference from the parent was found in any user's outcome, frames, failure code, taps and their arguments, kills, reaps or timing:
+
+- **Every report sees the parent's state.** For each tap, the state a read, send, close or cancellation from inside it sees is the one the parent shows at the same call: the exit's early end (exited, the drain not yet started), the chunk report (not yet counted), each refusal and line report (the buffer already past the line), a failure's partial-line and early-end reports (no failure stored), and the unterminated-line report (the output still open). This also settles round 3's residual: a `send()` or `endInput()` from inside a report reads only what `sendCheck` reads, so it cannot differ.
+- **Guards that differ in form agree on every reachable event.** `drainStarted` sets the deadline only while the output is open, and the drain counts as over only while `draining`, where the parent kept its deadline after the close; Node delivers no `exit` after `close` and no output after it (`maybeClose` waits for every stream), and after the close every reader of the drain sees the closed output first. The escalation's `groupAlive()` returns `false` without a PID, as the parent's `pid &&` did. The out-of-memory sample is taken before the exit is stored; the shipped sampler (`container-memory.ts`) reads only the cgroup file.
+- **Timing.** A real child printing a million 21-byte lines read at `TOOL_SESSION_LIMITS`, three alternating runs each: the parent 3.4–5.3 µs a line, the machine 3.5–4.9 µs. Run because the bar includes timing and no earlier round had measured the per-line cost.
+- **Pipe chunk size.** A real child writing 4 MiB of stdout and 1 MiB of stderr gave at most 65,536 bytes a `data` event, so the fake's 1 MiB chunks are a superset of what Node delivers. Run to check the table's "any size" row.
+
+Findings:
+
+- **Fixed here: the fake world gave a failed spawn's early write only `EPIPE`.** Another agent's fast-suite run on `aeda3e6c` failed "the scripted process behaves as a real child does" once, at `failedSpawn`: the real child's write before the spawn error returned `ok`, the scripted one `EPIPE`; the file then passed 3 times in 3. Whether the child that could not exec has closed its end of the pipe when the write lands is a race. Measured on Node 24.22.2 (macOS), a 6-byte write gave `EPIPE`, `ok` or `ENOTCONN`, and a 1 MiB write `EPIPE`, `ENOTCONN` or `ECANCELED`, always callback only. It is one more case of round 4's rule, a modelled behaviour that covers less than Node does, and its table row cited a probe that saw one outcome. The fake now draws each failed spawn's answer (`Script.spawnWrite`) from a second seeded stream, so every other draw of a seed is unchanged; `ECANCELED` holds the write until a `writeCancelled` step, which can now follow a spawn error. Half the failed spawns write before the error, and the search must reach all four answers and the cancellation. The real-child comparison accepts any of the four. For `AgentChild` every answer but `ok` rejects the send `agent_input_closed`, and `ok` resolves it before the spawn error fails the turn; the parent and the machine agree on all four.
+  - Checks on the fix: the differential file, 6 of 6 (the real child gave `ok` in one run and `EPIPE` in the next, both accepted); the real-child comparison alone, 20 of 20 runs; the differential search at 5,000 seeds at the small limits and 300 at the production limits, all identical, every required ordering reached.
+
+Registered as defects in merged code:
+
+- **#481 (Medium): `close()` reaps on the wall clock.** Its 2 s deadline and 250 ms force point come from `Date.now()`. A clock step during a reap, as chrony makes when a VM guest's clock is corrected after the host sleeps, can `SIGKILL` the group before its `SIGTERM` grace, fail the turn as `agent_reap_pending` with its record discarded while the group may still be exiting, or stretch the reap by the step. The parent did the same, so this is not a refactor divergence; the harness cannot show it, because its `Date.now()` follows the monotonic clock and the table called it monotonic. `TODO(#481)` marks the deadline in `close()`.
+- **#482 (Low): the fake world's timer order is not Node's, and was uncited.** The fake fires due timers by deadline, then arming order. Node runs every due timer of one duration's list before the next list, with lists ordered by expiry, then list id, so a late loop runs two reap waits before an escalation due between them. The fake also never samples an unreadable out-of-memory count at the exit, which only the transition test's "count unread" row covers. Neither hides a difference today, since the parent and the machine handle every timer callback and sample alike. `TODO(#482)` marks `nextDue`.
+
+**Doc drift fixed here.**
+
+- The fake-world table: the chunk-size row now gives the 64 KiB pipe read, the clocks row says `Date.now()` is the wall clock, and two rows are added, the timer order (#482) and stdin's destruction after `end()`'s writes finish (`lib/net.js` sets `autoDestroy`).
+- The harness's `groupGone` comment said the group goes only after the exit; since round 4 it can go at any point after the spawn.
+- The failed spawn's write row now gives the four answers Node can give (the fix above).
+- tasks.md: 4.6 is ticked with CI's tier counts on `26a49b9a` (run 48207720332): PostgreSQL 1,013 passed in four shards (237, 214, 259, 303), 0 failed; process 159 passed and 14 skipped in two shards, serial 9 passed, 0 failed. The PR-C delivery row is ticked.
+- #473 and #474, which #385 fixed, are closed by this PR (`Fixes #473`, `Fixes #474`).
+
+Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm format:check`, `pnpm typecheck:intake`, `pnpm lint:readability` and `openspec validate explicit-agent-turn-state --strict`. Besides the failed-spawn fix to the harness, the only changes to code are the two TODO comments and the `groupGone` comment.
 
 ## PR-F: real-VM smoke scenarios
 
@@ -1157,6 +1190,8 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [#472](https://github.com/MitchReyno/InvenTree-Importer/issues/472) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
 - [#477](https://github.com/MitchReyno/InvenTree-Importer/issues/477) (Medium): `smoke.sh`'s guard refuses a forwarding relay's own pumps, so the `controlled` mode and any forwarding run fail on a VM with no other containers (PR-F post-merge review).
 - [#478](https://github.com/MitchReyno/InvenTree-Importer/issues/478) (Low): `smoke.sh` cleanup neither removes nor checks the default mode's `bench-turn-` guests (PR-F post-merge review).
+- [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) (Medium): `AgentChild.close()` times its reap deadline and `SIGKILL` point on the wall clock, so a clock step can fail a turn as `agent_reap_pending` or stretch its reap (PR-C post-merge review).
+- [#482](https://github.com/MitchReyno/InvenTree-Importer/issues/482) (Low): the differential harness fires due timers in deadline order, not Node's per-duration list order, and never samples an unreadable out-of-memory count at the exit (PR-C post-merge review).
 
 Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-machine)): [#473](https://github.com/MitchReyno/InvenTree-Importer/issues/473) (the three unpinned orderings) and [#474](https://github.com/MitchReyno/InvenTree-Importer/issues/474) (the decoder that replaced invalid UTF-8).
 
