@@ -113,6 +113,8 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
 - **2026-12-09T19:20+11:00, PR-C round 3** (`726c1ca1`, GPT-6.2 Sol): three findings, all fixed. The ported failure test now drops the trigger and removes again at the same revision, so it fails if a failed write leaves the store's transaction open. The deployment README separates an image that cannot answer from one that answers but still runs the old listener. `frontend/ARCHITECTURE.md` names the intake API as the Codex dialog's entry point. Review stopped after three rounds; none found a runtime defect.
 
+- **2026-12-09T17:45+11:00, PR-C CI** (#511, `1b60812b`): the intake PostgreSQL (4 shards) and process tiers (2 shards and serial) passed, and the dev-UI no-proxy subtest ran and passed in "Test / Intake contracts and HTTP". Task 3.5 is ticked on that result.
+
 ## Task 1.1 confirmation
 
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
