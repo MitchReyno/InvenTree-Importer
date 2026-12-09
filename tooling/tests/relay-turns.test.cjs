@@ -40,11 +40,13 @@ function numberValue(node) {
 
 // Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
 // catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
-// logged to FAKE_LIMACTL_LOG, when set, before it runs.
+// logged to FAKE_LIMACTL_LOG, when set, before it runs, and its exact arguments to
+// FAKE_LIMACTL_ARGS as one JSON array a line.
 const FAKE_LIMACTL = `#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
 if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
+if [ -n "$FAKE_LIMACTL_ARGS" ]; then node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@" >> "$FAKE_LIMACTL_ARGS"; fi
 case "$1" in
   sh) exec node -e "$FAKE_LANE" ;;
   docker) [ "$2" = rm ] && exit 0; exit 1 ;;
@@ -79,7 +81,7 @@ process.stdin.on('end', () => process.exit(0))
  * A coordinator stand-in that records every connection the relay opens; with `autoStart` it asks
  * for each offer's guest at once.
  */
-async function coordinator(t, { autoStart = false } = {}) {
+async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
   const sockets = []
   const received = new Map()
   const server = createServer((socket) => {
@@ -87,7 +89,7 @@ async function coordinator(t, { autoStart = false } = {}) {
     received.set(socket, '')
     socket.on('data', (bytes) => {
       received.set(socket, received.get(socket) + bytes)
-      if (autoStart && received.get(socket) === OFFER) {
+      if (autoStart && received.get(socket) === offer) {
         socket.write('go\n')
       }
     })
@@ -104,7 +106,7 @@ async function coordinator(t, { autoStart = false } = {}) {
   const open = () => sockets.filter((socket) => !socket.destroyed)
   /** Waits for the socket's offer, then asks for its guest and sends it `text`. */
   const start = async (socket, text) => {
-    await until(() => received.get(socket) === OFFER, 'lane offer')
+    await until(() => received.get(socket) === offer, 'lane offer')
     socket.write('go\n' + (text ?? ''))
   }
   return {
@@ -240,6 +242,57 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
     .find((entry) => entry.event === 'guest_launch')
   assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
   assert.equal(launch.lane_port, server.sockets[0].remotePort)
+  // A tool route hands the turn to tool-turn.sh, which records its own containers.
+  assert.equal(launch.role, 'dispatch')
+  assert.equal(launch.args, undefined)
+  assert.equal(launch.image, undefined)
+})
+
+/** The `guest_launch` records in a relay's standard error. */
+function launches(stderr) {
+  return stderr
+    .split('\n')
+    .map((line) => (line.startsWith('{') ? JSON.parse(line) : {}))
+    .filter((entry) => entry.event === 'guest_launch')
+}
+
+test('a plain-route launch records the supervisor container the relay starts', async (t) => {
+  const server = await coordinator(t, { autoStart: true, offer: 'bench-lane/1 claude plain\n' })
+  const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const argsLog = join(root, 'args.jsonl')
+  const relayed = await relay(t, server.port, {
+    INTAKE_VM_BUILTIN_TOOLS: '',
+    INTAKE_VM_RELAY_TURNS: '1',
+    FAKE_LIMACTL_ARGS: argsLog,
+  })
+  await until(() => launches(relayed.stderr()).length > 0, 'launch record')
+  const [launch] = launches(relayed.stderr())
+  assert.equal(launch.role, 'supervisor')
+  assert.equal(launch.image, 'runner:test')
+  assert.equal(launch.lane_port, server.sockets[0].remotePort)
+  assert.deepEqual(launch.args.slice(-5), [
+    'runner:test',
+    'node',
+    '--no-experimental-strip-types',
+    '--enable-source-maps',
+    'dist/guest/guest-main.mjs',
+  ])
+  assert.ok(launch.args.includes('bench-turn-' + launch.run_id), launch.args.join(' '))
+  // The record is what the engine was handed: the guest command less `docker`.
+  const deadline = Date.now() + 10_000
+  let calls = []
+  while (calls.length === 0) {
+    assert.ok(Date.now() < deadline, 'guest args')
+    await delay(25)
+    const text = await readFile(argsLog, 'utf8').catch(() => '')
+    calls = text
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((call) => call[0] === 'docker' && call[1] === 'run')
+  }
+  assert.deepEqual(calls[0].slice(1), launch.args)
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {

@@ -13,6 +13,12 @@ None yet.
 ## Decisions made during implementation
 
 - **2026-12-10T00:47+11:00, PR-1 overlap check (task 1.1).** `gh pr list --state open` on `MitchReyno/InvenTree-Importer` returned no open PRs, so no BI-022 or other open PR touches PR-1's files. PR-1 branches from `main` at 001f5551.
+- **2026-12-10T00:55+11:00, PR-1 RED (task 1.2).** On b61d49c8 plus the test edits:
+  - `test_tool_turn.py`: every turn test errors, because the fake engine binds the worker socket only for the bundle command, so the launcher's socket wait fails. The four new cases (bundle commands, launch records matching the captured arguments, stdout carrying only the guest's bytes with exact `worker_id` cleanup, and record escaping) fail with them. The launcher now runs with `PATH` limited to the fakes and a stock VM's tools, and the fake gets its interpreter from `FAKE_PYTHON`.
+  - `test_operator_key.py`: the two new cases fail for both providers (commands still `tsx`, no records).
+  - `dev-runner-digest.test.cjs`: `intake-server/scripts/build-guest.cjs` is not yet an input. The `--from` build-stage case passes already: it guards the digest's existing stage-copy handling.
+  - `relay-turns.test.cjs`: the tool-route record has no `role: dispatch`, and the new plain-route case finds no `role: supervisor`.
+  - Launch records also carry the container `name`, which the design does not list; it is in `args` already, but lets an operator find a leftover container without parsing them.
 
 ## Plan review
 

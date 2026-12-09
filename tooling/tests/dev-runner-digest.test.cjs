@@ -71,6 +71,24 @@ test('the digest covers every COPY source of the stages the runner build runs', 
   assert.ok(!covered('intake-server/tests/fixtures/session-agent.cjs'))
 })
 
+test('the guest bundle build script is a runner input, so editing it refreshes the runner', async () => {
+  const inputs = await digestInputs(REPOSITORY)
+  assert.ok(inputs.includes('intake-server/scripts/build-guest.cjs'), inputs.join('\n'))
+})
+
+test("a build stage's script, copied out with --from, changes the runner's digest", async (t) => {
+  const { root, write } = await repository(t)
+  await write(
+    'tooling/deployment/images/runner.Dockerfile',
+    'FROM app AS app\nFROM app AS guest-build\nCOPY scripts/build.cjs /build.cjs\n' +
+      'FROM tools AS personal\nCOPY --from=app /app /app\nCOPY --from=guest-build /dist /dist\n',
+  )
+  await write('scripts/build.cjs', 'module.exports = 1\n')
+  const first = await sourceDigest(root)
+  await write('scripts/build.cjs', 'module.exports = 2\n')
+  assert.notEqual(await sourceDigest(root), first)
+})
+
 test("a target's sources follow its base stages and the stages it copies from, and no other", () => {
   const text = [
     'ARG BASE',

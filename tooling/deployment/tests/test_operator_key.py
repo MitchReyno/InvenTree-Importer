@@ -1,10 +1,12 @@
 """Run operator-key.sh and the personal provisioning scripts against a fake guest. operator-key.sh
 makes a key only when neither side has one and never replaces either; the provisioning scripts no
 longer use a key, publish no port and leave any key file where it is."""
+import json
 import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -24,10 +26,26 @@ if [ "$1" = docker ]; then
     exit 0
   fi
   printf '%s\n' "$*" >> "$DOCKER_LOG"
+  "$FAKE_PYTHON" -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$DOCKER_ARGS"
   exit 0
 fi
 exec "$@"
 '''
+
+BUNDLE = "node --no-experimental-strip-types --enable-source-maps dist/guest/"
+EGRESS = "python3 /opt/guest-tools/guest-egress.py"
+# Each provider service's container name, the role its launch record names and its command.
+SERVICES = {
+    "claude": [
+        ("bench-claude-egress", "egress", EGRESS),
+        ("bench-claude-management", "credential", BUNDLE + "credential-main.mjs"),
+        ("bench-claude-catalog", "catalog", BUNDLE + "catalog-main.mjs"),
+    ],
+    "codex": [
+        ("bench-codex-egress", "egress", EGRESS),
+        ("bench-codex-management", "credential", BUNDLE + "credential-main.mjs"),
+    ],
+}
 
 # Creates directories for `install -d`, copies for a file install, and ignores ownership and mode.
 FAKE_INSTALL = r'''#!/bin/sh
@@ -80,6 +98,7 @@ class OperatorKey(unittest.TestCase):
         self.key_file.parent.mkdir()
         self.docker_log = root / "docker.log"
         self.docker_log.touch()
+        self.docker_args = root / "docker-args.jsonl"
         self.containers = root / "containers"
         self.containers.mkdir()
 
@@ -95,6 +114,8 @@ class OperatorKey(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "HOME": self.directory.name,
             "DOCKER_LOG": str(self.docker_log),
+            "DOCKER_ARGS": str(self.docker_args),
+            "FAKE_PYTHON": sys.executable,
             "CONTAINERS": str(self.containers),
         }
         return subprocess.run(
@@ -293,6 +314,41 @@ class OperatorKey(unittest.TestCase):
                 self.assertIn(pairing, management[0])
                 self.assertNotIn("/run/bench-pair", egress[0])
                 self.assertNotIn(f"{self.guest}/guest,", egress[0])
+
+    def run_calls(self):
+        """The arguments of each `docker run` the guest engine received, in order."""
+        if not self.docker_args.exists():
+            return []
+        calls = [json.loads(line) for line in self.docker_args.read_text().splitlines()]
+        return [call for call in calls if call[:1] == ["run"]]
+
+    def test_every_provider_service_starts_from_its_bundle(self):
+        for provider, services in SERVICES.items():
+            with self.subTest(provider):
+                self.docker_args.unlink(missing_ok=True)
+                result = self.provision(provider)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = self.run_calls()
+                self.assertEqual(len(calls), len(services))
+                for call, (name, _role, command) in zip(calls, services, strict=True):
+                    self.assertEqual(call[call.index("--name") + 1], name)
+                    self.assertEqual(" ".join(call).split(" runner:test ", 1)[1], command)
+                    self.assertNotIn("tsx", " ".join(call))
+
+    def test_each_service_start_is_recorded_on_stderr_with_its_exact_arguments(self):
+        for provider, services in SERVICES.items():
+            with self.subTest(provider):
+                self.docker_args.unlink(missing_ok=True)
+                result = self.provision(provider)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                records = [json.loads(line) for line in result.stderr.splitlines()
+                           if line.startswith('{"event":"guest_launch"')]
+                self.assertEqual([(record["name"], record["role"]) for record in records],
+                                 [(name, role) for name, role, _command in services])
+                for record in records:
+                    self.assertEqual(record["image"], "runner:test")
+                self.assertEqual([record["args"] for record in records], self.run_calls())
+                self.assertEqual(result.stdout, "")
 
     def test_a_container_without_mounts_is_not_removed(self):
         (self.containers / "bench-claude-egress").write_text(" ")
