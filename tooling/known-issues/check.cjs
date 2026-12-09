@@ -50,7 +50,9 @@ function checkKnownIssues(issues, files) {
         if (!issue) {
           problems.push(`${where}: TODO(#${number}) names no known-issue`)
         } else if (String(issue.state).toUpperCase() !== 'OPEN') {
-          problems.push(`${where}: TODO(#${number}) names a ${String(issue.state).toLowerCase()} issue`)
+          problems.push(
+            `${where}: TODO(#${number}) names a ${String(issue.state).toLowerCase()} issue`,
+          )
         }
       }
     })
