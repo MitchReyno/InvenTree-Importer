@@ -347,6 +347,9 @@ class OperatorKey(unittest.TestCase):
                                  [(name, role) for name, role, _command in services])
                 for record in records:
                     self.assertEqual(record["image"], "runner:test")
+                # One provisioning run names all of its services.
+                self.assertEqual(len({record["run_id"] for record in records}), 1)
+                self.assertRegex(records[0]["run_id"], r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
                 self.assertEqual([record["args"] for record in records], self.run_calls())
                 self.assertEqual(result.stdout, "")
 

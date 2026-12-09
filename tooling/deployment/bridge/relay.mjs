@@ -110,7 +110,11 @@ const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
 const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
 if (tools && !(codex || subscription)) throw new Error('tool_worker_requires_selected_provider')
-const toolScript = tools ? readFileSync(new URL('./tool-turn.sh', import.meta.url), 'utf8') : ''
+// The launcher runs after the helper that records each container it starts.
+const toolScript = tools
+  ? readFileSync(new URL('./launch-record.sh', import.meta.url), 'utf8') +
+    readFileSync(new URL('./tool-turn.sh', import.meta.url), 'utf8')
+  : ''
 /** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
@@ -298,12 +302,12 @@ function guestArgs(runId) {
       delivery,
     ]
   }
+  return ['shell', '--workdir=/', vm, 'sudo', 'docker', ...supervisorRun(runId)]
+}
+
+/** The `docker` arguments that start a plain route's supervisor container. */
+function supervisorRun(runId) {
   return [
-    'shell',
-    '--workdir=/',
-    vm,
-    'sudo',
-    'docker',
     'run',
     '--rm',
     '-i',
@@ -344,9 +348,9 @@ function guestArgs(runId) {
       : []),
     image,
     'node',
-    '--import',
-    'tsx',
-    'src/agents/shared-vm/guest-main.ts',
+    '--no-experimental-strip-types',
+    '--enable-source-maps',
+    'dist/guest/guest-main.mjs',
   ]
 }
 
@@ -506,15 +510,34 @@ async function abandonGuest(child, exited, runId) {
   await stopChild(child, exited)
 }
 
+/**
+ * Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+ * operator or a smoke test can tie a guest's containers to the connection that asked for them. A
+ * plain route starts the supervisor container itself, so its record carries the image and the
+ * `docker` arguments; a tool route hands the turn to tool-turn.sh, which records its own.
+ */
+function launchRecord(runId, socket) {
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  if (tools) {
+    return { event: 'guest_launch', run_id: runId, ...lane, role: 'dispatch' }
+  }
+  return {
+    event: 'guest_launch',
+    run_id: runId,
+    ...lane,
+    role: 'supervisor',
+    name: 'bench-turn-' + runId,
+    image,
+    args: supervisorRun(runId),
+  }
+}
+
 /** Carries one turn connection until its guest exits; resolves whether the guest was claimed. */
 async function carryTurn(socket, onClaimed) {
   const runId = randomUUID()
   let claimed = false
   const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
-  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
-  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
-  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
-  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
+  process.stderr.write(JSON.stringify(launchRecord(runId, socket)) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)

@@ -10,7 +10,9 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "bridge/tool-turn.sh"
+BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
+# What relay.mjs runs with `sh -c`: the launch-record helper, then the launcher.
+SCRIPT = (BRIDGE / "launch-record.sh").read_text() + (BRIDGE / "tool-turn.sh").read_text()
 RUN_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 WORKER = "node --no-experimental-strip-types --enable-source-maps dist/guest/tool-worker.mjs"
@@ -91,7 +93,7 @@ class ToolTurnMounts(unittest.TestCase):
         env = {"PATH": f"{bin_dir}:{stock}", "DOCKER_LOG": str(log),
                "DOCKER_ARGS": str(self.arguments), "TMPDIR": str(root),
                "FAKE_PYTHON": sys.executable}
-        args = ["sh", str(SCRIPT), str(guest), "runner:test", provider, RUN_ID]
+        args = ["sh", "-c", SCRIPT, "tool-turn", str(guest), "runner:test", provider, RUN_ID]
         if delivery is not None:
             args.append(delivery)
         result = subprocess.run(args, env=env, check=True, capture_output=True, timeout=60)

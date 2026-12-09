@@ -158,15 +158,24 @@ export interface Launch {
   lanePort?: number
 }
 
-/** The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
+/**
+ * The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`).
+ * The relay forwards `tool-turn.sh`'s per-container records under the same run ID; only the first
+ * record of a run, the relay's own, written before it starts the guest, is a launch.
+ */
 export async function relayLaunches(): Promise<Launch[]> {
   const text = await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8')
   const launches: Launch[] = []
+  const seen = new Set<string>()
   for (const line of text.split('\n')) {
     if (!line.startsWith('{"event":"guest_launch"')) {
       continue
     }
     const entry = JSON.parse(line) as { run_id: string; lane_port?: number }
+    if (seen.has(entry.run_id)) {
+      continue
+    }
+    seen.add(entry.run_id)
     launches.push({ runId: entry.run_id, lanePort: entry.lane_port })
   }
   return launches
