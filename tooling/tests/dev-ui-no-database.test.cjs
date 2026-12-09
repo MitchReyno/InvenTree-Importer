@@ -92,17 +92,18 @@ test(
     const origin = `http://127.0.0.1:${uiPort}`
     const runnerCalls = []
     const runners = []
+    let busy
     try {
       for (const port of RETIRED_CREDENTIAL_PORTS) {
         const runner = await standIn(port, runnerCalls)
-        if (!runner) {
+        if (runner) {
+          runners.push(runner)
+        } else {
           // An older launcher may still forward this port, so it can't be stood in for.
-          t.skip(`the retired runner credential port ${port} is in use`)
-          return
+          busy = `the retired runner credential port ${port} is in use`
         }
-        runners.push(runner)
       }
-      await checkDevUi(apiPort, uiPort, origin, runnerCalls)
+      await checkDevUi(t, apiPort, uiPort, origin, runnerCalls, busy)
     } finally {
       await Promise.all(runners.map((runner) => new Promise((done) => runner.close(done))))
     }
@@ -130,7 +131,7 @@ async function standIn(port, calls) {
   return runner
 }
 
-async function checkDevUi(apiPort, uiPort, origin, runnerCalls) {
+async function checkDevUi(t, apiPort, uiPort, origin, runnerCalls, busy) {
   let api
   let ui
   try {
@@ -157,25 +158,28 @@ async function checkDevUi(apiPort, uiPort, origin, runnerCalls) {
       },
     })
     await ready(ui, (line) => line === 'DEV_UI_READY')
-    const response = await fetch(`${origin}/api/v1/bootstrap`, {
-      signal: AbortSignal.timeout(5000),
-    })
-    assert.equal(response.status, 200)
-    // The header the app latches its no-database write block on survives the dev proxy.
-    assert.equal(response.headers.get('x-intake-history'), 'none')
-    const body = await response.json()
-    assert.equal('history_id' in body, false)
-    assert.equal(body.mutation_enabled, false)
-
-    for (const path of ['/personal-runner/claude', '/personal-runner/codex']) {
-      const notProxied = await fetch(`${origin}${path}`, {
-        method: 'POST',
+    await t.test('the bootstrap is marked as having no history', async () => {
+      const response = await fetch(`${origin}/api/v1/bootstrap`, {
         signal: AbortSignal.timeout(5000),
       })
-      await notProxied.arrayBuffer()
-      assert.notEqual(notProxied.status, 204, path)
-    }
-    assert.deepEqual(runnerCalls, [])
+      assert.equal(response.status, 200)
+      // The header the app latches its no-database write block on survives the dev proxy.
+      assert.equal(response.headers.get('x-intake-history'), 'none')
+      const body = await response.json()
+      assert.equal('history_id' in body, false)
+      assert.equal(body.mutation_enabled, false)
+    })
+    await t.test('no runner credential path is proxied', { skip: busy }, async () => {
+      for (const path of ['/personal-runner/claude', '/personal-runner/codex']) {
+        const notProxied = await fetch(`${origin}${path}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(5000),
+        })
+        await notProxied.arrayBuffer()
+        assert.notEqual(notProxied.status, 204, path)
+      }
+      assert.deepEqual(runnerCalls, [])
+    })
   } finally {
     await stop(ui)
     await stop(api)

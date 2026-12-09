@@ -107,7 +107,7 @@ Task 1 adds the command path while the guest HTTP listener still serves the curr
 
 - [x] 3.4 Refactor setup only as far as the key and origin checks that this task removes, and re-run the surrounding VM setup and deployment tests.
 
-- [x] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
+- [ ] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
 
 ## 4. Sync specs and archive
 
