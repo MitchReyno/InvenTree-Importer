@@ -12,7 +12,7 @@ None yet.
 
 ## Decisions made during implementation
 
-None yet.
+- **2026-12-10T00:47+11:00, PR-1 overlap check (task 1.1).** `gh pr list --state open` on `MitchReyno/InvenTree-Importer` returned no open PRs, so no BI-022 or other open PR touches PR-1's files. PR-1 branches from `main` at 001f5551.
 
 ## Plan review
 

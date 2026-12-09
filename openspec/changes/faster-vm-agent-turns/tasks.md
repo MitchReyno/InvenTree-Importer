@@ -75,7 +75,7 @@
   - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching launch ID, for a few turns on each of the four subscription routes (two `pnpm dev` configurations, as in 1.6), attached to the PR.
 - **Risks and decisions:** a path-relative read or dynamic import in the guest graph would fail only in the bundle. The qualification matrix is the gate. The one eval `Worker` (`claude-store-reader.ts`) takes a source string and is unaffected.
 
-- [ ] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.
+- [x] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.
 - [ ] 1.2 RED: update `test_tool_turn.py` to expect the bundle launch, add the runner-digest case for `build-guest.cjs`, and update `test_operator_key.py`. Run each and record the expected failures.
 - [ ] 1.3 GREEN: deliver the build and launch changes.
   - [ ] 1.3.1 Add the esbuild dependency and `scripts/build-guest.cjs`, and confirm `pnpm-lock.yaml` gains no new package.
