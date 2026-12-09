@@ -95,7 +95,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 ## 4. `AgentChild` lifecycle machine
 
 - PR delivery: PR-C.
-- Outcome: `agents/child-lifecycle.ts` holds the state, `transition`, `sendCheck`, `readStep(state, queued, now)` and `frameChunk`; `AgentChild` is its interpreter, with the same public API, and BI-029's recorder obligations are effects at the same points: provider start, byte accounting of every stdout and stderr chunk before filtering, each accepted stderr chunk and the stderr-limit refusal, the partial buffer recorded before it is cleared, and every recorder call guarded.
+- Outcome: `agents/child-lifecycle.ts` holds the state, `transition`, `sendCheck`, `readStep(state, queued, now)` and `nextLine`; `AgentChild` is its interpreter, with the same public API, and BI-029's recorder obligations are effects at the same points: provider start, byte accounting of every stdout and stderr chunk before filtering, each accepted stderr chunk and the stderr-limit refusal, the partial buffer recorded before it is cleared, and every recorder call guarded.
 - Scope and approach: as the design describes. The interpreter samples the out-of-memory count in its `exit` listener only when `needsOomSample` says so, stamps every event with `performance.now()`, stores the next state, then runs effects in order. `close()`'s reap loop keeps its deadline and repeated kills, each through `reapTick`; `stopping` never suppresses them.
 - Prerequisites: task 3 merged; BI-029 PR-A merged, so its recorder and tests exist.
 - Acceptance: design, "`AgentChild`: sub-states…" and "Invariants"; task 3's tests, `agent-child.test.ts`, BI-029's child tests (including the throwing-recorder and wrapper-start tests, and the test of retained stderr text with read and refused byte counts) and the tests of the eight call sites pass unchanged: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login.
@@ -103,11 +103,11 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: the child, adapter (`session-effort.test.ts`), probe, login and catalogue tests; the Linux `--init` loop; the fast suite; typecheck; readability lint; format check; the process tier.
 - Risks and decisions: effect order within one event must match today's statement order; compare them case by case in review. The characterization net does not yet pin three orderings ([#473](https://github.com/MitchReyno/InvenTree-Importer/issues/473)) or a non-fatal decoder ([#474](https://github.com/MitchReyno/InvenTree-Importer/issues/474)); PR-C's characterization commit adds those cases first, so they pass on today's code before the refactor. The drain cases mock the global `setTimeout` and call `close()` under it without a `within` bound (`agent-child-lifecycle.test.ts`, the close-before-or-after case), which today stays bounded only because `close()` waits with `timers/promises`, imported before the mock; the interpreter's reap tick must keep that wait, or the case must bound `close()`, else it stalls until the runner's 60 s timeout.
 
-- [ ] 4.1 Map each of today's fields, timers and branches to a sub-state, event or effect, including each BI-029 tap point; note any that doesn't fit and stop to revise the design.
-- [ ] 4.2 Write the transition, read-step and framing tests.
-- [ ] 4.3 Implement the module and switch `AgentChild` onto it.
-- [ ] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
-- [ ] 4.5 Update the `AgentChild` paragraph in `intake-server/src/agents/ARCHITECTURE.md` (memory exhaustion section) to name the lifecycle module; run the markdown check.
+- [x] 4.1 Map each of today's fields, timers and branches to a sub-state, event or effect, including each BI-029 tap point; note any that doesn't fit and stop to revise the design.
+- [x] 4.2 Write the transition, read-step and framing tests.
+- [x] 4.3 Implement the module and switch `AgentChild` onto it.
+- [x] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
+- [x] 4.5 Update the `AgentChild` paragraph in `intake-server/src/agents/ARCHITECTURE.md` (memory exhaustion section) to name the lifecycle module; run the markdown check.
 - [ ] 4.6 Run every check in the verification list and put the results on the PR.
 
 ## 5. Keep a turn's output when the CLI refuses a message
