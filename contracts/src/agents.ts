@@ -155,6 +155,8 @@ const sessionCount = Type.Integer({ minimum: 0 })
 /** An attempt before the session's current one, as its row folds it. */
 export const AgentSessionEarlierAttempt = object({
   attempt_id: Id,
+  /** The lot whose session page shows it: its anchor lot, which the row's session also serves. */
+  job_id: Id,
   number: Type.Integer({ minimum: 1 }),
   state: ProcessingState,
   session_state: Type.Union([SessionState, Type.Null()]),
@@ -162,9 +164,16 @@ export const AgentSessionEarlierAttempt = object({
   /** Its latest transition into its current ended state; absent while live or unrecorded. */
   ended_at: Type.Optional(time),
   failure: Type.Optional(SessionFailureSummary),
+  /** It still holds a slot or the processing lane, so it counts in `slots_in_use`. */
+  occupies_slot: Type.Boolean(),
 })
-/** The most earlier attempts one row carries; `earlier_attempt_count` counts them all. */
+/**
+ * The most earlier attempts one row carries besides those still holding a slot, which it always
+ * carries; `earlier_attempt_count` counts them all.
+ */
 export const MAX_EARLIER_ATTEMPTS = 20
+/** The most places an actor's sessions hold at once: eight slots and the processing lane. */
+const MAX_HELD_PLACES = 9
 export const AgentSessionList = object({
   /** One row per session (job), its current attempt first; ordered by that attempt's queue time. */
   sessions: Type.Array(
@@ -208,8 +217,10 @@ export const AgentSessionList = object({
       /** The web setting sealed in the attempt's input; null when its profile has no web access. */
       web: SessionHistoryAttempt.properties.web,
       start_fresh: StartFreshEligibility,
-      /** Newest first, at most `MAX_EARLIER_ATTEMPTS`. */
-      earlier_attempts: Type.Array(AgentSessionEarlierAttempt, { maxItems: MAX_EARLIER_ATTEMPTS }),
+      /** Newest first: at most `MAX_EARLIER_ATTEMPTS`, then any older one still holding a slot. */
+      earlier_attempts: Type.Array(AgentSessionEarlierAttempt, {
+        maxItems: MAX_EARLIER_ATTEMPTS + MAX_HELD_PLACES,
+      }),
       earlier_attempt_count: sessionCount,
       /** Opt-in display data (`include_display=true`): batch title for this row's group. */
       batch_title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
@@ -219,6 +230,8 @@ export const AgentSessionList = object({
       ),
       /** Opt-in display data: true only when the subject is a live (non-retired) lot in the batch. */
       subject_live_lot: Type.Optional(Type.Boolean()),
+      /** The lots a lot group's session serves, its anchor lot first; `subject_id` is the row's lot. */
+      lots: SessionHistoryAttempt.properties.lots,
     }),
     { maxItems: 50 },
   ),
@@ -360,6 +373,83 @@ export const ProviderStatus = object({
 })
 /** `refresh=true` asks for a fresh Codex check; the answer still comes from the last one. */
 export const ProviderStatusQuery = object({ refresh: Type.Optional(Type.Literal('true')) })
+
+/**
+ * How long the API waits for the agent VM on a credential command. A Codex action makes up to four
+ * provider calls of 20 s each in turn, plus 10 s for the rest; Claude changes a local store.
+ */
+export const CREDENTIAL_COMMAND_BUDGET_MS = { claude: 15_000, codex: 90_000 } as const
+/** A credential command's connection stays open this long past the API's wait, nested outside it. */
+export const CREDENTIAL_SOCKET_MARGIN_MS = 5_000
+/** The browser gives up this long after the API's connection would. */
+export const CREDENTIAL_CLIENT_MARGIN_MS = 5_000
+
+/**
+ * Whether a Claude subscription token is saved in the agent VM, and the store's revision, which a
+ * save or remove must name. Never the token.
+ */
+export const ClaudeCredential = object({ saved: Type.Boolean(), revision: Id })
+/** A subscription token's shape; API keys are refused. */
+export const CLAUDE_TOKEN_PATTERN = '^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$'
+/** Saves or removes the token at `revision`. A changed revision writes nothing. */
+export const ClaudeCredentialChange = Type.Union([
+  object({
+    idempotency_key: Id,
+    action: Type.Literal('save'),
+    revision: Id,
+    token: Type.String({ pattern: CLAUDE_TOKEN_PATTERN }),
+  }),
+  object({ idempotency_key: Id, action: Type.Literal('remove'), revision: Id }),
+])
+/** The guest's acknowledgement: the revision the change made. */
+export const ClaudeCredentialChangeResult = object({
+  outcome: Type.Union([Type.Literal('saved'), Type.Literal('removed')]),
+  revision: Id,
+})
+/** A ChatGPT device sign-in's id, as the guest's Codex reports it. */
+const CodexLoginId = Type.String({ pattern: '^[a-fA-F0-9-]{36}$' })
+const verificationUrl = Type.String({ pattern: '^https://', maxLength: 2048 })
+/** Starts, cancels or ends a ChatGPT sign-in. Each click has its own key. */
+export const CodexSignInCommand = Type.Union([
+  object({ idempotency_key: Id, action: Type.Literal('start') }),
+  object({ idempotency_key: Id, action: Type.Literal('cancel'), login_id: CodexLoginId }),
+  object({ idempotency_key: Id, action: Type.Literal('disconnect') }),
+])
+/**
+ * The guest's acknowledgement. A started sign-in carries no user code: the dialog reads it from
+ * the status poll, so a retained answer never holds one.
+ */
+export const CodexSignInCommandResult = Type.Union([
+  object({
+    state: Type.Literal('pending'),
+    login_id: CodexLoginId,
+    verification_url: verificationUrl,
+  }),
+  object({ state: Type.Literal('disconnected'), login_id: Type.Optional(CodexLoginId) }),
+])
+/**
+ * One status poll of the sign-in dialog. It can complete an approved sign-in or end an expired
+ * one, so it is a command with its own key, sent once; the next poll uses a new key.
+ */
+export const CodexSignInPoll = object({
+  idempotency_key: Id,
+  login_id: Type.Optional(CodexLoginId),
+})
+export const CodexSignInStatus = Type.Union([
+  object({
+    state: Type.Literal('pending'),
+    login_id: CodexLoginId,
+    verification_url: verificationUrl,
+    user_code: Type.String({ minLength: 1, maxLength: 64 }),
+  }),
+  object({
+    state: Type.Union([
+      Type.Literal('connected'),
+      Type.Literal('disconnected'),
+      Type.Literal('denied'),
+    ]),
+  }),
+])
 export const NativeAgentResult = object({
   proposal: Type.Union([ProcessingProposalV2, Type.Null()]),
   question: Type.Union([ProcessingQuestionSpec, Type.Null()]),
@@ -385,6 +475,13 @@ export const agentSchemas = {
   ProviderStatus,
   ProviderStatusQuery,
   ProviderSignInFailures,
+  ClaudeCredential,
+  ClaudeCredentialChange,
+  ClaudeCredentialChangeResult,
+  CodexSignInCommand,
+  CodexSignInCommandResult,
+  CodexSignInPoll,
+  CodexSignInStatus,
 }
 export type InstructionDeliveryDto = Static<typeof InstructionDelivery>
 export type AgentPauseUpdateDto = Static<typeof AgentPauseUpdate>
@@ -409,3 +506,10 @@ export type CodexProviderStatusDto = Static<typeof CodexProviderStatus>
 export type ProviderStatusDto = Static<typeof ProviderStatus>
 export type ProviderSignInFailuresDto = Static<typeof ProviderSignInFailures>
 export type ProviderStatusQueryDto = Static<typeof ProviderStatusQuery>
+export type ClaudeCredentialDto = Static<typeof ClaudeCredential>
+export type ClaudeCredentialChangeDto = Static<typeof ClaudeCredentialChange>
+export type ClaudeCredentialChangeResultDto = Static<typeof ClaudeCredentialChangeResult>
+export type CodexSignInCommandDto = Static<typeof CodexSignInCommand>
+export type CodexSignInCommandResultDto = Static<typeof CodexSignInCommandResult>
+export type CodexSignInPollDto = Static<typeof CodexSignInPoll>
+export type CodexSignInStatusDto = Static<typeof CodexSignInStatus>

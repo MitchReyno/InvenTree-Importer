@@ -11,6 +11,7 @@ import {
 } from '#/components/ui'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { workState } from '#/header/workSegments'
+import { listedLots, sessionSubject, shownLots } from '#/processing/source'
 import type { FailureLoader } from './SessionFailureDetails'
 import { AgentSessionCell, ENDED } from './AgentSessionCell'
 import type { BatchNames } from './AgentSessions'
@@ -51,10 +52,12 @@ export function AgentSessionTable({
         caption={caption}
         columns={COLUMNS}
         rows={rows.map((session) => {
-          const subject =
+          const lots = listedLots(session, names?.subjects ?? new Map<string, string>())
+          const own =
             session.subject_id === null
               ? 'Whole batch'
               : (names?.subjects.get(session.subject_id) ?? 'Unknown subject')
+          const subject = sessionSubject(lots, own)
           const title = `${STEP_LABEL[processingStepFor(session.stage)] ?? 'Processing'} · ${subject}`
           const state = rowState(session)
           return {
@@ -68,6 +71,7 @@ export function AgentSessionTable({
                     session={session}
                     title={title}
                     subject={subject}
+                    lots={shownLots(lots)}
                     names={names}
                     loadFailure={loadFailure}
                   />

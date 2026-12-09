@@ -4,6 +4,8 @@ Use `pnpm dev` from the repository root to start the complete local Bench Intake
 
 Install the pinned Node 24/pnpm versions and run `pnpm install --frozen-lockfile` first. Docker with Compose 2.24 or later must be available for the shared `inventree-db` PostgreSQL and bounded image decoder. First startup builds the decoder image; later builds reuse Docker's cache. See the [service ledger](../intake-server/README.md#shared-development-service-ledger) before sharing the local PostgreSQL allocation.
 
+If Docker is not running, `pnpm dev` stops before it sets anything up and tells you to start Docker.
+
 ```bash
 pnpm dev       # full local app, scripted agents and mock inventory by default
 pnpm dev --tailscale # also serve it over HTTPS on your tailnet
@@ -137,6 +139,10 @@ Close any tunnel or relay you started by hand before switching to this; a port s
 ## Local development InvenTree
 
 `pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server` and `inventree-worker` containers start only after init succeeds. Every port binds to loopback only.
+
+A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded. Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes. The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
+
+A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, or a migration count that no longer matches also runs init. The first start after this change writes the file, so that start still runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)

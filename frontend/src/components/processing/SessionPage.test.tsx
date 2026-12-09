@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+import { clearPending } from '#/processing/pending-messages'
+import { clearUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { onlineManager } from '@tanstack/react-query'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
@@ -105,6 +107,9 @@ validate('ProcessingSnapshot', snapshot)
 afterEach(() => {
   setDebugMode(false)
   onlineManager.setOnline(true)
+  // A composer's unsent text outlives its page, so one test's draft never reaches the next.
+  clearPending('')
+  clearUnsavedDrafts()
 })
 
 function client(pages: SessionHistoryDto | ((before?: string) => Promise<SessionHistoryDto>)) {
@@ -128,15 +133,21 @@ function client(pages: SessionHistoryDto | ((before?: string) => Promise<Session
   } satisfies ProcessingClient
 }
 
-function mount(processing: ProcessingClient, cache = createServerQueryClient()) {
+function mount(
+  processing: ProcessingClient,
+  cache = createServerQueryClient(),
+  attemptId?: string,
+  capture = batch,
+) {
   const onSaved = vi.fn().mockResolvedValue(undefined)
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ProcessingWorkspace
-        batch={batch}
+        batch={capture}
         client={processing}
         view="research"
         sessionPageJobId={H.job}
+        sessionPageAttemptId={attemptId}
         navigate={vi.fn()}
         onDirtyChange={vi.fn()}
         onSaved={onSaved}
@@ -239,6 +250,83 @@ test('a session from an earlier input, which had no brief, opens as before', asy
     expect.stringContaining('Attempt 1'),
     expect.stringContaining('Reading the batch'),
   ])
+})
+
+test('a lot group’s page names the lots its session serves and where each stands', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: false,
+    },
+    {
+      job_id: other,
+      lot_id: other,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: true,
+    },
+  ]
+  mount(
+    client(history([status(1, 5, 'Reading both lots')], { attempts: [attemptHeader({ lots })] })),
+  )
+
+  const list = await screen.findByRole('list', { name: /^Lots in Research · 2 lots/ })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['ATmega328P⟳Working', expect.stringMatching(/…Waiting on Match$/)])
+})
+
+test('a lot that left a still-running group can’t message it from its page, and says why', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'cancelled' as const,
+      membership: 'cancelled' as const,
+      held: false,
+    },
+    {
+      job_id: other,
+      lot_id: other,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: false,
+    },
+  ]
+  const processing = client(
+    history([status(1, 5, 'Reading the other lot')], { attempts: [attemptHeader({ lots })] }),
+  )
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  await userEvent.type(composer, 'Check again{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(
+    screen.getByText('This lot has left this session. Send messages from a lot still in it.'),
+  ).toBeVisible()
+})
+
+test('a one-lot group’s page keeps its lot’s title and says when Match holds the lot', async () => {
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: true,
+    },
+  ]
+  mount(client(history([status(1, 5, 'Waiting')], { attempts: [attemptHeader({ lots })] })))
+
+  const list = await screen.findByRole('list', { name: 'Lots in Research · ATmega328P' })
+  expect(within(list).getByRole('listitem')).toHaveTextContent(/Waiting on Match$/)
 })
 
 test('one conversation in time order, with a divider for each attempt', async () => {
@@ -432,10 +520,56 @@ test('the message box sends once to the session’s inbox, and the message shows
   expect(processing.chat.mock.calls[0].slice(0, 3)).toEqual([
     H.batch,
     H.job,
-    expect.objectContaining({ text: 'Check the Microchip PB datasheet first' }),
+    // It names the session the verified Processing read shows the lot in.
+    expect.objectContaining({
+      text: 'Check the Microchip PB datasheet first',
+      attempt_id: H.attempt,
+    }),
   ])
   const bubble = await within(conversationOf()).findByText('Check the Microchip PB datasheet first')
   expect(bubble.closest('[data-mine]')).toHaveAttribute('data-mine', 'true')
+})
+
+test('a page a link pinned to an earlier session reads that session and can’t message it', async () => {
+  const user = userEvent.setup()
+  const earlier = attemptHeader({ id: H.attempt2, number: 1, queued_at: at(0), state: 'failed' })
+  // The read lists every attempt of the job, as the server does; the later one has answered a
+  // question, which isn't this session's.
+  const later = attemptHeader({ id: H.attempt, number: 2, queued_at: at(5) })
+  const processing = client(history([status(1, 1, 'Working')], { attempts: [earlier, later] }))
+  const open = snapshot.jobs[0].questions[0]
+  if (!('steps' in open)) {
+    throw new Error('expected a /2 question')
+  }
+  const read = structuredClone(snapshot)
+  read.jobs[0].questions = [
+    {
+      ...open,
+      state: 'answered',
+      revision: '2',
+      session_history: true,
+      answer: {
+        answer_id: H.inboxItem,
+        answered_at: at(6),
+        values: [{ step_id: open.steps[0].id, prompt: 'Later', text: 'Yes', truncated: false }],
+        effects: [],
+        delivery: { state: 'waiting', read_at: null },
+      },
+    },
+  ]
+  validate('ProcessingSnapshot', read)
+  processing.read.mockResolvedValue(read)
+  mount(processing, undefined, H.attempt2)
+  const box = await screen.findByRole('textbox', { name: 'Message Research' })
+  expect(processing.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt2)
+  await user.type(box, 'Still there?{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText(/moved on from this session/)).toBeVisible()
+  // Only this session: its own header, no later divider or answers.
+  const header = screen.getByRole('region', { name: /^Research/ })
+  expect(header).toHaveTextContent(/· 1 attempt(?!s)/)
+  expect(screen.queryByText(/Attempt 2/)).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Answered' })).toBeNull()
 })
 
 test('an open question is answered in place through the session question path', async () => {
@@ -457,6 +591,51 @@ test('an open question is answered in place through the session question path', 
     attempt_id: H.attempt,
   })
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
+})
+
+test('a group’s page names each lot on its answer form when two lots get the same question', async () => {
+  const otherJob = 'f6000000-0000-4000-8000-00000000000f'
+  const otherLot = 'f7000000-0000-4000-8000-00000000000f'
+  const otherQuestion = 'f8000000-0000-4000-8000-00000000000f'
+  const capture: CaptureSnapshotDto = {
+    ...batch,
+    lots: [
+      ...batch.lots,
+      {
+        ...batch.lots[0],
+        id: otherLot,
+        label: 'Reel B',
+        contribution_key: 'f9000000-0000-4000-8000-00000000000f',
+      },
+    ],
+  }
+  const [lotA] = snapshot.jobs
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [
+      lotA,
+      {
+        ...lotA,
+        id: otherJob,
+        subject_id: otherLot,
+        questions: [
+          { ...lotA.questions[0], id: otherQuestion, job_id: otherJob, subject_id: otherLot },
+        ],
+      },
+    ],
+  }
+  validate('CaptureSnapshot', capture)
+  validate('ProcessingSnapshot', read)
+  const processing = client(history([question(5, 5, { id: otherQuestion }), asked]))
+  processing.read.mockResolvedValue(read)
+  mount(processing, undefined, undefined, capture)
+
+  const prompt = 'Which ATmega328P variant is this?'
+  const forA = await screen.findByRole('form', {
+    name: `Session question for ATmega328P: ${prompt}`,
+  })
+  const forB = screen.getByRole('form', { name: `Session question for Reel B: ${prompt}` })
+  expect(forA).not.toBe(forB)
 })
 
 test('the page folds answered questions into one Answered group, newest first, below the conversation', async () => {

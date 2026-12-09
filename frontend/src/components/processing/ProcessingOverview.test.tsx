@@ -331,7 +331,10 @@ describe('ProcessingOverview', () => {
     await userEvent.click(
       within(sessions).getByRole('button', { name: 'Open session: Research · Packet B' }),
     )
-    expect(onOpenSession).toHaveBeenCalledWith('j2')
+    expect(onOpenSession).toHaveBeenCalledWith(
+      'j2',
+      expect.objectContaining({ href: expect.stringContaining('/sessions/j2') }),
+    )
   })
 
   it('leaves the Review and Changes counts to the tabs, and offers no lot editing', () => {

@@ -1,0 +1,121 @@
+"""The shard rollup jobs are the stable checks for each intake shard group."""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+TEST_WORKFLOW = WORKFLOWS / "test.yml"
+INTAKE_DATABASE_WORKFLOW = WORKFLOWS / "intake-database.yml"
+CI_WORKFLOW = WORKFLOWS / "ci.yml"
+PACKAGE = ROOT / "intake-server" / "package.json"
+
+# These majors are the first releases that run on Node 24 without turning on
+# pnpm caching or changing how artifacts are zipped. setup-node v5 would cache
+# pnpm because package.json sets packageManager, and download-artifact v6 still
+# defaults to Node 20.
+NODE_24_ACTIONS = (
+    "actions/checkout@v5",
+    "actions/setup-node@v6",
+    "pnpm/action-setup@v5",
+    "astral-sh/setup-uv@v7",
+    "actions/upload-artifact@v6",
+    "actions/download-artifact@v7",
+)
+RETIRED_NODE_20_ACTIONS = (
+    "actions/checkout@v4",
+    "actions/setup-node@v4",
+    "pnpm/action-setup@v4",
+    "astral-sh/setup-uv@v6",
+    "actions/upload-artifact@v4",
+    "actions/download-artifact@v4",
+)
+
+
+class ShardRollupTests(unittest.TestCase):
+    def test_each_group_has_a_rollup_that_follows_its_shards(self) -> None:
+        workflow = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
+        for shard_job, rollup_name in (
+            ("intake-pg", "Intake PostgreSQL"),
+            ("intake-process", "Intake process"),
+        ):
+            with self.subTest(shard_job=shard_job):
+                self.assertIn(f"needs: {shard_job}\n", workflow)
+                self.assertIn(
+                    "always() && !cancelled() && needs."
+                    + shard_job
+                    + ".result != 'skipped'",
+                    workflow,
+                )
+                self.assertIn(f"name: {rollup_name}\n", workflow)
+        self.assertEqual(workflow.count("fail-fast: false"), 2)
+        self.assertIn("python3 .github/scripts/shard_report.py", workflow)
+        self.assertIn("actions/upload-artifact@v6", workflow)
+        self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
+        self.assertIn("INTAKE_TEST_JUNIT", workflow)
+        self.assertIn(
+            "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
+            workflow,
+        )
+        self.assertIn("pattern: intake-shard-pg-*", workflow)
+        self.assertIn("pattern: intake-shard-process-*", workflow)
+
+    def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
+        workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+        database_job = workflow.split("name: Intake database\n", 1)[1].split(
+            "uses: ./.github/workflows/intake-database.yml", 1
+        )[0]
+        self.assertIn("actions: write", database_job)
+        test_job = workflow.split("name: Test\n", 1)[1].split(
+            "uses: ./.github/workflows/test.yml", 1
+        )[0]
+        self.assertNotIn("actions: write", test_job)
+
+    def test_shard_scripts_can_write_a_junit_report(self) -> None:
+        package = PACKAGE.read_text(encoding="utf-8")
+        for script in ("test:pg", "test:process:parallel", "test:process:serial"):
+            with self.subTest(script=script):
+                self.assertIn("INTAKE_TEST_JUNIT", package)
+                self.assertIn(f'"{script}":', package)
+        self.assertEqual(package.count("--test-reporter=junit"), 3)
+
+    def test_database_shards_are_their_own_actions_group(self) -> None:
+        # The Actions list collapses only a workflow ci.yml calls. A call inside
+        # Test is shown flat under Test, so this job stays beside Test and is
+        # always called. The shard jobs skip when intake is not selected.
+        ci = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "name: Intake database\n"
+            "    needs: changes\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "      actions: write\n"
+            "    uses: ./.github/workflows/intake-database.yml\n"
+            "    with:\n"
+            "      intake: ${{ needs.changes.outputs.intake == 'true' }}\n",
+            ci,
+        )
+        caller = TEST_WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("intake-database", caller)
+        self.assertNotIn("intake-pg:", caller)
+        self.assertNotIn("fail-fast:", caller)
+        nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("intake-pg:\n", nested)
+        self.assertIn("if: ${{ inputs.intake }}\n", nested)
+        self.assertEqual(nested.count("if: ${{ inputs.intake }}"), 2)
+        self.assertIn("intake-process:\n", nested)
+
+    def test_workflow_actions_run_on_node_24(self) -> None:
+        workflow = "\n".join(
+            path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yml"))
+        )
+        for action in NODE_24_ACTIONS:
+            with self.subTest(action=action):
+                self.assertIn(action, workflow)
+        for action in RETIRED_NODE_20_ACTIONS:
+            with self.subTest(action=action):
+                self.assertNotIn(action, workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,7 +20,7 @@ import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
 import type { Client } from './capture/client'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
-import { LIVE_PROTOCOL, type CaptureSnapshotDto } from '@invimport/contracts'
+import { LIVE_PROTOCOL, validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
@@ -158,7 +158,7 @@ function headerRead(path: string) {
   return undefined
 }
 
-// TODO(KI-033): five mocks below still copy this body, and one the 404 body, instead of these helpers.
+// TODO(#418): five mocks below still copy this body, and one the 404 body, instead of these helpers.
 function bootstrapRead() {
   return response({
     mode: 'development-key',
@@ -418,21 +418,27 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
       sent.push(JSON.parse(String(init.body)))
       return response({ ...fixture, title: 'New manually counted bag' }, 201)
     }
+    const retainedBatches = [
+      summary,
+      {
+        ...summary,
+        id: 'b0000000-0000-4000-8000-00000000000b',
+        title: 'Archived packet',
+        archived: true,
+      },
+    ].filter(
+      (batch) =>
+        new URL(String(input)).searchParams.get('archived') === 'include' || !batch.archived,
+    )
+    if (path.endsWith('/inbox/identities')) {
+      return response({
+        batches: retainedBatches,
+        truncated: false,
+      })
+    }
     if (path.endsWith('/batches') || path.endsWith('/inbox')) {
       return response({
-        batches: [
-          { ...summary, workflow: inboxWorkflow },
-          {
-            ...summary,
-            id: 'b0000000-0000-4000-8000-00000000000b',
-            title: 'Archived packet',
-            archived: true,
-            workflow: inboxWorkflow,
-          },
-        ].filter(
-          (batch) =>
-            new URL(String(input)).searchParams.get('archived') === 'include' || !batch.archived,
-        ),
+        batches: retainedBatches.map((batch) => ({ ...batch, workflow: inboxWorkflow })),
         truncated: false,
       })
     }
@@ -491,6 +497,21 @@ function navigationServer(conflict = false, gate?: Promise<void>) {
     if (path.endsWith('/activity')) {
       return response({
         runs: [{ batch_id: batchId, run_id: activityRunId, state: 'queued' }],
+        truncated: false,
+      })
+    }
+    if (path.endsWith('/inbox/identities')) {
+      return response({
+        batches: [
+          {
+            id: batchId,
+            source_id: fixture.source_id,
+            title: fixture.title,
+            revision: fixture.revision,
+            archived: false,
+            updated_at: fixture.updated_at,
+          },
+        ],
         truncated: false,
       })
     }
@@ -1659,14 +1680,22 @@ class HandSocket {
   onmessage?: ((event: { data: string }) => void) | null
   onclose?: ((event: { code: number }) => void) | null
   onerror?: (() => void) | null
+  sent: string[] = []
+  closed = false
 
   constructor() {
     HandSocket.opened.push(this)
   }
 
-  send() {}
+  send(value?: string) {
+    if (value !== undefined) {
+      this.sent.push(value)
+    }
+  }
 
-  close() {}
+  close() {
+    this.closed = true
+  }
 }
 
 /** Every request sent with a method other than GET or HEAD. */
@@ -1729,7 +1758,7 @@ test('after a 1002 close, leaving the batch and coming back opens no socket and 
     expect(await screen.findByText(/This app needs an update/)).toBeVisible()
     const opened = HandSocket.opened.length
 
-    // The live subscription's batch changes twice: to none, then back.
+    // Navigate between settings and back to the batch while staying read-only.
     location.hash = '#settings/appearance'
     await screen.findByRole('heading', { name: 'Appearance' })
     location.hash = `#${batchId}/batch`
@@ -1752,28 +1781,92 @@ test('after a 1002 close, leaving the batch and coming back opens no socket and 
   }
 })
 
-test('a socket retired by leaving the batch still latches the page on a 1002 close', async () => {
-  const user = userEvent.setup()
-  const { view } = await batchWithSockets()
+test('navigating between the batch list, a batch, agents and settings keeps one live socket', async () => {
+  history.replaceState(null, '', '#')
+  navigationServer()
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let connectionReads = 0
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/connection-status')) {
+      connectionReads += 1
+    }
+    if (path.endsWith('/agent-sessions')) {
+      return response(sessionList())
+    }
+    return baseServe(input, init)
+  })
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+  const view = render(<App />)
   try {
-    const retired = HandSocket.opened.at(-1)!
+    await screen.findByRole('link', { name: 'Open batch' })
+    await waitFor(() => expect(HandSocket.opened).toHaveLength(1))
+    const socket = HandSocket.opened[0]
+    await waitFor(() => expect(connectionReads).toBeGreaterThanOrEqual(1))
+    const beforeReady = connectionReads
+    act(() => {
+      socket.onopen?.()
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: [
+            {
+              stream_id: fixture.cursor.stream_id,
+              sequence: fixture.cursor.sequence,
+              batch_id: batchId,
+            },
+          ],
+          truncated: false,
+          history_id: fixtureHistory,
+        }),
+      })
+    })
+    await waitFor(() => expect(connectionReads).toBe(beforeReady + 1))
+    const settledReads = connectionReads
+    expect(socket.sent).toHaveLength(1)
+    const subscription = JSON.parse(socket.sent[0]) as Record<string, unknown>
+    expect(() => validate('LiveSubscribe', subscription)).not.toThrow()
+    expect('batch_id' in subscription).toBe(false)
+
+    location.hash = `#${batchId}/batch`
+    await screen.findByLabelText('Batch title')
+    location.hash = '#agents'
+    await screen.findByRole('link', { name: 'Agent settings' })
     location.hash = '#settings/appearance'
     await screen.findByRole('heading', { name: 'Appearance' })
-    // The replacement is open but not ready when the old socket reports the mismatch.
-    await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(retired))
-    act(() => retired.onclose?.({ code: 1002 }))
-    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
     location.hash = `#${batchId}/batch`
-    // Back on the batch, its own reads land before the editor takes input.
-    await waitFor(
-      () => expect(screen.getByLabelText('Batch title').closest('[inert]')).toBeNull(),
-      { timeout: 5000 },
-    )
-    const title = screen.getByLabelText('Batch title')
-    await user.clear(title)
-    await user.type(title, 'UNSAVED after a retired close')
-    await pastSaveDebounce()
-    expect(sentWrites()).toEqual([])
+    await screen.findByLabelText('Batch title')
+    location.hash = '#'
+    await screen.findByRole('link', { name: 'Open batch' })
+
+    // Let any debounce settle and verify route navigation neither replaced the socket nor reconciled reads.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(HandSocket.opened).toHaveLength(1)
+    expect(HandSocket.opened[0]).toBe(socket)
+    expect(socket.closed).toBe(false)
+    expect(socket.sent).toHaveLength(1)
+    expect(connectionReads).toBe(settledReads)
+
+    act(() => {
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'changed',
+          protocol: LIVE_PROTOCOL,
+          batch_id: batchId,
+          stream_id: fixture.cursor.stream_id,
+          sequence: '4',
+          reset: false,
+          topics: ['capture'],
+          progress_count: 0,
+          status_covered: false,
+        }),
+      })
+    })
+    await waitFor(() => expect(connectionReads).toBe(settledReads + 1))
+    expect(socket.closed).toBe(false)
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
   } finally {
     view.unmount()
     vi.unstubAllGlobals()
@@ -3011,7 +3104,7 @@ test('a superseded malformed bootstrap landing after a newer generation does not
   }
 }, 30_000)
 
-// TODO(KI-071): model the offline phase with real 404s on unregistered Capture/live routes and start dirty handoffs from a DB-backed tab.
+// TODO(#456): model the offline phase with real 404s on unregistered Capture/live routes and start dirty handoffs from a DB-backed tab.
 test('bringing the database online under a no-database dirty draft holds the boundary and keeps writes latched after adoption', async () => {
   history.replaceState(null, '', `#${batchId}/batch`)
   navigationServer()
@@ -3129,7 +3222,7 @@ test('a bootstrap refresh returning setup_required for a new history holds a dir
   }
 }, 30_000)
 
-// TODO(KI-071): model the offline phase with real 404s on unregistered Capture/live routes and wait for a post-adoption socket.
+// TODO(#456): model the offline phase with real 404s on unregistered Capture/live routes and wait for a post-adoption socket.
 test('bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched', async () => {
   history.replaceState(null, '', `#${batchId}/batch`)
   navigationServer()

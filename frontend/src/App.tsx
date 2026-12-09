@@ -273,7 +273,7 @@ export default function App() {
       !historyBoundary &&
       (!adopted || writesBlocked !== 'update_required')
     ) {
-      // TODO(KI-070): same-ID rewind can accept a queued edit if bootstrap installs a new CSRF token before replacement ready arrives.
+      // TODO(#455): same-ID rewind can accept a queued edit if bootstrap installs a new CSRF token before replacement ready arrives.
       setAdopted(bootstrapQuery.data)
     }
   }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])
@@ -649,7 +649,6 @@ export default function App() {
               <ApiClientsProvider value={apiClients}>
                 <LiveUpdates
                   csrfToken={bootstrap?.csrf_token ?? null}
-                  batchId={currentBatch ?? null}
                   showStatus={false}
                   refreshBootstrap={refreshBootstrap}
                 >

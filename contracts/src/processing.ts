@@ -1171,10 +1171,14 @@ export const ProcessingJob = object({
   stage: ProcessingStageV2,
   revision: Revision,
   state: ProcessingState,
-  attempt_id: Id,
-  input_sha256: Digest,
-  attempt_number: Revision,
-  qualification: Type.Union([Type.Literal('fixture_only'), Type.Literal('native_unverified')]),
+  /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
+  // TODO(#449): a claimed job missing one of these still passes; split the two shapes.
+  attempt_id: Type.Optional(Id),
+  input_sha256: Type.Optional(Digest),
+  attempt_number: Type.Optional(Revision),
+  qualification: Type.Optional(
+    Type.Union([Type.Literal('fixture_only'), Type.Literal('native_unverified')]),
+  ),
   can_cancel: Type.Optional(Type.Boolean()),
   blocked_code: Type.Optional(ProcessingBlocker),
   /** Present for session profiles: the state of the job's latest session. */
@@ -1190,6 +1194,12 @@ export const ProcessingJob = object({
   ),
   /** Session profiles only: whether Start fresh would be accepted for this job now. */
   start_fresh: Type.Optional(StartFreshEligibility),
+  /**
+   * Session profiles only: how many sessions before its current attempt the job took part in, as
+   * its session page lists them. A lot group numbers its attempts on its anchor lot, so
+   * `attempt_number` can't say this for its other lots.
+   */
+  earlier_sessions: Type.Optional(Type.Integer({ minimum: 0 })),
   /** Session profiles only: whether the job's current attempt takes a chat message now. */
   chat_eligible: Type.Optional(Type.Boolean()),
   proposals: Type.Array(

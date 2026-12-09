@@ -1533,6 +1533,313 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/credentials/claude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ClaudeCredential */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClaudeCredential"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ClaudeCredentialChange"];
+                };
+            };
+            responses: {
+                /** @description ClaudeCredentialChangeResult */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClaudeCredentialChangeResult"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/codex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CodexSignInCommand"];
+                };
+            };
+            responses: {
+                /** @description CodexSignInCommandResult */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodexSignInCommandResult"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/codex/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CodexSignInPoll"];
+                };
+            };
+            responses: {
+                /** @description CodexSignInStatus */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodexSignInStatus"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/sign-in-failures": {
         parameters: {
             query?: never;
@@ -25560,11 +25867,11 @@ export interface components {
             /** Format: int64 */
             revision: string;
             state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-            attempt_id: string;
-            input_sha256: string;
+            attempt_id?: string;
+            input_sha256?: string;
             /** Format: int64 */
-            attempt_number: string;
-            qualification: "fixture_only" | "native_unverified";
+            attempt_number?: string;
+            qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -25584,6 +25891,7 @@ export interface components {
                 reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 settings_revision?: string | null;
             };
+            earlier_sessions?: number;
             chat_eligible?: boolean;
             proposals: {
                 id: string;
@@ -27275,11 +27583,11 @@ export interface components {
                 /** Format: int64 */
                 revision: string;
                 state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-                attempt_id: string;
-                input_sha256: string;
+                attempt_id?: string;
+                input_sha256?: string;
                 /** Format: int64 */
-                attempt_number: string;
-                qualification: "fixture_only" | "native_unverified";
+                attempt_number?: string;
+                qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -27299,6 +27607,7 @@ export interface components {
                     reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     settings_revision?: string | null;
                 };
+                earlier_sessions?: number;
                 chat_eligible?: boolean;
                 proposals: {
                     id: string;
@@ -29972,9 +30281,8 @@ export interface components {
             /** @constant */
             type: "subscribe";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             csrf_token: string;
-            batch_id: string | null;
             cursors: {
                 stream_id: string;
                 /** Format: int64 */
@@ -29985,7 +30293,7 @@ export interface components {
             /** @constant */
             type: "ready";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             cursors: {
                 stream_id: string;
                 /** Format: int64 */
@@ -29998,7 +30306,7 @@ export interface components {
             /** @constant */
             type: "changed";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30012,7 +30320,7 @@ export interface components {
             /** @constant */
             type: "changed";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30026,7 +30334,7 @@ export interface components {
             /** @constant */
             type: "progress";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30048,7 +30356,7 @@ export interface components {
             /** @constant */
             type: "heartbeat";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
         };
         Readiness: {
             /** @constant */
@@ -30371,6 +30679,7 @@ export interface components {
                 };
                 earlier_attempts: {
                     attempt_id: string;
+                    job_id: string;
                     number: number;
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                     session_state: ("queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable") | null;
@@ -30397,11 +30706,20 @@ export interface components {
                             at: string;
                         };
                     };
+                    occupies_slot: boolean;
                 }[];
                 earlier_attempt_count: number;
                 batch_title?: string;
                 subject_label?: string | null;
                 subject_live_lot?: boolean;
+                lots?: {
+                    job_id: string;
+                    lot_id: string;
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                    held: boolean;
+                    label?: string | null;
+                }[];
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
             counts: {
@@ -30525,6 +30843,63 @@ export interface components {
                 failure_id: string;
                 failed_at: string;
             } | null;
+        };
+        ClaudeCredential: {
+            saved: boolean;
+            revision: string;
+        };
+        ClaudeCredentialChange: {
+            idempotency_key: string;
+            /** @constant */
+            action: "save";
+            revision: string;
+            token: string;
+        } | {
+            idempotency_key: string;
+            /** @constant */
+            action: "remove";
+            revision: string;
+        };
+        ClaudeCredentialChangeResult: {
+            outcome: "saved" | "removed";
+            revision: string;
+        };
+        CodexSignInCommand: {
+            idempotency_key: string;
+            /** @constant */
+            action: "start";
+        } | {
+            idempotency_key: string;
+            /** @constant */
+            action: "cancel";
+            login_id: string;
+        } | {
+            idempotency_key: string;
+            /** @constant */
+            action: "disconnect";
+        };
+        CodexSignInCommandResult: {
+            /** @constant */
+            state: "pending";
+            login_id: string;
+            verification_url: string;
+        } | {
+            /** @constant */
+            state: "disconnected";
+            login_id?: string;
+        };
+        CodexSignInPoll: {
+            idempotency_key: string;
+            login_id?: string;
+        };
+        CodexSignInStatus: {
+            /** @constant */
+            state: "pending";
+            login_id: string;
+            verification_url: string;
+            user_code: string;
+        } | {
+            state: "connected" | "disconnected" | "denied";
         };
         AgentCatalogModel: {
             id: string;
@@ -34356,6 +34731,14 @@ export interface components {
                             at: string;
                         };
                     };
+                    lots?: {
+                        job_id: string;
+                        lot_id: string;
+                        state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                        membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                        held: boolean;
+                        label?: string | null;
+                    }[];
                 }[];
                 /** Format: int64 */
                 inbox_acked_seq: string;
@@ -40092,6 +40475,7 @@ export interface components {
         SessionHistoryCursor: string;
         SessionHistoryQuery: {
             before?: string;
+            attempt_id?: string;
         };
         RegroupMove: {
             observation_id: string;
@@ -46946,6 +47330,7 @@ export interface components {
         SessionInboxSubmission: {
             idempotency_key: string;
             text: string;
+            attempt_id?: string;
         };
         SessionInboxReceipt: {
             item_id: string;
@@ -66704,6 +67089,13 @@ export type InstructionDelivery = components['schemas']['InstructionDelivery']
 export type ProviderStatus = components['schemas']['ProviderStatus']
 export type ProviderStatusQuery = components['schemas']['ProviderStatusQuery']
 export type ProviderSignInFailures = components['schemas']['ProviderSignInFailures']
+export type ClaudeCredential = components['schemas']['ClaudeCredential']
+export type ClaudeCredentialChange = components['schemas']['ClaudeCredentialChange']
+export type ClaudeCredentialChangeResult = components['schemas']['ClaudeCredentialChangeResult']
+export type CodexSignInCommand = components['schemas']['CodexSignInCommand']
+export type CodexSignInCommandResult = components['schemas']['CodexSignInCommandResult']
+export type CodexSignInPoll = components['schemas']['CodexSignInPoll']
+export type CodexSignInStatus = components['schemas']['CodexSignInStatus']
 export type AgentCatalogModel = components['schemas']['AgentCatalogModel']
 export type AgentProviderCatalog = components['schemas']['AgentProviderCatalog']
 export type AgentModelCatalog = components['schemas']['AgentModelCatalog']

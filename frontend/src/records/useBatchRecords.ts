@@ -13,7 +13,7 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { useServerScope, useWriteGate, useWritesBlocked } from '#/context'
+import { useRetainedPollInterval, useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
@@ -175,10 +175,12 @@ export function useBatchRecords(
   revision: string | undefined,
 ) {
   const scope = useServerScope()
+  const pollInterval = useRetainedPollInterval()
   return useFreshRead({
     queryKey: serverQueryKey(scope, 'records', batchId, revision ?? 'unknown'),
     queryFn: () => client!.read(batchId),
     enabled: client !== undefined && revision !== undefined,
+    refetchInterval: pollInterval,
     keepPrevious: true,
   })
 }

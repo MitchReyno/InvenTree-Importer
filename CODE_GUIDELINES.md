@@ -138,6 +138,6 @@ Keep mirrored skills/host-adapted agents synchronized per AGENTS. Use relative p
 
 ### Publish focused changes
 
-Use Conventional Commits (`type(scope): description`) and conventional `type/short-kebab-case-description` branches. The user-named `interactive-app` trunk is the deliberate exception.
+Use Conventional Commits (`type(scope): description`) and conventional `type/short-kebab-case-description` branches. Feature branches target `main`.
 
 Describe the problem, behavior, alternatives, plan changes, validation and limits. Obtain independent review before publication when the initiative requires it; passing tests never grant merge permission.

@@ -53,6 +53,8 @@ Since `local-inventree-dev` (2026-11-06), the intake dev databases live on the l
 
 `db:intake` discovers Docker on PATH, through `DOCKER_BIN`, or by macOS bundle-ID discovery. Before it starts anything it inventories containers, volumes and Compose projects. It refuses a reserved container or volume name without the owner label, the port held by another container, state missing for an existing volume, or a running server that differs from the Compose definition (`owned_service_allocation_changed_request_coordinator`). It starts the service with `compose up --no-recreate`, so a second checkout never recreates the shared server. Keep the volume and private state for later worktrees.
 
+If Docker is not running, `pnpm dev` and `pnpm db:intake` stop before that inventory and tell you to start Docker.
+
 The development-service command and contracts generator are non-runtime `.cjs` tools run directly by pinned Node; their declared dependencies are still required. They deliberately reuse the runtime TypeScript grant/schema source via Node 24's native erasable-type support, without tsx or a bundler loader. Runtime migration, web and qualified worker entry points stay TypeScript; typed application test modules exercise those interfaces through the declared test runner.
 
 ## Local InvenTree image
@@ -86,7 +88,7 @@ Budget the sole shared PG’s 40 connections/256 MiB across retained previews an
 
 ## Live updates and restricted operational setup
 
-The web process serves a versioned WebSocket at `/api/v1/live`. One actor/target/context-scoped channel carries retained cursor hints; it never dispatches a command. Same-origin/Host checks run before upgrade, then the browser sends the existing development authorization in a bounded first frame. Tokens never appear in URLs. Heartbeats, five-minute connection refresh, an eight-connection cap, 16KiB input and 64KiB send-queue bounds keep failed/slow peers bounded. Stream heads are exact decimal text. Catch-up beyond 128 events or missing history requires a snapshot reset. Up to 100 scoped streams are tracked, prioritizing the selected batch; truncated subscriptions retain a 15-second safety poll.
+The web process serves a versioned WebSocket at `/api/v1/live`. One actor/target/context-scoped channel carries retained cursor hints; it never dispatches a command. Same-origin/Host checks run before upgrade, then the browser sends the existing development authorization in a bounded first frame. Tokens never appear in URLs. Heartbeats, five-minute connection refresh, an eight-connection cap, 16KiB input and 64KiB send-queue bounds keep failed/slow peers bounded. Stream heads are exact decimal text. Catch-up beyond 128 events or missing history requires a snapshot reset. Up to 100 scoped streams are tracked, ordered most recently updated first; truncated subscriptions retain a 15-second safety poll.
 
 The browser pauses routine two-second reads while live updates are healthy, invalidates retained queries on changes and reconciles after reconnect/focus. Disconnection restores polling with capped reconnect delay. Drafts, pinned identities and command keys remain in their existing owners; reconnect never submits an approval, answer, cancellation or edit. A protocol mismatch requires a reload after saving/discarding unsaved work.
 

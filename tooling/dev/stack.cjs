@@ -100,6 +100,24 @@ async function confirmLocalInventree(settings, target, prepared, readLocalInvent
 }
 
 /**
+ * Whether this run talks to a Docker engine. The reap check with an external database does not:
+ * it starts no media worker and no shared server. Every other run does, including one that
+ * already has a decoder image, because the media worker still launches that image.
+ */
+function developmentNeedsDocker(settings, target, options) {
+  if (target.kind === 'local-inventree') {
+    return true
+  }
+  if (options.managedVm) {
+    return true
+  }
+  if (!settings.INTAKE_DEV_ADMIN_URL) {
+    return true
+  }
+  return !options.reapAgents
+}
+
+/**
  * The supervisor's startup order: services with the shared child env, the scoped state root,
  * its lock, then a re-check that the local instance did not change before the lock was held.
  */
@@ -138,6 +156,7 @@ module.exports = {
   apiTargetEnv,
   startsApplyRunner,
   serviceEnvironment,
+  developmentNeedsDocker,
   confirmLocalInventree,
   startSupervision,
 }

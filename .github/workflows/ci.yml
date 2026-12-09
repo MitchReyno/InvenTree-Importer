@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   changes:
@@ -25,15 +26,17 @@ jobs:
       intake: ${{ steps.paths.outputs.intake }}
       formatting: ${{ steps.paths.outputs.formatting }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Test path selection
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
-      # Runs on every change, since a register entry or a TODO can be added in any path.
-      - name: Check the known-issues register and its TODOs
-        run: node --test tooling/tests/known-issues.test.cjs tooling/tests/known-issue-claims.test.cjs
+      # Runs on every change, since a TODO can be added in any path.
+      - name: Check known-issue TODOs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --test tooling/tests/known-issues.test.cjs && node tooling/known-issues/check.cjs
       - name: Select checks
         id: paths
         run: python3 .github/scripts/ci_paths.py
@@ -46,6 +49,20 @@ jobs:
       backend: ${{ needs.changes.outputs.backend == 'true' }}
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
+
+  # The Actions list only collapses a workflow this file calls. Calling it from
+  # inside Test leaves the shards flat under Test. Always call it: the shard
+  # jobs skip themselves, and a rollup that never reports would block a merge
+  # once it is required.
+  intake-database:
+    name: Intake database
+    needs: changes
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/intake-database.yml
+    with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
 
   lint:

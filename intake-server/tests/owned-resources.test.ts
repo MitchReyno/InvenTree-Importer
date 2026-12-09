@@ -51,6 +51,28 @@ test('a release that fails keeps everything acquired before it', async () => {
   assert.deepEqual(released, [])
 })
 
+test('independent releases all run past a failure, which is still reported', async () => {
+  const hooks: (() => Promise<void>)[] = []
+  const own = ownedResources({ after: (fn) => hooks.push(fn) }, { continuePastFailure: true })
+  const released: string[] = []
+  own(async () => {
+    released.push('directory')
+  })
+  own(async () => {
+    throw new Error('socket_close_failed')
+  })
+  own(async () => {
+    released.push('bridge')
+  })
+
+  await assert.rejects(hooks[0](), (error: AggregateError) => {
+    assert.match(error.message, /test_cleanup_failed: 1 releases failed/)
+    assert.match(String(error.errors[0]), /socket_close_failed/)
+    return true
+  })
+  assert.deepEqual(released, ['bridge', 'directory'])
+})
+
 test('a stop ends a running child and returns once it has exited', async (t) => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
   // Independent of the stop under test, so a regression cannot leave the child running.

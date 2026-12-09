@@ -1,6 +1,6 @@
 # Planned Bench Intake functionality
 
-This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `interactive-app`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
+This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `main`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
 
 Maintain the index with the project-level `planned-functionality` skill. Use the [Bench Intake OpenSpec workflow](openspec.md) for detailed planning. Capturing an item can create a change scaffold with its brief description; it does not require completing all proposal/design/tasks artifacts or authorize implementation.
 
@@ -114,7 +114,7 @@ Give each processing agent its own job, the context earlier stages found, and an
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
-- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306) and Records and approval effects (#316) have merged. The multi-lot session core and its settings are in qualification. The group views, effects cutover and live requalification are still open.
+- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320) and the effects cutover (#328) have merged. The group views (PR-I2) are in progress. All-candidate Match pagination and the live requalification (PR-G2) are still open.
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, and multi-lot sessions with their caps, and a new profile with a live requalification, in eleven PRs after the plan.
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2 waits for, is satisfied. The live requalification needs Mitch's go-ahead.
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
@@ -216,6 +216,16 @@ Carry the refined design and design system into the app: a calmer masthead and b
 - Size: XL — every batch screen, the header, a new Settings page and one append-only removal backend, in seven PRs (PR-A to PR-G).
 - Prerequisites: BI-008 (`redesign-batch-workspace`) is Done and archived.
 - OpenSpec: [apply-design-refresh](../openspec/changes/archive/2026-11-18-apply-design-refresh/)
+
+#### BI-035 — Route the app through the intake API
+
+Settings › Agents asks for the personal runner management key because the sign-in dialogs post straight to the guest, through a dev proxy and an SSH tunnel, instead of the intake API. That is the only programmatic request the frontend sends outside `/api/v1`. Claude token save and removal, and ChatGPT sign-in, cancel and disconnect, become intake API commands that the paired session worker carries to the guest. The dialogs stop asking for the key. The dev proxy, the credential-port tunnel and the guest's browser-facing management listener go away, and every fetch and WebSocket the frontend opens stays on the intake API. Links the operator clicks, such as InvenTree, the ChatGPT device page and agent-cited web pages, stay ordinary navigation.
+
+- Change: `route-frontend-through-intake-api`
+- Status: Planned
+- Size: L — a paired credential-command channel, intake API commands, the Settings dialogs, and removal of the proxy, tunnel and guest management listener, in three delivery PRs and a final sync-and-archive PR.
+- Prerequisites: The paired provider-status path from BI-020 (`polish-ui-styling-and-loading`) is merged. None otherwise.
+- OpenSpec: [route-frontend-through-intake-api](../openspec/changes/route-frontend-through-intake-api/)
 
 ### Medium
 

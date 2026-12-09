@@ -1,4 +1,5 @@
-import { sessionList } from '#/test/agent-sessions'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
+import { sessionPageHref } from '#/navigation/batch-route'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
@@ -12,12 +13,15 @@ import {
   validate,
   type AgentModelCatalogDto,
   type CaptureSnapshotDto,
+  type ProcessingQuestionDto,
   type ProcessingSnapshotDto,
+  type SessionHistoryDto,
 } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
+import { snapshots } from './queries/snapshots'
 import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient } from './processing/types'
 import { ApiClientsProvider } from './context'
@@ -591,7 +595,8 @@ test('a job with a session opens its timeline and chat in a drawer', async () =>
   // Docked on the right, as on the canvas, rather than centred.
   expect(drawer).toHaveAttribute('data-placement', 'side')
 
-  await waitFor(() => expect(history).toHaveBeenCalledWith(batchId, jobId))
+  // The drawer reads its own session, pinned once a fresh read gives its attempt.
+  await waitFor(() => expect(history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId))
   // Every session drawer answers its questions in place, not only Inventory's.
   expect(
     await within(drawer).findByRole('form', {
@@ -824,6 +829,22 @@ const answerBox = (prompt: string) =>
   within(screen.getByRole('form', { name: `Session question: ${prompt}` })).getByRole('textbox', {
     name: 'Clarification',
   })
+
+test('a drawer opened from a restored snapshot pins its session only once the fresh read lands', async () => {
+  sessionStorage.clear()
+  // A reload's stored Processing read: its attempt IDs are display-only stand-ins.
+  snapshots.write('processing', scope, batchId, inventorySnapshot())
+  const { client } = mountInventoryDrawer(inventorySnapshot())
+
+  await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await waitFor(() =>
+    expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
+  )
+  const pins = client.history.mock.calls.flatMap((call) => (call[3] ? [call[3]] : []))
+  expect(new Set(pins)).toEqual(new Set([attemptId]))
+  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  sessionStorage.clear()
+})
 
 test('a failed or paused read keeps a drawer answer’s draft and its guard', async () => {
   const user = userEvent.setup()
@@ -1075,6 +1096,32 @@ test('a drawer draft survives its question being answered elsewhere', async () =
       screen.queryByRole('form', { name: 'Session question: Is Packet A already in InvenTree?' }),
     ).toBeNull(),
   )
+})
+
+test('a drawer closes when its job moves on to another session, rather than showing that one', async () => {
+  history.replaceState(null, '', `#${batchId}/processing/inventory?session=${jobId}`)
+  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
+
+  // The session failed and was requeued; the job's next attempt asks something else.
+  const next = inventorySnapshot('9')
+  next.jobs[0] = {
+    ...next.jobs[0],
+    attempt_id: 'f5000000-0000-4000-8000-00000000000f',
+    attempt_number: '2',
+    session_state: 'waiting_input',
+    questions: next.jobs[0].questions.map((question) => ({
+      ...question,
+      id: 'f6000000-0000-4000-8000-00000000000f',
+      attempt_id: 'f5000000-0000-4000-8000-00000000000f',
+    })),
+  }
+  client.read.mockResolvedValue(next)
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: key })
+  })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 test('a drawer draft survives its session leaving the read', async () => {
@@ -1725,6 +1772,87 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
     </ServerStateProvider>,
   )
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
+})
+
+/** Renders Overview with one Agents-list row for the job, then clicks it. */
+async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt_id: string }) {
+  onTestFinished(() => {
+    location.hash = ''
+  })
+  const client = { ...clientFixture(), read: vi.fn().mockResolvedValue({ ...snapshot, jobs }) }
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ApiClientsProvider
+        value={{
+          agents: {
+            sessions: vi.fn(async () =>
+              sessionList({
+                sessions: [
+                  sessionRow({
+                    job_id: jobId,
+                    attempt_id: row.attempt_id,
+                    batch_id: batchId,
+                    subject_id: subjectId,
+                    stage: 'images',
+                    state: 'failed',
+                    session_state: 'failed',
+                  }),
+                ],
+              }),
+            ),
+            settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            pause: vi.fn(async () => undefined),
+          },
+        }}
+      >
+        <ProcessingWorkspace
+          batch={batch}
+          client={client as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ApiClientsProvider>
+    </ServerStateProvider>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+}
+
+test('a failed session whose lots wait for another claim opens its page, having no drawer', async () => {
+  await openListedRow(
+    [
+      {
+        id: jobId,
+        subject_id: subjectId,
+        stage: 'images',
+        revision: '3',
+        state: 'unclaimed',
+        proposals: [],
+        questions: [],
+      },
+    ],
+    { attempt_id: attemptId },
+  )
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session whose lot has left the read opens its page', async () => {
+  await openListedRow([], { attempt_id: attemptId })
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session older than the lot’s live one opens its page, not the newer drawer', async () => {
+  await openListedRow([{ ...snapshot.jobs[0], stage: 'images', session_state: 'running' }], {
+    attempt_id: '40000000-0000-4000-8000-000000000099',
+  })
+  // The older session's own page, not the lot's newer one.
+  expect(location.hash).toBe(
+    sessionPageHref(batchId, 'images', jobId, '40000000-0000-4000-8000-000000000099'),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('a question URL pins its first read without ever showing the question as unavailable', async () => {
@@ -2470,4 +2598,238 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   read.mockResolvedValue(modelCatalog())
   await act(() => vi.advanceTimersByTimeAsync(1_100))
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
+})
+
+const otherLot = 'f1000000-0000-4000-8000-00000000000f'
+const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+const earlierAttempt = 'f4000000-0000-4000-8000-00000000000f'
+const twoLots: CaptureSnapshotDto = {
+  ...batch,
+  lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
+}
+
+/**
+ * Lot B's question, asked by the group's session unless another attempt is named. A group's
+ * question is stored under its lot's job (`principalForLot` in intake-server's
+ * `agents/tools/capability.ts`, inserted with `principal.jobId` in `agents/tools/handlers.ts`).
+ */
+function packetBQuestion(
+  prompt: string,
+  state: 'open' | 'answered',
+  { id = questionId, attempt = attemptId } = {},
+): ProcessingQuestionDto {
+  return {
+    ...snapshot.jobs[0].questions[0],
+    id,
+    job_id: otherJob,
+    attempt_id: attempt,
+    subject_id: otherLot,
+    state,
+    spec: { kind: 'clarification', prompt, reason: 'Two labels.' },
+  }
+}
+
+/**
+ * Packets A and B in one Research session. The read lists each lot's questions under its own job
+ * (`questionsByJob` in intake-server's `processing/read.ts`).
+ */
+function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
+  const research = (id: string, lot: string, questions: ProcessingQuestionDto[]) => ({
+    ...snapshot.jobs[0],
+    id,
+    subject_id: lot,
+    stage: 'research' as const,
+    state: waiting ? ('waiting_for_user' as const) : ('running' as const),
+    session_state: waiting ? ('waiting_input' as const) : ('running' as const),
+    questions,
+  })
+
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [research(jobId, subjectId, []), research(otherJob, otherLot, otherQuestions)],
+  }
+  validate('CaptureSnapshot', twoLots)
+  validate('ProcessingSnapshot', read)
+  return read
+}
+
+/**
+ * Research with the group's read, its drawer open on lot A or its page for lot A. The history names
+ * the attempt's lots as `historyAttempts` does, from `readSessionLots` (intake-server's
+ * `agents/tools/history.ts` and `agents/session/session-lots.ts`).
+ */
+function mountGroup(
+  read: ProcessingSnapshotDto,
+  { page = false, cache = createServerQueryClient() } = {},
+) {
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(read),
+    history: vi.fn().mockResolvedValue(
+      sessionHistory([], {
+        attempts: [
+          attemptHeader({
+            id: attemptId,
+            state: 'running',
+            session_state: 'running',
+            lots: [jobId, otherJob].map((job, index) => ({
+              job_id: job,
+              lot_id: [subjectId, otherLot][index],
+              state: 'running' as const,
+              membership: 'active' as const,
+              held: false,
+            })),
+          }),
+        ],
+      }),
+    ),
+    chat: vi.fn(),
+  } satisfies ProcessingClient
+  render(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={twoLots}
+        client={client}
+        view="research"
+        {...(page ? { sessionPageJobId: jobId } : { sessionId: jobId })}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  return client
+}
+
+test.each(['the Processing read', 'the history'])(
+  'a group’s drawer kept for an unsaved answer stays on its session when %s lands first',
+  async (first) => {
+    const user = userEvent.setup()
+    const cache = createServerQueryClient()
+    const read = groupRead([packetBQuestion('Is Packet B a reel?', 'open')])
+    const client = mountGroup(read, { cache })
+    const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+    const form = await within(drawer).findByRole('form', {
+      name: 'Session question for Packet B: Is Packet B a reel?',
+    })
+    await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+    await waitFor(() =>
+      expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
+    )
+
+    // Lot A is released and claimed into a session of its own; the server's job history (unpinned)
+    // now reads that session as current, while the group's own read stays the group's.
+    const next = 'f8000000-0000-4000-8000-00000000000f'
+    const groupHistory: SessionHistoryDto = await client.history.mock.results[0].value
+    const nextHeader = attemptHeader({
+      id: next,
+      number: 2,
+      queued_at: '2026-12-08T23:00:00.000Z',
+      state: 'running',
+      session_state: 'running',
+    })
+    // A pinned read lists every attempt of the job, the later one included, as the server does.
+    const pinned = {
+      ...groupHistory,
+      session: {
+        ...groupHistory.session,
+        attempts: [nextHeader, ...groupHistory.session.attempts],
+      },
+    }
+    client.history.mockImplementation(
+      (_batch: string, _job: string, _before?: string, pin?: string) =>
+        Promise.resolve(
+          pin === attemptId ? pinned : sessionHistory([], { attempts: [nextHeader] }),
+        ),
+    )
+    const moved: ProcessingSnapshotDto = {
+      ...read,
+      jobs: read.jobs.map((job) =>
+        job.id === jobId ? { ...job, attempt_id: next, attempt_number: '2', questions: [] } : job,
+      ),
+    }
+    client.read.mockResolvedValue(moved)
+    const readKey = serverQueryKey(scope, 'processing', batchId)
+    const historyKey = serverQueryKey(scope, 'processing', batchId, 'history')
+    await act(async () => {
+      if (first === 'the history') {
+        await cache.refetchQueries({ queryKey: historyKey })
+      }
+      await cache.refetchQueries({ queryKey: readKey, exact: true })
+      await cache.refetchQueries({ queryKey: historyKey })
+    })
+
+    expect(screen.getByRole('dialog', { name: 'Research · 2 lots' })).toBeInTheDocument()
+    expect(within(drawer).getByRole('list', { name: 'Lots in this session' })).toBeVisible()
+    expect(client.history).not.toHaveBeenCalledWith(batchId, jobId, undefined, next)
+    expect(within(drawer).getByDisplayValue('Yes, a reel')).toBeVisible()
+    // The later session isn't one of this session's earlier attempts, and the full page is this one.
+    expect(within(drawer).queryByText(/earlier/)).toBeNull()
+    expect(within(drawer).getByRole('link', { name: 'Open full session' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/sessions/${jobId}/${attemptId}`),
+    )
+    await user.type(
+      within(drawer).getByRole('textbox', { name: /^Message/ }),
+      'Still there?{Enter}',
+    )
+    expect(client.chat).not.toHaveBeenCalled()
+    expect(within(drawer).getByText(/moved on from this session/)).toBeVisible()
+  },
+)
+
+test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
+  const user = userEvent.setup()
+  const client = mountGroup(groupRead([packetBQuestion('Is Packet B a reel?', 'open')]))
+
+  // The drawer names the session as its row does, and each form names its lot.
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const lots = within(drawer).getByRole('list', { name: 'Lots in this session' })
+  expect(
+    within(lots)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([expect.stringContaining('Packet A'), expect.stringContaining('Packet B')])
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question for Packet B: Is Packet B a reel?',
+  })
+  expect(form).toHaveTextContent('Packet B')
+  await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+  await user.click(within(form).getByRole('button', { name: 'Save answer and queue continuation' }))
+  expect(client.answer).toHaveBeenCalledWith(
+    batchId,
+    questionId,
+    expect.objectContaining({ expected_capture_revision: '8' }),
+    expect.any(String),
+  )
+})
+
+// One session's questions, from every lot it served; an earlier session's stay on their own pages.
+const sessionAnswers = () =>
+  groupRead(
+    [
+      packetBQuestion('Is Packet B a reel?', 'answered'),
+      packetBQuestion('Is Packet B new?', 'answered', {
+        id: 'f3000000-0000-4000-8000-00000000000f',
+        attempt: earlierAttempt,
+      }),
+    ],
+    false,
+  )
+
+test('a group’s drawer lists its session’s answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers())
+
+  const drawer = await screen.findByRole('dialog')
+  const answered = await within(drawer).findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
+})
+
+test('a group’s page lists its sessions’ answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers(), { page: true })
+
+  const answered = await screen.findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
 })

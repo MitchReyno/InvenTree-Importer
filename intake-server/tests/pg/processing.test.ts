@@ -104,16 +104,16 @@ test('public processing retains immutable inputs, question releases lane, answer
       (job) => job.subject_id === capture.packetB.id && job.stage === 'reading',
     )!
     assert.equal(
-      await claim(fixture, packetAResearch.attempt_id),
+      await claim(fixture, packetAResearch.attempt_id!),
       null,
       'research cannot bypass reading dependency',
     )
-    const first = await claim(fixture, packetAReading.attempt_id)
+    const first = await claim(fixture, packetAReading.attempt_id!)
     assert.ok(first)
     assert.ok('quantity' in first.manifest.subject)
     assert.deepEqual(first.manifest.subject.quantity, { mode: 'inherit' })
     assert.equal(
-      await claim(fixture, packetBReading.attempt_id),
+      await claim(fixture, packetBReading.attempt_id!),
       null,
       'one account lane while A runs',
     )
@@ -153,7 +153,7 @@ test('public processing retains immutable inputs, question releases lane, answer
         } as ProcessingEnvelopeDto),
       /payload_conflict/,
     )
-    const second = await claim(fixture, packetBReading.attempt_id)
+    const second = await claim(fixture, packetBReading.attempt_id!)
     assert.ok(second, 'B progresses while A waits')
     await acceptEnvelope(
       fixture.runner.pool,

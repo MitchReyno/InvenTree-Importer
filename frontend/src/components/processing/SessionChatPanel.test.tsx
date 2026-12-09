@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { processingClient } from '@invimport/contracts/client'
+import { IntakeRequestError, processingClient } from '@invimport/contracts/client'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -24,6 +24,7 @@ test('the composer queues a message for a finished session', async () => {
       storeKey="batch:finished"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="finished"
       send={send}
       startFresh={vi.fn()}
@@ -45,6 +46,7 @@ test('an unconfirmed send keeps its message and key until retried or discarded',
       storeKey="batch:running-1"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={send}
       startFresh={vi.fn()}
@@ -73,6 +75,7 @@ test('discarding an unconfirmed send frees the composer', async () => {
       storeKey="batch:running-2"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={send}
       startFresh={vi.fn()}
@@ -91,6 +94,7 @@ test('a cancelled session offers a fresh session and takes no messages', () => {
       storeKey="batch:cancelled"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="cancelled"
       send={vi.fn()}
       startFresh={startFresh}
@@ -108,6 +112,7 @@ test('an unconfirmed send survives leaving and returning to the session', async 
       storeKey="batch:navigate"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="finished"
       send={send}
       startFresh={vi.fn()}
@@ -124,6 +129,7 @@ test('an unconfirmed send survives leaving and returning to the session', async 
       storeKey="batch:navigate"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="finished"
       send={send}
       startFresh={vi.fn()}
@@ -146,6 +152,7 @@ test('leaving during an unresolved send cannot start a second send of it', async
       storeKey="batch:in-flight"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="finished"
       send={send}
       startFresh={vi.fn()}
@@ -161,6 +168,7 @@ test('leaving during an unresolved send cannot start a second send of it', async
       storeKey="batch:in-flight"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="finished"
       send={send}
       startFresh={vi.fn()}
@@ -184,6 +192,7 @@ test('a failed session explains that a fresh session is needed after sending', a
       storeKey="batch:failed"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="failed"
       send={send}
       startFresh={vi.fn()}
@@ -202,6 +211,7 @@ test('offers explicit replacement for an incompatible conversation without losin
       storeKey="batch:legacy"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="resume_unavailable"
       send={send}
       startFresh={startFresh}
@@ -225,6 +235,7 @@ test('a cancelled session takes no messages', () => {
       storeKey="batch:cancelled-history"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="cancelled"
       send={vi.fn()}
       startFresh={vi.fn()}
@@ -243,10 +254,12 @@ test('a retry waits while sending is unavailable, then reuses the original messa
       storeKey="batch:guarded-retry"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={send}
       startFresh={vi.fn()}
       sendUnavailable={unavailable}
+      retryUnavailable={unavailable}
     />
   )
 
@@ -268,6 +281,39 @@ test('a retry waits while sending is unavailable, then reuses the original messa
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
 })
 
+test('a cancelled session still offers to retry its unconfirmed message', async () => {
+  const send = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+
+  const panel = (state: 'running' | 'cancelled') => (
+    <SessionChat
+      storeKey="batch:cancelled-retry"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state={state}
+      send={send}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const view = render(panel('running'))
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Check the reel label' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await screen.findByText(/was not confirmed/)
+
+  view.rerender(panel('cancelled'))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  // Never saved: the retry learns so, and the message is no longer held.
+  expect(await screen.findByText(/wasn’t sent/)).toBeVisible()
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  expect(screen.queryByText(/was not confirmed/)).toBeNull()
+})
+
 test('a decoded receipt arriving after a boundary begins stays unconfirmed and triggers no refresh', async () => {
   const gate = createWriteGate()
   gate.observeHistory('70000000-0000-4000-8000-00000000000a')
@@ -280,6 +326,7 @@ test('a decoded receipt arriving after a boundary begins stays unconfirmed and t
         storeKey="batch:post-fence-boundary"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={send}
         refresh={refresh}
@@ -310,6 +357,7 @@ test('an unsent chat draft still registers under React StrictMode', () => {
         storeKey="batch:strict-mode"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={vi.fn()}
         startFresh={vi.fn()}
@@ -334,6 +382,7 @@ test('a typed chat draft survives switching to cancelled and remains in pending-
       storeKey="batch:cancel-draft"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={vi.fn()}
       startFresh={startFresh}
@@ -348,6 +397,7 @@ test('a typed chat draft survives switching to cancelled and remains in pending-
       storeKey="batch:cancel-draft"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="cancelled"
       send={vi.fn()}
       startFresh={startFresh}
@@ -382,6 +432,7 @@ test('a decoded receipt arriving after update_required latches stays unconfirmed
         storeKey="batch:post-fence-update-required"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={send}
         refresh={refresh}
@@ -414,6 +465,7 @@ test('disables Send and Retry when the write gate is blocked', async () => {
         storeKey="batch:blocked-controls"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={send}
         startFresh={vi.fn()}
@@ -443,6 +495,7 @@ test('restores the draft to pending-messages without marking unconfirmed on a pr
       storeKey="batch:pre-dispatch-race"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={send}
       startFresh={vi.fn()}
@@ -483,6 +536,7 @@ test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keep
         storeKey="batch:retry-blocked-race"
         batchId="10000000-0000-4000-8000-000000000001"
         jobId="30000000-0000-4000-8000-000000000003"
+        attemptId="attempt"
         state="running"
         send={send}
         startFresh={vi.fn()}
@@ -517,6 +571,7 @@ test('keeps the draft when submit runs after the gate latches but before compose
         storeKey="batch:early-guard-race"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={send}
         startFresh={vi.fn()}
@@ -545,6 +600,7 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
       storeKey="batch:delayed-refusal-preserves-next"
       batchId="batch"
       jobId="job"
+      attemptId="attempt"
       state="running"
       send={send}
       startFresh={vi.fn()}
@@ -595,6 +651,7 @@ test('does not resurrect a discarded send when delayed request preparation hits 
         storeKey="batch:discard-before-refusal"
         batchId="batch"
         jobId="job"
+        attemptId="attempt"
         state="running"
         send={send}
         refresh={refresh}

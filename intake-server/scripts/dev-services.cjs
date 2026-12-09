@@ -18,7 +18,16 @@ const {
 } = require('#/dev/pg-identity.ts')
 // The same allowlisted root .env as `pnpm dev`, so both agree on INTAKE_DEV_STATE.
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
-const { dockerPath, jsonLines, labels, runner } = require('#/dev/docker-cli.ts')
+const {
+  dockerPath,
+  isDockerNotRunning,
+  jsonLines,
+  labels,
+  requireDockerDaemon,
+  runner,
+  DOCKER_NOT_RUNNING_MESSAGE,
+  DOCKER_NOT_RUNNING_STATUS,
+} = require('#/dev/docker-cli.ts')
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
 /** Tiers that run against the disposable test server rather than the shared one. */
@@ -89,6 +98,7 @@ async function main() {
   }
   const directory = stateDirectory(env)
   const docker = await dockerPath(env)
+  requireDockerDaemon(docker, env)
   const run = runner(docker)
   const containers = jsonLines(run('ps', '-a', '--format', 'json'))
   process.stdout.write(
@@ -223,6 +233,13 @@ async function main() {
   }
 }
 main().catch((error) => {
+  if (isDockerNotRunning(error)) {
+    if (!error.explained) {
+      process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
+    }
+    process.exitCode = DOCKER_NOT_RUNNING_STATUS
+    return
+  }
   // Driver/child-process diagnostics may carry configuration; surface only safe codes.
   const message = /^[a-z_]+$/.test(error.message) ? error.message : 'owned_service_action_failed'
   process.stderr.write(`${message}\n`)

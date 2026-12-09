@@ -6,7 +6,7 @@ import {
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
 import { OPEN_MODAL_SELECTOR } from '#/components/ui'
-import { space } from '#/theme/generated/tokens'
+import { space, typeVar } from '#/theme/generated/tokens'
 import { QuestionAnswer } from './QuestionAnswer'
 
 /** A question as its form pinned it, with the capture revision the answer is checked against. */
@@ -16,6 +16,8 @@ type Props = {
   batchId: string
   /** The label of a live lot a question is about, for its pictures' larger view. */
   lotLabel: (subjectId: string | null) => string | undefined
+  /** The session serves several lots, so each form names its lot. */
+  nameLots?: boolean
   /** The session's open questions, from the latest Processing read. */
   questions: ProcessingQuestionDto[]
   /** Any question in the latest read, whatever its state; undefined once it is gone. */
@@ -78,6 +80,7 @@ export function DrawerAnswers(props: Props) {
   const {
     batchId,
     lotLabel,
+    nameLots = false,
     questions,
     lookup,
     captureRevision,
@@ -148,13 +151,20 @@ export function DrawerAnswers(props: Props) {
   function form(id: string, pin: Pin) {
     const { question } = pin
     const blocked = otherAnswerDirty(id)
+    const lot = lotLabel(question.subject_id)
+    const named = nameLots && lot !== undefined
 
     return (
       <div key={`${id}:${pin.revision}`} data-question-form={id}>
+        {named && <FormLot>{lot}</FormLot>}
         <QuestionAnswer
           batchId={batchId}
-          lot={lotLabel(question.subject_id)}
-          label={`Session question: ${questionView(question).title}`}
+          lot={lot}
+          label={
+            named
+              ? `Session question for ${lot}: ${questionView(question).title}`
+              : `Session question: ${questionView(question).title}`
+          }
           question={question}
           captureRevision={pin.revision}
           currentQuestion={lookup(id)}
@@ -211,4 +221,9 @@ const Answers = styled.div`
   display: grid;
   gap: ${space[6]};
   min-width: 0;
+`
+
+const FormLot = styled.p`
+  margin: 0 0 ${space[1]};
+  font-weight: ${typeVar.bodyStrong.weight};
 `

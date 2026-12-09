@@ -8,6 +8,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingJobDto,
   type ProcessingSnapshotDto,
+  type SessionHistoryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
@@ -15,7 +16,7 @@ import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import type { ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
-import { ApiClientsProvider } from './context'
+import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
 import { agentSettings } from '#/test/agent-settings'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
@@ -69,6 +70,7 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     attempt_number: '3',
     qualification: 'native_unverified',
     session_state: 'failed',
+    earlier_sessions: 2,
     start_fresh,
     proposals: [],
     questions: [],
@@ -180,6 +182,8 @@ test('the overview’s rows and start time come from the batch’s session list,
     earlier_attempt_count: 2,
     earlier_attempts: [2, 1].map((number) => ({
       attempt_id: S.attempt(number),
+      job_id: H.job,
+      occupies_slot: false,
       number,
       state: 'superseded' as const,
       session_state: 'failed' as const,
@@ -251,6 +255,18 @@ test('a step card on a direct visit folds its earlier attempts from the history 
     expect.stringContaining('Attempt 1'),
   ])
   expect(attempts[0]).toHaveTextContent("The Claude CLI refused this session's setup")
+})
+
+test('a lot that joined a group anchored on a first attempt still folds its own earlier sessions', async () => {
+  // The group numbers its attempts on its anchor lot, which is on its first.
+  const api = clients(
+    { ...failedJob(), attempt_number: '1', earlier_sessions: 2 },
+    sessionList({ next_before: 'bW9yZQ' }),
+  )
+  mount(api, 'research')
+
+  const outputs = await screen.findByRole('region', { name: 'Outputs' })
+  expect(await within(outputs).findByText('2 earlier attempts')).toBeVisible()
 })
 
 test('the drawer’s Start fresh is disabled with its reason while an earlier attempt holds a slot', async () => {
@@ -386,6 +402,29 @@ test('a failed row in Processing’s session list offers Start fresh, its failur
   await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledTimes(1))
 })
 
+test('a failed group’s row in Processing names the lot its Review link opens', async () => {
+  const other = 'f7000000-0000-4000-8000-00000000000f'
+  const row = sessionRow({
+    attempt_id: H.attempt,
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+    lots: [
+      { job_id: H.job, lot_id: H.lot, state: 'failed', membership: 'failed', held: false },
+      { job_id: other, lot_id: other, state: 'failed', membership: 'failed', held: false },
+    ],
+  })
+  mount(clients(failedJob(), sessionList({ sessions: [row] })), 'overview')
+
+  const card = await screen.findByRole('region', { name: 'Agent sessions' })
+  const recovery = await within(card).findByRole('group', { name: 'Recover Research · 2 lots' })
+  expect(
+    within(recovery).getByRole('link', { name: 'Open lot in Review: GE S2CN1 diodes' }),
+  ).toHaveAttribute('href', `#${H.batch}/review/lots/${H.lot}`)
+})
+
 test('Start fresh sends the capture revision of the read that gave the job’s revision', async () => {
   const api = clients(failedJob())
   // The batch prop still holds revision 8; this mount's Processing read is at 9.
@@ -460,7 +499,7 @@ test('without the session list a failed row says where its cause is, and still o
   expect(within(card).queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()
   expect(within(card).getByRole('link', { name: /^Open full session:/ })).toHaveAttribute(
     'href',
-    `#${H.batch}/processing/research/sessions/${H.job}`,
+    `#${H.batch}/processing/research/sessions/${H.job}/${H.attempt}`,
   )
   const recovery = within(card).getByRole('group', { name: /^Recover/ })
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toBeVisible()
@@ -610,4 +649,195 @@ test('a retired lot’s reason holds while the Processing read shows a running a
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
     'This lot was retired, so its session can’t start again.',
   )
+})
+
+test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
+  vi.useFakeTimers()
+  try {
+    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
+    const replacementSnapshot = snapshotWith({
+      ...failedJob(),
+      attempt_id: attempt4Id,
+      attempt_number: '4',
+      earlier_sessions: 3,
+      state: 'running',
+      session_state: 'running',
+    })
+    const fourAttempts = history([], {
+      attempts: [
+        attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
+        attemptHeader({
+          id: H.attempt,
+          number: 3,
+          state: 'superseded',
+          session_state: 'failed',
+          ended: { at: '2026-11-24T03:30:00.000Z', source: 'transition' },
+          failure: refused,
+        }),
+        attemptHeader({
+          id: H.attempt2,
+          number: 2,
+          state: 'superseded',
+          session_state: 'failed',
+          ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
+          failure: refused,
+        }),
+        attemptHeader({
+          id: 'ac000000-0000-4000-8000-00000000000c',
+          number: 1,
+          state: 'superseded',
+          session_state: 'failed',
+          ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
+          failure: refused,
+        }),
+      ],
+    })
+    const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
+    render(
+      <RetainedPollIntervalContext.Provider value={15_000}>
+        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+          <ApiClientsProvider value={{ agents: api.agents }}>
+            <ProcessingWorkspace
+              batch={batch}
+              client={api.processing}
+              view="research"
+              navigate={vi.fn()}
+              onDirtyChange={vi.fn()}
+              onSaved={vi.fn().mockResolvedValue(undefined)}
+            />
+          </ApiClientsProvider>
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+
+    const outputs = screen.getByRole('region', { name: 'Outputs' })
+    const fold = within(outputs).getByText('2 earlier attempts')
+    expect(api.processing.history).not.toHaveBeenCalled()
+    const details = fold.closest('details')!
+    act(() => {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(api.processing.history).toHaveBeenCalledTimes(1)
+    expect(within(details).getByText('2 earlier attempts failed')).toBeInTheDocument()
+
+    // Another tab runs Start fresh on this untracked older batch, advancing the job without live hints.
+    // The history read is held, so for a moment Processing names attempt 4 and history doesn't.
+    const heldHistory = deferred<SessionHistoryDto>()
+    api.processing.read.mockResolvedValue(replacementSnapshot)
+    api.processing.history.mockReturnValueOnce(heldHistory.promise)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(api.processing.history).toHaveBeenCalledTimes(2)
+    expect(within(details).getByText('3 earlier attempts')).toBeInTheDocument()
+    expect(within(details).getByRole('status')).toHaveTextContent('Loading earlier attempts…')
+    expect(within(details).queryAllByRole('listitem')).toHaveLength(0)
+
+    api.processing.history.mockResolvedValue(fourAttempts)
+    await act(async () => {
+      heldHistory.resolve(fourAttempts)
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(within(details).getByText('3 earlier attempts failed')).toBeInTheDocument()
+    const attempts = within(details).getAllByRole('listitem')
+    expect(attempts.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Attempt 3'),
+      expect.stringContaining('Attempt 2'),
+      expect.stringContaining('Attempt 1'),
+    ])
+
+    // Collapsing the fold pauses polling while closed.
+    act(() => {
+      details.open = false
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(api.processing.history).toHaveBeenCalledTimes(2)
+
+    // Reopening refetches immediately and resumes retained polling while open.
+    act(() => {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(api.processing.history).toHaveBeenCalledTimes(3)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(api.processing.history).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a closed earlier-attempts fold counts a new attempt from Processing, not cached history', async () => {
+  vi.useFakeTimers()
+  try {
+    const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
+    render(
+      <RetainedPollIntervalContext.Provider value={15_000}>
+        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+          <ApiClientsProvider value={{ agents: api.agents }}>
+            <ProcessingWorkspace
+              batch={batch}
+              client={api.processing}
+              view="research"
+              navigate={vi.fn()}
+              onDirtyChange={vi.fn()}
+              onSaved={vi.fn().mockResolvedValue(undefined)}
+            />
+          </ApiClientsProvider>
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    const outputs = screen.getByRole('region', { name: 'Outputs' })
+    const details = within(outputs).getByText('2 earlier attempts').closest('details')!
+    act(() => {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(within(details).getByText('2 earlier attempts failed')).toBeInTheDocument()
+    act(() => {
+      details.open = false
+      details.dispatchEvent(new Event('toggle'))
+    })
+
+    // Another tab starts attempt 4; only the retained Processing poll sees it.
+    api.processing.read.mockResolvedValue(
+      snapshotWith({
+        ...failedJob(),
+        attempt_id: 'ac000000-0000-4000-8000-00000000000d',
+        attempt_number: '4',
+        earlier_sessions: 3,
+        state: 'running',
+        session_state: 'running',
+      }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(api.processing.history).toHaveBeenCalledTimes(1)
+    expect(within(outputs).getByText('3 earlier attempts')).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })

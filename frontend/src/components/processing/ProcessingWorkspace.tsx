@@ -10,7 +10,7 @@ import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending } from '#/processing/pending-messages'
-import { pendingSendKey } from '#/processing/pending-sends'
+import { UNPINNED_SESSION, pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -59,6 +59,7 @@ import { AnsweredQuestion } from './AnsweredQuestion'
 import { ClosedQuestion } from './ClosedQuestion'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionPanel } from './SessionPanel'
+import { SessionDrawerSubject } from './SessionDrawerSubject'
 import { SessionDrawerTop } from './SessionDrawerTop'
 import { RecentActivity } from './RecentActivity'
 import { useBatchActivity } from '#/processing/useBatchActivity'
@@ -74,11 +75,16 @@ import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
 import { ExamineView, type SharperRequestStore } from './ExamineView'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
-import { batchHref, processingStepFor } from '#/navigation/batch-route'
+import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { lotsFormed } from '#/processing/lots-formed'
 import { lotSteps, stepSummary, type LotStage } from '#/processing/lot-steps'
-import { listedSessions, retainedJobsSource, type SourceSession } from '#/processing/source'
-import type { RowRecovery } from './SessionRowItem'
+import {
+  listedSessions,
+  questionsInSessions,
+  retainedJobsSource,
+  type SourceSession,
+} from '#/processing/source'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
@@ -116,6 +122,8 @@ interface Props {
   sessionId?: string | null
   /** A job whose session page this step shows instead of its usual content. */
   sessionPageJobId?: string
+  /** The one session of the page's job its link names, if any. */
+  sessionPageAttemptId?: string
   sharperRequests?: SharperRequestStore
   /** Brings an open session drawer back after an answer's reload remounts Processing. */
   drawerRestore?: DrawerRestoreStore
@@ -174,6 +182,7 @@ export function ProcessingWorkspace({
   instructions,
   sessionId = null,
   sessionPageJobId,
+  sessionPageAttemptId,
   sharperRequests,
   drawerRestore,
   answerOutcomes: batchOutcomes,
@@ -201,14 +210,24 @@ export function ProcessingWorkspace({
 
     return pending && pending.route === route ? pending : null
   })
-  const [drawer, setDrawer] = useState({ route, jobId: sessionId ?? restored?.jobId ?? null })
+  // The drawer shows one session: its job, and the attempt it opened on (or, from a session link,
+  // the first that a read holds live), so a requeue never swaps in the job's next session.
+  const [drawer, setDrawer] = useState<{
+    route: string
+    jobId: string | null
+    attemptId: string | null
+  }>({
+    route,
+    jobId: sessionId ?? restored?.jobId ?? null,
+    attemptId: restored?.attemptId ?? null,
+  })
   if (drawer.route !== route) {
-    setDrawer({ route, jobId: sessionId })
+    setDrawer({ route, jobId: sessionId, attemptId: null })
   }
   const sessionJobId = drawer.route === route ? drawer.jobId : sessionId
 
-  function setSessionJobId(jobId: string | null) {
-    setDrawer({ route, jobId })
+  function setSessionJobId(jobId: string | null, attemptId: string | null = null) {
+    setDrawer({ route, jobId, attemptId })
   }
 
   // Every mount clears the store once its state has read it, matching route or not. Unmounting
@@ -485,7 +504,12 @@ export function ProcessingWorkspace({
       if (sessionJobId === null) {
         drawerRestore?.disarm()
       } else {
-        drawerRestore?.set({ route, jobId: sessionJobId, focusNext: fromDrawer })
+        drawerRestore?.set({
+          route,
+          jobId: sessionJobId,
+          attemptId: drawer.attemptId,
+          focusNext: fromDrawer,
+        })
       }
       // The batch says so itself when its saved values can't be read.
       await onSaved()
@@ -562,7 +586,8 @@ export function ProcessingWorkspace({
             // From the same read as the job's revision and eligibility.
             expected_capture_revision: snapshot?.capture_revision ?? batch.revision,
             expected_revision: job.revision,
-            attempt_id: job.attempt_id,
+            // A lot waiting for a session has no attempt yet.
+            attempt_id: job.attempt_id ?? null,
           },
           crypto.randomUUID(),
         ),
@@ -779,7 +804,42 @@ export function ProcessingWorkspace({
       target.scrollIntoView?.({ block: 'center' })
     }
   }, [focusKey, loaded])
-  const liveSessionJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
+  const drawerJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
+  // Only a verified read pins the drawer: a restored snapshot's attempt IDs are stand-ins.
+  if (
+    drawer.route === route &&
+    drawer.jobId !== null &&
+    drawer.attemptId === null &&
+    drawerJob &&
+    !waitingForRead
+  ) {
+    setDrawer({ ...drawer, attemptId: drawerJob.attempt_id ?? null })
+  }
+  const liveSessionJob =
+    drawerJob && (drawer.attemptId === null || drawerJob.attempt_id === drawer.attemptId)
+      ? drawerJob
+      : undefined
+  // The session the drawer shows, once pinned: its history, header and sends name it.
+  const drawerAttempt = (drawer.route === route && drawer.attemptId) || undefined
+
+  /**
+   * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
+   * names one; otherwise its page, as for a failed group whose lots wait for another claim.
+   */
+  const openSession: OpenSession = (jobId, row) => {
+    const job = snapshot?.jobs.find((item) => item.id === jobId)
+    const live =
+      Boolean(job?.session_state) &&
+      (row?.attemptId === undefined || row.attemptId === job?.attempt_id)
+    const page =
+      // Without a row, the lot's whole history.
+      row?.href ?? (job && sessionPageHref(batch.id, processingStepFor(job.stage), jobId, null))
+    if (!live && page) {
+      location.hash = page
+      return
+    }
+    setSessionJobId(jobId, waitingForRead ? null : (row?.attemptId ?? job?.attempt_id ?? null))
+  }
 
   // The page's answer has folded; focus follows once its target has rendered, even after a
   // failed read or a remount, as the drawer's restore does.
@@ -850,10 +910,18 @@ export function ProcessingWorkspace({
   // A drawer with an unsaved answer or chat draft stays open until it is saved, sent or discarded.
   const [closeBlocked, setCloseBlocked] = useState(false)
 
+  // The drawer shows its session: the questions its attempt asked, whichever lot's job holds them.
+  const drawerSession = (job: ProcessingJobDto | undefined) =>
+    job?.attempt_id ? questionsInSessions(snapshot?.jobs ?? [], new Set([job.attempt_id])) : []
+
+  // A group's drawer names each question's lot, since several lots may be asked the same thing.
+  const drawerLots = (snapshot?.jobs ?? []).filter(
+    (job) => liveSessionJob?.attempt_id && job.attempt_id === liveSessionJob.attempt_id,
+  ).length
   // Only the live read's questions are open; a session that left has none.
-  const openInDrawer = (liveSessionJob?.questions ?? []).filter(
-    (question) => question.state === 'open' && !confirmedAnswer(question.id),
-  )
+  const openInDrawer = drawerSession(liveSessionJob)
+    .flatMap((job) => job.questions)
+    .filter((question) => question.state === 'open' && !confirmedAnswer(question.id))
   const allQuestions = snapshot?.jobs.flatMap((job) => job.questions) ?? []
   if (closeBlocked && !drawerHasUnsaved) {
     setCloseBlocked(false)
@@ -886,7 +954,10 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId)}`)
+      // The drawer's draft, and one typed before its session was pinned.
+      new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
+        clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId, attempt)}`),
+      )
     }
     drawerRestore?.disarm()
     setCloseBlocked(false)
@@ -908,7 +979,7 @@ export function ProcessingWorkspace({
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
-    setDrawer({ route, jobId: null })
+    setDrawer({ route, jobId: null, attemptId: null })
     setCloseBlocked(false)
     setLeave({ jobId: sessionJobId })
   }
@@ -931,11 +1002,16 @@ export function ProcessingWorkspace({
       (question) => question.id === id && question.state === 'open' && !confirmedAnswer(id),
     )
     const question = allQuestions.find((candidate) => candidate.id === id)
+    // A lot group's forms say which lot each is for, as the drawer's do.
+    const groupLots = snapshot.jobs.filter(
+      (job) => question?.attempt_id && job.attempt_id === question.attempt_id,
+    ).length
     return (
       <>
         <DrawerAnswers
           batchId={batch.id}
           lotLabel={answeredContext.liveLotLabel}
+          nameLots={groupLots > 1}
           questions={open}
           lookup={(questionId) => allQuestions.find((candidate) => candidate.id === questionId)}
           captureRevision={snapshot.capture_revision}
@@ -968,14 +1044,18 @@ export function ProcessingWorkspace({
     <SessionPage
       batchId={batch.id}
       jobId={sessionPageJobId}
+      attemptId={sessionPageAttemptId}
       step={view}
       client={{ history: client.history, chat: client.chat, brief: client.brief }}
       loadFailure={client.failure}
       job={pageJob}
       subjectLabel={subjectLabel}
       isLot={(id) => id !== null && activeLotIds.has(id)}
+      paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}
-      answered={pageJob && answeredGroup([pageJob])}
+      answered={(attemptIds) =>
+        answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
+      }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
       // A message carries no revision, so it waits for a read started after the last live hint.
       sendUnavailable={batch.archived ? 'Resume the batch to send messages.' : revisionlessReason}
@@ -1093,11 +1173,12 @@ export function ProcessingWorkspace({
             waitReason={waitReason}
             chooseQuestion={(id) => navigate(view, id)}
             earlier={
-              job.session_state && client.history && Number(job.attempt_number) > 1 ? (
+              job.session_state && client.history && (job.earlier_sessions ?? 0) > 0 ? (
                 <JobEarlierAttempts
                   batchId={batch.id}
                   jobId={job.id}
-                  count={Number(job.attempt_number) - 1}
+                  attemptId={job.attempt_id ?? undefined}
+                  count={job.earlier_sessions ?? 0}
                   history={client.history}
                 />
               ) : undefined
@@ -1282,7 +1363,7 @@ export function ProcessingWorkspace({
                         ? { questions: attention?.processing.match?.questions ?? 0 }
                         : undefined
                     }
-                    onOpenSession={setSessionJobId}
+                    onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
                     instructions={
@@ -1352,7 +1433,7 @@ export function ProcessingWorkspace({
                             }
                           : undefined
                       }
-                      onOpenSession={setSessionJobId}
+                      onOpenSession={openSession}
                       sessionList={sessionList}
                       sessionRecovery={sessionRecovery}
                       help={STEP_HELP[view]}
@@ -1377,7 +1458,7 @@ export function ProcessingWorkspace({
                             <ProcessingInventory
                               batch={batch}
                               jobs={jobs}
-                              onOpenSession={setSessionJobId}
+                              onOpenSession={openSession}
                             />
                           )}
                           {view === 'examine' && (
@@ -1412,7 +1493,13 @@ export function ProcessingWorkspace({
                     title={
                       <AiMark>
                         {STEP_LABEL[processingStepFor(sessionJob.stage)] ?? 'Processing'} ·{' '}
-                        {subjectLabel(sessionJob.subject_id)}
+                        <SessionDrawerSubject
+                          batchId={batch.id}
+                          job={sessionJob}
+                          read={client.history}
+                          subjectLabel={subjectLabel}
+                          attemptId={drawerAttempt}
+                        />
                       </AiMark>
                     }
                     onClose={() => {
@@ -1423,7 +1510,14 @@ export function ProcessingWorkspace({
                       }
                     }}
                   >
-                    <SessionDrawerTop batchId={batch.id} job={sessionJob} read={client.history} />
+                    <SessionDrawerTop
+                      batchId={batch.id}
+                      job={sessionJob}
+                      read={client.history}
+                      subjectLabel={subjectLabel}
+                      paused={snapshot?.paused === true}
+                      attemptId={drawerAttempt}
+                    />
                     {closeBlocked && (
                       <div role="alert">
                         <Banner
@@ -1453,6 +1547,7 @@ export function ProcessingWorkspace({
                       <DrawerAnswers
                         batchId={batch.id}
                         lotLabel={answeredContext.liveLotLabel}
+                        nameLots={drawerLots > 1}
                         questions={openInDrawer.filter((question) => question.id !== questionId)}
                         lookup={(id) => allQuestions.find((question) => question.id === id)}
                         captureRevision={snapshot.capture_revision}
@@ -1473,8 +1568,8 @@ export function ProcessingWorkspace({
                         fallback={questionLink}
                       />
                     )}
-                    {answersInDrawer && closedQuestions(sessionJob)}
-                    {answersInDrawer && answeredGroup([sessionJob])}
+                    {answersInDrawer && drawerSession(sessionJob).flatMap(closedQuestions)}
+                    {answersInDrawer && answeredGroup(drawerSession(sessionJob))}
                     <SessionPanel
                       batchId={batch.id}
                       job={sessionJob}
@@ -1486,6 +1581,8 @@ export function ProcessingWorkspace({
                       startFresh={() => restart(sessionJob)}
                       freshDisabled={runnerDisabled || !client.replaceSession}
                       freshReason={freshUnavailable(sessionJob)}
+                      attemptId={drawerAttempt}
+                      live={liveSessionJob !== undefined}
                     />
                   </Dialog>
                 )}

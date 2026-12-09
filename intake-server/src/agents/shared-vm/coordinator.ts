@@ -30,6 +30,13 @@ import {
   type StatusProvider,
 } from './provider-status.ts'
 import {
+  COMMAND_FRAME_LIMIT,
+  COMMAND_PROTOCOL,
+  guestCommandAnswer,
+  type CredentialCommand,
+  type GuestCommandAnswer,
+} from './credential-command.ts'
+import {
   CATALOG_FRAME_BYTES,
   CATALOG_GENERATION_MS,
   CATALOG_PROTOCOL,
@@ -85,6 +92,22 @@ const MAX_STATUS_PEERS = 2 * MAX_STATUS_PEERS_PER_PROVIDER
 /** Catalogue connections per provider, apart from turns and status, on the same terms. */
 const MAX_CATALOG_PEERS_PER_PROVIDER = 2
 const MAX_CATALOG_PEERS = 2 * MAX_CATALOG_PEERS_PER_PROVIDER
+/** Credential command connections per provider, apart from the rest, on the same terms. */
+const MAX_COMMAND_PEERS_PER_PROVIDER = 2
+const MAX_COMMAND_PEERS = 2 * MAX_COMMAND_PEERS_PER_PROVIDER
+/** How long a credential command waits for its relay's connection when none is idle. */
+const COMMAND_PEER_WAIT_MS = 500
+/** Every connection the bridge admits apart from lane offers. */
+const MAX_PEERS = MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS + MAX_COMMAND_PEERS
+
+/** Why a credential command got no guest answer, or the guest's own answer. */
+export type BridgeCommandAnswer =
+  | GuestCommandAnswer
+  | {
+      provider: StatusProvider
+      // `timeout` and `lost` come after the command was sent, so the guest may have acted.
+      outcome: 'vm_unreachable' | 'guest_outdated' | 'service_unavailable' | 'timeout' | 'lost'
+    }
 
 /** Time a guest's answer needs to arrive once its read has ended. */
 const GUEST_ANSWER_MARGIN_MS = 100
@@ -208,6 +231,10 @@ export async function startSessionBridge(
   const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
   // Whether each provider's latest turn guest greeted with the model catalogue capability.
   const catalogCapable = new Map<StatusProvider, boolean>()
+  const commandSockets = new Set<TLSSocket>()
+  const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
+  // Whether each provider's latest turn guest greeted with the credential command capability.
+  const commandCapable = new Map<StatusProvider, boolean>()
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
   const startupGate = new StartupGate(turnTiming.startupHoldMs)
   // The VM's memory as the latest turn greeting reported it; an older guest reports none.
@@ -220,7 +247,7 @@ export async function startSessionBridge(
         if (
           !socket.authorized ||
           checkServerIdentity('bench-guest', socket.getPeerCertificate()) ||
-          connected.size >= MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS
+          connected.size >= MAX_PEERS
         ) {
           socket.destroy()
           return
@@ -237,6 +264,9 @@ export async function startSessionBridge(
           catalogSockets.delete(socket)
           catalogPeers.claude.delete(socket)
           catalogPeers.codex.delete(socket)
+          commandSockets.delete(socket)
+          commandPeers.claude.delete(socket)
+          commandPeers.codex.delete(socket)
         })
         socket.on('error', () => socket.destroy())
         socket.setTimeout(60_000, () => socket.destroy())
@@ -252,6 +282,10 @@ export async function startSessionBridge(
           }
           if (greeting.ready === CATALOG_PROTOCOL) {
             admitCatalogPeer(socket, frames, greeting)
+            return
+          }
+          if (greeting.ready === COMMAND_PROTOCOL) {
+            admitCommandPeer(socket, frames, greeting)
             return
           }
           // Status connections have their own allowance, so they never take a turn's place.
@@ -273,11 +307,13 @@ export async function startSessionBridge(
             subscriptions.set(socket, 'claude')
             statusCapable.set('claude', greeting.providerStatus === true)
             catalogCapable.set('claude', greeting.modelCatalog === true)
+            commandCapable.set('claude', greeting.credentialCommands === true)
           }
           if (greeting.codexSubscription === true) {
             subscriptions.set(socket, 'codex')
             statusCapable.set('codex', greeting.providerStatus === true)
             catalogCapable.set('codex', greeting.modelCatalog === true)
+            commandCapable.set('codex', greeting.credentialCommands === true)
           }
           if (greeting.builtinTools === true) {
             // An older tool-worker supervisor would ignore protected_hosts and the sealed web
@@ -367,6 +403,113 @@ export async function startSessionBridge(
     catalogSockets.add(socket)
     socket.setTimeout(0)
     catalogPeers[provider].set(socket, frames)
+  }
+
+  /** A command connection carries credential commands only, under its own allowance. */
+  function admitCommandPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
+    const provider = greeting.provider
+    if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
+      throw new Error('runner_protocol_mismatch')
+    }
+    const admitted = commandPeers[provider].size + (commandBorrowed[provider] ? 1 : 0)
+    if (admitted >= MAX_COMMAND_PEERS_PER_PROVIDER) {
+      throw new Error('runner_capacity')
+    }
+    commandSockets.add(socket)
+    socket.setTimeout(0)
+    commandPeers[provider].set(socket, frames)
+  }
+
+  // Whether a credential command is running for each provider; a second is refused as busy.
+  const commandBorrowed = { claude: false, codex: false }
+
+  // TODO(#476): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
+  function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
+    if (connected.size === 0) {
+      return { provider, outcome: 'vm_unreachable' }
+    }
+    if (commandCapable.get(provider) === false) {
+      return { provider, outcome: 'guest_outdated' }
+    }
+    return { provider, outcome: 'service_unavailable' }
+  }
+
+  /** An idle command connection, waited for briefly when there is none. */
+  async function commandPeer(provider: StatusProvider, signal: AbortSignal) {
+    const waitUntil = Date.now() + COMMAND_PEER_WAIT_MS
+    for (;;) {
+      const peer = commandPeers[provider].entries().next()
+      if (!peer.done) {
+        commandPeers[provider].delete(peer.value[0])
+        return peer.value
+      }
+      if (Date.now() >= waitUntil || signal.aborted) {
+        return undefined
+      }
+      await delay(25, undefined, { signal }).catch(() => {})
+    }
+  }
+
+  /**
+   * Sends one credential command to the provider's guest and waits at most `budgetMs` for its
+   * answer. One runs at a time per provider; another is refused as busy and is not queued. A
+   * command that runs out closes its connection and is reported as `timeout`: the guest's work is
+   * not cancelled, and a change it commits stays.
+   */
+  async function credentialCommand(
+    command: CredentialCommand,
+    budgetMs: number,
+  ): Promise<BridgeCommandAnswer> {
+    const provider = command.provider
+    if (commandBorrowed[provider]) {
+      return { provider, outcome: 'busy' }
+    }
+    commandBorrowed[provider] = true
+    const deadline = AbortSignal.any([AbortSignal.timeout(Math.max(0, budgetMs)), closing.signal])
+    try {
+      const peer = await commandPeer(provider, deadline)
+      if (!peer) {
+        return deadline.aborted ? { provider, outcome: 'timeout' } : absentCommand(provider)
+      }
+      return await exchangeCommand(provider, peer, command, deadline)
+    } finally {
+      commandBorrowed[provider] = false
+    }
+  }
+
+  async function exchangeCommand(
+    provider: StatusProvider,
+    [socket, frames]: [TLSSocket, Frames],
+    command: CredentialCommand,
+    deadline: AbortSignal,
+  ): Promise<BridgeCommandAnswer> {
+    // A late answer is dropped with its connection.
+    const abandon = () => socket.destroy()
+
+    deadline.addEventListener('abort', abandon, { once: true })
+    let sent = false
+    try {
+      deadline.throwIfAborted()
+      await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
+      sent = true
+      const frame = await frames.read(COMMAND_FRAME_LIMIT)
+      deadline.throwIfAborted()
+      if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
+        throw new Error('invalid_credential_answer')
+      }
+      const answer = guestCommandAnswer(provider, frame.credential_answer)
+      commandPeers[provider].set(socket, frames)
+      return answer
+    } catch {
+      socket.destroy()
+      if (deadline.aborted) {
+        return { provider, outcome: 'timeout' }
+      }
+      // Once sent, the guest may have committed the command before its answer was lost.
+      return { provider, outcome: sent ? 'lost' : 'service_unavailable' }
+    } finally {
+      deadline.removeEventListener('abort', abandon)
+    }
   }
 
   // Catalogue connections a request has taken and not yet returned or destroyed, per provider.
@@ -659,7 +802,7 @@ export async function startSessionBridge(
     socket.on('error', () => socket.destroy())
     sniff(socket)
   })
-  front.maxConnections = MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS + MAX_LANE_OFFERS
+  front.maxConnections = MAX_PEERS + MAX_LANE_OFFERS
   front.listen(port, '127.0.0.1')
   await once(front, 'listening')
 
@@ -885,7 +1028,7 @@ export async function startSessionBridge(
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
       if (socket.destroyed) {
-        throw new Error('paired_guest_unavailable')
+        throw new NativeSessionError('agent_vm_unavailable')
       }
       dispatched = true
       await frames.send(command)
@@ -1073,7 +1216,7 @@ export async function startSessionBridge(
             throw new NativeSessionError(failure)
           }
         }
-        // TODO(KI-056): the caught error is dropped, so the turn is recorded as an interruption without its cause.
+        // TODO(#441): the caught error is dropped, so the turn is recorded as an interruption without its cause.
         throw new ResearchReapPendingError()
       }
       throw error
@@ -1093,6 +1236,7 @@ export async function startSessionBridge(
     },
     providerStatus,
     modelCatalog,
+    credentialCommand,
     /** How many VM turns the agent VM holds, from the latest guest's memory report. */
     turnCapacity() {
       return vmTurnCapacity(vmMemory)
@@ -1128,19 +1272,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
- * or none was open, so its relay isn't running.
+ * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
+ * for its relay to run; any other route has no VM connection.
  */
 function noConnection(route: GuestRoute, relaySeen: boolean) {
   if (relaySeen) {
     return new SessionCapacityUnavailable()
   }
-  if (route.toolWorker) {
-    return new NativeSessionError('agent_vm_unavailable')
-  }
-  if (route.subscription) {
+  if (route.subscription && !route.toolWorker) {
     return new NativeSessionError('agent_login_required')
   }
-  return new Error('paired_guest_unavailable')
+  return new NativeSessionError('agent_vm_unavailable')
 }
 
 type GuestRoute = ReturnType<typeof guestRoute>

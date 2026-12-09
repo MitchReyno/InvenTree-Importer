@@ -39,6 +39,9 @@ const batchId = '10000000-0000-4000-8000-000000000001'
 /** `?read-delay-ms=5000` holds each Processing read, to show a slow refresh. */
 const READ_DELAY_MS = Number(new URLSearchParams(location.search).get('read-delay-ms') ?? '0')
 
+/** `?groups`: one Research session serving all three lots, and an Images lot waiting for a session. */
+const groups = new URLSearchParams(location.search).has('groups')
+
 const lot = (n: number) => `50000000-0000-4000-8000-00000000000${n}`
 
 const id = (n: number) => `60000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
@@ -340,6 +343,7 @@ const snapshot = (withSessions: boolean) =>
               })),
             }),
             job(6, 'research', 'running', lot(2), {
+              ...(groups ? { attempt_id: id(23) } : {}),
               session_state: 'running',
               latest_status: {
                 text: 'Comparing the ATmega328P and PB datasheets',
@@ -347,6 +351,12 @@ const snapshot = (withSessions: boolean) =>
               },
               questions: [choiceQuestion()],
             }),
+          ]
+        : []),
+      ...(withSessions && groups
+        ? [
+            job(7, 'research', 'running', lot(1), { attempt_id: id(23), session_state: 'running' }),
+            { ...job(8, 'images', 'unclaimed', lot(2)), attempt_id: undefined },
           ]
         : []),
     ],
@@ -505,6 +515,13 @@ const attention = {
 /** Paused batches; Pause all and Resume change it, and the next list read shows it. */
 const paused = new Set<string>()
 
+/** The Research group's lots as the Agents read lists them: the op-amp waits on Match. */
+const groupLots = [
+  { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true },
+  { job_id: id(7), lot_id: lot(1), state: 'running', membership: 'active', held: false },
+  { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false },
+] as const satisfies AgentSessionDto['lots']
+
 const fixtureSessions = (supported: boolean) => {
   const rows = (
     supported
@@ -546,6 +563,7 @@ const fixtureSessions = (supported: boolean) => {
             })),
           }),
           session(3, 'research', lot(3), {
+            ...(groups ? { lots: groupLots } : {}),
             latest_status: {
               text: 'Comparing two supplier listings',
               at: '2026-11-06T08:05:00.000Z',
@@ -597,6 +615,28 @@ const pauseClient = {
   },
 }
 
+/** Under `?groups`, the Research session's attempts list the group's lots, as the history read does. */
+function withGroupLots(read: ReturnType<typeof fixtureHistory>) {
+  if (!groups) {
+    return read
+  }
+  return async (batch: string, jobId: string, before?: string) => {
+    const page = await read(batch, jobId, before)
+    return jobId === id(3)
+      ? {
+          ...page,
+          session: {
+            ...page.session,
+            attempts: page.session.attempts.map((attempt) => ({
+              ...attempt,
+              lots: [...groupLots],
+            })),
+          },
+        }
+      : page
+  }
+}
+
 export function ProcessingProof() {
   const view = useHashRoute('overview')
   const sessions = !view.endsWith('-fixture')
@@ -615,7 +655,7 @@ export function ProcessingProof() {
   const page = processingLink?.step ?? view.replace('-fixture', '')
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
-  const history = fixtureHistory({ batchId, id, lot }, examineAnswerEntry)
+  const history = withGroupLots(fixtureHistory({ batchId, id, lot }, examineAnswerEntry))
   const client = {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))

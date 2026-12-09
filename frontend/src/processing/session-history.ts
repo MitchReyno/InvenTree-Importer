@@ -431,10 +431,19 @@ export function railMarks(items: readonly ConversationItem[], working: boolean):
   })
 }
 
-/** The attempts before the current one, newest first, from the history's metadata. */
-export function earlierAttemptsOf(session: SessionHistoryDto['session']): EarlierAttempt[] {
-  return session.attempts
-    .filter((attempt) => attempt.id !== session.current_attempt_id)
+/**
+ * The attempts before the one shown (the read's current one unless named), newest first. With
+ * none shown, as after a switch to a profile without sessions, the newest retained one is.
+ */
+export function earlierAttemptsOf(
+  session: SessionHistoryDto['session'],
+  shownId = session.current_attempt_id,
+): EarlierAttempt[] {
+  const ordered = attemptsOldestFirst(session.attempts)
+  const shown = ordered.findIndex((attempt) => attempt.id === shownId)
+  return ordered
+    .slice(0, shown === -1 ? -1 : shown)
+    .reverse()
     .map((attempt) => ({
       id: attempt.id,
       number: attempt.number,
@@ -443,4 +452,36 @@ export function earlierAttemptsOf(session: SessionHistoryDto['session']): Earlie
       at: attempt.ended?.at ?? attempt.queued_at,
       failure: attempt.failure,
     }))
+}
+
+/**
+ * Why the history's lot can't message the session it shows while that session goes on: the lot
+ * has left it, or Match holds the lot, so the session doesn't read the lot's messages.
+ */
+export function sessionSendReason(session: SessionHistoryDto['session']) {
+  const shown = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
+  const own = shown?.lots?.find((lot) => lot.job_id === session.job_id)
+
+  const working = (lot: { membership: string; held: boolean }) =>
+    lot.membership === 'active' && !lot.held
+
+  const goesOn = shown?.lots?.some((lot) => lot.membership === 'active') === true
+  if (!own || !goesOn || working(own)) {
+    return undefined
+  }
+
+  return own.membership === 'active'
+    ? 'Match is holding this lot, so this session isn’t reading its messages. Send from a lot still working in it.'
+    : 'This lot has left this session. Send messages from a lot still in it.'
+}
+
+/** A drawer's session: its job's attempt as the history lists it, or the history's current one. */
+export function drawerAttemptOf(
+  session: SessionHistoryDto['session'],
+  job: { attempt_id?: string },
+) {
+  return (
+    session.attempts.find((attempt) => attempt.id === job.attempt_id) ??
+    session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
+  )
 }

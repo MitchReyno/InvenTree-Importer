@@ -158,12 +158,28 @@ describe('session pages', () => {
   it('parses and builds a session page inside its step', () => {
     const route = { tab: 'processing', step: 'research', sessionJobId: job } as const
     expect(batchRouteHash(b, route)).toBe(`${b}/processing/research/sessions/${job}`)
-    expect(sessionPageHref(b, 'research', job)).toBe(`#${b}/processing/research/sessions/${job}`)
+    expect(sessionPageHref(b, 'research', job, null)).toBe(
+      `#${b}/processing/research/sessions/${job}`,
+    )
     expect(parseBatchRoute(`${b}/processing/research/sessions/${job}`)).toMatchObject({
       kind: 'route',
       batchId: b,
       route,
     })
+  })
+
+  it('names one session of the job when a link gives its attempt', () => {
+    const attempt = 'a0000000-0000-4000-8000-00000000000a'
+    const route = {
+      tab: 'processing',
+      step: 'research',
+      sessionJobId: job,
+      sessionAttemptId: attempt,
+    } as const
+    const hash = `${b}/processing/research/sessions/${job}/${attempt}`
+    expect(batchRouteHash(b, route)).toBe(hash)
+    expect(sessionPageHref(b, 'research', job, attempt)).toBe(`#${hash}`)
+    expect(parseBatchRoute(hash)).toMatchObject({ kind: 'route', batchId: b, route })
   })
 
   it('keeps a session page on the Examine step after the legacy redirect', () => {

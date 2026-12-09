@@ -64,7 +64,6 @@ export function registerLive(
         let subscribed = false
         let reading = false
         let alive = true
-        let batchId: string | null = null
         let cursors: LiveCursorDto[] = []
         let truncated = false
         let heartbeat: NodeJS.Timeout | undefined
@@ -90,7 +89,7 @@ export function registerLive(
           }, PROJECTION_DEADLINE_MS)
           try {
             const state = await gate.pass(pass.signal, (client, signal) =>
-              projectHeads(client, config, batchId, cursors, signal),
+              projectHeads(client, config, cursors, signal),
             )
             if (pass.signal.aborted || socket.readyState !== socket.OPEN) {
               return
@@ -198,7 +197,6 @@ export function registerLive(
               return
             }
             clearTimeout(authDeadline)
-            batchId = subscription.batch_id
             cursors = subscription.cursors
             void read(true)
             interval = setInterval(() => {

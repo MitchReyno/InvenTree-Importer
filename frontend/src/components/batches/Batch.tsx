@@ -51,6 +51,7 @@ import {
   useServerScope,
   useRetainedPollInterval,
   useReportRefreshing,
+  useUpdateHealth,
   BatchCommandsProvider,
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
@@ -164,11 +165,16 @@ export function Batch({
   )
 
   const pollInterval = useRetainedPollInterval()
+  const updateHealth = useUpdateHealth()
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'capture', id)
   // Through the fresh-read registry, so a cache write is told from a network read.
-  const captureQuery = useFreshRead({ queryKey, queryFn: () => client.read(id) }).query
+  const captureQuery = useFreshRead({
+    queryKey,
+    queryFn: () => client.read(id),
+    refetchInterval: updateHealth.truncated ? pollInterval : false,
+  }).query
   const registry = freshReads(queryClient)
   const mountSignal = useMountSignal()
   const processingKey = serverQueryKey(scope, 'processing', id)
@@ -545,11 +551,18 @@ export function Batch({
     attentionCurrent.revision === batch?.revision
       ? attentionCurrent
       : undefined
-  // Capture, the Map, Lots and Images own the media read and its polling. This disabled observer
-  // only keeps their snapshot while other tabs show, with the same fetch function so their refreshes
-  // still work; the counts come from `useCachedData`, which drops it once invalidated and unrefreshed.
+  // Capture, the Map, Lots and Images own the media read and its polling on untruncated channels.
+  // On a truncated channel an older batch receives no live hints, so keep this shared observer
+  // active at the retained interval whenever a media client is present so the Map badge stays fresh
+  // across tabs such as Records that do not mount their own media reader.
   const mediaKey = serverQueryKey(scope, 'media', id)
-  useFreshRead({ queryKey: mediaKey, queryFn: () => media!.snapshot(id), enabled: false })
+  const pollMedia = updateHealth.truncated && media !== undefined
+  useFreshRead({
+    queryKey: mediaKey,
+    queryFn: () => media!.snapshot(id),
+    enabled: pollMedia,
+    refetchInterval: pollMedia ? pollInterval : false,
+  })
   const mediaCurrent = useCachedData<MediaSnapshotDto>(mediaKey)
   const lineageReview = currentOperatorReview ?? acceptedOperatorReview
   const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
@@ -605,6 +618,9 @@ export function Batch({
         step={batchRoute.step}
         questionId={'questionId' in batchRoute ? batchRoute.questionId : undefined}
         sessionPageJobId={'sessionJobId' in batchRoute ? batchRoute.sessionJobId : undefined}
+        sessionPageAttemptId={
+          'sessionJobId' in batchRoute ? batchRoute.sessionAttemptId : undefined
+        }
         sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
         focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
         attention={attentionForRevision}

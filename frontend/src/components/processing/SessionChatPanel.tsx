@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { space } from '#/theme/generated/tokens'
 import type { SessionStateDto } from '@invimport/contracts'
 import { useWriteGate, useWritesBlocked } from '#/context'
@@ -29,7 +30,9 @@ interface Props {
   batchId: string
   jobId: string
   state: SessionStateDto
-  /** Queues one message; the same key is reused only to retry that exact message. */
+  /** The session every send names; `send` must name the same one. */
+  attemptId: string
+  /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
   send: (text: string, key: string) => Promise<{ seq: string }>
   /** Reads the history again, once the receipt is recorded, so that read counts as after it. */
   refresh?: () => void
@@ -41,10 +44,20 @@ interface Props {
   startFresh: () => void
   /** The message box's label; the session page names its step. */
   label?: string
-  /** Why a message can't be sent now, such as while the page's Processing read is pending. */
+  /** Why a new message can't be sent now, such as while the page's Processing read is pending. */
   sendUnavailable?: string
+  /**
+   * Why an unconfirmed message can't be retried now: only a wait for a read or an archived batch.
+   * A retry repeats its saved request, so a session that no longer reads the lot doesn't stop it.
+   */
+  retryUnavailable?: string
 }
 
+/** The session said it isn't reading the lot's messages now, so nothing was queued. */
+const notReading = (error: unknown) =>
+  error instanceof IntakeRequestError && error.code === 'session_not_reading'
+
+/** `unconfirmed` also covers a send discarded or fenced off by a history boundary meanwhile. */
 async function deliver(
   session: PendingSendSession,
   item: Pick<PendingSend, 'text' | 'key' | 'after'>,
@@ -52,14 +65,14 @@ async function deliver(
   refresh: Props['refresh'],
   gate: WriteGate | undefined,
   onPreDispatchRefusal?: (text: string) => boolean,
-): Promise<boolean> {
+): Promise<'saved' | 'refused' | 'unconfirmed'> {
   const { text, key, after } = item
   const dispatchedGen = gate?.generation()
   startPendingSend(session, { text, key, after, status: 'sending' })
   try {
     const receipt = await send(text, key)
     if (!hasPendingSendKey(session.storeKey, key)) {
-      return false
+      return 'unconfirmed'
     }
     // A boundary may begin after the transport fence while the response decodes; never mark the
     // earlier history's send saved or trigger a post-boundary refresh from it.
@@ -68,7 +81,7 @@ async function deliver(
       (gate.generation() !== dispatchedGen || isBoundaryBlock(gate.blocked()))
     ) {
       settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
-      return false
+      return 'unconfirmed'
     }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
@@ -80,10 +93,16 @@ async function deliver(
       savedOrder: nextHistoryOrder(),
     })
     refresh?.()
-    return true
+    return 'saved'
   } catch (error) {
     if (!hasPendingSendKey(session.storeKey, key)) {
-      return false
+      return 'unconfirmed'
+    }
+    // TODO(#464): accept a dispatched refusal only if no history boundary began meanwhile.
+    if (notReading(error)) {
+      dropPendingSend(session.storeKey, key)
+      refresh?.()
+      return 'refused'
     }
     if (
       onPreDispatchRefusal !== undefined &&
@@ -92,10 +111,10 @@ async function deliver(
       onPreDispatchRefusal(text)
     ) {
       dropPendingSend(session.storeKey, key)
-      return false
+      return 'unconfirmed'
     }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
-    return false
+    return 'unconfirmed'
   }
 }
 
@@ -129,11 +148,14 @@ export function SessionChatPanel({
   freshDisabled,
   freshReason,
   label = 'Message this session',
+  attemptId,
   sendUnavailable,
+  retryUnavailable,
 }: Props) {
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
+  const [refused, setRefused] = useState<string | null>(null)
   const draftKey = `draft:${storeKey}`
   const draft = usePendingMessage(draftKey)
 
@@ -144,9 +166,16 @@ export function SessionChatPanel({
   const cancelled = state === 'cancelled'
   const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
 
-  const confirmed = () => setMessage(chatConfirmation(state))
+  const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
 
-  const session = { storeKey, batchId, jobId }
+  const session = { storeKey, batchId, jobId, attemptId }
+
+  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
+    setRefused(outcome === 'refused' ? text : null)
+    if (outcome === 'saved') {
+      setMessage(chatConfirmation(state))
+    }
+  }
 
   const submit = (text: string): boolean => {
     if (
@@ -171,7 +200,7 @@ export function SessionChatPanel({
         editPending(draftKey, rejected)
         return true
       },
-    ).then((ok) => ok && confirmed())
+    ).then((outcome) => settled(text, outcome))
     return true
   }
 
@@ -204,18 +233,23 @@ export function SessionChatPanel({
           </Paragraph>
         )
       )}
-      {!cancelled && pending?.status === 'unconfirmed' && (
+      {/* A retry repeats the saved request, so it recovers the receipt or learns the message
+          wasn't sent even where a new one can't go: after the lot moved on, or a cancel. */}
+      {pending?.status === 'unconfirmed' && (
         <Unconfirmed role="alert">
           Sending “{pending.text}” was not confirmed. It may already be queued.
           <span>
             <Button
               type="button"
-              disabled={sendBlocked}
+              disabled={retryBlocked}
+              disabledReason={retryUnavailable}
               onClick={() => {
-                if (sendBlocked || (gate !== undefined && gate.blocked() !== null)) {
+                if (retryBlocked || (gate !== undefined && gate.blocked() !== null)) {
                   return
                 }
-                void deliver(session, pending, send, refresh, gate).then((ok) => ok && confirmed())
+                void deliver(session, pending, send, refresh, gate).then((outcome) =>
+                  settled(pending.text, outcome),
+                )
               }}
             >
               Retry this message
@@ -225,6 +259,11 @@ export function SessionChatPanel({
             </Button>
           </span>
         </Unconfirmed>
+      )}
+      {refused !== null && (
+        <Small role="alert">
+          “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
+        </Small>
       )}
       <SessionChat
         messages={[]}
