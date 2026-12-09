@@ -683,3 +683,10 @@ The first VM run (at `815fd829`) found a regression this PR had introduced: `jou
 - **Regression test.** `shared-vm-journal` runs `journalTurn` in a plain `node` child, as the scripts do, against an entry with a detail record. It fails at `815fd829` with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` and passes after the fix.
 - **A test support reader.** `tests/support/guest-turn.ts` took every session file starting with the attempt ID as the journal; with a detail record beside it, it found two and returned none, failing `process/shared-vm-synthetic-failure`. It now takes the name without an extension. Search for other readers of the session directory: `git grep -n readdir -- intake-server/src/agents tooling/deployment` finds only `codex-login.ts` (its own directory), and `tool-turn.sh` reads the exact entry name; neither applies.
 - **`guest-restart.sh`.** The candidate step needs the codec's envelope, so it registers `tsx` (which the runner image has for its guest) and loads `turn-end.ts` only in the candidate's branch; the previous image's read stays plain `journalTurn`.
+
+VM runs at `7f301757` on `bench-agent-m1-local`, the `controlled-provider` runner built from it, forwarding off, under the shared VM lock:
+
+- `smoke.sh` default mode: exit 0; the sealed Claude and Codex sessions and the synthetic session worker pass; no `turn_end_field_dropped` or `journal_detail_unavailable` event. The output goes on the PR.
+- `journal-recovery.sh`, unchanged, inside the VM against the candidate and the previous image (`codec-controlled-fd99270a`, whose `journal.ts` is `main`'s): both pass.
+- `guest-restart.sh` stops and starts its VM, which would restart the personal VM's services, so it was not run there. Its three image steps (candidate writes, previous image reads through `journalTurn`, candidate reads back the cause) ran on the VM without the reboot and passed. The full script needs a dedicated qualification VM; task 6.4 stays open until it has run.
+- The personal `bench-*` containers' names, states and start times were the same before and after; both test images were removed from the VM.

@@ -147,7 +147,8 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
     - BI-029 PR-C hasn't merged, so the trailer cases are left to it; the replay and requeue cases are in.
 - [x] 6.3 GREEN: write and read the detail record and carry it in the probe answer.
 - [ ] 6.4 Extend `guest-restart.sh`: the candidate image writes a failed entry with detail through `journalTurnEnd`, and the rollback image reads it through `journalTurn`, getting `agent_turn_failed` with an `execute` that throws if called. Run it and `journal-recovery.sh` unchanged otherwise on a qualification VM, against the candidate and the previous image, with output on the PR.
-- [ ] 6.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
+  - Extended. `journal-recovery.sh` passed on `bench-agent-m1-local` against the candidate (`7f301757`) and the previous image. `guest-restart.sh` reboots its VM, which would restart the personal VM's services, so it has not run; its image steps ran there without the reboot and passed. A run on a dedicated qualification VM is still owed.
+- [x] 6.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
 - [x] 6.6 Add the register entry for the deferred limit (design, Risks): a real paired guest recovering detail after a dropped connection is untested, since only the process tier's inline guest peer drops the report. Priority Medium; area `tests/process/shared-vm-terminal.test.ts` and `tooling/deployment/tests/`; direction, a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause. List its ID in the PR body.
   - Filed as #531, Priority Medium.
 
