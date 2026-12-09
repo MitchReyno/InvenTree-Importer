@@ -493,7 +493,6 @@ test('a VM failed turn with a provider error stays a provider failure; an untype
   )
   assert.equal(overloadedWithCause.category, 'provider_network')
   assert.deepEqual(guidance(overloadedWithCause), PROVIDER_GUIDANCE)
-
 })
 
 test('an untyped error in the guest is stored as an internal failure, without its text', async () => {

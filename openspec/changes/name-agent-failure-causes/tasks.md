@@ -17,7 +17,7 @@ Record departures from this plan, unexpected challenges and open items in `notes
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Describe failures by where they came from | Behaviour | None | "A failed VM turn is described by its cause"; "Failure categories follow where the failure came from" |
+| 1. Describe failures by where they came from | Behaviour | None | "A failed VM turn is described by its cause"; "Failure categories follow where the failure came from"; "Resume advice is offered only where a session can resume" |
 | 2. Type the no-connection failures | Behaviour | None | "A turn without a free VM connection goes back to the queue" (modified) |
 | 3. Decide a session turn's error in one place | Behaviour | None | "A delivery failure doesn't replace an earlier result" |
 | 4. Characterize the VM turn-end frames | Test only | None | Design, "One turn-end codec for every hop" |
