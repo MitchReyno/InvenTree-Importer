@@ -152,7 +152,7 @@ async function checkPage(binary, origin, { setup, styledBy } = {}) {
     }
   } finally {
     await stop(chrome)
-    rmSync(profile, { recursive: true, force: true })
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 

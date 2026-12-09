@@ -100,6 +100,7 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-09T12:56+11:00, PR-B:** A served CSS module styles the page through `updateStyle` from `/@vite/client`, so dropping that import alone would leave the page unstyled. The plugin replaces it with a local style injector keyed the same way.
 - **2026-12-09T12:56+11:00, PR-B:** The contract client's request middleware is asynchronous, so a command's `POST` reaches the transport a tick after the click. Dialog tests that close the dialog or adopt a history "during a save" wait for the request to be sent first.
 
+- **2026-12-09T16:40+11:00, PR-B:** In CI the browser check passed but then failed removing its Chrome profile (`ENOTEMPTY`): Chrome's helper processes can still write after the main process exits. It now retries the removal, as `check-screenshots.cjs` and `check-masthead-mask.cjs` already do.
 ## Decisions made during implementation
 
 The review decisions are in `design.md`. These settle what it left open:
