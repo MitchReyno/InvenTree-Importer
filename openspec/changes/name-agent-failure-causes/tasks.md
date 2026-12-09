@@ -57,6 +57,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
   - [x] 1.2.3 Regression guards: `agent_vm_unavailable` keeps `provider_network` and its text; `agent_admission_timeout` keeps `timeout` and its text; the memory test keeps its memory assertions unchanged, and its non-memory contrast (`session-failures.test.ts:180–184`, a wrapped `agent_process_failed` expected as `provider_network`) moves into the category table expecting `interrupted` and the new guidance.
 - [x] 1.3 GREEN: change the table, the descriptions and `described`.
 - [x] 1.4 Run the PG tiers named above: the admission-timeout requeue on the host and the VM cause path, and the busy-route requeue, unchanged.
+  - Ran on PR-A: `pg/startup-timeouts`, `pg/turn-capacity` and `pg/session-failures`, unchanged apart from one added `session-failures` read test. The admission-timeout retry case drives a wrapped VM error (`agent_turn_failed` caused by `agent_admission_timeout`) through the runner; the host's unwrapped admission timeout is checked only for its diagnostic text, in the fast `session-failures` test, not through a retry. The busy-route requeue is `pg/turn-capacity`'s first case. The full PG tier is left to CI.
 - [ ] 1.5 Update `agents/ARCHITECTURE.md`, then run the verification commands and record results on the PR.
 
 ## 2. Type the no-connection failures
@@ -74,6 +75,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 2.2 RED: a synthetic-route turn with no relay, and a connection destroyed after the command is recorded and before it is sent, each expecting `agent_vm_unavailable`.
 - [x] 2.3 GREEN: return the typed error in both places.
 - [x] 2.4 Re-run the busy-route and no-relay tests unchanged, and the process tier.
+  - Ran on PR-A: the fast `shared-vm-turn-capacity` tests (busy route, tool route with no relay, subscription route needing a sign-in) and, from the process tier, only `process/concurrent-relay-turns`. The rest of the process tier is left to CI.
 
 ## 3. Decide a session turn's error in one place
 

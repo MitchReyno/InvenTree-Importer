@@ -120,3 +120,25 @@ Pre-review impact check:
 - Set and cleared: no persisted state changes; stored diagnostics keep their category.
 
 Open items: none new. Task 1.5's results go on the PR when it is opened.
+
+## 2026-12-09T13:24+11:00 — PR-A review round 1 (at 5a8bedf5)
+
+Three blocking findings and three Lows; all held and were fixed.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `agent_process_failed`'s recovery offered "Resume the session" on the VM, where the outer `agent_turn_failed` settles `failed` and can't resume | Recovery now reads "If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing."; the test pins the summary and recovery as literals on both routes |
+| 2 | The provider-error test passed with the `keptProviderError` guard removed: its fixture had no cause | A fixture with an `overloaded` provider error and an `agent_frame_capacity` cause: both fields survive, the category is `provider_network` and the guidance is the hand-written provider text. Mutation (guard removed, on a copy restored from a backup and confirmed with `cmp`): the test fails, 14 pass 1 fail |
+| 3 | The remap test took its expected text from the implementation, so `resources` with the provider text would pass | A test pins hand-written `resources` guidance for `agent_frame_capacity` and `agent_output_capacity` on host and VM; the host/VM equality test stays. Mutation (`resources` given the provider text): that test fails, 14 pass 1 fail |
+| Low | The pre-send regression waited a fixed 100 ms after the guest's close | The test captures the coordinator's side of the connection through the `net.server.socket` diagnostics channel and releases `recordChild` only once it has closed, which follows the TLS socket's destruction. Passed 5 of 5 runs; with the pre-send check reverted to the untyped error it fails with `paired_guest_unavailable` |
+| Low | Tasks 1.4 and 2.4 overstated the verification | Each now says exactly what ran (the wrapped VM admission-timeout retry case, `pg/turn-capacity`'s busy route, only `process/concurrent-relay-turns` from the process tier) and leaves the rest to CI |
+| Low | The deployment README missed the pre-send disconnect on a subscription route; the proposal's "every route without a relay" dropped the sign-in exception | Both qualified |
+
+Shared cause of findings 2, 3 and the Low on the regression: rule 5, a test whose expectation came from the code under test or from timing. The fix applies the rule to every test this PR added: expected guidance is written out where a category's text is the point (`RESOURCES_GUIDANCE`, `PROVIDER_GUIDANCE`, the CLI-stopped text, the two guards), and the equality tests stay only where the requirement is "as a host turn would".
+
+Pre-review impact check:
+
+- Readers of the changed recovery text: `sessionFailure` only; no test elsewhere asserts it (`git grep -n "Resume the session\|can be resumed"` in `intake-server` and `frontend`: the description and the new test).
+- Siblings: other own-guidance recoveries (`agent_profile_retired`, `agent_admission_timeout`, `agent_memory_exhausted`, `agent_vm_unavailable`) say "run the step again" and promise no resume; unchanged.
+- The `net.server.socket` subscription is per test and removed in `t.after`; it reads sockets, never changes them.
+- No persisted state or ordering changed.

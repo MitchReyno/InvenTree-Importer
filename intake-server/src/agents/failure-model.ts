@@ -184,7 +184,7 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
   agent_process_failed: {
     summary: 'The provider CLI stopped before the turn finished.',
     recovery:
-      'Resume the session, or run the step again. If the CLI stops the same way, review what the session was doing.',
+      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
   },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',

@@ -262,14 +262,43 @@ test('a CLI that stopped is an interruption whose guidance names the CLI, not th
     }),
     context,
   )
+  // A host session settles interrupted and can resume; a VM one settles failed and can't, so the
+  // advice offers resuming only where it is possible.
   for (const diagnostic of [host, vm]) {
     assert.equal(diagnostic.category, 'interrupted')
-    assert.match(diagnostic.summary, /CLI stopped/)
-    assert.match(diagnostic.recovery, /[Rr]esume/)
-    assert.match(diagnostic.recovery, /run the step again/)
-    assert.doesNotMatch(diagnostic.recovery, /provider availability|confirmed stopped/)
+    assert.equal(diagnostic.summary, 'The provider CLI stopped before the turn finished.')
+    assert.equal(
+      diagnostic.recovery,
+      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
+    )
   }
   assert.equal(vm.code, 'agent_turn_failed')
+})
+
+/** The `resources` guidance, written out so a remap to another category's text can't pass. */
+const RESOURCES_GUIDANCE = {
+  summary: 'The session ran out of a resource it needs and was stopped.',
+  recovery: 'Run the step again. If it stops the same way, review what the session was doing.',
+}
+
+/** The `provider_network` guidance, written out for the same reason. */
+const PROVIDER_GUIDANCE = {
+  summary: 'The provider connection or protocol failed.',
+  recovery: 'Check provider availability and connection settings before explicitly retrying.',
+}
+
+test("output over the app's limits is a resources failure with resources guidance on either route", () => {
+  for (const code of ['agent_frame_capacity', 'agent_output_capacity']) {
+    const host = sessionFailure(new NativeSessionError(code), context)
+    const vm = sessionFailure(
+      new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError(code) }),
+      context,
+    )
+    for (const diagnostic of [host, vm]) {
+      assert.equal(diagnostic.category, 'resources', code)
+      assert.deepEqual(guidance(diagnostic), RESOURCES_GUIDANCE, code)
+    }
+  }
 })
 
 test('a VM failed turn takes its category and guidance from the cause the guest reported', () => {
@@ -300,7 +329,31 @@ test('a VM failed turn with a provider error stays a provider failure; an untype
   )
   assert.equal(overloaded.category, 'provider_network')
   assert.deepEqual(guidance(overloaded), guidance(failedTurn))
+  assert.deepEqual(guidance(overloaded), PROVIDER_GUIDANCE)
   assert.equal(overloaded.provider_error?.kind, 'overloaded')
+
+  // The final-frame decoder keeps both fields, so a provider error can arrive beside a cause from
+  // another category; the provider error is the more specific fact and decides the category.
+  const overloadedWithCause = sessionFailure(
+    new NativeSessionError('agent_turn_failed', {
+      providerError: providerError('claude', { kind: 'overloaded', httpStatus: 529 }),
+      cause: new NativeSessionError('agent_frame_capacity'),
+    }),
+    { ...context, provider: 'claude' },
+  )
+  validate('SessionFailure', overloadedWithCause)
+  assert.equal(overloadedWithCause.code, 'agent_turn_failed')
+  assert.deepEqual(overloadedWithCause.provider_error, {
+    kind: 'overloaded',
+    result: null,
+    http_status: 529,
+  })
+  assert.deepEqual(
+    overloadedWithCause.causes.map((cause) => cause.code),
+    ['agent_frame_capacity'],
+  )
+  assert.equal(overloadedWithCause.category, 'provider_network')
+  assert.deepEqual(guidance(overloadedWithCause), PROVIDER_GUIDANCE)
 
   const untyped = sessionFailure(
     new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError('agent_unknown') }),

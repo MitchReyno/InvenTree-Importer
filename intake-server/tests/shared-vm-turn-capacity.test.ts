@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { connect, type TLSSocket } from 'node:tls'
 import { connect as netConnect, type Socket } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -172,7 +173,19 @@ test('a turn without tools or a subscription whose route has no connection fails
 
 test('a claimed connection that closes before the command is sent fails with agent_vm_unavailable', async (t) => {
   const { root, port, bridge } = await bridgeFixture(t)
+  // The coordinator's own side of each connection, so the test can wait for it to close.
+  const accepted = new Map<number, Socket>()
+  const onAccepted = (message: unknown) => {
+    const socket = (message as { socket: Socket }).socket
+    if (socket.remotePort) {
+      accepted.set(socket.remotePort, socket)
+    }
+  }
+  subscribe('net.server.socket', onAccepted)
+  t.after(() => unsubscribe('net.server.socket', onAccepted))
   const peer = await guest(t, root, port)
+  const coordinatorSide = accepted.get(peer.socket.localPort!)
+  assert.ok(coordinatorSide, "The test sees the coordinator's side of the guest connection")
   const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
   const recorded = turnContext.value.recordChild!
   let received = false
@@ -182,13 +195,14 @@ test('a claimed connection that closes before the command is sent fails with age
     },
     () => {},
   )
-  // The guest leaves after the command is recorded and before it is sent. Its socket closes once
-  // the coordinator has ended its side too, which leaves the claimed connection destroyed.
+  // The guest leaves after the command is recorded and before it is sent. The recording returns
+  // only once the coordinator's side of the connection has closed, which follows its TLS socket's
+  // destruction.
   turnContext.value.recordChild = async (child) => {
     await recorded(child)
+    const closed = once(coordinatorSide, 'close')
     peer.socket.end()
-    await once(peer.socket, 'close')
-    await delay(100)
+    await closed
   }
   await assert.rejects(
     bridge.driver(turn, turnContext.value),
