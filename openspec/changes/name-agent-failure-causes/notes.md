@@ -300,3 +300,37 @@ Pre-review impact check:
 - Moved: the done check in `tool-client.ts` now follows the codec's read of the same frame, with no other message read between them.
 - Set and cleared: no persisted state changes; the journal file is untouched.
 - **Runner image and smoke.** The `controlled-provider` runner built at `fd99270a` ran `smoke.sh`'s default mode on `bench-agent-m1-local` with forwarding off: exit 0 in 57 s, the sealed Claude and Codex sessions and the synthetic session worker passing, no `turn_end_field_dropped` event, the personal services' processes and start times unchanged. The output goes on the PR.
+
+## 2026-12-09T16:45+11:00 — PR-C review round 1
+
+Round 1 reviewed `2c92839c` and found five blocking findings and one below the bar. All are fixed in this PR, so none goes in the known-issue tracker.
+
+1. **The tool worker's success frame bypassed the codec.** Fixed: `serveWorkerTurn` (`worker-turn.ts`) runs the worker's turn, sends `workerFrame({ outcome: 'done' })` or `workerFailure(error)`, sends nothing for a pending reap, and closes the connection; `tool-worker.ts` calls it. The characterization now drives it over a unix socket and compares every byte the supervisor gets before the close, for done, each sent error and a pending reap. The `encodeWorkerFailure` binding is gone.
+2. **No hop characterized a Codex provider error.** Fixed: a Codex `rateLimitExceeded` with HTTP 429 goes through the real supervisor and the real coordinator on a Codex route (kept whole) and on a Claude route (kind `unknown`, status kept). The codec table gains rows for both readers and both providers.
+3. **Replay was asserted only through the encoder.** Fixed: the identical command is resent through `serveGuestTurn` after a failure with a provider error and a cause; the second connection gets exactly `{ failure: 'agent_turn_failed' }` and the turn runs once.
+4. **The real hops didn't assert the drop event.** Fixed: at the supervisor, the coordinator's final read and its probe read, a rejected field writes the exact `turn_end_field_dropped` line to standard error, and an ordinary frame writes none.
+5. **The design didn't state PR-C's rules.** Fixed in `design.md`: `TurnEnd.cause` is a string, senders send any distinct typed code and only receivers check it against the registry and their route's provider list; the probe has separate PR-C (outcome only, any other field dropped and logged as `not_accepted`) and PR-D rows. The sender is not narrowed.
+6. **Low: edge-case wire parity.** Fixed to match `main`: the worker takes a `NativeSessionError` whose message is `agent_login_required` as a login (a refusal code still wins, as before), and the guest's final frame leaves out an empty cause while the worker's frame keeps it. Pinned by rows in both test files, and checked against `main`'s `workerFailure`, `nativeTurnOutcome` and `finalFrame` at `b14a723f`, which give the same frames for the three new rows.
+
+RED evidence. Each mutation was applied to a copy-backed source file, the named test file run, and the file restored from the backup and confirmed identical with `cmp`:
+
+| Mutation | Fails |
+| --- | --- |
+| Worker call site sends only the failure's outcome | worker frame test (1 of 8) |
+| Worker success sends an extra `cause` | worker frame test (1 of 8) |
+| Worker never ends the socket | worker frame test, by its 20 s timeout |
+| Supervisor reads with `'claude'` | Codex test (1 of 8) |
+| Coordinator reads the final frame with `'claude'` | Codex test (1 of 8) |
+| Codec reader checks every provider error as Claude's | codec provider test (1 of 12) |
+| Replay sends the journaled outcome with a cause | replay test (1 of 8) |
+| No-op reporter at the supervisor, the final read or the probe read | drop-event test (1 of 8, each) |
+| A kept cause is also reported | drop-event test (1 of 8) |
+| The worker takes a login by its code | codec parity test and worker frame test (2 of 20) |
+| The final frame sends an empty cause | codec envelope test and guest final-frame test (2 of 20) |
+
+Pre-review impact check:
+
+- Readers of the changed code, found with `git grep -n "outcome: 'done'\|terminalOutcome:\|workerFailure\|turnEndOf\|finalFrame(\|workerFrame("` under `intake-server/src`: `worker-turn.ts` (both worker sends), `native-outcome.ts` (`turnEndOf`, for the native and synthetic guest turns), `guest-turn.ts` (final frame, and the `worker_removed` removal proof, which is not a turn end). The `.message` login test applies only to `workerFailure`; `turnEndOf` keeps the code test, and checking a refusal before a login changes nothing there, since no code is both.
+- Moved: `tool-worker.ts`'s turn body now runs inside `serveWorkerTurn`'s callback. The order is unchanged: the abort listener is set before the first read, a failed success send still falls to the failure send, and the socket ends before the provider proxy closes.
+- Set and cleared: no state changes.
+- Frames on the wire: unchanged from `main` for every error a deployed sender produces, and now also for the two edge cases, so the VM smoke at `fd99270a` still stands and was not rerun.

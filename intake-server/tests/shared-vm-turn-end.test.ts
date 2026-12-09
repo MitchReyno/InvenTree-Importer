@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { createServer as createNetServer, type Socket } from 'node:net'
+import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect, createServer, type TLSSocket } from 'node:tls'
@@ -24,13 +24,15 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
-import { workerFailure } from '#/agents/shared-vm/turn-end.ts'
+import { serveWorkerTurn } from '#/agents/shared-vm/worker-turn.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
 
-// The tool worker's encoder runs in its entrypoint, so this binding is the one line rebound when
-// the encoder moves. Every other hop is driven through its real connection code.
-const encodeWorkerFailure = (error: unknown) => workerFailure(error)
+type Provider = 'claude' | 'codex'
 
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
+// A Codex kind with a valid status; a Claude reader would keep only the status.
+const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
+const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
 const login = { kind: 'authentication_failed', result: null, http_status: null }
 const forgedProviderError = { kind: 'API Error: secret', result: 'x', http_status: 7 }
 const normalizedForgery = { kind: 'unknown', result: null, http_status: null }
@@ -53,6 +55,13 @@ function decoded(error: unknown) {
 
 function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
   return new NativeSessionError(code, options)
+}
+
+/** A typed error whose message is not its code. */
+function renamed(code: string, message: string) {
+  const error = nse(code)
+  error.message = message
+  return error
 }
 
 /** Each error a turn can end with, and the frame each sender writes for it. */
@@ -187,6 +196,29 @@ const SENT: {
     worker: { outcome: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
     final: { failure: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
     synthetic: { failure: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
+  },
+  {
+    // The worker takes a login from the message; the guest from the code.
+    name: 'a failed turn whose message is the login code',
+    error: renamed('agent_turn_failed', 'agent_login_required'),
+    worker: { outcome: 'agent_login_required', cause: 'agent_turn_failed' },
+    final: { failure: 'agent_turn_failed' },
+    synthetic: { failure: 'agent_turn_failed' },
+  },
+  {
+    name: 'a login code with another message',
+    error: renamed('agent_login_required', 'expired'),
+    worker: { outcome: 'agent_turn_failed', cause: 'agent_login_required' },
+    final: { failure: 'agent_login_required' },
+    synthetic: { failure: 'agent_login_required' },
+  },
+  {
+    // The worker sends an empty cause; the guest leaves it out.
+    name: 'an empty code',
+    error: nse(''),
+    worker: { outcome: 'agent_turn_failed', cause: '' },
+    final: { failure: 'agent_turn_failed' },
+    synthetic: { failure: 'agent_turn_failed' },
   },
 ]
 
@@ -344,7 +376,11 @@ const RECEIVED: {
 ]
 
 /** The supervisor's reading of one worker frame, through its real relay. */
-async function supervisorReads(t: TestContext, frame: Record<string, unknown>) {
+async function supervisorReads(
+  t: TestContext,
+  frame: Record<string, unknown>,
+  provider: Provider = 'claude',
+) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const socketPath = join(root, 'worker.sock')
@@ -359,7 +395,7 @@ async function supervisorReads(t: TestContext, frame: Record<string, unknown>) {
   await once(worker, 'listening')
   t.after(() => worker.close())
   const context = {
-    manifest: { agent: { provider: 'claude' } } as unknown as SessionInputDto,
+    manifest: { agent: { provider } } as unknown as SessionInputDto,
     cwd: root,
     signal: AbortSignal.timeout(5000),
     identity: { attemptId: 'a', turn: '1', lineage: 'l' },
@@ -376,15 +412,55 @@ async function supervisorReads(t: TestContext, frame: Record<string, unknown>) {
   }
 }
 
-test("the tool worker's failure frame for each error, as sent", () => {
-  for (const sent of SENT) {
-    assert.deepEqual(
-      JSON.parse(JSON.stringify(encodeWorkerFailure(sent.error))),
-      sent.worker,
-      sent.name,
-    )
+/** A frame's bytes on the wire: a four-byte big-endian length, then the JSON. */
+function frameBytes(value: Record<string, unknown>) {
+  const data = Buffer.from(JSON.stringify(value))
+  const header = Buffer.alloc(4)
+  header.writeUInt32BE(data.length)
+  return Buffer.concat([header, data])
+}
+
+/**
+ * Everything the tool worker writes to its supervisor for a turn ending with `error` (or done),
+ * read until the worker closes the connection.
+ */
+async function workerSends(t: TestContext, error: unknown) {
+  const root = await mkdtemp(join(tmpdir(), 'turn-end-sent-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const socketPath = join(root, 'worker.sock')
+  const server = createNetServer()
+  server.listen(socketPath)
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const accepted = once(server, 'connection') as Promise<[Socket]>
+  const supervisor = createConnection(socketPath)
+  t.after(() => supervisor.destroy())
+  const [socket] = await accepted
+  const serving = serveWorkerTurn(socket, async () => {
+    if (error !== undefined) {
+      throw error
+    }
+  })
+  const chunks: Buffer[] = []
+  for await (const chunk of supervisor) {
+    chunks.push(chunk as Buffer)
   }
-})
+  await serving
+  return Buffer.concat(chunks)
+}
+
+test(
+  "the tool worker's frame for each end, as sent before it closes the connection",
+  { timeout: 20_000 },
+  async (t) => {
+    assert.deepEqual(await workerSends(t, undefined), frameBytes({ outcome: 'done' }))
+    for (const sent of SENT) {
+      assert.deepEqual(await workerSends(t, sent.error), frameBytes(sent.worker), sent.name)
+    }
+    // A pending reap sends nothing, so the supervisor confirms the reap itself.
+    assert.deepEqual(await workerSends(t, new ResearchReapPendingError()), Buffer.alloc(0))
+  },
+)
 
 test("the supervisor's reading of each worker frame", async (t) => {
   assert.deepEqual(decoded(await supervisorReads(t, { outcome: 'done' })), { settled: 'done' })
@@ -565,8 +641,8 @@ async function bridgeFixture(t: TestContext) {
   )
   t.after(() => bridge.close())
 
-  /** A paired Claude subscription guest that has greeted; `terminalProbe` makes it a prober. */
-  const guest = async (terminalProbe: boolean) => {
+  /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
+  const guest = async (terminalProbe: boolean, provider: Provider = 'claude') => {
     const socket: TLSSocket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
       port,
@@ -576,7 +652,7 @@ async function bridgeFixture(t: TestContext) {
     t.after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
-    await frames.send({ ready: protocol, claudeSubscription: true, terminalProbe })
+    await frames.send({ ready: protocol, [`${provider}Subscription`]: true, terminalProbe })
     return { socket, frames }
   }
 
@@ -592,12 +668,12 @@ const coordinatorTurn = {
   onStarted: async () => {},
 } as unknown as SessionTurn
 
-function coordinatorContext(): SessionDriverContext {
+function coordinatorContext(provider: Provider = 'claude'): SessionDriverContext {
   return {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: {
       profile_id: 'shared-vm-agent/1',
-      agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      agent: { provider, authentication: 'subscription', model: 'haiku' },
     } as unknown as SessionDriverContext['manifest'],
     cwd: '/unused',
     signal: AbortSignal.timeout(10_000),
@@ -609,9 +685,10 @@ function coordinatorContext(): SessionDriverContext {
 async function coordinatorReadsFinal(
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,
   frame: Record<string, unknown>,
+  provider: Provider = 'claude',
 ) {
-  const peer = await fixture.guest(false)
-  const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext()).then(
+  const peer = await fixture.guest(false, provider)
+  const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext(provider)).then(
     () => undefined,
     (error: unknown) => error,
   )
@@ -703,4 +780,157 @@ test("the coordinator's reading of each probe answer", async (t) => {
       JSON.stringify(answer),
     )
   }
+})
+
+test('a resent command gets the journaled outcome alone, without running again', async (t) => {
+  const root = await guestRoot(t)
+  const command = {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/1'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+  }
+  let runs = 0
+  const serve = async () => {
+    const turn = await pairedGuestSocket(t, root)
+    const serving = serveGuestTurn(turn.socket, {
+      ...guestOptions(root),
+      runNative: async () => {
+        runs += 1
+        throw nse('agent_turn_failed', {
+          providerError: listed,
+          cause: nse('agent_memory_exhausted'),
+        })
+      },
+    })
+    await turn.coordinator.read()
+    await turn.coordinator.send(command)
+    const final = await turn.coordinator.read()
+    await serving
+    return final
+  }
+
+  assert.deepEqual(await serve(), {
+    failure: 'agent_turn_failed',
+    provider_error: listed,
+    cause: 'agent_memory_exhausted',
+  })
+  assert.deepEqual(await serve(), { failure: 'agent_turn_failed' })
+  assert.equal(runs, 1)
+})
+
+test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
+  const frame = { outcome: 'agent_turn_failed', provider_error: codexRateLimit }
+  assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), {
+    type: 'NativeSessionError',
+    code: 'agent_turn_failed',
+    provider_error: codexRateLimit,
+  })
+  assert.deepEqual(decoded(await supervisorReads(t, frame, 'claude')), {
+    type: 'NativeSessionError',
+    code: 'agent_turn_failed',
+    provider_error: codexRateLimitAsClaude,
+  })
+
+  const fixture = await bridgeFixture(t)
+  const final = { failure: 'agent_login_required', provider_error: codexRateLimit }
+  assert.deepEqual(decoded(await coordinatorReadsFinal(fixture, final, 'codex')), {
+    type: 'NativeSessionError',
+    code: 'agent_login_required',
+    provider_error: codexRateLimit,
+  })
+  assert.deepEqual(decoded(await coordinatorReadsFinal(fixture, final, 'claude')), {
+    type: 'NativeSessionError',
+    code: 'agent_login_required',
+    provider_error: codexRateLimitAsClaude,
+  })
+})
+
+/** The `turn_end_field_dropped` events written to stderr while `run` settles. */
+async function dropEvents(run: () => Promise<unknown>) {
+  const events: unknown[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+    const line = chunk.toString()
+    if (line.includes('"turn_end_field_dropped"')) {
+      events.push(JSON.parse(line))
+      return true
+    }
+    return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
+  }) as typeof process.stderr.write
+  try {
+    await run()
+  } finally {
+    process.stderr.write = write
+  }
+  return events
+}
+
+const dropped = (hop: string, field: string, reason: string) => ({
+  event: 'turn_end_field_dropped',
+  hop,
+  field,
+  reason,
+})
+
+test('each receiving hop logs a field it drops, and nothing for an ordinary frame', async (t) => {
+  assert.deepEqual(
+    await dropEvents(() =>
+      supervisorReads(t, { outcome: 'agent_tool_refused', cause: 'agent_timeout' }),
+    ),
+    [dropped('worker', 'cause', 'not_accepted')],
+  )
+  assert.deepEqual(
+    await dropEvents(() =>
+      supervisorReads(t, {
+        outcome: 'agent_turn_failed',
+        provider_error: listed,
+        cause: 'agent_memory_exhausted',
+      }),
+    ),
+    [],
+  )
+
+  const fixture = await bridgeFixture(t)
+  assert.deepEqual(
+    await dropEvents(() =>
+      coordinatorReadsFinal(fixture, {
+        failure: 'agent_turn_failed',
+        provider_error: listed,
+        cause: 'agent_invented_code',
+      }),
+    ),
+    [dropped('final', 'cause', 'unregistered')],
+  )
+  assert.deepEqual(
+    await dropEvents(() =>
+      coordinatorReadsFinal(fixture, {
+        failure: 'agent_turn_failed',
+        provider_error: listed,
+        cause: 'agent_memory_exhausted',
+      }),
+    ),
+    [],
+  )
+
+  // A newer guest's probe detail is dropped until the probe accepts it.
+  assert.deepEqual(
+    await dropEvents(() =>
+      coordinatorReadsProbe(fixture, {
+        terminalOutcome: 'agent_turn_failed',
+        cause: 'agent_memory_exhausted',
+      }),
+    ),
+    [dropped('probe', 'cause', 'not_accepted')],
+  )
+  assert.deepEqual(
+    await dropEvents(() =>
+      coordinatorReadsProbe(fixture, { terminalOutcome: 'agent_turn_failed' }),
+    ),
+    [],
+  )
 })

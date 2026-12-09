@@ -201,15 +201,17 @@ Session lists and the history read's attempt headers expose each turn's category
 
 ### A VM turn's end
 
-`shared-vm/turn-end.ts` is the one codec for what a VM turn's end carries across each hop. `turnEndOf` maps a thrown error to a `TurnEnd` once: its outcome (`done`, `resume_unavailable`, `agent_login_required`, `agent_turn_failed` or a tool-policy refusal), the provider error and the specific cause code. The tool worker's frame (`{ outcome, … }`, read by its supervisor in `tool-client.ts`), the guest's final frame (`{ done: true }` or `{ failure, … }`, read by the coordinator) and the probe answer (`{ terminalOutcome }`) each have their own encoder and reader, and keep the keys and rules older peers expect:
+`shared-vm/turn-end.ts` is the one codec for what a VM turn's end carries across each hop. `turnEndOf` maps a thrown error to a `TurnEnd` once: its outcome (`done`, `resume_unavailable`, `agent_login_required`, `agent_turn_failed` or a tool-policy refusal), the provider error and the specific cause code. The tool worker's frame (`{ outcome, … }`, sent for a done or failed turn by `serveWorkerTurn` in `worker-turn.ts` and read by its supervisor in `tool-client.ts`), the guest's final frame (`{ done: true }` or `{ failure, … }`, read by the coordinator) and the probe answer (`{ terminalOutcome }`) each have their own encoder and reader, and keep the keys and rules older peers expect:
 
 | Envelope | Sent | Kept on receipt |
 | --- | --- | --- |
-| Worker frame | a provider error on a failed turn or login; a cause that differs from the outcome, on any failure | the provider error and cause on a failed turn or login only |
-| Final frame | as the worker frame; a synthetic turn never sends a provider error | the provider error and cause on every failure but an unavailable resume, refusals included |
+| Worker frame | a provider error on a failed turn or login; a cause that differs from the outcome, on any failure, an empty one included. A typed error whose message is `agent_login_required` is a login | the provider error and cause on a failed turn or login only |
+| Final frame | as the worker frame, but a cause only when non-empty and a login only by its code; a synthetic turn never sends a provider error; a replayed command sends the journaled outcome alone | the provider error and cause on every failure but an unavailable resume, refusals included |
 | Probe answer | the journal's outcome | the outcome alone |
 
-Readers re-check a provider error against the fixed lists (an unlisted kind becomes `unknown`) and keep only a registered cause or `agent_unknown`. A present field a reader drops is logged as `turn_end_field_dropped` with the hop, the field and a reason code (`not_accepted`, `no_provider`, `not_an_object` or `unregistered`), never its value: on the guest's standard error for the worker hop, on the coordinator's for the final and probe hops. A frame whose outcome isn't one of these isn't a turn end, and each reader treats it as before.
+Senders send any typed cause that differs from the outcome, registered or not; only readers check it, so a newer peer's codes reach a reader that knows them.
+
+Readers re-check a provider error against the fixed lists of their own sealed route's provider (an unlisted kind becomes `unknown`) and keep only a registered cause or `agent_unknown`. A present field a reader drops is logged as `turn_end_field_dropped` with the hop, the field and a reason code (`not_accepted`, `no_provider`, `not_an_object` or `unregistered`), never its value: on the guest's standard error for the worker hop, on the coordinator's for the final and probe hops. A frame whose outcome isn't one of these isn't a turn end, and each reader treats it as before.
 
 ### Shared VM session driver
 

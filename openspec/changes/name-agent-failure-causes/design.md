@@ -85,9 +85,11 @@ A new module, `agents/shared-vm/turn-end.ts`, owns what a turn's end carries. It
 interface TurnEnd {
   outcome: 'done' | 'resume_unavailable' | 'agent_turn_failed' | 'agent_login_required' | RefusalOutcome
   providerError?: ProviderErrorDto
-  cause?: SessionFailureCode
+  cause?: string
 }
 ```
+
+`cause` is a string, not a `SessionFailureCode`: a sender sends any typed code that differs from the outcome, registered or not, because a newer peer may register codes this one doesn't know. Only a receiver checks a cause against the registry (`retainedCause`), and only a receiver checks a provider error against its provider's list (`retainedProviderError`), for the provider of its own sealed route. Narrowing what a sender sends would change the frames on the wire.
 
 - `turnEndOf(error)` maps a thrown error to a `TurnEnd`, once. It replaces the outcome mappings in `worker-outcome.ts:15–33` and `native-outcome.ts:31–55` and the two callbacks `nativeTurnOutcome` uses to pass the provider error and cause out (`native-outcome.ts:16–18`), so `nativeTurnOutcome` returns a `TurnEnd`. `ResearchReapPendingError` still escapes, as today (`native-outcome.ts:31–33`, `tool-worker.ts:66`). For an unavailable resume `turnEndOf` gives `resume_unavailable` with no cause. Both hops emit none today: `SessionResumeUnavailable` is a `NativeSessionError` with code `resume_unavailable` (`session-adapters.ts:47–51`), so `workerFailure` omits a cause equal to its outcome (`worker-outcome.ts:28–33`), and `nativeTurnOutcome` returns before setting one (`native-outcome.ts:34–35`).
 - Shared normalization: `retainedProviderError` and `retainedCause` (`failure-model.ts:130–143, 281–286`), unchanged. An unlisted provider error kind is still normalized to `unknown`, not dropped, as the spec's "Unrecognized provider error kind" requires.
@@ -95,9 +97,10 @@ interface TurnEnd {
 
 | Envelope | Emits (sender) | Accepts (receiver) |
 | --- | --- | --- |
-| Worker frame `{ outcome, … }`, tool worker → supervisor | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when it differs from the outcome (`worker-outcome.ts:25–33`)| on `agent_turn_failed` and `agent_login_required`, `provider_error` and `cause`; on a refusal, neither (dropped, `worker-outcome.ts:53–54`); on `resume_unavailable`, neither |
-| Final frame `{ done: true }` or `{ failure, … }`, guest → coordinator | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when set and different (`guest-turn.ts:276–281`) | on `agent_turn_failed`, `agent_login_required` and the two refusals, `provider_error` and `cause` (`coordinator.ts:896–906`); on `resume_unavailable`, neither |
-| Probe answer `{ terminalOutcome, … }` (PR-D) | the journal detail's fields | as the final frame |
+| Worker frame `{ outcome, … }`, tool worker → supervisor; a done turn sends `{ outcome: 'done' }` through the same encoder | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when it differs from the outcome, an empty string included (`worker-outcome.ts:25–33`). The worker alone takes a `NativeSessionError` whose message is `agent_login_required` as a login (`worker-outcome.ts:19`); `turnEndOf` uses the code, as `native-outcome.ts:51` did | on `agent_turn_failed` and `agent_login_required`, `provider_error` and `cause`; on a refusal, neither (dropped, `worker-outcome.ts:53–54`); on `resume_unavailable`, neither |
+| Final frame `{ done: true }` or `{ failure, … }`, guest → coordinator | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when non-empty and different (`guest-turn.ts:276–281`); a replayed command sends the journaled outcome alone | on `agent_turn_failed`, `agent_login_required` and the two refusals, `provider_error` and `cause` (`coordinator.ts:896–906`); on `resume_unavailable`, neither |
+| Probe answer `{ terminalOutcome }`, PR-C | the journaled outcome only (`guest-turn.ts:158`) | the outcome only; any other field is dropped and logged with reason `not_accepted` |
+| Probe answer `{ terminalOutcome, … }`, PR-D | the journal detail's fields | as the final frame |
 | Journal detail record (PR-D) | as the final frame | as the final frame |
 
   So a cause on a tool-policy refusal survives the final frame but not the worker frame, and a provider error on a refusal is accepted by the coordinator but not by the supervisor. Task 4 pins these asymmetric cases before the swap; making the hops agree would be a behaviour change and is not part of this one.

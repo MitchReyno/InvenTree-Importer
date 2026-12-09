@@ -50,10 +50,15 @@ function logDrop(drop: FieldDrop) {
  * before mapping.
  */
 export function turnEndOf(error: unknown): TurnEnd {
+  return endOf(error, (failure) => failure.code === 'agent_login_required')
+}
+
+/** `turnEndOf`, with the test that makes a failure a login failure. */
+function endOf(error: unknown, isLogin: (failure: NativeSessionError) => boolean): TurnEnd {
   if (error instanceof SessionResumeUnavailable) {
     return { outcome: 'resume_unavailable' }
   }
-  const outcome = failureOutcome(error)
+  const outcome = failureOutcome(error, isLogin)
   const providerError = error instanceof NativeSessionError ? error.providerError : undefined
   // The specific code the outcome would otherwise hide; an untyped error is agent_unknown.
   const cause = failureCauseCode(error)
@@ -64,15 +69,19 @@ export function turnEndOf(error: unknown): TurnEnd {
   }
 }
 
-function failureOutcome(error: unknown): TurnOutcome {
+function failureOutcome(
+  error: unknown,
+  isLogin: (failure: NativeSessionError) => boolean,
+): TurnOutcome {
   if (!(error instanceof NativeSessionError)) {
     return 'agent_turn_failed'
   }
-  if (error.code === 'agent_login_required') {
-    return 'agent_login_required'
-  }
   // A tool-policy refusal keeps its code, so the operator sees why the turn stopped.
-  return refusalOutcome(error.code) ?? 'agent_turn_failed'
+  const refusal = refusalOutcome(error.code)
+  if (refusal) {
+    return refusal
+  }
+  return isLogin(error) ? 'agent_login_required' : 'agent_turn_failed'
 }
 
 /** The error a turn end stands for, or undefined for a turn that is done. */
@@ -89,12 +98,16 @@ export function turnEndError(end: TurnEnd) {
   })
 }
 
-/** The fields both senders write: a provider error on a failed turn or login, and a distinct cause. */
-function sentFields(end: TurnEnd) {
+/**
+ * The fields a sender writes: a provider error on a failed turn or login, and a cause that differs
+ * from the outcome. The guest has never sent an empty cause; the tool worker has.
+ */
+function sentFields(end: TurnEnd, sendsEmptyCause: boolean) {
   const carriesProviderError =
     end.providerError &&
     (end.outcome === 'agent_turn_failed' || end.outcome === 'agent_login_required')
-  const carriesCause = end.cause !== undefined && end.cause !== end.outcome
+  const present = sendsEmptyCause ? end.cause !== undefined : Boolean(end.cause)
+  const carriesCause = present && end.cause !== end.outcome
   return {
     ...(carriesProviderError ? { provider_error: end.providerError } : {}),
     ...(carriesCause ? { cause: end.cause } : {}),
@@ -148,12 +161,15 @@ function turnOutcome(value: unknown) {
 
 /** The tool worker's frame for its turn's end, read by its supervisor with `readWorkerFrame`. */
 export function workerFrame(end: TurnEnd) {
-  return { outcome: end.outcome, ...sentFields(end) }
+  return { outcome: end.outcome, ...sentFields(end, true) }
 }
 
-/** The tool worker's frame for a failed turn. */
+/**
+ * The tool worker's frame for a failed turn. Unlike `turnEndOf`, it takes a failure whose message
+ * is `agent_login_required` as a login, as the worker always has.
+ */
 export function workerFailure(error: unknown) {
-  return workerFrame(turnEndOf(error))
+  return workerFrame(endOf(error, (failure) => failure.message === 'agent_login_required'))
 }
 
 /**
@@ -178,7 +194,7 @@ export function finalFrame(end: TurnEnd) {
   if (end.outcome === 'done') {
     return { done: true }
   }
-  return { failure: end.outcome, ...sentFields(end) }
+  return { failure: end.outcome, ...sentFields(end, false) }
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   readWorkerFrame,
   turnEndError,
   turnEndOf,
+  workerFailure,
   workerFrame,
   type FieldDrop,
   type TurnEnd,
@@ -21,6 +22,13 @@ const listed = { kind: 'invalid_request', result: 'error_during_execution', http
 
 function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
   return new NativeSessionError(code, options)
+}
+
+/** A typed error whose message is not its code. */
+function renamed(code: string, message: string) {
+  const error = nse(code)
+  error.message = message
+  return error
 }
 
 test('turnEndOf maps each error to one turn end', () => {
@@ -71,6 +79,33 @@ test('turnEndOf maps each error to one turn end', () => {
   }
 })
 
+test('the worker takes a login from the message and the guest from the code', () => {
+  const cases: [string, unknown, Record<string, unknown>, TurnEnd][] = [
+    [
+      'a failed turn whose message is the login code',
+      renamed('agent_turn_failed', 'agent_login_required'),
+      { outcome: 'agent_login_required', cause: 'agent_turn_failed' },
+      { outcome: 'agent_turn_failed' },
+    ],
+    [
+      'a login code with another message',
+      renamed('agent_login_required', 'expired'),
+      { outcome: 'agent_turn_failed', cause: 'agent_login_required' },
+      { outcome: 'agent_login_required' },
+    ],
+    [
+      'a refusal whose message is the login code',
+      renamed('agent_tool_refused', 'agent_login_required'),
+      { outcome: 'agent_tool_refused' },
+      { outcome: 'agent_tool_refused' },
+    ],
+  ]
+  for (const [name, error, worker, guest] of cases) {
+    assert.deepEqual(workerFailure(error), worker, name)
+    assert.deepEqual(turnEndOf(error), guest, name)
+  }
+})
+
 test('the worker and final envelopes send the same fields under their own keys', () => {
   const cases: [string, TurnEnd, Record<string, unknown>, Record<string, unknown>][] = [
     ['done', { outcome: 'done' }, { outcome: 'done' }, { done: true }],
@@ -102,6 +137,12 @@ test('the worker and final envelopes send the same fields under their own keys',
       'a cause equal to the outcome is not sent',
       { outcome: 'agent_turn_failed', cause: 'agent_turn_failed' },
       { outcome: 'agent_turn_failed' },
+      { failure: 'agent_turn_failed' },
+    ],
+    [
+      'an empty cause is sent by the worker only',
+      { outcome: 'agent_turn_failed', cause: '' },
+      { outcome: 'agent_turn_failed', cause: '' },
       { failure: 'agent_turn_failed' },
     ],
   ]
@@ -174,6 +215,39 @@ test('each provider error shape is kept, normalized or dropped with its reason',
       read(envelope, 'agent_turn_failed', {}),
       { end: { outcome: 'agent_turn_failed' }, drops: [] },
       `${envelope}: absent`,
+    )
+  }
+})
+
+test("each reader checks a provider error against the turn's own provider", () => {
+  const codex = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
+  const cases: [string, 'claude' | 'codex', unknown, unknown][] = [
+    ['a Codex kind on a Codex turn', 'codex', codex, codex],
+    [
+      'a Codex kind on a Claude turn',
+      'claude',
+      codex,
+      { kind: 'unknown', result: null, http_status: 429 },
+    ],
+    // Codex reports no result, so a Claude result is not kept.
+    [
+      'a Claude kind on a Codex turn',
+      'codex',
+      listed,
+      { kind: 'unknown', result: null, http_status: 400 },
+    ],
+  ]
+  for (const [name, provider, value, kept] of cases) {
+    const frame = { provider_error: value }
+    assert.deepEqual(
+      readWorkerFrame({ outcome: 'agent_turn_failed', ...frame }, provider, () => {}),
+      { outcome: 'agent_turn_failed', providerError: kept },
+      `worker: ${name}`,
+    )
+    assert.deepEqual(
+      readFinalFrame({ failure: 'agent_login_required', ...frame }, provider, () => {}),
+      { outcome: 'agent_login_required', providerError: kept },
+      `final: ${name}`,
     )
   }
 })
