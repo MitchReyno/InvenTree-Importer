@@ -680,9 +680,12 @@ const STORE_EVENTS: StoreEvent[] = ['claim', 'cancel', 'sweep', 'none']
 /** A small seeded generator, so a failing sequence can be replayed from its seed. */
 function seeded(seed: number) {
   let state = seed >>> 0
+  // mulberry32: every bit of the state feeds each draw, so draws don't alternate in parity.
   return (n: number) => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-    return state % n
+    state = (state + 0x6d2b79f5) >>> 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % n
   }
 }
 
@@ -691,13 +694,18 @@ test('events between the store statements never keep a row for a turn a claim mo
   t.after(() => fixture.dispose())
   const seed = Number(process.env.RAW_OUTPUT_STORE_SEED ?? 20261209)
   const next = seeded(seed)
-  for (let round = 0; round < 24; round += 1) {
+  // Every event at every step, twice, in an order the seed shuffles.
+  const plan = STORE_STEPS.flatMap((step) => STORE_EVENTS.map((event) => ({ step, event })))
+  const rounds = [...plan, ...plan]
+  for (let index = rounds.length - 1; index > 0; index -= 1) {
+    const other = next(index + 1)
+    ;[rounds[index], rounds[other]] = [rounds[other]!, rounds[index]!]
+  }
+  for (const [round, { step, event }] of rounds.entries()) {
     const ids = await sessionIds(fixture)
     await fixture.db.pool.query('UPDATE agent_session SET turn_count = 1 WHERE attempt_id=$1', [
       ids.attempt,
     ])
-    const step = STORE_STEPS[next(STORE_STEPS.length)]!
-    const event = STORE_EVENTS[next(STORE_EVENTS.length)]!
     const context = `seed ${seed} round ${round}: ${event} at ${step}`
     // A claim moves the turn on in a transaction of its own; it may wait on the store's lock.
     let claim: Promise<{ moved: boolean; at: number }> | undefined
@@ -839,6 +847,30 @@ test('the sweep stops at shutdown', async (t) => {
   await sweep.close()
 })
 
+test('shutdown while a sweep waits for a connection runs no delete', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  await seedRows(fixture, attempt, [20])
+  const busy = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const held = await busy.connect()
+  const shutdown = new AbortController()
+  try {
+    const sweep = startRawOutputSweep(busy, shutdown.signal)
+    await sleep(100)
+    const started = performance.now()
+    shutdown.abort()
+    await sweep.close()
+    assert.ok(performance.now() - started < 1000)
+    held.release()
+    // The connection the sweep queued for arrives now, and goes back unused.
+    await sleep(300)
+  } finally {
+    await busy.end()
+  }
+  assert.equal((await turnsLeft(fixture, attempt)).length, 1)
+})
+
 test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
@@ -866,6 +898,18 @@ test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
     shutdown.abort()
     await sweep.close()
     assert.ok(performance.now() - started < 1000)
+    // The delete was cancelled on the server too, while the lock was still held.
+    let stillWaiting = 1
+    for (let tries = 0; tries < 40 && stillWaiting; tries += 1) {
+      await sleep(50)
+      const waiting = await blocker.query(
+        `SELECT 1 FROM pg_stat_activity
+          WHERE usename = $1 AND state = 'active' AND query LIKE 'DELETE%'`,
+        [fixture.runner.name],
+      )
+      stillWaiting = waiting.rowCount ?? 0
+    }
+    assert.equal(stillWaiting, 0)
   } finally {
     await blocker.query('ROLLBACK')
     blocker.release()

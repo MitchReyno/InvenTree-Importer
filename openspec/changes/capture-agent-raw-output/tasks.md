@@ -138,7 +138,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [x] 3.2.8 a dump and restore leaving the table empty.
 - [x] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
 - [x] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
-- [ ] 3.5 Apply the migration by the documented drain, stop, back up, migrate, regrant and start procedure to a fresh and to an existing dev database. Record the result in the PR description.
+- [x] 3.5 Apply the migration by the documented drain, stop, back up, migrate, regrant and start procedure to a fresh and to an existing dev database. Record the result in the PR description.
 
 ## 4. VM hand-off
 

@@ -240,3 +240,13 @@ Impact check before round 2:
 - Set and cleared: unchanged; a row is still set only by the store and cleared only by the sweep.
 
 Checks on the fixed tree: both raw-output PG files 32 passed; `tests/raw-output-grants.test.ts` 2 passed; tsc, eslint, prettier, `lint:unused`, `test:known-issues`, remark clean.
+
+Round 2 (GPT-6.2 Sol, on `07001f5b`): four blocking findings and one minor one.
+
+- Fixed (same rule as round 1's waits: no SQL after abort or deadline, and the server's work stops too): a sweep queued for a connection now gives up on abort and returns a late connection without running anything; a cut batch sends a protocol cancel (`cancelRunningStatement`) before the connection is destroyed, and the sweep's lock waits are capped at 5 s. New tests: abort while checkout is queued (no delete runs), and the blocked backend gone before the lock is released.
+- Fixed in part (minor): the seeded store test's generator alternated parity, so its default seed never drew a claim or a sweep. It now runs every event at every step twice, in a seeded order. Its claim still updates `turn_count` directly rather than through the real claim.
+- Open, waiting on a design decision (the loop is not converging on these two classes):
+  - Logging: the check-then-bind gap still lets a config reload, `auto_explain`'s own parameter logging, or pgAudit's `log_parameter` log the bound record. Round 1 found the first case of this class.
+  - The session-row share lock added in round 1 can make a claim, holding the actor-wide slot lock, wait on the store, and so delay an unrelated settlement on a busy pool.
+
+Task 3.5 (2026-12-09, Mitch approved): Mitch's `pnpm dev` was running from the main checkout on the `local-inventree` namespace, and code without `0067` refuses a database that has it, so no namespace in use was migrated in place. Instead, this branch's migrations and grants, as dev setup applies them on upgrade (migrate, then the API, runner and decoder grants; not the namespace-file steps), were applied to a template copy of the idle `app-65f93d…` namespace's database and to a fresh database, then both were dropped. Both: `0067` applied, table empty with its `captured_at` index, the runner role may insert, delete and read the key columns but not `capture`, the API may read but not delete, and the runner role has both log limits at `0`. The copy kept its existing session row. Side effect: `app-65f93d…`'s runner role now has the two log-limit defaults set server-wide, as its own upgrade will set them anyway.

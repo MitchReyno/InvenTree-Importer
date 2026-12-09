@@ -5,6 +5,7 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
+import { cancelRunningStatement } from '#/db/database.ts'
 
 /** Whether settled turns' records are stored. Off until the records can be read (PR-D). */
 export const RAW_OUTPUT_RETENTION = false
@@ -89,6 +90,8 @@ class StoreDeadline extends Error {
 const LOCK_NOT_AVAILABLE = '55P03'
 /** One sweep batch's limit, so a stalled delete never holds the worker. */
 const SWEEP_BATCH_DEADLINE_MS = 30_000
+/** A sweep never waits long behind another lock on the table; the next run tries again. */
+const SWEEP_LOCK_WAIT_MS = 5_000
 
 /** Points in a store between its statements, where a test can land other work. */
 export type RawOutputStoreStep = 'checked' | 'locked' | 'inserted'
@@ -110,19 +113,25 @@ async function boundNext(client: PoolClient, until: number) {
 }
 
 /** A pooled connection by `until`; one that arrives later goes straight back. */
-async function connectBy(pool: Pool, until: number) {
+async function connectBy(pool: Pool, until: number, signal?: AbortSignal) {
   const connecting = pool.connect()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let stop: (() => void) | undefined
+  // Gives up at the deadline or on abort, even while the checkout is still queued.
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new StoreDeadline()), Math.max(0, until - performance.now()))
+    stop = () => reject(new StoreDeadline())
+    timer = setTimeout(stop, Math.max(0, until - performance.now()))
+    signal?.addEventListener('abort', stop, { once: true })
   })
   try {
     return await Promise.race([connecting, late])
   } catch (error) {
+    // A connection that arrives after giving up goes back without running anything.
     connecting.then((client) => client.release()).catch(() => undefined)
     throw error
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', stop!)
   }
 }
 
@@ -141,7 +150,11 @@ async function boundedClient<T>(
   if (signal?.aborted) {
     throw new StoreDeadline()
   }
-  const client = await connectBy(pool, until)
+  const client = await connectBy(pool, until, signal)
+  if (signal?.aborted || performance.now() >= until) {
+    client.release()
+    throw new StoreDeadline()
+  }
   let broken: Error | undefined
 
   // A dropped socket also emits `error`; unhandled, it would end the worker.
@@ -170,6 +183,11 @@ async function boundedClient<T>(
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', cut!)
+    // A statement still running on the server is cancelled, not left holding locks once the
+    // connection is gone.
+    if (broken) {
+      cancelRunningStatement(pool, client)
+    }
     client.release(broken)
     client.removeListener('error', onError)
   }
@@ -305,9 +323,10 @@ export async function sweepRawOutput(
     try {
       count = await boundedClient(pool, until, signal, async (client) => {
         await client.query('BEGIN')
-        await client.query("SELECT set_config('statement_timeout', $1, true)", [
-          `${Math.max(1, Math.floor(until - performance.now()))}ms`,
-        ])
+        await client.query(
+          "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true)",
+          [`${Math.max(1, Math.floor(until - performance.now()))}ms`, `${SWEEP_LOCK_WAIT_MS}ms`],
+        )
         const result = await client.query(
           `DELETE FROM agent_session_raw_output
             WHERE (attempt_id, turn_count) IN (
