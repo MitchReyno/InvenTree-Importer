@@ -1522,6 +1522,7 @@ export async function runSessionTurn(
     // The whole send decision, worked out again at the send under locks held until it has gone:
     // the batch's Capture, the attempt running and holding its slot (as cancellation locks
     // them), then Match allowing it.
+    // TODO(#516): Inventory's Research and Images prerequisites are checked at claim, not here.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
         // Capture first, as its edits lock it: a note edit or an archive either commits before
