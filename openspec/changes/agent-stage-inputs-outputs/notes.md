@@ -6,7 +6,7 @@ Departures from the plan, surprises and decisions the design left open, recorded
 
 ### The test-only switch
 
-- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`).
+- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`). (PR-G2a later admitted it with `shared-vm-agent/4` too; see its decisions below.)
 - No configuration sets it. The development launcher's environment allowlist (`tooling/dev/environment.cjs`) doesn't carry it, so neither `pnpm dev` nor an environment file can turn it on; only tests that start their own processes pass it.
 - A session worker paired to the VM bridge refuses to start with the switch on, so the bridge route keeps sealing `/6`. A worker refusing a retained `/7` input on the bridge route is task 11's, with the route setting that replaces the switch.
 
@@ -761,6 +761,137 @@ Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt fo
 ## Task 5 (PR-E1) status
 
 Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behind `inspect_region`, `preview_images` and `match_logo`; nothing outside tests calls them yet. Task 1 (PR-A) is recorded above.
+
+## PR-G2 split and gap analysis (2026-12-08)
+
+After PR-I2 merged, a read of the code against task 11 found almost none of it built, so Mitch split PR-G2 into three PRs: PR-G2a (task 14, the VM stage profile behind the test switch), PR-G2b (task 15, the activity popover's Match row) and PR-G2c (task 11, the switch-on, cutover, effects activation and live run). He also chose to revise `/4`'s pack web lines now, to cut `pnpm dev`'s owned fake over to `/3` effects at switch-on, and to keep the route setting; the design's "Switch-on decisions" records them. He asked that the VM be what this change delivers working, so the VM live run is the acceptance test.
+
+What the read found:
+- Only the building blocks exist: the `/4` and `synthetic-session/1` profile rows, the test switch `INTAKE_TEST_STAGE_INPUTS=local` read by `configuredInputVersion` and the bridge refusal, PR-F2's effects fence and switch with no caller, and the evidence-image release confirmation on `/3`.
+- "Admission" isn't a profile list in `session-admission.ts` any more; that file checks the provider CLI only. A profile is checked in `processingConfig`, the bridge configuration and driver map, and the coordinator, guest and tool-worker routes, so task 14 lists those.
+- The web gates named in the plan are still the right ones after `simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
+- Since `concurrent-vm-relay-turns`, one relay carries several turns, so the release acknowledgement's bounded hold must fit concurrent turns, and 14.4's re-check runs after the coordinator acquires a peer.
+
+## PR-G2a (task 14) decisions (2026-12-08)
+
+- **Switch:** `INTAKE_TEST_STAGE_INPUTS=local` is now accepted with `synthetic-session/1` or `shared-vm-agent/4`, and `/4` without it refuses to start, since `/4` seals only `/7`. The bridge refusal of `/7` applies to the paired synthetic worker only.
+- **Release acknowledgement:** the guest's MCP proxy acknowledges a `/7` photo fetch after its response is written, carrying the view's `view_seq`; the coordinator then commits the release (`releaseView`) and holds the next tool request of the same turn until the commit finishes or `RELEASE_HOLD_MS` (5 s) passes, whichever is first. The hold is per turn, so other turns on the relay don't wait. A release committed after the bound still records. A fetch that never acknowledges stays uncitable and the turn keeps running.
+- **14.4 send gate:** the Match re-check runs inside a transaction that takes `FOR SHARE` on the lots' `processing_match` rows, in lot order, and sends the command frame while holding it. Every Match writer takes `FOR UPDATE` through `lockMatch`, so a hold can't land between the check and the send. `recordChild` runs before the gate, so only the frame send happens under the lock.
+- **14.5:** the guest reports every accepted item as a list (`delivered: string[]`); the coordinator still accepts one string from an older guest.
+- **Image tools:** the session worker offers them only with both a decoder image and a dispatcher socket. Deployment gets `host-runner-media.compose.yaml`; `pnpm dev` starts its own dispatcher (`decoder` child) whose socket and decoder label are per state root, with the socket in the temporary directory because a state root path can exceed the socket path limit. (Superseded in review round 4: locally the tools take slots from the host's shared decoder owner instead; see that round.)
+- **Pack web lines:** the `/4` base pack (migration `0044`) already says what `/3`'s says: provider web search, `WebFetch` to find and skim pages where available, `curl` for raw pages and datasheets, URLs cited in the top-level sources. With the web gates admitting `/4`, its opening adds the per-session public-pages line (`WEB_ON`/`WEB_OFF`) and the datasheet preference. No pack replacement was needed, so the stored digests are unchanged; the wording goes to Mitch for review (14.3).
+- **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`.
+- **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
+
+### PR-G2a pre-review impact check (round 1, 2026-12-08)
+
+- **Readers of the socket:** searched `INTAKE_MEDIA_DISPATCH_SOCKET` and `imageOperations:` in `intake-server/src` and `tooling`. Matches: `decoder-runner.ts` (uses the socket when set), `decoder-admission.ts`, `render-worker-main.ts` (media and figure children; dev passes them no socket, deployment unchanged), `dispatcher-main.ts` (now reads it, defaulting to the deployment path), `session-worker-main.ts` (now through `configuredImageOperations`), `tools/server.ts` (passes the option through). No other reader.
+- **Siblings:** the deployment `media` and `figure-render` services already mount `decoder-ipc` read-only; the coordinator now follows the same rule through `host-runner-media.compose.yaml`. The dev `media` child still launches decoders directly with its own slots, and the dev dispatcher's decoders carry a per-state-root owner label, so neither retires the other's decoders.
+- **Ordering (round 1; the dev dispatcher was removed in round 4):** the dev `decoder` child starts and reports ready before the `agents` child, so the worker never starts without its socket; a reload stops and restarts it with the other app children (it isn't in `KEPT_THROUGH_RELOAD`), picking up a rebuilt image.
+- **Set and cleared:** the dev socket lives in a reused temporary directory; a stale socket from a crashed run is replaced at the next start, after retiring that owner's decoders. The send gate's share lock is set and released inside one transaction per send; a held turn is requeued and `releaseSessionSlot` clears `vmCommand`.
+
+### PR-G2a review round 1 (Codex gpt-6.2-sol, `dc4824fc`, 2026-12-08)
+
+Scope and bar as briefed: the six behaviours of task 14; blocking means reachable in normal use once `/4` is switched on, or now in deployed or dev paths.
+
+- **Fixed — the send gate could deadlock with a Match writer.** `recordIdentityCorrections` locks lots by Part subject, then lot, so the gate's ordered `FOR SHARE` could form a cycle and fail the turn (or the Capture edit). The gate now takes `FOR SHARE NOWAIT` and requeues the turn when a writer holds a row. Test: a writer holding the lot's row across the send puts the turn back unsent (red with a blocking `FOR SHARE`: the turn waited and sent).
+- **Fixed — a turn stopped while the gate decided was marked dispatched.** `send` now re-checks the abort signal and the connection before setting `dispatched`. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — a group turn spent the debt of a lot Match held before the send.** The pre-driver check and the send gate narrow `owedAtStart` to the modes of lots still runnable. Test in `lot-groups.test.ts`: the held lot's mode stays owed, its peers' are spent (red without the narrowing). Same class as the first finding: a decision taken at claim and acted on at the send; the rule is that everything the send acts on is worked out again under the send's lock.
+- **No change — the release hold "moving into the database".** A release is a one-row transaction on the session lock every outbox append takes. A citation waiting on that lock and then seeing the release is the intended "citation behind a delayed acknowledgement" outcome; `RELEASE_HOLD_MS` bounds only the relay's wait for its own acknowledgement, not the database's lock waits, which every tool call shares.
+- **Registered:** #498 (High: a worker crash between `recordChild` and the send leaves a child with no receipt; the window predates this PR and is now one short transaction), #499 (Medium: the per-lot delivery test doesn't check a real `/4` group's cursors), #501 (Low: image operations read the socket when called).
+
+### PR-G2a pre-review impact check (round 2)
+
+- **Readers of `owedAtStart`:** searched `owedAtStart` in `agents/session`. Set at claim (`session-runner.ts`, the claim's transaction), narrowed by the pre-driver check and the send gate, read once by settlement's `markModesContinued`. A turn the gate puts back requeues through `requeueUnstartedTurn` and never reaches that read; its next claim computes the debt afresh.
+- **Siblings:** searched `FOR SHARE` in `intake-server/src`: the other share locks are on `capture_batch`, the delivery inbox and the review cutover, none on Match rows, so no other gate needs `NOWAIT`. A single-lot turn needs no narrowing: Match holding its one lot puts the whole turn back.
+- **Ordering:** `send`'s abort and connection checks now run inside the gate's transaction, after the Match check and before `dispatched`; a refusal there rolls the read-only transaction back and leaves the turn undispatched, the path the checks before the gate already used.
+- **Set and cleared:** the `match_rows` savepoint lives only within the gate's transaction; a lock refusal rolls back to it and the gate then throws, rolling the whole transaction back.
+
+### PR-G2a review round 2 (Codex gpt-6.2-sol, `7d716543`, 2026-12-08)
+
+- **Fixed — the scheduler refused every `/4` command.** `ProcessingCommandV5` listed no `/4`, so `executeSessionCommand` rejected the commands normal queueing seals; the process tests called `runSessionTurn` directly and missed it. `/4` is added and the contract artifacts regenerated. Test: a normally queued `/4` command runs through `executeSessionCommand` (red with `invalid_contract` before). The admission sweep (`git grep shared-vm-agent/3` in `contracts/src`, `intake-server/src`, `frontend/src`, `tooling`) found no other list missing `/4`: the `/6` input profiles leave it out by design, since `/4` seals only `/7`.
+- **Fixed — a cancellation committed before the send could still be sent.** For a lead turn, which Match doesn't gate, a cancel committing after the child was recorded and before the watcher's poll was sent. (A lot turn was already refused, as Match's gate checks its lineage.)
+- **Design change, not another patch.** Rounds 1 and 2 found the same class: a decision taken earlier (at claim, or by the watcher) and acted on at the send. The rule now: the send gate works the whole send decision out again from a fresh read, under locks held until the frame has gone. `requireTurnOwned` (`agents/session/slots.ts`) checks the supervisor fence and locks the job, attempt and slot rows for share in cancellation's order; then the lots' Match rows are taken `NOWAIT` and Match's gate is checked. A sequence test (`tests/pg/send-gate-sequence.test.ts`) injects every combination of none, cancel, Match hold and a Match writer holding the row at both gaps (before the child is recorded, and between that and the send), for a lot turn and for the lead, and checks the invariant: a command is sent only when nothing landed, a cancellation leaves the attempt cancelled, a hold or held row puts the turn back unsent.
+- **Registered:** the release tests' gaps (two turns on one relay, a suppressed acknowledgement, a write that fails after staging) join #499.
+
+### PR-G2a pre-review impact check (round 3)
+
+- **Readers of the gate:** `sendGate` is called only by the coordinator's `send` (searched `sendGate` in `intake-server/src`); local drivers never call it. `requireTurnOwned` is new; `attemptStillRunning` keeps its one other caller, `recordTurnChild`.
+- **Lock order:** the gate takes job → attempt (as `attemptStillRunning` and cancellation do), then the slot row and the lots' Match rows, both `NOWAIT`. It waits only on the job and attempt, which writers lock in that order; claims and releases update slot rows in several orders, and Match writers lock lots in several orders, so the gate never waits on either and a contended row puts the turn back.
+- **Cancellation timing:** a cancel waiting on the attempt lock commits after the frame is sent; the watcher then aborts the dispatched turn through the existing reap path, as it does for any cancellation after dispatch.
+
+### PR-G2a review round 3 (Codex gpt-6.2-sol, `04a731a9`, 2026-12-08)
+
+- **Fixed — a photo-note edit could make a group's last runnable lot stale inside the gate.** The edit locks the Capture batch, which the gate didn't, and the gate read the runnable lots twice. It now takes `capture_batch FOR SHARE` first (Capture's order, before job and attempt), and a group's runnable lots are read once: the same set decides the send and the debts spent. Test: an edit started during the send waits until the frame has gone (red without the Capture lock: it committed during the send). The same class as rounds 1 and 2: one more input to the send decision; the gate now holds every row the decision reads (Capture batch, job, attempt, slot, Match rows).
+- **Fixed — architecture nit:** the image tools section now says both the decoder image and the dispatcher socket are required, and that this PR wires the dispatcher.
+- **Registered:** #503 (Medium: the sequence test injects nothing inside the send), #504 (Medium: a backpressured frame can outlive the gate's locks).
+- **Stopping:** this is the third round; per the review-loop rule, the loop stops here and the remaining findings are reported.
+- **Mitch, 2026-12-08:** approved the `/4` web wording as it stands (the base pack's web lines and the opening's public-pages and datasheet lines), closing 14.3, and asked for a fourth review round.
+
+### PR-G2a review round 4 (Codex gpt-6.2-sol, `5446073f`, 2026-12-08)
+
+- **Fixed — the dev dispatcher gave the image tools decoder slots of their own.** The local media worker takes its slots from the host's shared local owner (`/tmp/bench-intake-media-launcher`, elected on demand and shared across worktrees), so with one slot an upload decode and an image tool could each start a decoder. The per-stack `decoder` child is removed and `dispatcher-main.ts` is back to its deployment-only form. Without a dispatch socket, the session worker's image tools now take each decode's slot from that shared owner through `withWaitingAdmission` (`media/decoder-admission.ts`): they wait up to `IMAGE_TOOL_BUSY_WAIT_MS`, then refuse as busy, and the worker still never launches a decoder itself. Deployment keeps the dispatcher socket. Test: with the one slot held, an image decode reports busy and starts nothing; once the slot frees, a waiting decode runs through the owner.
+- **Registered:** KI-103 (High: a VM Examine opening built at claim is sent after a photo removal; fixed in round 5 before merge, so its entry was withdrawn), #506 (Medium: the plain paired guest accepts a synthetic `/7` manifest; fixture-only), #507 (Low: a failed release commit records no diagnostic).
+
+### PR-G2a review round 5 (Codex gpt-6.2-sol, `3eef95ec`, 2026-12-08)
+
+- **Fixed — a fresh group turn could send the brief of a lot that had left.** The opening is built at claim; a lot Match finished while the turn waited for a peer was still named in it. The same class as rounds 1–3, one level further: the rule now covers what is sent, not only whether to send. Under the gate, a fresh turn builds its opening again (the base opening through `openingManifest`, and each group lot's brief from its current membership) and puts the turn back if anything differs; the next claim opens from what is current. Tests: a two-lot group whose lot leaves before the send is put back and opens without it; a fresh Examine turn whose photo is removed before the send is put back and opens without it (both red without the re-check).
+- **Fixed with it — KI-103** (round 4: an Examine opening sent after a photo removal) is the same rule; its register entry is withdrawn, as the fix lands before merge.
+- **Fixed — a decoder slot offered after an image tool's wait had run out was used.** `withWaitingAdmission` now measures its wait with a monotonic clock and gives a late offer back unused, refusing as busy. Test: a reservation returning after the wait is released and nothing runs.
+- **Fixed — a worker given only the decoder image fell back to the local owner.** Locally, `pnpm dev` now selects the shared owner explicitly (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`); a worker with the image but neither a socket nor that setting refuses the image tools. Task 14's text no longer describes the removed per-stack dispatcher.
+
+### PR-G2a pre-review impact check (round 6)
+
+- **Readers of the opening:** `current.opening` and `current.openingLots` are set at claim (`openingManifest`, `openingBriefForInput`) and read by the turn's text (`groupOpening(openingText(...))`) and now by `openingChanged` in the gate (searched `openingLots` and `opening:` in `agents/session`). A resumed turn sends no opening, so it isn't checked.
+- **What a put-back does:** `holds` returning true raises `SessionCapacityUnavailable`, as a Match hold does: the turn is queued unsent and the next claim rebuilds the opening. A busy operator editing photos can put a fresh turn back once per edit; each claim rebuilds from current state, so it doesn't repeat for the same change.
+- **Siblings:** the pre-gate `holds` transaction runs the same check; local drivers never call the gate, so local turns are unchanged.
+- **Image tool modes:** `INTAKE_MEDIA_LOCAL_DECODER_OWNER` is read only by `configuredImageOperations` (searched in `intake-server/src` and `tooling`); the media worker's own admission is unchanged.
+
+### PR-G2a review round 6 (Codex gpt-6.2-sol, `539bd9a1`, 2026-12-09)
+
+- **Fixed — the first prompt carried a claim-time inbox count.** A chat or instruction sent while a VM turn waited for a peer left the prompt saying `pending_inbox: 0` (or a stale count on resume). Under the gate, every turn now counts its new inbox items again and is put back if the count differs; the inbox lanes it counts (a group's lineage row and its lots' jobs, which appends lock for update; a single lot's job is already held) are taken `NOWAIT` with the Match rows, so an append either lands before the count or waits until the prompt has gone. Test: a chat sent between recording the child and the send puts the turn back, and its next prompt counts it (red without the recount). Same class and rule as round 5: the first prompt is built again at the send.
+- **Fixed — design drift:** `design.md` now describes the deployment socket and the shared local decoder owner instead of a local dispatcher.
+- **Registered:** #508 (Low: an image tool's wait for a local decoder slot can outlast its bound).
+
+### PR-G2a pre-review impact check (round 7)
+
+- **Readers of `pending`:** set at claim (`groupPendingInbox(..., true)` or `pendingSessionInbox`) and read by `openingText` (fresh and resume prompts) and now by `openingChanged`, which uses the same expressions (searched `pending` in `session-runner.ts`).
+- **Locks:** appends take the capture batch for share, then the lineage's job or group lineage row for update (`tools/inbox.ts`). The gate takes the capture batch for share, job and attempt for share, then slot, Match rows and inbox lanes `NOWAIT`; it never waits on a row an append holds, so no cycle.
+- **Put-back:** as for a Match hold; the next claim builds the prompt with the current count.
+
+### PR-G2a base moved to `main` (2026-12-09)
+
+- **Mitch, 2026-12-09:** `interactive-app` has been merged into `main`, which is now the trunk. PR-G2a, PR-G2b and PR-G2c target `main`; the delivery map's open rows say so (merged rows keep their history). `origin/main` was merged into the branch (`afb716a2`, a clean merge that brought the explicit-agent-turn-state work and the rewritten synthetic lead); on it the gate files (80), the intake fast suite (1,084) and the tooling tests (369) pass.
+
+### PR-G2a review round 7 (Codex gpt-6.2-sol, `afb716a2`, against `origin/main`, 2026-12-09)
+
+- **Fixed — an Examine lead could start after its batch was archived.** The claim checked the batch, but an archive while the lead waited for a VM peer didn't change the attempt, and the gate locked the batch without reading it. The gate now reads `archived` in its Capture share lock and puts the turn back unsent; the scheduler's session selection skips archived batches, so it waits there rather than being claimed again. Test: archiving through Capture's own edit before the send leaves the lead queued, unsent and holding no slot (red without the check). Same rule as rounds 1–6: every fact that authorizes the send is read under the locks held through it.
+- **Fixed — docs:** the agents architecture says the launcher recognises `/4` but nothing selects it; the delivery map's open rows target `main`.
+- **Registered:** #509 (Low: the `/4` release tests bypass the isolated worker socket and the packaged tool worker's `/4` admission).
+- Codex found no incompatibility with main's synthetic lead state or explicit cancellation, and confirmed round 6's recount.
+
+### Known issues moved to GitHub issues (2026-12-09)
+
+- `main` now tracks known issues as GitHub issues labelled `known-issue` (#479); the file register is gone. This branch's nine open entries were never on `main`, so they were filed as issues when `origin/main` was merged in, and the references above and the code's TODOs now use the issue numbers:
+  - KI-094 → #498
+  - KI-095 → #499
+  - KI-096 → #501
+  - KI-101 → #503
+  - KI-102 → #504
+  - KI-104 → #506
+  - KI-105 → #507
+  - KI-107 → #508
+  - KI-113 → #509
+- KI-103 was fixed before merge (round 5) and is not filed.
+- Priorities follow the new scale in `docs/KNOWN_ISSUES.md`. Four changed: #506 (fixture-only) is Low, #507 (a rare database failure) and #508 and #509 (development or CI only) are Medium.
+- **PR-G2a open items:** #498 (High), #499, #503, #504, #507, #508, #509 (Medium), #501, #506 (Low).
+
+### PR-G2a review round 8 (Codex gpt-6.2-sol, `559d714f`, draft #510, 2026-12-09)
+
+- **No blocking findings.** Round 7's archive check holds; nothing from the second `main` merge (turn-state and failure-cause changes) breaks the send gate, VM profile, delivery or decoder routing; every `TODO(#n)` names its open issue and the open items match.
+- **Fixed — a peer lost while the gate checked the database failed as `agent_unknown`.** The send's own socket check threw a plain error; it now throws `agent_vm_unavailable`, as the check before the gate does, so the operator gets the VM recovery guidance. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — the release-write catch had no `TODO(#507)`.** Added at the site.
+- **Fixed — design drift:** the release paragraph in `design.md` names task 14 and says what the release tests cover and what they bypass (#509, #499).
 
 ## Changes to the plan
 

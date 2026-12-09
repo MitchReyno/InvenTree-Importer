@@ -1,5 +1,6 @@
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'
@@ -56,6 +57,8 @@ export interface SessionBridgeOptions {
   /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
   evidenceImage?: 'original' | 'preview'
   protectedHosts: readonly string[]
+  /** How long a turn's next tool request waits for a `/7` photo release to commit. */
+  releaseHoldMs?: number
 }
 
 /** How long a provider status read may take, and how much of that may go to finding its peer. */
@@ -111,6 +114,11 @@ export type BridgeCommandAnswer =
 
 /** Time a guest's answer needs to arrive once its read has ended. */
 const GUEST_ANSWER_MARGIN_MS = 100
+/**
+ * Bounds the wait for a released photo view's commit before the turn's next tool request goes
+ * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
+ */
+const RELEASE_HOLD_MS = 5_000
 
 /** Under the API's 2 s request, leaving it time to answer. */
 const STATUS_TIMING: StatusTiming = { deadlineMs: 1800, peerWaitMs: 500 }
@@ -1003,6 +1011,8 @@ export async function startSessionBridge(
     context.signal.addEventListener('abort', stop, { once: true })
     const deliveredItems = new Set<string>()
     const releases = new TurnEvidenceReleases()
+    // A `/7` release recording in the background, which the turn's next tool request waits for.
+    let releaseCommit: Promise<void> | undefined
     const command = {
       protocol,
       ...context.identity,
@@ -1024,14 +1034,25 @@ export async function startSessionBridge(
       }
       context.signal.throwIfAborted()
       // Committed before the guest can start anything, so a restart can ask about this command.
+      // TODO(#498): a crash before the send leaves a child the guest can give no receipt for.
       await context.recordChild({ kind: 'vm', command: JSON.stringify(command) })
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
       if (socket.destroyed) {
         throw new NativeSessionError('agent_vm_unavailable')
       }
-      dispatched = true
-      await frames.send(command)
+
+      const send = async () => {
+        // Stopped while the gate decided: the connection is closed and nothing went out.
+        context.signal.throwIfAborted()
+        if (socket.destroyed) {
+          throw new NativeSessionError('agent_vm_unavailable')
+        }
+        dispatched = true
+        await frames.send(command)
+      }
+
+      await (context.sendGate ? context.sendGate(send) : send())
       for (;;) {
         const msg = await frames.read()
         context.signal.throwIfAborted()
@@ -1083,18 +1104,30 @@ export async function startSessionBridge(
           continue
         }
         if ('releaseId' in msg) {
-          if (!toolWorker || !options?.confirmEvidence) {
+          if (!toolWorker) {
             throw new Error('unexpected_evidence_release')
           }
-          releases.confirm(msg.releaseId, (release) =>
-            options.confirmEvidence!(
+          releases.confirm(msg.releaseId, (release) => {
+            if (release.viewSeq !== undefined) {
+              if (!context.releaseView) {
+                throw new Error('unexpected_evidence_release')
+              }
+              // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
+              // TODO(#507): a failed release write is dropped without a diagnostic.
+              releaseCommit = context.releaseView(release.viewSeq).catch(() => undefined)
+              return
+            }
+            if (!options?.confirmEvidence) {
+              throw new Error('unexpected_evidence_release')
+            }
+            options.confirmEvidence(
               context.identity.lineage,
               release.version,
               release.page === undefined
                 ? undefined
                 : { attemptId: context.identity.attemptId, page: release.page },
-            ),
-          )
+            )
+          })
           await frames.send({ ok: true })
           continue
         }
@@ -1107,8 +1140,17 @@ export async function startSessionBridge(
           continue
         }
         if (msg.progress === true) {
-          if (typeof msg.delivered === 'string' && deliveredItems.has(msg.delivered)) {
-            turn.onDelivered(BigInt(msg.delivered))
+          // Every item the provider accepted; an older guest reports only its last.
+          const reported =
+            typeof msg.delivered === 'string'
+              ? [msg.delivered]
+              : Array.isArray(msg.delivered)
+                ? msg.delivered
+                : []
+          for (const seq of reported) {
+            if (typeof seq === 'string' && deliveredItems.has(seq)) {
+              turn.onDelivered(BigInt(seq))
+            }
           }
           if (typeof msg.version === 'string' && /^[0-9.]{1,32}$/.test(msg.version)) {
             turn.onCliVersion?.(msg.version)
@@ -1116,11 +1158,16 @@ export async function startSessionBridge(
           await frames.send({ ok: true })
           continue
         }
-        if (
-          typeof msg.mcp === 'string' &&
-          (context.manifest.profile_id === 'shared-vm-agent/1' ||
-            context.manifest.profile_id === 'shared-vm-agent/3')
-        ) {
+        if (typeof msg.mcp === 'string' && vmAgentProfile(context.manifest.profile_id)) {
+          if (releaseCommit) {
+            // So a citation right after a fetch finds the view released, unless the commit is slow.
+            const held = releaseCommit
+            releaseCommit = undefined
+            await Promise.race([
+              held,
+              delay(options?.releaseHoldMs ?? RELEASE_HOLD_MS, undefined, { ref: false }),
+            ])
+          }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
             redirect: 'error',
@@ -1291,14 +1338,13 @@ function routeKey(route: { subscription: unknown; toolWorker: boolean }) {
   return `${String(route.subscription ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
 }
 
-/** The guest route a manifest needs: a tool worker for `/3`, and its subscription relay if any. */
+/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its subscription relay if any. */
 function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  const vmProfile = profile === 'shared-vm-agent/1' || profile === 'shared-vm-agent/3'
   const subscription =
-    vmProfile && agent?.authentication === 'subscription' ? agent.provider : undefined
-  return { toolWorker: profile === 'shared-vm-agent/3', subscription }
+    vmAgentProfile(profile) && agent?.authentication === 'subscription' ? agent.provider : undefined
+  return { toolWorker: vmToolProfile(profile), subscription }
 }
 
 /** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */

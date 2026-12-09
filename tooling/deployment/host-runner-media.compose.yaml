@@ -1,0 +1,11 @@
+# Layer over host.compose.yaml, host-media.compose.yaml and host-runner.compose.yaml together: the
+# session coordinator's image tools reach the decoder only through the dispatcher's socket.
+services:
+  coordinator:
+    depends_on:
+      decoder-dispatch: {condition: service_healthy}
+    environment:
+      INTAKE_MEDIA_DISPATCH_SOCKET: /run/decoder/worker.sock
+      INTAKE_MEDIA_DECODER_IMAGE: ${INTAKE_MEDIA_DECODER_IMAGE:?select the immutable decoder image ID}
+    volumes:
+      - decoder-ipc:/run/decoder:ro

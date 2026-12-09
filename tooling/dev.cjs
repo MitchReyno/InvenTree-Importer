@@ -548,6 +548,7 @@ async function main() {
           publicOrigin,
           tailnet,
           targetEnv,
+          decoderImage: worker.entry.endsWith('session-worker-main.ts') ? image : undefined,
         })
         await child('agents', worker.entry, agentEnv, (text) => text.includes(worker.ready)).ready(
           AGENTS_READY_MS,
