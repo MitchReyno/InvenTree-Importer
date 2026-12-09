@@ -137,8 +137,8 @@ type Step =
   | { kind: 'writeDone' }
   | { kind: 'writeFails' }
   /**
-   * After the exit, libuv cancels the writes the exit's `destroy()` left in flight: a callback
-   * with `ECANCELED` each and no stream `error`, before or after the close.
+   * After the exit or a spawn error, libuv cancels the writes their `destroy()` left in flight: a
+   * callback with `ECANCELED` each and no stream `error`, before or after the close.
    */
   | { kind: 'writeCancelled' }
   /** Node's `exit`, which destroys stdin first. */
@@ -154,7 +154,7 @@ type Step =
       closeNow?: boolean
     }
   | { kind: 'close' }
-  /** The last member of the process group has gone; only after the exit, before or after close. */
+  /** The last member of the process group has gone: at any point after the spawn. */
   | { kind: 'groupGone' }
   /** Signal 0 and kills to the group fail with `EPERM` from now until the group is gone. */
   | { kind: 'probesRefused' }
@@ -170,6 +170,8 @@ type Step =
   /** The next timer fires: late if the clock has passed it, or half a millisecond early. */
   | { kind: 'fire'; early: boolean }
 
+type SpawnWrite = 'ok' | 'EPIPE' | 'ENOTCONN' | 'ECANCELED'
+
 interface Script {
   framing: 'lines' | 'json'
   /** How many app calls come in the constructor's tick, before the spawn's outcome. */
@@ -177,6 +179,13 @@ interface Script {
   providerIsChild: boolean
   counted: boolean
   spawnFails: boolean
+  /**
+   * How a failed spawn's pipe answers a write made before Node reports the error: the child that
+   * could not exec may not have closed its end yet, so the write completes, or it fails at once
+   * with `EPIPE` or `ENOTCONN`, or a write too large to finish at once is cancelled when the
+   * error destroys stdin.
+   */
+  spawnWrite: SpawnWrite
   steps: Step[]
   /** For the n-th tap call: how long it takes, and what it does from inside itself. */
   tapCost: number[]
@@ -210,6 +219,9 @@ const ACTING_TAPS = [
  */
 function script(seed: number, chunks: Chunks, length: number): Script {
   const random = seeded(seed)
+  // A second stream for the failed spawn's write, so the rest of each seed's script is as before.
+  const pipe = seeded(seed + 0x9e3779b9)
+  const spawnWrite = pipe.pick<SpawnWrite>(['ok', 'EPIPE', 'ENOTCONN', 'ECANCELED'])
   const framing = random.pick(['lines', 'json'] as const)
   const spawnFails = random.below(8) === 0
   const calm = random.below(2) === 0
@@ -227,6 +239,10 @@ function script(seed: number, chunks: Chunks, length: number): Script {
       { kind: 'closeChild' },
     ]),
   )
+  // Half the failed spawns write before Node reports the error, so each answer is reached.
+  if (spawnFails && pipe.below(2) === 0) {
+    steps.push({ kind: 'send' })
+  }
   const sameTick = steps.length
   steps.push({ kind: spawnFails ? 'spawnError' : 'spawn' })
   const spawned = !spawnFails
@@ -253,7 +269,7 @@ function script(seed: number, chunks: Chunks, length: number): Script {
     if (!calm && spawned && !exited) {
       choices.push(() => ({ kind: 'writeFails' }))
     }
-    if (exited && !cancelled) {
+    if ((exited || failed) && !cancelled) {
       choices.push(() => ({ kind: 'writeCancelled' }))
     }
     if (!calm && random.below(4) === 0) {
@@ -328,6 +344,7 @@ function script(seed: number, chunks: Chunks, length: number): Script {
     tapCost: Array.from({ length: 200 }, () => random.pick([0, 0, 0, 1, 2])),
     tapAction: Array.from({ length: 200 }, () => (TAP_ACTIONS ? random.pick(actions) : 'none')),
     actingTap,
+    spawnWrite,
   }
 }
 
@@ -355,31 +372,43 @@ function described(error: unknown) {
 
 const epipe = () =>
   Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' })
+const enotconn = () =>
+  Object.assign(new Error('write ENOTCONN'), { code: 'ENOTCONN', errno: -57, syscall: 'write' })
 const ecanceled = () =>
   Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', errno: -89, syscall: 'write' })
 
 /**
  * The child's stdin: a real `Writable`, so writes after `end()` and on a destroyed stream behave
  * as Node's do. Its writes are held until the script completes or refuses them, as the pipe's
- * reader would; a failed spawn's pipe has no reader, so its writes fail at once with `EPIPE`.
+ * reader would; a failed spawn's pipe answers as `Script.spawnWrite` says.
  */
 class ScriptedInput extends Writable {
   readonly held: ((error?: Error | null) => void)[] = []
 
   constructor(
     private readonly written: (chunk: Buffer) => void,
-    private readonly unconnected: boolean,
+    /** A failed spawn's pipe, and how it answers a write; undefined for a running CLI. */
+    private readonly unconnected: SpawnWrite | undefined,
   ) {
     super()
   }
 
   override _write(chunk: Buffer, _encoding: string, callback: (error?: Error | null) => void) {
     this.written(chunk)
-    if (this.unconnected) {
-      callback(epipe())
-      return
+    switch (this.unconnected) {
+      case 'ok':
+        callback(null)
+        return
+      case 'EPIPE':
+        callback(epipe())
+        return
+      case 'ENOTCONN':
+        callback(enotconn())
+        return
+      case 'ECANCELED':
+      case undefined:
+        this.held.push(callback)
     }
-    this.held.push(callback)
   }
 }
 
@@ -488,10 +517,13 @@ class World {
     const proc = new EventEmitter() as EventEmitter & Record<string, unknown>
     const stdin = new ScriptedInput(
       (chunk) => this.log('write', chunk.toString()),
-      this.plan.spawnFails,
+      this.plan.spawnFails ? this.plan.spawnWrite : undefined,
     )
     const write = stdin.write.bind(stdin) as (...args: unknown[]) => boolean
     stdin.write = ((...args: unknown[]) => {
+      if (this.plan.spawnFails && !stdin.destroyed && !stdin.writableEnded) {
+        this.reached.add(`failed spawn write ${this.plan.spawnWrite}`)
+      }
       if (stdin.destroyed) {
         this.reached.add('write on destroyed stdin')
       } else if (stdin.writableEnded) {
@@ -634,6 +666,7 @@ class World {
     }
   }
 
+  // TODO(#482): Node runs every due timer of one duration's list before the next list.
   private nextDue() {
     return this.timers.filter((timer) => !timer.done).sort((a, b) => a.at - b.at || a.id - b.id)[0]
   }
@@ -740,7 +773,9 @@ async function perform(world: World, plan: Script, chunks: Chunks, step: Step) {
     }
     case 'writeCancelled':
       while (stdin.held.length) {
-        world.reached.add('write cancelled at exit')
+        world.reached.add(
+          world.exited ? 'write cancelled at exit' : 'write cancelled at spawn error',
+        )
         stdin.held.shift()!(ecanceled())
       }
       return
@@ -857,8 +892,8 @@ async function traced(
         pending: world.pending(),
       })
     }
-    // An exited CLI's in-flight writes are always cancelled in the end.
-    if (world.exited && world.stdin!.held.length) {
+    // An exited or failed CLI's in-flight writes are always cancelled in the end.
+    if ((world.exited || plan.spawnFails) && world.stdin!.held.length) {
       world.log('>', { kind: 'writeCancelled' })
       await perform(world, plan, chunks, { kind: 'writeCancelled' })
       await settle()
@@ -932,6 +967,10 @@ const REQUIRED = [
   'reap kill',
   'reap pending',
   'spawn failed',
+  'failed spawn write ok',
+  'failed spawn write EPIPE',
+  'failed spawn write ENOTCONN',
+  'failed spawn write ECANCELED',
   'write after end',
   'write on destroyed stdin',
   'write failed in flight',
@@ -1134,12 +1173,14 @@ test('the scripted process behaves as a real child does', async (t) => {
       await wait(20)
       return seen
     },
-    failedSpawn() {
-      return scripted.run({ spawnFails: true }, async (world, proc, stdin, seen) => {
+    failedSpawn(spawnWrite: SpawnWrite) {
+      return scripted.run({ spawnFails: true, spawnWrite }, async (world, proc, stdin, seen) => {
         seen.push(`pid ${proc.pid}`)
         stdin.write('early\n', (error) => seen.push(`write before error ${code(error)}`))
         // Node queues the spawn error at the call, ahead of the write's callback.
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'spawnError' })
+        await settle()
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeCancelled' })
         await settle()
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
       })
@@ -1217,7 +1258,14 @@ test('the scripted process behaves as a real child does', async (t) => {
     [false, true].map((gone) => () => scripted.cancelled(order, gone)),
   )
   const cases: [string, () => Promise<Observed>, (() => Promise<Observed>)[]][] = [
-    ['failedSpawn', real.failedSpawn, [scripted.failedSpawn]],
+    // Whether the failed child's end of the pipe is still open when the write lands is a race.
+    [
+      'failedSpawn',
+      real.failedSpawn,
+      (['ok', 'EPIPE', 'ENOTCONN', 'ECANCELED'] as const).map(
+        (spawnWrite) => () => scripted.failedSpawn(spawnWrite),
+      ),
+    ],
     ['writeAfterEnd', real.writeAfterEnd, [scripted.writeAfterEnd]],
     [
       'refusedInFlight',
@@ -1246,6 +1294,7 @@ function fixed(steps: Step[], lines: Buffer[] = []): [Script, Chunks] {
     providerIsChild: false,
     counted: false,
     spawnFails: false,
+    spawnWrite: 'ok',
     steps,
     tapCost: [],
     tapAction: [],
