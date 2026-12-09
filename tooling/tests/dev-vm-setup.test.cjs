@@ -73,7 +73,7 @@ const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
  * temporary directory; the guest's state is held here. Mutating commands are recorded in `actions`.
  * `guestKey` is a key an earlier setup left in the guest: null when absent, '' when empty, or the
- * key's SHA-256. A container's `origin` is the browser origin an earlier setup started it for.
+ * key's SHA-256.
  */
 async function world(t, initial = {}) {
   const root = await mkdtemp(join(tmpdir(), 'vm-setup-'))
@@ -138,7 +138,6 @@ async function world(t, initial = {}) {
         running: !state.fail.has(`dies ${name}`),
         status: state.fail.has(`restarts ${name}`) ? 'restarting' : undefined,
         mounts: MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
-        origin: null,
       }
     }
   }
@@ -273,12 +272,11 @@ async function world(t, initial = {}) {
         if (!container) {
           throw new Error('command_failed')
         }
+        // Only the fields `containerState` asks for.
+        assert.equal(rest[2], '{{.Image}}|{{.State.Status}}|{{range .Mounts}}{{.Source}};{{end}}')
         const mounts = container.mounts.map((mount) => `${mount};`).join('')
-        const env = container.origin
-          ? `INTAKE_OPERATOR_ORIGIN=${container.origin};PATH=/bin;`
-          : 'PATH=/bin;'
         const status = container.status ?? (container.running ? 'running' : 'exited')
-        return `${container.image}|${status}|${mounts}|${env}`
+        return `${container.image}|${status}|${mounts}`
       }
       if (rest[0] === 'rm') {
         actions.push(`remove ${rest.at(-1)}`)
@@ -488,6 +486,7 @@ async function world(t, initial = {}) {
       plan: { ...plan, ...overrides.plan },
       repository: REPOSITORY,
       exec: viaFake,
+      env: overrides.env,
       write,
       signal: overrides.signal,
       settleMs: 0,
@@ -499,6 +498,7 @@ async function world(t, initial = {}) {
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
       exec: viaFake,
+      env: overrides.env,
       write,
       settleMs: 0,
       freshBoot: overrides.freshBoot,
@@ -980,19 +980,17 @@ test('a cancelled run stops before the next step and still stops the VM it start
   assert.equal(fake.actions.at(-1), 'stop vm')
 })
 
-test('services started for another browser origin are not reprovisioned for that alone', async (t) => {
+test('another app port or the tailnet does not by itself reprovision the guest services', async (t) => {
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })
   await hostKey(fake, 'kept\n')
   const key = await keyFileSnapshot(fake.keyFile)
-  // As an earlier setup left them, started for the tailnet origin.
-  for (const name of MANAGEMENT) {
-    fake.state.containers[name].origin = 'https://bench.example.ts.net'
-  }
   fake.actions.length = 0
-  await fake.setup({ plan: { keepRunning: true } })
+  // What used to set the management services' origin.
+  const env = { ...process.env, INTAKE_DEV_PORT: '4400', INTAKE_DEV_TAILSCALE: '1' }
+  await fake.setup({ plan: { keepRunning: true }, env })
   assert.deepEqual(fake.actions, [])
-  assert.equal(await fake.refresh(), false)
+  assert.equal(await fake.refresh({ env }), false)
   assert.deepEqual(fake.actions, [])
   assert.deepEqual(await keyFileSnapshot(fake.keyFile), key)
 })
@@ -1020,7 +1018,6 @@ test("the retired document reader is removed only when it is this installation's
     image: 'sha256:reader',
     running: true,
     mounts: [mount],
-    origin: null,
   })
   fake.state.containers['bench-public-reader'] = reader('/home/dev/other-install/web')
   fake.actions.length = 0

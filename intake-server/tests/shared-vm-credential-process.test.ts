@@ -1,12 +1,14 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { Server } from 'node:net'
+import { once } from 'node:events'
+import { connect as connectNet, Server } from 'node:net'
 import { pairedCertificates } from './support/vm-pairing.ts'
+import { freePort } from './support/manual-process.ts'
 import { startCredentialProcess } from '#/agents/shared-vm/credential-process.ts'
-import { CLAUDE_STORE_FILENAME } from '#/agents/shared-vm/claude-credential.ts'
+import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 
 async function scratch(t: TestContext) {
   // Short: a Unix socket path is limited to about 100 bytes.
@@ -15,58 +17,93 @@ async function scratch(t: TestContext) {
   return root
 }
 
-async function closeAll(servers: Server[]) {
-  await Promise.all(
-    servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+function paths(root: string, pairDirectory = join(root, 'bench-guest')) {
+  return {
+    claudeStore: join(root, 'store'),
+    codexState: join(root, 'codex'),
+    pairDirectory,
+    statusSocket: join(root, 's', 's.sock'),
+    commandSocket: join(root, 'c', 'c.sock'),
+    catalogSocket: join(root, 'm', 'm.sock'),
+  }
+}
+
+/** Every address any server is asked to listen on while `start` runs, and the servers opened. */
+async function listened(t: TestContext, start: () => Promise<Server[]>) {
+  const targets: unknown[] = []
+  const listen = Server.prototype.listen
+  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+    targets.push(args[0])
+    return listen.apply(this, args as Parameters<Server['listen']>)
+  })
+  const servers = await start()
+  t.mock.restoreAll()
+  t.after(() =>
+    Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    ),
   )
+  return { targets, servers }
+}
+
+/** The relay's byte pump from the status socket to the coordinator. */
+async function relayStatus(t: TestContext, socketPath: string, port: number) {
+  const guest = connectNet(socketPath)
+  await once(guest, 'connect')
+  const host = connectNet(port, '127.0.0.1')
+  await once(host, 'connect')
+  guest.pipe(host).pipe(guest)
+  for (const socket of [guest, host]) {
+    socket.on('error', () => socket.destroy())
+  }
+  t.after(() => {
+    guest.destroy()
+    host.destroy()
+  })
 }
 
 for (const provider of ['claude', 'codex'] as const) {
-  test(`the ${provider} credential process serves only its paired Unix sockets, no management listener`, async (t) => {
+  test(`the ${provider} credential process listens only on its paired Unix sockets`, async (t) => {
     const root = await scratch(t)
     await pairedCertificates(root)
     // The container mounts the store directory; the process creates the store in it.
     await mkdir(join(root, 'store'))
-    const paths = {
-      claudeStore: join(root, 'store'),
-      codexState: join(root, 'codex'),
-      pairDirectory: join(root, 'bench-guest'),
-      statusSocket: join(root, 's', 's.sock'),
-      commandSocket: join(root, 'c', 'c.sock'),
-      catalogSocket: join(root, 'm', 'm.sock'),
-    }
-    const servers = await startCredentialProcess(provider, paths, async () => undefined)
-    t.after(() => closeAll(servers))
+    const where = paths(root)
+    const { targets } = await listened(t, () =>
+      startCredentialProcess(provider, where, async () => undefined),
+    )
 
-    const addresses = servers.map((server) => server.address())
-    const expected = [paths.statusSocket, paths.commandSocket]
+    const expected = [where.statusSocket, where.commandSocket]
     if (provider === 'codex') {
-      expected.push(paths.catalogSocket)
+      expected.push(where.catalogSocket)
     }
-    // Every listener is a Unix socket for the coordinator: nothing listens on a TCP port, so no
-    // browser can reach `/personal-runner/claude` or `/personal-runner/codex`.
-    assert.deepEqual(addresses, expected)
-    if (provider === 'claude') {
-      // The status read opens the store read-only, so the process creates it first.
-      assert.ok((await stat(join(paths.claudeStore, CLAUDE_STORE_FILENAME))).isFile())
-    }
+    // No port or host: no browser can reach `/personal-runner/claude` or `/personal-runner/codex`.
+    assert.deepEqual(targets, expected)
   })
 }
 
-test('a credential process without its pairing serves nothing', async (t) => {
+test('a fresh Claude credential process answers a paired status read from the store it creates', async (t) => {
+  const root = await scratch(t)
+  await pairedCertificates(root)
+  await mkdir(join(root, 'store'))
+  const port = await freePort()
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+  t.after(() => bridge.close())
+  const where = paths(root)
+  await listened(t, () => startCredentialProcess('claude', where, async () => undefined))
+
+  await relayStatus(t, where.statusSocket, port)
+  const status = await bridge.providerStatus()
+
+  assert.equal(status.claude.state, 'not_saved')
+})
+
+test('a credential process without its pairing listens nowhere', async (t) => {
   const root = await scratch(t)
   await mkdir(join(root, 'store'))
-  const servers = await startCredentialProcess(
-    'claude',
-    {
-      claudeStore: join(root, 'store'),
-      codexState: join(root, 'codex'),
-      pairDirectory: join(root, 'missing'),
-      statusSocket: join(root, 's.sock'),
-      commandSocket: join(root, 'c.sock'),
-      catalogSocket: join(root, 'm.sock'),
-    },
-    async () => undefined,
+  const { targets, servers } = await listened(t, () =>
+    startCredentialProcess('claude', paths(root, join(root, 'missing')), async () => undefined),
   )
+  assert.deepEqual(targets, [])
   assert.deepEqual(servers, [])
 })

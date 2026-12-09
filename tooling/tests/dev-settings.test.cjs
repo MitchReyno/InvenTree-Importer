@@ -453,10 +453,6 @@ test('protected origins are refused when the app or inventory origin is missing'
   )
 })
 
-test('VM agents turn on no credential-management proxy', () => {
-  assert.equal('personalManagementFlag' in require('../dev/settings.cjs'), false)
-})
-
 test('the startup summary names the inventory, access, profile and ignored settings', () => {
   assert.equal(
     startupSummary('fake', resolveDevelopmentSettings({})),

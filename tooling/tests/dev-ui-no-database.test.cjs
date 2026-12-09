@@ -151,8 +151,9 @@ async function checkDevUi(apiPort, uiPort, origin, runnerCalls) {
         PATH: process.env.PATH,
         INTAKE_DEV_PUBLIC_PORT: String(uiPort),
         INTAKE_DEV_API_PORT: String(apiPort),
-        // The switch that once turned the runner proxy on no longer does anything.
+        // Neither the switch that once turned the runner proxy on nor VM agents adds one.
         INTAKE_PERSONAL_MANAGEMENT: '1',
+        INTAKE_RUN_AGENTS_IN_VM: 'true',
       },
     })
     await ready(ui, (line) => line === 'DEV_UI_READY')
