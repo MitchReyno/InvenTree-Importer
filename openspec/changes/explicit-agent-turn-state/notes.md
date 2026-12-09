@@ -406,12 +406,448 @@ Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--ini
 The cases that exist hold: each forces the order it claims, witnesses its "nothing happened" claims, is bounded and has its negative control. The gaps are cases that do not exist, a new class: the 3.1 table was built from the design's event table and verification list, not from each event in each state.
 
 - **KI-097 (Medium), three orderings unpinned.** A cancellation after the output has closed is ignored, because `close` removes the abort listener (`child.ts:102`). A non-zero exit with frames still queued fails first and drops them (`child.ts:121,370–376`); with `json` framing that decides the Claude subscription check. A cancellation or refusal during a memory exit's drain wins over the memory exit (`child.ts:255–267`). At Low, a send after a memory exit attempts no write (`child.ts:354`). Mutations, all passing the net: the listener kept after `close`; the queue read before the failure; `reject()` ignored once the CLI was killed for memory; the memory guard removed from `send()`.
-- **KI-098 (Low), invalid UTF-8 not discriminated.** The UTF-8 limit row and the malformed `json` body are not JSON under any decoding, so either decoder without `fatal` (`child.ts:107,318`) passes. `TODO(KI-098)` marks both sites in the test file.
+- **KI-098 (Low), invalid UTF-8 not discriminated.** The UTF-8 limit row and the malformed `json` body are not JSON under any decoding, so either decoder without `fatal` (`child.ts:107,318`) passes. Both sites in the test file were marked with a TODO naming it.
 - **Plan and KI claims fixed here, not registered.** The design and KI-035 said the callback-only Codex path leaves `AgentChild` recording nothing and keeping its output. The write does, but `failDelivery`'s abort reaches `AgentChild` through the turn signal while the output is open (`session-adapters.ts:452–457,469`, `child.ts:97–102`), so it records `agent_cancelled` and discards the queue. Both now say so. The design's event table now says `close` removes the abort listener and that an abort after a memory exit still fails the child.
 - **A limit for PR-C, recorded in task 4's risks.** The close-before-or-after drain case calls `close()` under the mocked global `setTimeout` with no `within` bound. It stays bounded only because `close()` waits with the `timers/promises` binding imported at load: the mock replaces that module's property, not an ESM binding taken before it (checked on Node 24.22.2), so round 3's note that such a delay "still runs on the real clock" holds only for the imported binding. An interpreter whose reap tick used the global `setTimeout` would stall that case until the runner's 60 s timeout.
 - Task 3's lifecycle row is ticked: #378 merged with CI green on `5aaee38a`.
 
 Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` on the changed Markdown, and `pnpm lint:readability`. The two TODO comments are the only change to code.
+
+## PR-C: `AgentChild` lifecycle machine
+
+**2026-12-08T18:55+11:00.** Task 4 on `refactor/explicit-agent-turn-state-child`, from `interactive-app` at `c45d46ad`. BI-029 PR-A (#362) and this change's PR-B (#378) have merged, and PR-B's post-merge findings (#379) are on the trunk.
+
+### Characterization commit: KI-097 and KI-098
+
+The first commit adds cases to `agent-child-lifecycle.test.ts` on today's `child.ts`, before the refactor. Each meets the PR-B checklist (a)–(d): the test holds the exit, the close or the late output with a marker until it has asserted the state before it; "nothing happened" claims are witnessed at the call (the tap's log, group signals at `process.kill`, `write call`); every loop is bounded; and each has a named mutation of `child.ts` that fails it.
+
+| Case | What it pins | Negative control |
+| --- | --- | --- |
+| a cancellation after the output has closed is ignored, and the queued frames are still read | `close` removes the abort listener: no tap report and no group signal at the abort, both frames then the end | the listener kept after `close` |
+| a CLI that exits non-zero with frames still queued fails, and the frames are dropped | `lines` and `json` framing, each with a clean exit as the control that reads the same output | the queue read before the failure in `next()` |
+| a cancellation or a refused output during a memory exit's drain wins over the memory exit | with the clock held short of the deadline and the drain timer not run, both reach the later failure with the queue cleared | `reject()` ignored once killed for memory (fails the cancellation); the same except for `agent_cancelled` (fails the refused output) |
+| a send after a memory exit, before the output closes, is refused without a write | no `write call` through the refusal and 50 ms after it; the frame is still read, then the memory exit | the memory guard removed from `send()` |
+| each output limit refuses the turn with its own code (UTF-8 row) | `22 ff 22 0a` refused, after `22 c3 a9 22 0a` accepted as the control | a non-fatal decoder for lines |
+| json framing parses the trailing body at close, and refuses one that is not UTF-8 | body `22 ff 22` refused at close; body `22 c3 a9 22` read as the control | a non-fatal decoder at close |
+
+Each mutation was applied to a copy of `child.ts` taken before the edit, the lifecycle file run, and the file restored from the copy with `cmp` clean after. Each failed only its own case; the other 25 passed.
+
+**Departure: a refused write cannot land in the drain.** KI-097 names "a cancellation or refusal" during the drain. A refused write that fails the child comes only from the stdin `error` event, which Node reports before the CLI's `exit` for a write in flight (PR-B's witnessed order), and Node destroys stdin at the exit, so a later write fails only in its callback and records nothing; `send()` refuses one after a memory exit before writing. The drain case therefore uses the refusals that can arrive there: a cancellation, and output the limits refuse. The send after a memory exit is its own case.
+
+KI-097 and KI-098 are marked Fixed in the same commit, and the two TODOs that named KI-098 are gone with the inputs they marked.
+
+### Review scope and bar for PR-C
+
+**2026-12-08T19:30+11:00.**
+
+**Scope.** `AgentChild` driven by `transition` in `agents/child-lifecycle.ts` with the same public API, for every event the 4.1 table lists in any order: exit, close, stdout, stderr, the input's `error`, spawn `error`, abort, the drain and escalation timers, `close()`'s reap ticks and the clock. Every user keeps its behaviour: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login. BI-029's recorder taps stay at the same points, guarded, and the record travels only through the `RawOutputSink`.
+
+**Non-goals.** Task 5's refused-write option and `input` sub-state; the proposal's "Not included" list.
+
+**Blocking bar.** `AgentChild` is on the deployed path, so it takes the full bar: any observable change in an `AgentChild` user's outcome, frames, failure code, raw-output record or timing is blocking. A test that cannot tell the refactor from a plausible wrong one is blocking too. Anything else is recorded in the register.
+
+### Task 4.1: today's fields, timers and branches against the design
+
+Every row fits a sub-state, event or effect of the design; nothing needed the design revised. The rows marked *elaboration* are detail the design left to the implementation, recorded under departures below.
+
+| Today (`child.ts` at `c45d46ad`) | In `child-lifecycle.ts` |
+| --- | --- |
+| `failure` | `failure`; first wins, `fail()` uses `??=` |
+| `ended` | `output.kind === 'closed'` |
+| `exitSeen` | `process.kind === 'exited'` |
+| `exitedForMemory` | `process.forMemory` |
+| `memoryDrainDeadline` | `output: { kind: 'draining', deadline }` |
+| `killSent` | `killSent`, set in the same result as every `killGroup` |
+| `oomKillsAtStart`, sampled before `spawn` | `oomKillsAtStart`, from `initialLifecycle`; still sampled before `spawn` |
+| `escalation` timer, armed by `??=` | `stopping` (a failure armed it, once) and the `armEscalation` effect; the handle stays in the interpreter for `close()`'s `clearTimeout` |
+| drain wake timer, `wakeAfterMemoryDrain` | `drainWake` event and `armDrainWake(ms)` effect on the global `setTimeout`, which the drain cases' mocked timers tick |
+| `wake` | `wake` effect; the resolver stays in the interpreter |
+| `frames`, `frameSizes`, `queuedBytes` | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdoutLine` event the interpreter applies for each `takeLine` (*elaboration*) |
+| `buffer`, `outputBytes`, `errorBytes` | `stream` in the state (*elaboration*) |
+| `framing`, `limits` | `config` in the state (*elaboration*) |
+| `spawn` listener (`providerIsChild` only) | `spawned` → `recordStarted` |
+| abort listener, removed at `close` | `abort` → `fail('agent_cancelled')`, a no-op once the output has closed; the interpreter still removes the listener first at `close` |
+| `close` listener: `json` body, unterminated line, `ended`, `recordExitFailure`, wake | `close` → `enqueue` or a failure with no tap, or `recordUnterminated`; then the follow-up `outputClosed` → `closed`, `exitFailure`, `wake` |
+| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, then the follow-ups `drainStarted` (`draining`, from its own clock reading) and `drainWake` (`armDrainWake` or `wake`, from another) |
+| spawn `error`, stdin `error` | `spawnError`, `inputError` → `fail()` |
+| `receive` discard check | `stdout` → `recordDiscarded` after a failure or past the deadline |
+| `receive` counting, output limit, line loop, tail frame limit | `stdout` → `recordRead`; then the follow-up `stdoutCounted`: the output limit's `recordRefused` and `reject`, or the buffer and `takeLine`; each `stdoutLine` takes one line through `nextLine` (the frame limit, UTF-8, the queue limit, JSON): `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's report and `reject`; with no whole line left, the tail frame limit's report and `reject`, or `wake` |
+| `refuseOutput`, `refuseInvalidLine` | `LineStep.report`, then `reject { dropBuffer }`: the rest dropped unreported, as `refuseOutput` clears it, or kept for the partial line, as `refuseInvalidLine` leaves it (`TODO(KI-042)` moved with it) |
+| stderr listener | `stderr` → `recordStderr`, and past 128 KiB `reject('agent_output_capacity')` after it |
+| `reject()` | `fail()`: `recordPartialLine`, `recordEndedEarly`; then the follow-up `rejected`: the failure stored, `discardQueued`, `terminateGroup`, `armEscalation` once, `wake` |
+| escalation callback (`pid && groupAlive()`, `killSent`, `SIGKILL`) | `escalationDue { groupAlive }` → `killGroup` with `killSent` |
+| `send()` guards | `sendCheck` |
+| `next()` order | `readStep(state, queued, now)` |
+| `close()`: `endedEarly` if open, `stop()` | `closeRequested` → `recordEndedEarly`, `terminateGroup` (no escalation, so `stopping` is unchanged) |
+| `close()` reap loop: `SIGKILL` each tick after 250 ms, 2 s deadline, `delay(20)` | `reapTick { force }` → `killGroup` with `killSent`; the loop, its deadline, `clearTimeout` and the `timers/promises` `delay` stay in `close()` |
+| BI-029 taps: `providerStarted`, `stdoutChunk`, `stdoutDiscarded`, `stdoutLine`, `stdoutInvalidLine`, `stdoutRefused`, `stdoutPartialLine`, `stdoutUnterminated`, `stderrChunk`, `endedEarly` | one recorder effect each, at the same points, each run in its own guard |
+
+### Departures
+
+- **Framing state in the lifecycle record.** The design's record lists the lifecycle fields only, and gives framing to the pure `frameChunk`. To keep `transition` pure, the unterminated buffer and the byte counts are a `stream` field of the state, and the framing and limits a `config` field. The parsed frames stay in the interpreter, as `readStep(state, queued, now)` implies; the bytes they hold reach the machine on each `stdoutLine` event.
+- **One line per transition, not `frameChunk` (the design now says so).** The design's `frameChunk` framed a whole chunk in one call, so every line's tap ran after the chunk's failure was already stored. Today each line is recorded and queued before the next is looked at, so framing is `nextLine`, one whole line at a time, and the `stdout` transition's follow-ups end with a `takeLine` effect, which the interpreter answers with a `stdoutLine` event carrying its queue's bytes (round 2, finding 1). Round 2 left a departure here: a cancellation from inside a tap ended the chunk. Round 3 removed it; every report now sees the state today's code shows it, and the chunk runs on after a cancellation as today's does. Round 3 updated the design's framing paragraph to match.
+- **More recorder effects than the design lists.** The design names `recordStarted`, `recordRead`, `recordAccepted`, `recordStderr`, `recordRefused`, `recordPartialLine` and `recordUnterminated`. BI-029's merged code also taps `stdoutDiscarded`, `stdoutInvalidLine` and `endedEarly`, so those are effects too, at their existing points. "`recordRead` first" holds as: each chunk is counted first, by exactly one of `recordRead` or `recordDiscarded`, as today.
+- **Three app events beside the design's inputs.** `escalationDue` carries whether the group was there when the timer ran, so the kill and `killSent` stay conditional as today; `closeRequested` is `close()`'s own early-end tap and `SIGTERM`; `spawned` is the provider-start tap.
+- **A follow-up event where today's code read the clock after an effect.** The memory exit's drain starts as its own event, `drainStarted`, which the exit's last effect applies after the early-end tap has run, and its first wake check is a second follow-up, `drainWake`, so each of today's two clock readings has its own event. Round 1 corrected the earlier "one clock reading per event", which had moved the cutoff before the tap (see below).
+- **Events Node does not deliver.** Output after `close`, and a second `exit`, cannot arrive. `transition` handles them without a special case; for output after `close` that means the open path, where today a passed drain deadline would have discarded it.
+- **A cancellation after the close is ignored twice.** The interpreter removes the abort listener at `close`, as today, and `transition` also ignores `abort` once the output has closed. A mutation of either alone passes the process-level case; the transition test fails the second.
+
+### Fix-impact and adversarial pass
+
+The calls a turn makes through `AgentChild`, in order, and the events that can land between them (the Claude adapter's turn: construct, the opening `send`, a `next()` loop with deliveries guarded by `exited`, `endInput`, `close()`, then `killedForMemory`; the probes, logins and catalogue readers make a subset):
+
+| Gap | Events that can land there | Covered by |
+| --- | --- | --- |
+| construct → first `send` | abort before spawn, spawn `error`, `spawn`, output, `exit`, `close` | "cancelled before the CLI starts", "cannot be spawned"; transition: `spawned`, `spawnError` |
+| `send`'s check → its write's callback | the CLI's `exit` (input destroyed: callback only), the input's `error` (in flight), abort, `close` | "a send once the CLI has exited", both `TODAY'S REFUSED WRITE` cases, "refused write then memory exit"; the sequence test (any event after any other) |
+| `send` after a failure, after the close, after a memory exit | — (refused before any write) | "failure then memory exit", "a send after the output has closed", "a send after a memory exit" (new) |
+| `next()` deciding to wait → its wake | none: the decision and `this.wake = resolve` run in one synchronous step, as before | — |
+| a waiting `next()` → its wake | output, error output, `exit`, `close`, abort, the drain timer early or due, the escalation | every process-level case; "drain timer fires just before its deadline" |
+| two `next()` calls with no event between | the clock passing the drain deadline | "queued frames are read after the drain deadline has passed by the clock" |
+| the memory exit → the close | abort, refused output, a send, late output and error output | "cancellation or refused output during the drain" (new), "send after a memory exit" (new), "output/error output past the drain deadline" |
+| the close → later calls | abort | "a cancellation after the output has closed is ignored" (new) |
+| `close()`'s first tick → the group gone | the CLI's `exit` by the reap's kill, the close, abort, output | "a SIGKILL the app sends while stopping the CLI is never read as out of memory", both reap cases; the sequence test drives `closeRequested` and `reapTick` among the others |
+| the close with frames queued, non-zero exit | — | "exits non-zero with frames still queued" (new), `lines` and `json` |
+
+Fix impact: the refactor moved every field into the state record or the interpreter (table above). Readers of each field, found by `grep -n "this\.\(failure\|ended\|exitSeen\|exitedForMemory\|memoryDrainDeadline\|killSent\|buffer\|outputBytes\|errorBytes\|queuedBytes\|frames\|frameSizes\|escalation\|wake\)"` on the old `child.ts`, all now read the state through `transition`, `readStep` or `sendCheck`, or the queue through `FrameQueue`. Outside `child.ts`, `grep -rn "as unknown as { child"` finds the tests' access to the private `child` field, which keeps its name. No caller imported `MEMORY_EXIT_DRAIN_MS` or the stderr limit; `ChildLimits` is re-exported from `child.ts`, so `raw-output-capture.test.ts`, its one importer outside the two modules, is unchanged. The two timers that tests mock (the drain wake and the escalation) still use the global `setTimeout`; `close()`'s reap still waits on the `timers/promises` binding imported at load.
+
+### Lifecycle module mutations
+
+Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (71 tests), and restored from a copy with `cmp` clean after.
+
+| Mutation | Fails |
+| --- | --- |
+| L1: abort handled after the close | the machine's "a cancellation after the output has closed is ignored" (the interpreter's listener removal still guards the process-level case) |
+| L2: queued frames read before the failure | 3: the characterization's non-zero exit with frames queued, `readStep`'s order, the sequence test |
+| L3: a failure ignored once the CLI exited for memory | 3: the characterization's drain case, the machine's drain failure and drain wake cases |
+| L4: `sendCheck` without its memory guard | 2: the characterization's send after a memory exit, `sendCheck`'s table |
+| L5: a non-fatal UTF-8 decode | 5: both characterization rows, `frameChunk`, the refusal reports, the close's json parse |
+| L6: `killSent` not set with `killGroup` | 7, including `agent-child.test.ts`'s "a SIGKILL the app sends while stopping the CLI is never read as out of memory" and the sequence test |
+| L7: the escalation armed on every failure | 2: the first-failure-wins table, the sequence test |
+| L8: the early drain wake not re-armed | 2: the characterization's "drain timer that fires just before its deadline", the machine's drain wake; `agent-child.test.ts`'s "a memory kill is read from the CLI's own exit" then hung to its 60 s timeout, so the file failed |
+
+### Checks on `2c40ac7e`
+
+| Check | Result |
+| --- | --- |
+| `pnpm test:intake` (contracts, media-decoder, intake-server fast suite) | passed: 292, 114 and 1105 tests, 0 failed |
+| `agent-child-lifecycle.test.ts` and `agent-child.test.ts` | unchanged by the refactor commit; both in the fast suite and the Linux loop |
+| Linux `--init` loop: 30 runs of the two child test files in `node:24.22.2-bookworm` under `docker run --init`, each under `timeout 60`, fresh install from a copy without `node_modules` | 30 runs, 30 passed (42 tests each), 0 failed, 0 hung; 8.6–15.7 s a run |
+| Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation` | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment) |
+| Process files: `sessions`, `shared-vm-tools` | 47 tests: 45 passed, 2 skipped (paired subscriptions) |
+| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests) | passed |
+| `pnpm test:known-issues`, `openspec validate explicit-agent-turn-state --strict`, remark on the changed docs | passed |
+
+Left to CI: the full intake PostgreSQL and process tiers.
+
+**VM guest turn.** The app image built from `2c40ac7e` and the runner's `controlled-provider` target (on `bench-intake-personal-guest:dev`, the base `pnpm vm:setup` uses) were loaded into `bench-agent-m1-local`, and `tooling/deployment/tests/dispatch/smoke.sh` run against it: a disposable pairing directory and database, fixture providers with fixture-only keys. The sealed Claude and Codex sessions through Processing and the synthetic session that asks, waits and resumes passed, and four sessions finished in the guest; the two paired-subscription cases skipped, as they need a real account. The VM's five personal `bench-*` services were up and unchanged before and after, its personal pairing directory was not touched, and the test image was removed from the guest afterwards.
+
+### PR-C review round 1
+
+**2026-12-08.** Reviewed `8186ec9d`: two Important findings and two Low, all fixed.
+
+1. **Important: the memory drain's cutoff moved before the recorder tap.** Today's exit handler records `endedEarly()`, then reads the clock for the deadline, then reads it again for the wake timer's delay. The machine took the deadline from the exit event's stamp, before the tap ran, so output a slow tap pushed past `exit + 200 ms` was discarded where today it was read. This came from the "one clock reading per event" departure. Fix: the exit's last effect is a `followUp` that applies `drainStarted` with a fresh clock reading, which sets the deadline; that event's own `followUp` applies `drainWake` with another reading, as today's second read. Regressions: the machine test "a memory exit drains for 200 ms by the clock from after its early end is recorded", and the process-level "the drain is timed from after the memory exit is recorded, so output just past 200 ms of the exit is read", whose tap moves the mocked clock 2 ms, then checks that output at `exit + 201` is read and output at `exit + 203` is discarded.
+2. **Important: no case told parsing the json body apart from classifying the exit first.** The non-zero json case had a valid body, and the malformed bodies exited 0. The process-level case is now "a CLI that exits non-zero fails after its output: queued frames are dropped, and a malformed body is still invalid": each output is held by a marker until it is witnessed, then the CLI exits 1 or 0. The malformed body gives `agent_protocol_invalid` with either exit, the valid body is the control (`agent_process_failed` on exit 1, the frame on exit 0), and the same case gained an unterminated line (`agent_process_failed` on exit 1, `agent_truncated_frame` on exit 0). The machine's close test has the malformed and valid bodies with `close` code 1.
+3. **Low: the sequence generator could deliver events no process can.** It is now reachable-only: `spawned` or `spawnError` first and once; output, input errors and the exit only after `spawned`; the exit once, with a code or a signal, never both, and an out-of-memory count only when `needsOomSample` asks for one; `close` once, after the exit or the spawn error, with the exit's code; `abort` once and only before the close; `escalationDue` only while armed, and once; `drainWake` only for an armed timer, or as the drain's follow-up; `reapTick` only after `closeRequested`. Follow-ups are applied at once, with the clock moved by 0, 0.5 or 2 ms before each, and each is checked against the invariants. New invariants: the drain starts only on `drainStarted`, its deadline is 200 ms from that event's clock, and a `followUp` is the last effect of its result.
+4. **Low: KI-042's location.** Its area now names `invalidLine` in `child-lifecycle.ts`, where its TODO sits.
+
+**Clock audit.** Every place today's `child.ts` reads a clock, and whether an effect runs before it:
+
+| Today | Read after an effect? | Now |
+| --- | --- | --- |
+| `exit`: deadline, after the `endedEarly` tap | yes | `drainStarted` follow-up, after the tap |
+| `exit`: `wakeAfterMemoryDrain`'s remaining time, after the deadline | yes (no effect between, but its own read) | `drainWake` follow-up, its own read |
+| drain timer: `wakeAfterMemoryDrain` | no, first thing | `drainWake` event's stamp |
+| stdout `data` and stderr `data`: `memoryDrainOver()` | no, before any tap | the event's stamp; no second read in either |
+| `next()`: `memoryDrainOver()` each pass | no | `readStep`'s `performance.now()` each pass |
+| `close()`: `Date.now()` for the reap deadline and the 250 ms force point, after the `endedEarly` tap and `SIGTERM` | yes | `closeRequested` applied first, then the same two `Date.now()` reads |
+| reap tick: `Date.now() >= forceAt` before the kill, `Date.now() >= deadline` after it | the second, yes | `force` read before `reapTick`, the deadline read after its `killGroup` |
+| escalation timer, `armEscalation` and `armDrainWake` start their timers at the effect | — | the same points in the effect order |
+
+The table covers the clock reads that decide a deadline; for those, only the exit's had moved, and it is fixed. It is not an equivalence of every read (corrected in round 2):
+
+- **Deadline decisions preserved:** the drain deadline and its first wake delay (each after the tap, by its own event), the drain cutoff for stdout and stderr (read before any tap), `next()`'s drain check, and `close()`'s reap deadline and force point and each tick's two checks. The differential test in round 2 compares the outcomes of each: which output is read or discarded at which clock, every timer's delay, and every signal's time.
+- **Clock reads added, deciding nothing:** `apply` stamps every event with `performance.now()`, including `spawn`, spawn `error`, stdin `error`, `abort`, `close`, `closeRequested`, `reapTick`, the escalation and each follow-up and line take, which read no clock today; `stdout` reads it after a failure, where today's `receive` returned before `memoryDrainOver()`; and `readStep` reads it on every pass of `next()`, where today's read stopped at a failure or a queued frame first. None of these readings reaches a decision on those paths.
+- **Out-of-memory sampling order:** the interpreter samples the count in the `exit` listener before applying `exit`, so `exited` is still false while the sampler runs; today `exitSeen` was set first. The tap order is unchanged (the sample, then `endedEarly`), and the shipped sampler (`container-memory.ts`) reads only the cgroup file, not the child.
+
+**Failure-precedence sweep (design rule 4).** The pairs where two causes meet, and the case that tells each order apart, with a mutation of the other order:
+
+| Pair | Wins | Case | Mutation that fails it |
+| --- | --- | --- | --- |
+| any two failure events | the first | "each failure event fails the turn with its own code, and the first failure wins" | — (an identity check on the stored failure) |
+| failure, then queued frames | the failure | process: non-zero exit with frames; machine: `readStep` | L2 |
+| failure, then memory exit | the failure | "a failure followed by a memory exit keeps the failure"; machine drain cases | L3 |
+| refused write, then memory exit | the memory exit, at the close | "a write refused by a CLI the kernel then kills for memory…"; machine exit-failure table | — (pinned in PR-B) |
+| malformed json body, then non-zero exit | the invalid body | process: the new non-zero case; machine: close test | R2: classify the exit before parsing (2 fail) |
+| non-zero exit, then an unterminated line | the exit | process: the new non-zero case; machine: `readStep` | R3: truncated before the failure (3 fail) |
+| memory exit, then an unterminated line | the memory exit | machine: `readStep` (no process case: the kill leaves no partial line in the helpers) | R4: truncated before the memory exit (1 fails) |
+| memory exit, then queued frames | the frames | "frames a CLI completed before its memory kill are read…"; machine `readStep` | L2 family |
+| cancellation after the close | nothing | "a cancellation after the output has closed is ignored" | L1 |
+
+R1, today's single clock reading restored, fails 3: both new drain cases and the sequence test. Each mutation ran against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (72 tests), restored from a copy with `cmp` clean after.
+
+**Impact check of the fixes.**
+
+- Readers of `output.kind === 'draining'`: `drainOver` (stdout, stderr, `readStep`), `drainWake`, `drainStarted`. Between the exit and its follow-up the state is `exited` for memory with the output still `open`; nothing runs between them, as the interpreter applies the follow-up within the same `apply`. In that state `readStep` waits and `sendCheck` refuses, the same as while draining before the deadline.
+- Sibling events found by `grep -n "now" src/agents/child-lifecycle.ts` and the clock audit above: only the exit read the clock after an effect without its own event. `close()` and the reap read `Date.now()` in the interpreter, after the effects.
+- What moved: the deadline and the first wake check now run after the `endedEarly` tap, where they ran before the machine. `armDrainWake` still uses the global `setTimeout`.
+- Where the drain is set and cleared: set only by `drainStarted`, which leaves a closed or already-draining output alone; ended only by `close`. A memory exit after a spawn error cannot happen (no exit follows it).
+
+**Adversarial pass.** The exit now makes three `transition` calls in one synchronous `apply`: no process, stream or timer event can land between them, and a recorder tap that throws is caught by `tap`, so the follow-ups still run. A recorder that takes time only moves the clock, which the new process case covers.
+
+**Checks on `c0494a3d`.** `pnpm test:intake`: 292, 114 and 1106 tests, 0 failed. Linux `--init` loop (the same 30 runs as before, fresh install from a copy without `node_modules`): 30 passed (43 tests each), 0 failed, 0 hung, 8.6–19.5 s a run. Process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`: 5 passed, 1 skipped; `sessions` and `shared-vm-tools`: 45 passed, 2 skipped. `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `openspec validate --strict` and remark passed. The VM guest turn was not run again: the fixes change the memory exit's drain, which the controlled-provider smoke does not reach, and the interpreter's one new case only runs from it.
+
+### PR-C review round 2
+
+**2026-12-08.** Reviewed `fecb43e4`: three Important findings and a Low correction. It is the second round in a row of the same class, so the rule is now tested directly instead of case by case.
+
+**The shared rule.** For every sequence of process, stream, timer and app events, the machine must make the same observable calls as the parent `AgentChild`, in the same order and at the same clock: every recorder tap with its arguments, every signal, every timer with its delay, every write, every out-of-memory sample, and the same result from every read, send and close, including a read from inside a tap. Rounds 1 and 2 each broke it at one point: the drain cutoff before the tap (round 1), whole-chunk framing before the first line's tap (finding 1), and two orders the tests did not pin (findings 2 and 3).
+
+**The harness.** `tests/child-differential.test.ts` runs the parent, kept verbatim in `tests/support/parent-agent-child.ts` (from `c45d46ad`, the merge base; only its two relative imports changed), and the new `AgentChild` on the same seeded script, and requires identical traces, printing the seed and the first differing line with the twelve before it.
+
+- **The world both see:** `spawn` returns a scripted process (its stdin records writes and holds their callbacks); `setTimeout`, `clearTimeout` and `timers/promises`'s `setTimeout` are scripted timers; `performance.now` and `Date.now` read a scripted clock; `process.kill` records signals and answers the group probe.
+- **The scripts:** reachable only, as in the sequence test: the spawn or its error, then output (multi-line chunks, a malformed line among good ones, empty lines, a line over the frame limit, invalid UTF-8 within and over the frame limit, an unterminated rest over it, lines past the queue limit, a chunk past the output limit; `json` bodies valid, malformed and not UTF-8), error output within and past its limit, write callbacks and refused writes (callback, then the input's `error`), the exit once with a code or a signal and an out-of-memory count, the close once, the group gone; and at any point a read, a send, `endInput`, a close, a cancellation, or the clock moved by 1–2100 ms, running each due timer in order (the drain wake, the escalation, every reap tick).
+- **Between the child's own calls:** each step lands while earlier reads, sends and closes are still waiting, so events fall between a read's wait and its wake, a write and its callback, and two reap ticks. A tap call can take 1–2 ms of the clock, and a line's tap can start a read from inside itself.
+- **What it reached** over 20,000 seeds (scripts whose parent trace shows each): a line accepted 1,757; a read from inside a tap 725; a line over the frame limit 1,775; the queue limit 304; the output limit 536; an invalid line 1,436; a partial line 3,959; an unterminated line 32; error output refused 7,866; output discarded 10,604; a memory exit 1,463 and its read 538; the escalation's kill 12,640; a reap kill 4,891; a pending reap 3,733; a refused write 6,544; a cancellation 2,467.
+- The fast suite runs 600 seeds (about 3 s on an idle machine; 1,500 ran past the 60 s test timeout under load from a parallel image build and VM turn); `CHILD_DIFFERENTIAL_SEEDS`, `CHILD_DIFFERENTIAL_FIRST_SEED` and `CHILD_DIFFERENTIAL_REENTER` widen or narrow the search.
+
+**It finds the divergences of both rounds.** Run before the fixes, each with the first mismatching seed's line (parent, then machine):
+
+| Code under the harness | First divergence |
+| --- | --- |
+| `fecb43e4`, finding 1 (whole-chunk framing) | seed 110 (the generator's first weighting): a read from inside the second line's tap gets `{"a":1}` from the parent, `agent_protocol_invalid` from the machine; with the final weighting, seed 18 (a read the parent leaves waiting fails on the machine) and seed 28 (a line the parent queues, after a read from inside the previous line's tap freed the queue, is refused over the queue limit by the machine, which counted the queue once per chunk) |
+| `8186ec9d`, round 1's drain cutoff (re-entry off) | `tap stdout 3` from the parent, `tap discarded 3` from the machine, 203 ms after the exit |
+| round 1's single clock reading restored (R1) | the drain wake armed for 200 ms by the parent, 198–199 by the machine |
+| round 1's precedence, the exit classified before the json parse (R2) | `agent_protocol_invalid` from the parent, `agent_process_failed` from the machine |
+| finding 2, the frame limit after decoding (`Mframe`, on `fecb43e4`'s `frameChunk`, and `Mframe2`, on `nextLine`) | `tap refused 21 frame limit` from the parent, `tap invalid line 20` from the machine |
+| finding 3, the escalation at 25 ms (`Mescalate`) | the escalation armed for 250 ms by the parent, 25 by the machine |
+
+At `fecb43e4` with re-entry off, 1,500 seeds matched: finding 1 shows only through a read from inside a tap, and findings 2 and 3 were test gaps, not code defects.
+
+**Fixes.**
+
+1. **Finding 1:** stdout is framed one line per transition. `stdout` counts the chunk (`recordRead`), checks the output limit, buffers it and ends with `takeLine`; the interpreter answers with `stdoutLine { queuedBytes }`, its queue's bytes at that moment, and `lineTaken` takes one line through `nextLine`: `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's tap and `fail()`, or, with no whole line left, the tail frame limit and `wake`. `frameChunk` is gone; departure recorded above.
+2. **Finding 2:** no code change; `nextLine` checks the frame limit before decoding. Pinned at both levels (below).
+3. **Finding 3:** no code change; the 250 ms grace is pinned (below).
+4. **Low:** the clock audit is corrected in round 1's section: preserved deadline decisions, added reads, and the sampling order.
+
+**Hand-written regressions, each failing on its divergence:**
+
+| Divergence | Regression | Fails on |
+| --- | --- | --- |
+| line taps after the chunk's failure | process: "each line of a chunk is recorded and queued before the next is looked at" (a read from inside the second line's tap gets the first frame); machine: "a chunk is counted, then each line is recorded and queued before the next is looked at" | `fecb43e4`'s two files (the process case; 44 others pass) |
+| frame limit vs invalid UTF-8 | process: a terminated line of 2,000 `0xff` bytes after an accepted control line refuses `agent_frame_capacity` with a frame-limit tap ("each output limit…"); machine: `nextLine`'s oversized invalid line | `Mframe2` (both; 74 others pass) |
+| the 250 ms escalation grace | process: "a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it": with the timer mocked and no `close()`, only `SIGTERM` through 249 ms, exactly one `SIGKILL` at 250 ms, none more by 1,250 ms | `Mescalate` (75 others pass) |
+| round 1's drain cutoff and json precedence | round 1's cases, unchanged | R1, R2 |
+
+Every mutation and swapped file was restored from a copy with `cmp` clean after.
+
+**Failure-precedence sweep, added pair.** Frame limit vs invalid UTF-8 on one line: the frame limit wins; cases above; `Mframe2`.
+
+**Impact check.**
+
+- Readers of the stdout state: `received` (the output limit, the buffer), `lineTaken` (the buffer, the failure), `closed` (the json body, the unterminated rest), `readStep` and `fail` (the partial line). The buffer is now shortened one line per event; between line takes no process, stream or timer event can land, as the takes run inside one synchronous `apply`; a tap that reads, or cancels, can. A read from inside a tap sees the frames queued so far and no failure, as today; a cancellation from inside a tap ends the chunk (departure above; round 3 removed it).
+- Siblings: `grep -n "queuedBytes\|frameChunk\|takeLine\|stdoutLine" src tests` finds the event, the interpreter's `takeLine` case, `run` and the sequence loop in the machine tests (both now answer `takeLine` with the bytes they hold), and the departure rows in this file; no other caller used `frameChunk` or the old `stdout { queuedBytes }`.
+- What moved: the queue limit reads the queue's bytes at each line, after any read from inside the previous line's tap, as today; the tail frame limit and the `wake` run after the last line's take, as today's loop ended.
+- Set and cleared: the buffer is set by `stdout` and `stdoutLine`, cleared by `fail` and the json parse at `close`, as before.
+- Sequence test: it now answers each `takeLine` with its queue's bytes, may read between two line takes, and checks that a result accepts at most one line and ends with at most one follow-up or line take.
+
+**Checks.** On `9e410a10`: `pnpm test:intake`, 292, 114 and 1111 tests, 0 failed (a first run on `a8105ff7`, alongside the image build, the Linux loop and the VM turn, failed eight tests, among them the differential test past its 60 s timeout at 1,500 seeds; `session-effort` and `raw-output-capture` then passed alone, 46 of 46, and `synthetic-lead` in the quiet run, and the default dropped to 600 seeds); process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`, 5 passed and 1 skipped; `sessions` and `shared-vm-tools`, 45 passed and 2 skipped. On `a8105ff7`, whose two child test files and sources `9e410a10` leaves unchanged: the Linux `--init` loop, 30 runs, 30 passed (45 tests each), 0 failed, 0 hung, 9.2–17.0 s a run; the differential search, 20,000 seeds identical; `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `openspec validate --strict` and remark passed. VM guest turn, since stdout framing runs in every guest turn: the app and `controlled-provider` runner images rebuilt from `a8105ff7` and the dispatch smoke run on `bench-agent-m1-local` as before (disposable pairing and database, fixture providers): the sealed Claude and Codex sessions and the synthetic ask-and-resume session passed, the two paired-subscription cases skipped; the five personal `bench-*` services were unchanged, and the test image was removed from the guest after.
+
+### PR-C review round 3
+
+**2026-12-08.** Reviewed `29066bc9`: one Critical, three High and one Low finding. All hold. Findings 1 and 2 are runtime differences from the parent; findings 3 and 4 are the harness gaps that let them through, so the harness was rebuilt first and shown to report both on `29066bc9` before any fix.
+
+1. **Critical: a dense stdout chunk overflowed the stack.** The interpreter answered every `followUp` and `takeLine` by calling `apply` again, one stack level per line. On a real child, 60,000 bytes of `{}` lines threw `RangeError` after about 4,900 lines; the parent's loop takes all 20,000. A new stack-depth regression, not another precedence case.
+2. **High: a report that cancels saw state the parent had not stored yet.** Each transition stored its whole change before its first tap ran, so a tap that cancels, reads or closes from inside itself saw buffer and failure changes the parent makes only after the tap. Another case of the round 1–2 effect-order rule, now applied to every tap. The reviewer's three cases: from the chunk report the machine reported a 16-byte partial line and took no lines, where the parent takes both; from the output-limit refusal report the machine failed `agent_output_capacity`, the parent `agent_cancelled`; from the first line's report both took no second line (already the same, now pinned). Listing every tap against the parent's statements found three more of the same cause: the stderr-limit refusal; a failure's own partial-line and early-end reports, before the parent stores the failure; and the close's unterminated-line report, before the parent closes the output, so a `close()` from inside it records an early end.
+3. **High: the fake world invented and excluded process orderings.** A failed spawn kept a PID and a live group; `endInput()` changed no stream state; a refused write could fire with no write pending; the group could not go before the close; timers fired only as the clock advanced.
+4. **High: the trace could miss a changed byte, error class or timer.** It recorded lengths instead of bytes and messages instead of class and code, ignored `ref()`, `unref()` and the signal-0 probes, and inferred coverage from regexes.
+5. **Low:** `design.md` still described `frameChunk`.
+
+**The rule, applied everywhere.** Every recorder report runs against the state today's code has when it makes that report; anything today's code changes after a report is a follow-up transition run after it. The round-2 departure (a cancellation ends the chunk) is gone, and no departure on this point remains.
+
+**The harness** (`tests/child-differential.test.ts`), rebuilt:
+
+- **Process.** The spawn's outcome is fixed at the call; Node's `spawn` event or spawn `error` comes on the next tick, after any app calls in the constructor's tick. A failed spawn has no PID and no group, its stdin is destroyed at the error, its writes fail at once with `EPIPE`, and it closes with code -2 and no `exit`. `exit` destroys stdin before its listeners run, as Node's `onexit` does. ~~The group goes only after the exit, before or after the close.~~ Corrected in round 4: the group's lifetime does not follow when Node reports the exit; a CLI with no descendants is already gone in the first `exit` listener, and the group can also refuse signals with `EPERM`.
+- **Stdin** is a real `Writable`, so writes after `end()` and on a destroyed stream behave as Node's do; a script completes or refuses only a write actually held.
+- **Checked against a real child.** "the scripted process behaves as a real child does" runs a failed spawn, a write after `end()`, and a write refused in flight followed by a write after the exit, on a real child and on the scripted one, and requires the same observations; the comment cites the Node source for each.
+- **Timers.** `clock` moves the clocks without firing anything, so the next fire is late; `fire` runs the next timer alone, late or half a millisecond early; `advance` does both, as before. The real-process early-timer test stays.
+- **Taps.** Every tap call can take time and, from inside itself, cancel, read, close or throw. A calm script acts only from one chosen report and mostly reaches the close, so the rare reports are reached too.
+- **Trace.** Structured entries with exact bytes (hex, or a length and SHA-256 prefix past 64 bytes) and every tap argument; errors by class, `.code` and message; timers by handle id, with `ref`, `unref` and every `clearTimeout`; signal-0 probes and kills with their results; after every step, which reads, sends and closes are still pending.
+- **Coverage is asserted.** At 600 seeds the search must reach each ordering in its `REQUIRED` list, so a weaker generator fails the test: every refusal, the memory exit and its read, the escalation and reap kills, a pending reap, a spawn failure, a write after `end()`, on destroyed stdin and refused in flight, a close before the group is gone, an early and a late timer, and each of abort, read, close and throw from five reports, with cancellation or close from the rarer ones.
+- **Production limits.** A second test runs at `DEFAULT_LIMITS` with the dense 60,000-byte chunk, 200–300 KiB lines and four-line 1 MiB chunks (30 seeds in the fast suite).
+- `CHILD_DIFFERENTIAL_SEEDS`, `CHILD_DIFFERENTIAL_PRODUCTION_SEEDS`, `CHILD_DIFFERENTIAL_FIRST_SEED` and `CHILD_DIFFERENTIAL_TAP_ACTIONS` set the search; the last replaces `…_REENTER`.
+
+**It reports both findings on `29066bc9`.** The improved harness with that commit's `child.ts` and `child-lifecycle.ts` swapped in (restored after, `cmp` clean); first mismatches, parent line then machine line:
+
+| Search | First divergences |
+| --- | --- |
+| small limits, 600 seeds | seed 5: `stdoutPartialLine [6]`, then `[12]`; seed 8: `endedEarly`, then `stdoutPartialLine [5]` (finding 2, the chunk report); seed 12: a read fails `agent_cancelled`, then `agent_process_unavailable` (a failure's early-end report) |
+| production limits | seed 5: `stdoutPartialLine [307202]`, then `[614404]`; seed 8: `tap stdoutLine`, then `step threw RangeError: Maximum call stack size exceeded` (finding 1); seed 14: a read from inside a report gets `{}`, then `agent_cancelled` |
+| production limits, tap actions off | seeds 8, 14 and 15: `RangeError` (finding 1 alone) |
+
+The rebuilt trace also catches what the old one missed. Each mutation of the fixed `child.ts` fails the 600-seed search on its first diverging line, restored from a copy after, `cmp` clean: the drain timer without `unref()` (`unref 1` from the parent, nothing from the machine); a refused write rejected with a plain `Error` with the same code (class `NativeSessionError`, then `Error`); error output reported as zeros of the same length (`stderrChunk ["9494…"]`, then `["0000…"]`); the reap loop's two checks swapped (`arm delay`, then a `probe`).
+
+**Fixes.**
+
+1. **Finding 1.** `apply` is a loop: it stores each result, runs its effects, and when the last is a follow-up or line take applies that event next with a fresh `performance.now()`. A report that applies an event from inside itself, such as a cancellation, runs that event's whole loop before the outer one goes on, as today's nested `reject()` does.
+2. **Finding 2.** Each state change today's code makes after a report is a follow-up: `stdout` reports the chunk, then `stdoutCounted` counts it and refuses or buffers it. A refusal reports, then `reject { code, dropBuffer }` drops the refused rest where `refuseOutput` would, and `fail()` reports the partial line and the early end; then `rejected` stores the failure, releases the queue, stops the group, arms the escalation once and wakes the reader. `close` parses a json body or reports an unterminated line, then `outputClosed` closes the output and decides the exit failure. `lineTaken` no longer stops at a failure: as in today's loop, a chunk whose report cancelled still takes its lines, and a read reports the failure first. Today's tail frame refusal wakes the reader twice; the second resolve of the same promise does nothing, so the machine wakes once.
+3. **Findings 3 and 4.** The harness, above.
+4. **Low.** The design's framing paragraph now describes `nextLine`, the follow-ups and the order of reports; the design's test list, task 4's outcome and `agents/ARCHITECTURE.md` say the same.
+
+**Hand-written regressions**, each run on the parent (`support/parent-agent-child.ts` swapped in as `child.ts`: all pass) and on `29066bc9`; the process-level ones drive real children:
+
+| Divergence | Regression | On `29066bc9` |
+| --- | --- | --- |
+| stack depth | "a 60,000-byte chunk of short lines at the production limits is read whole": 20,000 frames and line reports, one chunk of at least 16 KiB | fails, `RangeError` |
+| cancel from the chunk report | "a cancellation from inside a report…", the chunk report: `ended early`, then both lines | fails |
+| cancel from the output-limit refusal | same test, the output limit's refusal: `agent_cancelled` | fails |
+| cancel from the first line's report | same test, the first line's report: partial line, no second line | passes (pinned, unchanged) |
+| cancel from a refusal's early-end report | same test: `agent_cancelled` | fails |
+| cancel from the refused error output | same test: `agent_cancelled` | fails |
+| close from the unterminated-line report | "a close from inside the report of an unterminated last line records the early end" | fails |
+| all of the above, in the machine | "a chunk is reported, then counted…" and "a cancellation from inside a report fails the turn as the parent does, and the chunk runs on" | (tests of the new events) |
+
+The machine's sequence test now injects a read, a cancellation or a close between any two follow-ups or line takes, each running its own follow-ups first; its invariants let a failure be stored by `rejected` or at the close, and expect the close's wake from `outputClosed`.
+
+**Impact check** (written before the checks below).
+
+- **Readers of the moved state.** `failure` is stored by `rejected`, the close's json parse and `outputClosed`, and read by `readStep`, `sendCheck`, `received`, `receivedError`, `closing`, `drainWake`, `exitFailure` and `rejected`. The output's `closed` kind is now set by `outputClosed`, and read by `abort`, `closeRequested`, `close()`'s loop, `readStep`, `sendCheck` and `drainWake`. The buffer is set by `stdoutCounted` and `lineTaken`, dropped by `reject` and `rejected`, cleared by the json parse, and read by `fail()` (the partial line), `closing` and `readStep`. Between an event and its follow-up only that result's reports run, and they now see what today's code shows at the same call.
+- **Siblings.** `grep -n "fail(\|failure:\|output: {\|buffer:" src/agents/child-lifecycle.ts`: `fail(` matches `spawnError`, `inputError`, `abort` and `reject`, all of which now report before `rejected` stores; `failure:` matches `rejected`, `closing`'s json parse and `closed`, and only the json parse stores a failure with no report after it, as today; `output: {` matches `closed` and `drainStarted`, unchanged; `buffer:` matches `counted`, `lineTaken`, `reject`, `rejected` and `closing`, each storing where today's code does. The interpreter's other re-entrant callers, `abort`, `next()`, `send()`, `endInput()` and `close()`, run inside a report through the loop above.
+- **What moved.** The escalation is armed in `rejected`, after the reports, as in today's `reject()`; a cancellation from inside a report arms it first and the outer failure, seeing `stopping`, arms nothing, as today's `??=`. `closeRequested` from inside the unterminated-line report sees the output open and records the early end, as today.
+- **Set and cleared.** Every change above is set and cleared within one synchronous `apply`; no process, stream or timer event can land between an event and its follow-ups.
+
+**Adversarial pass.** One `stdout` event makes these calls: `transition(stdout)`, the chunk report, `transition(stdoutCounted)`, then per line `transition(stdoutLine)`, its report and `enqueue`; a refusal goes on with its report, `transition(reject)`, the partial-line and early-end reports, `transition(rejected)`, `discardQueued`, `SIGTERM`, the escalation timer and the wake. In each gap only a report's own call can land: a cancellation (a nested loop), a read (it may shift the queue, which the next `stdoutLine` counts, as today's `queuedBytes` does), a close (a nested `closeRequested`, probe and reap tick, then its `delay`), a send or `endInput` (they read `sendCheck` or touch stdin only), or a throw (caught by `tap`). The differential generator injects the first three and a throw at every report; it does not inject a send or `endInput`, which read only the state `sendCheck` reads, now the parent's at every report. Recorded as a residual, not a finding.
+
+**Checks.**
+
+On `d130c8b1`, on an idle machine after a reboot (nothing else heavy running; the image build and VM turn came after the timing runs):
+
+- `pnpm test:intake`: 292, 114 and 1122 tests, 0 failed.
+- The differential search: 20,000 seeds at the small limits (four runs of 5,000, 19–23 s each) and 3,000 at the production limits (three runs of 1,000), all identical, every required ordering reached.
+- The Linux `--init` loop in `node:24.22.2-bookworm`, fresh install from the commit's tree: 30 runs of `agent-child-lifecycle`, `agent-child`, `child-lifecycle` and `child-differential` (88 tests each), 30 passed, 0 failed, 0 hung, 9.2–13.7 s a run.
+- Process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`: 5 passed, 1 skipped; `sessions` and `shared-vm-tools`: 45 passed, 2 skipped.
+- `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `lint:markdown` and `openspec validate --strict` passed.
+- VM guest turn, since the interpreter's loop runs in every guest turn: the app and `controlled-provider` runner images built from `d130c8b1` and the dispatch smoke run on `bench-agent-m1-local` (disposable pairing and database, fixture providers; started after another agent's run on the VM had finished). The sealed Claude and Codex sessions and the synthetic ask-and-resume session passed; the two paired-subscription cases skipped, as they need a real account. The five personal `bench-*` services were the same before and after, and the test image was removed from the guest. The VM was running when this round started, and was left running.
+
+Left to CI: the full PG and process tiers.
+
+### PR-C review round 4
+
+**2026-12-09.** Reviewed `9ae8d8c3`: no fault in the interpreter. Three blocking gaps in the test harness, where the parity tests could not tell the parent from a plausible regression, and one Low. This is the second round in a row to find gaps in how well the fake world matches Node, so the fix is a rule, not three cases. Every behaviour the fake world models is now listed below with a citation: a Node 24.22.2 source, or a real-child probe in "the scripted process behaves as a real child does". Writing the table found three more modelled behaviours with no citation. Each now has a probe.
+
+1. **High: a write in flight at the exit was never settled.** On Node 24.22.2, a CLI that exits during a backpressured write while a descendant holds stdin gives:
+   - `exit`, with stdin destroyed;
+   - then a callback-only `ECANCELED`, with no stdin `error`;
+   - then `close` (or `close` first, when the CLI's output closes with it).
+
+   The fake only destroyed its `Writable`. It left the callback held until a scripted `EPIPE` or past the close, so a change treating `ECANCELED` as success passed.
+2. **High: the process group's lifetime followed the reported exit.** The generator allowed the group to go only after `exit`. A detached CLI with no descendants is already `ESRCH` in its first `exit` listener. Every failed probe was also `ESRCH`, so a change counting any probe error as absent passed. That change would let `close()` report a reap it never confirmed.
+3. **Medium, blocking under the test bar: a `null` frame and the end of output looked the same in the trace.** The trace logged `undefined` as `null`, and no chunk printed `null`, so `this.queue.shift() ?? undefined` passed.
+4. **Low:** `fire(true)` could move the monotonic clock backwards when it already read within half a millisecond of the timer.
+
+**Fixes.**
+
+- **Stdin.**
+  - Refusing a held write (`EPIPE`, then the stream `error`) is possible only before the exit.
+  - A new `writeCancelled` step after the exit, before or after the close, gives each held callback `ECANCELED` and no stream `error`.
+  - A script that ends with writes still held after the exit cancels them, as libuv always does.
+- **Exit and close.** `exit` can now emit `close` in its own tick (`closeNow`). Node does this when the output has already closed: `onexit` calls `maybeClose`. Before, the generator always let a tick pass between them.
+- **Group.**
+  - The group's state is none (a failed spawn), alive, refusing or gone.
+  - `groupGone` and `probesRefused` can come at any point after the spawn, whether or not the exit has been reported.
+  - While refusing, signal 0 and kills throw `EPERM`.
+- **Read trace.** A read's end is tagged `eof`; a `null` frame is `ok null`. A calm chunk prints `null` before a normal line.
+- **Clock.** An early fire is clamped to the current clock and counted as early only when it is.
+- **Required orderings.** The search must now also reach: the group gone at the exit, the close in the exit's tick, a refused probe, a write cancelled at the exit and a `null` frame read. Calm scripts can now act from the refusal and invalid-line reports, which keeps `abort from stdoutRefused` reachable.
+- **Direct assertions on both implementations:**
+  - "a write the exit cancels rejects its send as a closed input, and fails nothing else": the send rejects `NativeSessionError` `agent_input_closed`, a read gets the end, and there is no stdin `error`;
+  - "only ESRCH from the group probe lets a reap finish": with `EPERM`, `close()` rejects `research_reap_unconfirmed`; once the group is gone, a second close succeeds;
+  - "a null frame is read as null, then the next frame, then the end".
+
+**Mutations of the fixed `child.ts`.** Each was restored from a copy, `cmp` clean. Each passes the round-3 harness (`9ae8d8c3`'s test file) and fails the new one, both in its direct test and in the 600-seed search:
+
+| Mutation | First divergence (parent, then machine) |
+| --- | --- |
+| any probe error counts as absent (`groupAlive` returns `false` on every error) | `arm delay` (the reap waits), then `clearTimeout` (the reap ends) |
+| `next()` returns `this.queue.shift() ?? undefined` | `app read 1 ok null`, then `app read 1 eof` |
+| `send()` takes `ECANCELED` as success | `send 5 !! NativeSessionError agent_input_closed`, then `send 5 ok` |
+
+**The fake world, behaviour by behaviour.** A "probe" is a case in the real-child comparison, which runs each case on a real Node 24.22.2 child and on the scripted process and requires the same observations. Where Node orders an event either way, the real child must match one of the orderings the script produces: the two cancellation cases are checked against all six orders of the close, the cancellation and the group's end that the generator can produce.
+
+| Area | Behaviour modelled | Citation |
+| --- | --- | --- |
+| spawn | the outcome comes on the next tick, after any app calls in the constructor's tick | `lib/internal/child_process.js`, `spawn`: `process.nextTick(onSpawnNT)` or `process.nextTick(onErrorNT)` |
+| spawn | a failed spawn has no PID and no group | probe `failedSpawn`: `pid undefined`, `group none` |
+| spawn | a failed spawn destroys stdin, emits `error` instead of `exit`, then closes with -2 | probe `failedSpawn`; `onErrorNT` runs `onexit`'s path |
+| stdin | a write that the CLI reads completes | probe `writeAfterEnd`: `write ok` |
+| stdin | a write after `end()` calls back and errors the stream with `ERR_STREAM_WRITE_AFTER_END` | probe `writeAfterEnd`; `lib/internal/streams/writable.js`, `_write` |
+| stdin | a write on destroyed stdin calls back with `ERR_STREAM_DESTROYED` and nothing else | probes `failedSpawn`, `refusedInFlight`, `cancelledAtExit`, `cancelledAfterClose` |
+| stdin | a failed spawn's writes fail with `EPIPE`, callback only | probe `failedSpawn` |
+| stdin | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite` |
+| stdin | `exit` destroys stdin before its listeners run | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit` |
+| stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after on macOS; before in 1 of 30 Linux runs) |
+| stdout, stderr | `data` delivers Buffers of any size, a single write's many lines in one chunk | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more) |
+| stdout, stderr | output can arrive after the exit, until the close | real process: "output that arrives after the CLI exited cleanly is still read" |
+| stdout, stderr | no output after the close | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed |
+| exit, close | `exit` once, with a code or a signal | `onexit`: emitted once, with `exitCode` or `signalCode` |
+| exit, close | `close` in the exit's tick or a later one, with the exit's code | probe `refusedInFlight` (both seen), `cancelledAfterClose` (both seen); `onexit` calls `maybeClose` |
+| exit, close | `close` waits for a descendant that holds the output | probe `cancelledAtExit`: the cancelled write before `close` |
+| group | gone already at the exit when the CLI has no descendants | probe `refusedInFlight`: `exit … group ESRCH` |
+| group | alive at the exit, and at the close, while a descendant runs | probes `cancelledAtExit` (`exit … group alive`) and `cancelledAfterClose` (`close 0 group alive`) |
+| group | gone or still alive at a close that waited for the descendant, as the dead descendant may not be reaped yet | probe `cancelledAtExit`: `close 0 group ESRCH` on macOS, `group alive` in 3 of 30 Linux runs under `--init` |
+| probes | signal 0 throws `ESRCH` once the group is gone | probes above |
+| probes | signal 0 can throw `EPERM` | `kill(2)`: `EPERM` when the caller may not signal any member. Observed by the round-4 reviewer on a sandboxed macOS host before the exit; it cannot be produced on an unsandboxed host, so it has no probe here |
+| kills | `SIGTERM` and `SIGKILL` to a gone group throw `ESRCH`, to a refusing one `EPERM`; both implementations catch them | `kill(2)` |
+| timers | `setTimeout` returns a handle whose `ref()` and `unref()` return it; `clearTimeout` takes it | `lib/internal/timers.js`, `Timeout.prototype.ref`/`unref` return `this` |
+| timers | a timer fires late when the loop is busy | Node's `setTimeout` documentation: no exact timing guarantee |
+| timers | a timer fires up to about a millisecond before its deadline by `performance.now()` | real process: "a drain timer that fires just before its deadline waits again, then ends the waiting read"; the parent's own comment on the coarser timer clock |
+| timers | `timers/promises` `setTimeout` uses the same timers | `lib/timers/promises.js` |
+| clocks | `performance.now()` and `Date.now()` never move backwards | monotonic clock; the early-fire clamp (finding 4) |
+| abort | a real `AbortSignal` | not faked |
+
+**Impact check** (written before the checks below).
+
+- **Readers of the changed fake state.**
+  - `world.group` is read by `kill` (probes and signals), by the `close` step's coverage and by the comparison's probe.
+  - `stdin.held` is read by `writeDone`, `writeFails`, `writeCancelled` and the end-of-script cancellation.
+  - The `eof` tag is read by `settled()` in the direct tests; it is logged only for reads.
+- **Siblings.**
+  - Search: `grep -n "held\|group\b\|groupGone\|'close'\|value === undefined" tests/child-differential.test.ts`.
+  - Every `held` consumer now follows the exit rule (before the exit, complete or refuse; after it, cancel).
+  - Every reader of the old `groupAlive` now reads `group`.
+  - `close` is emitted from the `close` step and from `exit` with `closeNow`. Both now set the generator's `closed` flag, so no output is generated after either.
+  - `close()` resolves `undefined` too, so the `eof` tag is limited to reads.
+- **What moved.** `writeFails` can no longer follow the exit. Round 3's in-flight `EPIPE` case still comes before it, as the probe shows.
+- **Production code.** Unchanged in this round; `child.ts` and `child-lifecycle.ts` are as at `d130c8b1`.
+
+**Adversarial pass.** For each gap in a turn's calls, I asked which process events the fake world can now deliver there that it could not before.
+- **The exit's tick:** a same-tick `close`.
+- **Between the exit and the close:** a write's `ECANCELED`, a gone group and refused probes.
+- **During a reap:** an `EPERM` probe.
+
+Each is in the generator and the required list.
+
+Residual: the `send()`/`endInput()` tap residual from round 3, which the round-4 reviewer accepted.
+
+**Checks.**
+On `26396d3e`, on a quiet machine:
+
+- The three mutations above: each fails the new harness and passes the round-3 one (`9ae8d8c3`'s test file, against the same mutated `child.ts`).
+- The differential search: 20,000 seeds at the small limits (four runs of 5,000, 23–25 s each; every required ordering reached in the run from seed 1) and 3,000 at the production limits (three runs of 1,000, 22–24 s each), all identical.
+- The first Linux `--init` loop in `node:24.22.2-bookworm` (fresh install from the commit's tree, 91 tests a run): 26 of 30 passed. Each of the other four failed the real-child comparison only. In three, the group still answered `alive` at the close of `cancelledAtExit`, because the dead descendant was not yet reaped. In one, the `ECANCELED` came before the close of `cancelledAfterClose`. The generator already produced both orders, so the comparison was too narrow, not the model. `2b8abffb` checks both cancellation cases against all six orders the generator produces, and notes the Linux outcomes in the table above.
+
+On `2b8abffb` (the change from `26396d3e` is that comparison test and this note):
+
+- `pnpm test:intake`: 292, 114 and 1,125 tests, 0 failed.
+- The real-child comparison, ten runs on macOS: 10 passed.
+- The Linux `--init` loop: 30 of 30 runs passed, 0 hung, 9.4–11.5 s a run. `cancelledAtExit` saw the group gone at the close in 28 runs and alive in 2.
+- `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `lint:markdown` and `openspec validate --strict` passed.
+- The differential searches were not rerun on `2b8abffb`; its change does not touch the search or its generator.
+
+There was no VM guest turn this round: production code has not changed since round 3's guest turn on `d130c8b1`.
+
+Left to CI: the full PG and process tiers.
 
 ## PR-F: real-VM smoke scenarios
 
@@ -719,10 +1155,10 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [KI-085](../../../docs/known-issues/KI-085.md) (Low): the resume test pins the checkpoint's key order, so it fails on the pre-refactor lead unless each save's fields are compared as a set (PR-A post-merge review).
 - [KI-086](../../../docs/known-issues/KI-086.md) (Low): no sweep scenario reaches a dropped lot, an unformed group or a forgotten cached lot, so a drop split over two saves passes every lead test (PR-A post-merge review).
 - [KI-087](../../../docs/known-issues/KI-087.md) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
-- [KI-097](../../../docs/known-issues/KI-097.md) (Medium): the `AgentChild` characterization does not pin a cancellation after the output closes, a non-zero exit with frames queued or a failure during a memory exit's drain (PR-B post-merge review). PR-C adds the cases first.
-- [KI-098](../../../docs/known-issues/KI-098.md) (Low): the child tests pass with a decoder that replaces invalid UTF-8 (PR-B post-merge review).
 - [KI-111](../../../docs/known-issues/KI-111.md) (Medium): `smoke.sh`'s guard refuses a forwarding relay's own pumps, so the `controlled` mode and any forwarding run fail on a VM with no other containers (PR-F post-merge review).
 - [KI-112](../../../docs/known-issues/KI-112.md) (Low): `smoke.sh` cleanup neither removes nor checks the default mode's `bench-turn-` guests (PR-F post-merge review).
+
+Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-machine)): KI-097 (the three unpinned orderings) and KI-098 (the decoder that replaced invalid UTF-8).
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
