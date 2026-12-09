@@ -190,9 +190,8 @@ export const agentBatchPauses = pgTable('agent_batch_pause', {
 export const agentSessionRawOutput = pgTable(
   'agent_session_raw_output',
   {
-    attemptId: uuid('attempt_id')
-      .notNull()
-      .references(() => agentSessions.attemptId),
+    /** No foreign key, so a store never locks the session's row; the insert checks it exists. */
+    attemptId: uuid('attempt_id').notNull(),
     turnCount: bigint('turn_count', { mode: 'bigint' }).notNull(),
     provider: text('provider').notNull(),
     settledState: text('settled_state').$type<SessionStateDto>().notNull(),

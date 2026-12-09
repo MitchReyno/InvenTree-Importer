@@ -532,15 +532,15 @@ test('neither a refused nor a logged insert puts a bound value in the server or 
       capture: capture(CANARY),
     })
     assert.equal(stored, 'stored')
-    // The same parameterized insert, unguarded, refused by the foreign key alone.
+    // The same parameterized insert, unguarded, refused by the key alone.
     await assert.rejects(
       logged.query(
         `INSERT INTO agent_session_raw_output
            (attempt_id, turn_count, provider, settled_state, meta, capture)
          VALUES ($1, 1, 'claude', 'failed', '{}', $2)`,
-        [randomUUID(), CANARY],
+        [attempt, CANARY],
       ),
-      { code: '23503' },
+      { code: '23505' },
     )
   }).finally(() => logged.end())
 
@@ -701,8 +701,130 @@ test('a loaded plan logger is refused even switched off, and the worker then sto
   }
 })
 
+test('a store held open never makes a settlement wait for the session row', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  await runTurn(
+    fixture,
+    attempt,
+    frameDriver(() => {
+      throw new NativeSessionError('agent_turn_failed')
+    }),
+    { retention: false },
+  )
+  const result = await retainRawOutput(
+    fixture.runner.pool,
+    { attemptId: attempt, turn: 1n, provider: 'claude', state: 'failed', capture: capture('open') },
+    {
+      deadlineMs: 5_000,
+      between: async (step) => {
+        if (step !== 'inserted') {
+          return
+        }
+        // The lock settlement takes on the session row (`session-runner.ts`, `settle`).
+        const locker = await fixture.db.pool.connect()
+        try {
+          await locker.query('BEGIN')
+          await locker.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE NOWAIT', [
+            attempt,
+          ])
+          await locker.query('ROLLBACK')
+        } finally {
+          locker.release()
+        }
+      },
+    },
+  )
+  assert.equal(result, 'stored')
+})
+
+test('no statement is sent once the deadline has passed or shutdown began', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  await runTurn(
+    fixture,
+    attempt,
+    frameDriver(() => {
+      throw new NativeSessionError('agent_turn_failed')
+    }),
+    { retention: false },
+  )
+  const row = { attemptId: attempt, turn: 1n, provider: 'claude', state: 'failed' } as const
+  // Records every statement the store's connection sends.
+  const sent: string[] = []
+  const recording = Object.create(fixture.runner.pool) as pg.Pool
+  recording.connect = (async () => {
+    const client = await fixture.runner.pool.connect()
+    const query = client.query.bind(client) as (text: string, values?: unknown[]) => unknown
+    client.query = ((text: string, values?: unknown[]) => {
+      sent.push(text)
+      return query(text, values)
+    }) as typeof client.query
+    return client
+  }) as typeof recording.connect
+
+  // The event loop is held past the deadline just after the insert's bounds are set, so no timer
+  // runs before the insert would be sent.
+  const late = await retainRawOutput(
+    recording,
+    { ...row, capture: capture('late') },
+    {
+      deadlineMs: 300,
+      between: async (step) => {
+        if (step !== 'bound') {
+          return
+        }
+        const until = performance.now() + 400
+        while (performance.now() < until) {
+          // Busy: the deadline passes without a timer turn.
+        }
+      },
+    },
+  )
+  assert.equal(late, 'unavailable')
+  assert.ok(!sent.some((text) => text.includes('INSERT')), sent.join('\n'))
+
+  sent.length = 0
+  const shutdown = new AbortController()
+  const stopped = await retainRawOutput(
+    recording,
+    { ...row, capture: capture('stopped') },
+    {
+      signal: shutdown.signal,
+      between: async (step) => {
+        if (step === 'bound') {
+          shutdown.abort()
+        }
+      },
+    },
+  )
+  assert.equal(stopped, 'unavailable')
+  assert.ok(!sent.some((text) => text.includes('INSERT')), sent.join('\n'))
+  assert.deepEqual(await storedRows(fixture, attempt), [])
+})
+
+test('the startup check fails closed when the database does not answer in time', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const single = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const held = await single.connect()
+  try {
+    const started = performance.now()
+    assert.equal(await rawOutputRetentionAllowed(single), false)
+    assert.ok(performance.now() - started < 3_000)
+    const shutdown = new AbortController()
+    shutdown.abort()
+    assert.equal(await rawOutputRetentionAllowed(single, shutdown.signal), false)
+  } finally {
+    held.release()
+    await single.end()
+  }
+})
+
 // Events that can land between the store's statements, from a fixed seed.
-const STORE_STEPS = ['checked', 'inserted'] as const
+const STORE_STEPS = ['checked', 'bound', 'inserted'] as const
 type StoreEvent = 'claim' | 'cancel' | 'sweep' | 'none'
 const STORE_EVENTS: StoreEvent[] = ['claim', 'cancel', 'sweep', 'none']
 

@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg'
+import type { Pool, QueryResult, QueryResultRow } from 'pg'
 import {
   assertRawOutputCapture,
   type RawOutputCaptureDto,
@@ -93,13 +93,13 @@ const SWEEP_BATCH_DEADLINE_MS = 30_000
 const SWEEP_LOCK_WAIT_MS = 5_000
 
 /** Points in a store between its statements, where a test can land other work. */
-export type RawOutputStoreStep = 'checked' | 'inserted'
+export type RawOutputStoreStep = 'checked' | 'bound' | 'inserted'
 
 /**
  * Bounds the next statement by the time left: the statement and its lock wait alike. A plan with
  * bound values substituted is never built, so no plan log can show them.
  */
-async function boundNext(client: PoolClient, until: number) {
+async function boundNext(client: Statements, until: number) {
   const left = Math.floor(until - performance.now())
   if (left <= 0) {
     throw new StoreDeadline()
@@ -134,17 +134,25 @@ async function connectBy(pool: Pool, until: number, signal?: AbortSignal) {
   }
 }
 
+/** The only way `work` reaches its connection: one statement at a time, each one guarded. */
+interface Statements {
+  query<R extends QueryResultRow = QueryResultRow>(
+    text: string,
+    values?: unknown[],
+  ): Promise<QueryResult<R>>
+}
+
 /**
  * Runs `work` on a pooled connection that it must finish with by `until`, checkout included. Past
- * it, or once `signal` aborts, the connection is destroyed, so an unanswered statement or an
- * uncertain commit never holds the caller, and the call rejects. A connection that failed or was
- * cut is never reused.
+ * it, or once `signal` aborts, no further statement is sent, the one running is cancelled and the
+ * connection is destroyed, so an unanswered statement or an uncertain commit never holds the
+ * caller, and the call rejects. A connection that failed or was cut is never reused.
  */
 async function boundedClient<T>(
   pool: Pool,
   until: number,
   signal: AbortSignal | undefined,
-  work: (client: PoolClient) => Promise<T>,
+  work: (client: Statements) => Promise<T>,
 ): Promise<T> {
   if (signal?.aborted) {
     throw new StoreDeadline()
@@ -172,7 +180,16 @@ async function boundedClient<T>(
     timer = setTimeout(cut, Math.max(0, until - performance.now()))
     signal?.addEventListener('abort', cut, { once: true })
   })
-  const running = work(client)
+  // Checked as each statement is sent, not when a timer gets to run.
+  const statements: Statements = {
+    query: (text, values) => {
+      if (!broken && (signal?.aborted || performance.now() >= until)) {
+        broken = new StoreDeadline()
+      }
+      return broken ? Promise.reject(broken) : client.query(text, values)
+    },
+  }
+  const running = work(statements)
   running.catch(() => undefined)
   try {
     return await Promise.race([running, ended])
@@ -192,7 +209,6 @@ async function boundedClient<T>(
   }
 }
 
-/** Whether this session could log a bound value: by its parameter limits, or a plan logger. */
 /** Where a session's setting may come from and still hold for the whole session. */
 const SESSION_FIXED_SOURCES = new Set(['user', 'database', 'database user'])
 
@@ -201,8 +217,10 @@ const SESSION_FIXED_SOURCES = new Set(['user', 'database', 'database user'])
  * limits must be `0` and set for the role or database, which a configuration reload doesn't
  * override in a running session; and no module that logs statements with their values
  * (`auto_explain`, pgAudit) may be loaded in it, which a reload can't do to a running session.
+ * Both encodings must be UTF-8 too: a character the database can't represent fails the bind
+ * with its bytes in the error, whatever the limits say.
  */
-export async function parametersLogged(client: PoolClient | Pool) {
+export async function parametersLogged(client: Statements) {
   const settings = await client.query<{ name: string; setting: string; source: string }>(
     `SELECT name, setting, source FROM pg_settings
       WHERE name IN ('log_parameter_max_length', 'log_parameter_max_length_on_error')`,
@@ -210,12 +228,21 @@ export async function parametersLogged(client: PoolClient | Pool) {
   const pinned =
     settings.rows.length === 2 &&
     settings.rows.every((row) => row.setting === '0' && SESSION_FIXED_SOURCES.has(row.source))
-  const modules = await client.query<{ explain: string | null; audit: string | null }>(
+  const session = await client.query<{
+    explain: string | null
+    audit: string | null
+    server: string
+    client: string
+  }>(
     `SELECT current_setting('auto_explain.log_min_duration', true) AS explain,
-            current_setting('pgaudit.log', true) AS audit`,
+            current_setting('pgaudit.log', true) AS audit,
+            current_setting('server_encoding') AS server,
+            current_setting('client_encoding') AS client`,
   )
-  const loaded = modules.rows[0]?.explain != null || modules.rows[0]?.audit != null
-  return !pinned || loaded
+  const row = session.rows[0]
+  const loaded = row?.explain != null || row?.audit != null
+  const utf8 = row?.server === 'UTF8' && row.client === 'UTF8'
+  return !pinned || loaded || !utf8
 }
 
 /**
@@ -230,6 +257,8 @@ export async function retainRawOutput(
   options: {
     cap?: number
     deadlineMs?: number
+    /** The worker's shutdown: the store stops sending and gives up. */
+    signal?: AbortSignal
     /** For tests: runs between the store's statements. */
     between?: (step: RawOutputStoreStep) => Promise<void>
   } = {},
@@ -242,7 +271,7 @@ export async function retainRawOutput(
   const until = performance.now() + (options.deadlineMs ?? RAW_OUTPUT_STORE_DEADLINE_MS)
   const key = [row.attemptId, row.turn.toString()]
   try {
-    const result = await boundedClient(pool, until, undefined, async (client) => {
+    const result = await boundedClient(pool, until, options.signal, async (client) => {
       await client.query('BEGIN')
       await boundNext(client, until)
       if (await parametersLogged(client)) {
@@ -251,6 +280,7 @@ export async function retainRawOutput(
       }
       await options.between?.('checked')
       await boundNext(client, until)
+      await options.between?.('bound')
       // The session has reached the turn: a later claim moving it on leaves the record its own.
       const inserted = await client.query(
         `INSERT INTO agent_session_raw_output
@@ -305,9 +335,10 @@ export async function retainRawOutput(
  * The worker's check before it stores any record: whether its runner connections log no bound
  * values for as long as they last. Refused, it logs a fixed event and stores nothing.
  */
-export async function rawOutputRetentionAllowed(pool: Pool) {
+export async function rawOutputRetentionAllowed(pool: Pool, signal?: AbortSignal) {
   try {
-    if (await parametersLogged(pool)) {
+    const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    if (await boundedClient(pool, until, signal, parametersLogged)) {
       report('raw_output_logging_unsafe')
       return false
     }

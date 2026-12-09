@@ -1686,13 +1686,17 @@ export async function runSessionTurn(
     const turn = current.turnCount + 1n
     if (retainsRawOutput && capture && settlement.stores && rawOutput.provider) {
       // Its own transaction, bounded and never throwing: a lost record leaves the turn as settled.
-      await retainRawOutput(pool, {
-        attemptId,
-        turn,
-        provider: rawOutput.provider,
-        state: settled,
-        capture,
-      })
+      await retainRawOutput(
+        pool,
+        {
+          attemptId,
+          turn,
+          provider: rawOutput.provider,
+          state: settled,
+          capture,
+        },
+        { signal },
+      )
     }
     try {
       // The observer sees the state settlement committed, not the one classified.

@@ -1,12 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Pool } from 'pg'
 import { parametersLogged } from '#/agents/raw-output-storage.ts'
+
+type Session = Parameters<typeof parametersLogged>[0]
 
 interface Settings {
   limits: { name: string; setting: string; source: string }[]
   explain?: string
   audit?: string
+  server?: string
+  client?: string
 }
 
 /** Answers the check's two reads as `pg_settings` and `current_setting(..., true)` would. */
@@ -15,8 +18,17 @@ function session(settings: Settings) {
     query: async (sql: string) =>
       sql.includes('pg_settings')
         ? { rows: settings.limits }
-        : { rows: [{ explain: settings.explain ?? null, audit: settings.audit ?? null }] },
-  } as unknown as Pool
+        : {
+            rows: [
+              {
+                explain: settings.explain ?? null,
+                audit: settings.audit ?? null,
+                server: settings.server ?? 'UTF8',
+                client: settings.client ?? 'UTF8',
+              },
+            ],
+          },
+  } as unknown as Session
 }
 
 const pinned = (source: string) => [
@@ -45,4 +57,12 @@ test('a limit above 0, or one missing, is refused', async () => {
 test('a loaded auto_explain or pgAudit is refused, however it is configured', async () => {
   assert.equal(await parametersLogged(session({ limits: pinned('user'), explain: '-1' })), true)
   assert.equal(await parametersLogged(session({ limits: pinned('user'), audit: 'none' })), true)
+})
+
+test('a database or connection not in UTF-8 is refused, as a failed conversion quotes the bytes', async () => {
+  assert.equal(await parametersLogged(session({ limits: pinned('user'), server: 'LATIN1' })), true)
+  assert.equal(
+    await parametersLogged(session({ limits: pinned('user'), client: 'SQL_ASCII' })),
+    true,
+  )
 })

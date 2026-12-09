@@ -270,7 +270,8 @@ async function main() {
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
       // Records are stored only while the runner's connections can't log a bound value.
-      rawOutputRetention: RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(db.pool)),
+      rawOutputRetention:
+        RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(db.pool, shutdown.signal)),
     }
     DBOS.setConfig({
       name: processingApplication,
