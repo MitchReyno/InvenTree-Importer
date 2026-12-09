@@ -119,7 +119,7 @@ Pre-review impact check:
 - Moved: the memory test's non-memory contrast moved into the category and cause tests, expecting `interrupted` and the new guidance. Nothing runs in a different order.
 - Set and cleared: no persisted state changes; stored diagnostics keep their category.
 
-Open items: none new. Task 1.5's results go on the PR when it is opened.
+Open items: none new. Task 1.5's results went on the PR, [#487](https://github.com/MitchReyno/InvenTree-Importer/pull/487).
 
 ## 2026-12-09T13:24+11:00 — PR-A review round 1 (at 5a8bedf5)
 

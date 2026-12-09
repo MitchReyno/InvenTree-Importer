@@ -58,7 +58,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 1.3 GREEN: change the table, the descriptions and `described`.
 - [x] 1.4 Run the PG tiers named above: the admission-timeout requeue on the host and the VM cause path, and the busy-route requeue, unchanged.
   - Ran on PR-A: `pg/startup-timeouts`, `pg/turn-capacity` and `pg/session-failures`, unchanged apart from one added `session-failures` read test. The admission-timeout retry case drives a wrapped VM error (`agent_turn_failed` caused by `agent_admission_timeout`) through the runner; the host's unwrapped admission timeout is checked only for its diagnostic text, in the fast `session-failures` test, not through a retry. The busy-route requeue is `pg/turn-capacity`'s first case. The full PG tier is left to CI.
-- [ ] 1.5 Update `agents/ARCHITECTURE.md`, then run the verification commands and record results on the PR.
+- [x] 1.5 Update `agents/ARCHITECTURE.md`, then run the verification commands and record results on the PR.
 
 ## 2. Type the no-connection failures
 
