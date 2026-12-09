@@ -46,6 +46,33 @@ const log = (entry) => {
   }
 }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n')
+const here = (name) => path.join(process.cwd(), name)
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Waits until the test creates `name` in the session directory. */
+async function released(name) {
+  while (!fs.existsSync(here(name))) {
+    await pause(100)
+  }
+}
+/**
+ * The settings' `admission` option, independent of the mode: delays the reply to one control
+ * request by `ms`, or holds it until the test creates `release`; with `once`, only the first
+ * attempt in this session directory is delayed. Every control request is recorded in
+ * `controls.jsonl`, and a delayed one leaves `admission-held` behind.
+ */
+async function admissionDelay(subtype) {
+  fs.appendFileSync(here('controls.jsonl'), JSON.stringify({ subtype }) + '\n')
+  const delay = settings.admission
+  if (!delay || delay.subtype !== subtype) {
+    return
+  }
+  if (delay.once && fs.existsSync(here('admission-delayed'))) {
+    return
+  }
+  fs.writeFileSync(here('admission-delayed'), '')
+  fs.writeFileSync(here('admission-held'), '')
+  await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
+}
 /** Every credential the CLI's environment holds, as a tool could print them. */
 const canarySecrets = () =>
   [
@@ -498,6 +525,7 @@ if (args[0] === 'app-server') {
   lines.on('line', async (line) => {
     const frame = JSON.parse(line)
     if (frame.type === 'control_request') {
+      await admissionDelay(frame.request.subtype)
       let response
       if (frame.request.subtype === 'initialize')
         response = {
@@ -558,6 +586,11 @@ if (args[0] === 'app-server') {
       ...(mode === 'extra-tool' ? ['Bash'] : []),
       ...(mode === 'guest-extra-tool' ? ['NotebookEdit'] : []),
     ]
+    // The settings' `holdStart` keeps the start report back until the test releases it.
+    if (settings.holdStart) {
+      fs.writeFileSync(here('start-held'), '')
+      await released(settings.holdStart)
+    }
     send({
       type: 'system',
       subtype: 'init',
@@ -581,6 +614,11 @@ if (args[0] === 'app-server') {
         message: { content: [{ type: 'tool_use', name: 'advisor', input: {} }] },
       })
     log({ event: 'opening', text })
+    // The settings' `holdTurn` keeps a started turn running until the test releases it.
+    if (settings.holdTurn) {
+      fs.writeFileSync(here('turn-held'), '')
+      await released(settings.holdTurn)
+    }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
     // Reasoning and the credentials the CLI can see, for raw output capture.
