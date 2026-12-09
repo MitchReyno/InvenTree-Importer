@@ -45,7 +45,7 @@ export function classifyCredentialFailure(error: unknown, change = false): Crede
   if (error instanceof WritesBlocked) {
     return { kind: 'not_sent', block: error.reason }
   }
-  // TODO(KI-117): the guest can't yet say a change failed before any effect.
+  // TODO(#495): the guest can't yet say a change failed before any effect.
   const unchanged = !(
     change &&
     error instanceof IntakeRequestError &&

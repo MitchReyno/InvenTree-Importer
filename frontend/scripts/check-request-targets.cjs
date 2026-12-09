@@ -30,7 +30,7 @@ const VITE = join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js')
 const SETTLE_MS = 4000
 /** The routes loaded on each page, so lazily loaded route chunks are fetched as well. */
 // The app routes by hash; a distinct query makes each a fresh document load.
-// TODO(KI-119): with no API the app stops at its bootstrap error, before the route's code loads.
+// TODO(#497): with no API the app stops at its bootstrap error, before the route's code loads.
 const ROUTES = ['/', '/?load=settings#settings/agents', '/?load=agents#agents']
 const MOUNTED = `document.getElementById('root')?.childElementCount > 0`
 /** Request types the browser gives a load made from script rather than markup. */

@@ -106,7 +106,7 @@ async function callCodex(
 ): Promise<CodexAnswer> {
   const idempotencyKey = crypto.randomUUID()
   if (action === 'status') {
-    // TODO(KI-118): a failed poll may have promoted an approved login, but counts as a refusal.
+    // TODO(#496): a failed poll may have promoted an approved login, but counts as a refusal.
     const status = await client.codexSignInStatus(
       loginId === undefined
         ? { idempotency_key: idempotencyKey }
@@ -185,7 +185,7 @@ function finishLogin(client: () => AgentsClient, login: Promise<LoginToFinish>) 
     }
     const final = await callCodex(client(), 'status', loginId)
     if (final.account.state === 'pending') {
-      // TODO(KI-018): may cancel another tab's pending login, not one this dialog started.
+      // TODO(#403): may cancel another tab's pending login, not one this dialog started.
       await callCodex(client(), 'cancel', loginId)
     }
     return true
@@ -503,7 +503,7 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
       return
     }
     if (reported.state === 'connected') {
-      // TODO(KI-120): an unscoped read can confirm another tab's sign-in as this dialog's.
+      // TODO(#500): an unscoped read can confirm another tab's sign-in as this dialog's.
       callbacks.current.onConfirmed()
     } else {
       void callbacks.current.onChanged()

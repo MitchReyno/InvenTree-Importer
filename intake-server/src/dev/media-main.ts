@@ -3,7 +3,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
-import { stopEventLine } from '#/media/stop-report.ts'
+import { stopEventLine, stopReport, stopSummary } from '#/media/stop-report.ts'
 import { readDevState } from './state.ts'
 
 async function main() {
@@ -44,7 +44,8 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${stopEventLine('development_decoder_stopped', error)}\n`)
-  process.stderr.write('Development decoder stopped; inspect retained commands.\n')
+  const report = stopReport(error)
+  process.stderr.write(`${stopEventLine('development_decoder_stopped', report)}\n`)
+  process.stderr.write(`${stopSummary(report)}\n`)
   process.exitCode = 1
 })

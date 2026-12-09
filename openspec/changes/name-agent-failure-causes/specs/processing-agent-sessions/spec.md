@@ -62,6 +62,22 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **WHEN** a build from before this change reads it
 - **THEN** the read succeeds, because the category and code are both ones the older build lists
 
+### Requirement: Resume advice is offered only where a session can resume
+
+Guidance that mentions resuming SHALL make it conditional on the session being resumable, because a VM failure settles `failed`, which can't resume. This applies to the recovery the `interrupted` category shares, so its other codes get the conditional wording too.
+
+#### Scenario: Resume advice on a session that can't resume
+
+- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_input_closed`, so the session settles `failed`
+- **WHEN** its failure is retained
+- **THEN** it is in the `interrupted` category, and its recovery offers resuming only if the session can be resumed, otherwise starting fresh
+
+#### Scenario: The shared interrupted guidance
+
+- **GIVEN** a worker interruption (`agent_worker_interrupted`), a cancellation (`agent_cancelled`) or a pending reap (`agent_reap_pending`), which keep the `interrupted` category
+- **WHEN** the failure is retained
+- **THEN** its recovery is the category's conditional wording, which changed with this requirement: wait until the process is confirmed stopped, then resume the session if it can be resumed, or start a fresh one
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.

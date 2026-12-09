@@ -317,6 +317,7 @@ export class AgentChild {
    */
   async close() {
     this.apply({ kind: 'closeRequested' })
+    // TODO(#481): the reap's deadline and force point follow the wall clock, which can step.
     const deadline = Date.now() + REAP_DEADLINE_MS
     const forceAt = Date.now() + ESCALATION_MS
     while (this.lifecycle.output.kind !== 'closed' || this.groupAlive()) {

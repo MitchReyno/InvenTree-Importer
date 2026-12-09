@@ -57,7 +57,7 @@ export function ClaudeTokenDialog({ client, onChanged, onClose }: Props) {
         }}
       >
         <p role="status">{state}</p>
-        {/* TODO(KI-121): a token typed during a save is dropped when that save is confirmed. */}
+        {/* TODO(#502): a token typed during a save is dropped when that save is confirmed. */}
         <TextField
           ref={token}
           label="Subscription token"
