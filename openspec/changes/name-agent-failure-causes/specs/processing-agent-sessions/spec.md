@@ -30,7 +30,7 @@ When a VM guest reports a failed turn (`agent_turn_failed`) with a registered ca
 
 ### Requirement: Failure categories follow where the failure came from
 
-The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary and recovery naming the CLI stopping. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
+The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary naming the CLI stopping. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
 
 #### Scenario: Output over the session's limit
 
@@ -42,7 +42,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 - **GIVEN** a host session whose CLI exits with a non-zero code, not for memory
 - **WHEN** the turn settles
-- **THEN** the session is `interrupted` as before, and its failure is stored as `agent_process_failed` in the `interrupted` category, with a summary saying the CLI stopped and a recovery about resuming or running the step again, not about provider availability
+- **THEN** the session is `interrupted` as before, and its failure is stored as `agent_process_failed` in the `interrupted` category, with a summary saying the CLI stopped, not about provider availability, and the recovery the next requirement gives an `interrupted` session
 
 #### Scenario: No relay for the route keeps its guidance
 
@@ -64,19 +64,41 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: Resume advice is offered only where a session can resume
 
-Guidance that mentions resuming SHALL make it conditional on the session being resumable, because a VM failure settles `failed`, which can't resume. This applies to the recovery the `interrupted` category shares, so its other codes get the conditional wording too.
+An `interrupted` failure's recovery SHALL say what continues the session in the state it is in when read, with no advice conditional on whether it can resume. It SHALL offer a message only where one resumes the session (`interrupted`, `waiting_input`, `finished`), and SHALL tell a `failed`, `resume_unavailable`, `waiting_for_login` or `cancelled` session to start a fresh one. The retained diagnostic SHALL keep the recovery it was stored with.
 
-#### Scenario: Resume advice on a session that can't resume
+#### Scenario: A host crash can resume
 
-- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_input_closed`, so the session settles `failed`
-- **WHEN** its failure is retained
-- **THEN** it is in the `interrupted` category, and its recovery offers resuming only if the session can be resumed, otherwise starting fresh
+- **GIVEN** a host session whose CLI stops, so the session settles `interrupted`
+- **WHEN** its failure is read
+- **THEN** its recovery says to send the session a message to continue it, or start a fresh session
 
-#### Scenario: The shared interrupted guidance
+#### Scenario: The same crash on a VM can't resume
 
-- **GIVEN** a worker interruption (`agent_worker_interrupted`), a cancellation (`agent_cancelled`) or a pending reap (`agent_reap_pending`), which keep the `interrupted` category
-- **WHEN** the failure is retained
-- **THEN** its recovery is the category's conditional wording, which changed with this requirement: wait until the process is confirmed stopped, then resume the session if it can be resumed, or start a fresh one
+- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_process_failed`, so the session settles `failed`
+- **WHEN** its failure is read
+- **THEN** it is in the `interrupted` category, and its recovery says the session can't continue and to start a fresh session
+
+#### Scenario: The advice follows a later change of state
+
+- **GIVEN** an `interrupted` failure retained for a session's current turn, including one stored with the earlier conditional wording
+- **WHEN** the session is read while queued again, running with its process not yet confirmed stopped, failed or cancelled
+- **THEN** its recovery says, in turn, that it is queued to continue, to wait until the process is confirmed stopped, that it can't continue and needs a fresh session, or that it was cancelled and a fresh session runs the step again
+
+### Requirement: The session page says what continues a stopped session
+
+The session page and a session job's card SHALL follow the same rule as the failure's recovery: a message continues an `interrupted` session, which a fresh session can also replace, and a `failed`, `resume_unavailable` or `waiting_for_login` session needs a fresh one.
+
+#### Scenario: An interrupted session's page
+
+- **GIVEN** an `interrupted` session
+- **WHEN** its page or its job's card is shown
+- **THEN** it says a message continues the session or a fresh session can replace it, and its message box stays open
+
+#### Scenario: A failed session's page
+
+- **GIVEN** a `failed`, `resume_unavailable` or `waiting_for_login` session
+- **WHEN** its page is shown
+- **THEN** it says the session needs a fresh one and offers Start a fresh session, without offering a message to continue it
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 

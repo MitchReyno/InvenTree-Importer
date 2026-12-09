@@ -687,3 +687,91 @@ test('does not resurrect a discarded send when delayed request preparation hits 
   expect(pendingMessage('draft:batch:discard-before-refusal').text).toBe('')
   expect(hasAnyPendingSend()).toBe(false)
 })
+
+/**
+ * A message resumes only the session runner's `RESUMABLE` states, and these need a fresh session.
+ * The server's failure advice keeps the same table (`intake-server/tests/session-failures.test.ts`).
+ */
+const RESUMES_ON_MESSAGE = new Set(['interrupted', 'waiting_input', 'finished'])
+const NEEDS_FRESH_SESSION = new Set([
+  'failed',
+  'resume_unavailable',
+  'waiting_for_login',
+  'cancelled',
+])
+
+/** What the panel says each stopped session needs, written out by hand. */
+const NEXT_STEP = {
+  interrupted:
+    'This session was interrupted. Send a message to continue it, or start a fresh session. History and queued messages will be kept.',
+  failed:
+    "This session stopped with an error and can't continue. Start a fresh session to go on. History and queued messages will be kept.",
+  resume_unavailable:
+    "This session can't be resumed. Start a fresh session to go on. History and queued messages will be kept.",
+  waiting_for_login:
+    'Sign the agent in again, then start a fresh session to go on. History and queued messages will be kept.',
+  cancelled: 'This session was cancelled.',
+} as const
+
+const SESSION_STATES = [
+  'queued',
+  'running',
+  'waiting_input',
+  'finished',
+  'cancelling',
+  'cancelled',
+  'interrupted',
+  'failed',
+  'waiting_for_login',
+  'waiting_for_capacity',
+  'resume_unavailable',
+] as const
+
+test.each(SESSION_STATES)(
+  'a %s session says what continues it, and offers resuming only where a message does',
+  (state) => {
+    render(
+      <SessionChat
+        storeKey={`batch:${state}`}
+        batchId="batch"
+        jobId="job"
+        attemptId="attempt"
+        state={state}
+        send={vi.fn()}
+        startFresh={vi.fn()}
+      />,
+    )
+    const fresh = screen.queryByRole('button', { name: 'Start a fresh session' })
+    // The line's own words, without the button that follows them.
+    const paragraph = fresh?.closest('p')?.textContent
+    const line = paragraph?.slice(0, paragraph.lastIndexOf(fresh!.textContent!)).trim()
+    const expected = (NEXT_STEP as Partial<Record<string, string>>)[state]
+    expect(line).toBe(expected)
+    expect(screen.queryByText(/needs a fresh conversation|can be resumed/)).toBeNull()
+    if (NEEDS_FRESH_SESSION.has(state)) {
+      expect(line).toMatch(/start a fresh session|cancelled/i)
+      expect(line ?? '').not.toMatch(/send a message/i)
+    }
+    if (line !== undefined) {
+      expect(/send a message/i.test(line)).toBe(RESUMES_ON_MESSAGE.has(state))
+    }
+  },
+)
+
+test('a message to an interrupted session says it resumes to answer', async () => {
+  const send = vi.fn().mockResolvedValue({ seq: '1' })
+  render(
+    <SessionChat
+      storeKey="batch:interrupted-send"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="interrupted"
+      send={send}
+      startFresh={vi.fn()}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Go on' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(await screen.findByText('Queued. The session resumes to answer.')).toBeVisible()
+})

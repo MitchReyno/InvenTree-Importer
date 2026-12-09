@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import { questionView, type CaptureSnapshotDto, type ProcessingJobDto } from '@invimport/contracts'
+import {
+  questionView,
+  type CaptureSnapshotDto,
+  type ProcessingJobDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
 import {
   Heading,
@@ -25,6 +30,15 @@ const STATE_REASON: Partial<Record<Job['state'], string>> = {
   interrupted: 'Interrupted. Start a new attempt to continue.',
   cancelled: 'Cancelled.',
   superseded: 'Its inputs changed since it ran.',
+}
+
+/**
+ * A session job's reason by its session, since an interrupted attempt is either a session a
+ * message resumes or one that can't resume.
+ */
+const SESSION_REASON: Partial<Record<SessionStateDto, string>> = {
+  interrupted: 'Interrupted. Send the session a message to continue it, or start fresh.',
+  resume_unavailable: "Interrupted and can't be resumed. Start fresh to continue.",
 }
 
 /** Why a candidate stopped being current, in the operator's terms. */
@@ -88,7 +102,8 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
-  const reason = STATE_REASON[job.state]
+  const sessionReason = job.session_state ? SESSION_REASON[job.session_state] : undefined
+  const reason = sessionReason ?? STATE_REASON[job.state]
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'

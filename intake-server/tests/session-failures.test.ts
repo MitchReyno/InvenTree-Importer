@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { validate, type SessionFailureDto } from '@invimport/contracts'
+import { validate, type SessionFailureDto, type SessionStateDto } from '@invimport/contracts'
 import {
   NativeSessionError,
   providerError,
@@ -256,7 +256,7 @@ const CATEGORY_GUIDANCE: Record<SessionFailureDto['category'], Guidance> = {
   interrupted: {
     summary: 'The provider turn was interrupted.',
     recovery:
-      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+      'Wait until the process is confirmed stopped. The session then shows how to continue it.',
   },
   resources: {
     summary: 'The session ran out of a resource it needs and was stopped.',
@@ -269,8 +269,8 @@ const CATEGORY_GUIDANCE: Record<SessionFailureDto['category'], Guidance> = {
   },
 }
 
-/** Codes whose summary and recovery are their own rather than their category's. */
-const OWN_GUIDANCE: Partial<Record<string, Guidance>> = {
+/** Codes whose summary, and recovery where given, are their own rather than their category's. */
+const OWN_GUIDANCE: Partial<Record<string, Pick<Guidance, 'summary'> & Partial<Guidance>>> = {
   agent_profile_retired: {
     summary: 'This step was queued under an agent profile that has since been retired.',
     recovery: 'Run the step again to start it under the current profile. Its history is kept.',
@@ -292,8 +292,6 @@ const OWN_GUIDANCE: Partial<Record<string, Guidance>> = {
   },
   agent_process_failed: {
     summary: 'The provider CLI stopped before the turn finished.',
-    recovery:
-      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
   },
 }
 
@@ -307,8 +305,8 @@ function expectedCategory(code: RowCode): SessionFailureDto['category'] {
   return EXPECTED_CATEGORIES[code]
 }
 
-function expectedGuidance(code: RowCode) {
-  return OWN_GUIDANCE[code] ?? CATEGORY_GUIDANCE[expectedCategory(code)]
+function expectedGuidance(code: RowCode): Guidance {
+  return { ...CATEGORY_GUIDANCE[expectedCategory(code)], ...OWN_GUIDANCE[code] }
 }
 
 function guidance(diagnostic: SessionFailureDto): Guidance {
@@ -339,9 +337,6 @@ test("each code has its category and its own or its category's written guidance"
     assert.deepEqual(guidance(diagnostic), CATEGORY_GUIDANCE.internal)
   }
 })
-
-/** States a session can resume from (`RESUMABLE` in `session-runner.ts`). */
-const RESUMABLE_STATES = new Set(['waiting_input', 'finished', 'interrupted'])
 
 /** Codes this change remapped; on a host each settles as `session-runner.ts`'s turn settlement says. */
 const HOST_REMAPPED_SETTLES = {
@@ -374,10 +369,60 @@ const SETTLEMENT_ROWS = [
     })),
 ]
 
-/** Resume advice either names a resumable session or says it depends on whether one can resume. */
-const CONDITIONAL_RESUME = /if (?:the session|it) can be resumed/i
+/**
+ * What an interruption's advice says for the session's state, written out from the session
+ * runner: a message resumes the `RESUMABLE` states; a stopped session needs a fresh one.
+ */
+const INTERRUPTED_ADVICE: Record<SessionStateDto, string> = {
+  queued: 'The session is queued to continue.',
+  waiting_for_capacity: 'The session is queued to continue.',
+  running:
+    'Wait until the process is confirmed stopped. The session then shows how to continue it.',
+  cancelling:
+    'Wait until the process is confirmed stopped. The session then shows how to continue it.',
+  interrupted: 'Send the session a message to continue it, or start a fresh session.',
+  waiting_input: 'Send the session a message to continue it.',
+  finished: 'Send the session a message to continue it.',
+  failed: "This session can't continue. Start a fresh session.",
+  resume_unavailable: "This session can't be resumed. Start a fresh session.",
+  waiting_for_login: 'Sign the agent in again, then start a fresh session.',
+  cancelled:
+    "This session was cancelled, so it won't continue. Start a fresh session to run the step again.",
+}
 
-test("each changed failure's guidance is its own category's and offers resuming only where it can happen", () => {
+/**
+ * A message resumes only the states `RESUMABLE` lists in `session-runner.ts`, and these need a
+ * fresh session. The session page's copy follows the same rule (`SessionChatPanel.test.tsx`).
+ */
+const RESUMES_ON_MESSAGE = new Set(['interrupted', 'waiting_input', 'finished'])
+const NEEDS_FRESH_SESSION = new Set([
+  'failed',
+  'resume_unavailable',
+  'waiting_for_login',
+  'cancelled',
+])
+
+/** The read's advice for a failure in a session state, imported where each test needs it. */
+async function loadRecoveryFor() {
+  const { recoveryFor } = await import('#/agents/failure-model.ts')
+  return recoveryFor
+}
+
+/** Fails when advice offers resuming a session that can't, or only says it might. */
+function assertHonestResumeAdvice(advice: string, state: SessionStateDto, label: string) {
+  assert.doesNotMatch(advice, /can be resumed/i, `${label} makes resuming conditional`)
+  assert.equal(
+    /send the session a message/i.test(advice),
+    RESUMES_ON_MESSAGE.has(state),
+    `${label}: a message resumes ${state} only if RESUMABLE lists it`,
+  )
+  if (NEEDS_FRESH_SESSION.has(state)) {
+    assert.match(advice, /start a fresh session/i, `${label} needs a fresh session`)
+  }
+}
+
+test("each changed failure's guidance is its own category's and offers resuming only where it can happen", async () => {
+  const recoveryFor = await loadRecoveryFor()
   for (const row of SETTLEMENT_ROWS) {
     const error =
       row.route === 'host'
@@ -393,16 +438,42 @@ test("each changed failure's guidance is its own category's and offers resuming 
         assert.notDeepEqual(guidance(diagnostic), text, `${label} has ${other} guidance`)
       }
     }
-    const offersResume = /resum/i.test(diagnostic.recovery)
-    const honest =
-      !offersResume ||
-      RESUMABLE_STATES.has(row.state) ||
-      CONDITIONAL_RESUME.test(diagnostic.recovery)
-    assert.ok(honest, `${label} offers resuming a session that can't resume`)
+    // The stored advice holds in any state; the read shows the settled state's.
+    assert.doesNotMatch(diagnostic.recovery, /resum/i, `${label} stored`)
+    const shown = recoveryFor(diagnostic, row.state as SessionStateDto)
+    if (category === 'interrupted') {
+      assert.equal(shown, INTERRUPTED_ADVICE[row.state as SessionStateDto], label)
+      assertHonestResumeAdvice(shown, row.state as SessionStateDto, label)
+    } else {
+      assert.equal(shown, diagnostic.recovery, label)
+    }
   }
 })
 
-test('a CLI that stopped is an interruption whose guidance names the CLI, not the provider', () => {
+test("an interruption's advice follows the session's state, and other categories keep theirs", async () => {
+  const recoveryFor = await loadRecoveryFor()
+  const interruption = sessionFailure(new NativeSessionError('agent_worker_interrupted'), context)
+  const refusal = sessionFailure(new NativeSessionError('agent_tool_refused'), context)
+  for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
+    const advice = recoveryFor(interruption, state)
+    assert.equal(advice, INTERRUPTED_ADVICE[state], state)
+    assertHonestResumeAdvice(advice, state, state)
+    assert.equal(recoveryFor(refusal, state), CATEGORY_GUIDANCE.tool_policy.recovery, state)
+  }
+  // Retained before this rule, with the conditional advice it replaces.
+  const stored = {
+    category: 'interrupted' as const,
+    recovery:
+      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+  }
+  assert.equal(recoveryFor(stored, 'interrupted'), INTERRUPTED_ADVICE.interrupted)
+  assert.equal(recoveryFor(stored, 'failed'), INTERRUPTED_ADVICE.failed)
+  // A record with no session state keeps what it stored.
+  assert.equal(recoveryFor(stored, null), stored.recovery)
+})
+
+test('a CLI that stopped is an interruption whose guidance names the CLI, not the provider', async () => {
+  const recoveryFor = await loadRecoveryFor()
   const host = sessionFailure(new NativeSessionError('agent_process_failed'), context)
   // The same failure reported by a VM guest, which until this change read as provider_network.
   const vm = sessionFailure(
@@ -411,17 +482,21 @@ test('a CLI that stopped is an interruption whose guidance names the CLI, not th
     }),
     context,
   )
-  // A host session settles interrupted and can resume; a VM one settles failed and can't, so the
-  // advice offers resuming only where it is possible.
   for (const diagnostic of [host, vm]) {
     assert.equal(diagnostic.category, 'interrupted')
     assert.equal(diagnostic.summary, 'The provider CLI stopped before the turn finished.')
     assert.equal(
       diagnostic.recovery,
-      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
+      'Wait until the process is confirmed stopped. The session then shows how to continue it.',
     )
   }
   assert.equal(vm.code, 'agent_turn_failed')
+  // A host session settles interrupted and a message resumes it; a VM one settles failed.
+  assert.equal(
+    recoveryFor(host, 'interrupted'),
+    'Send the session a message to continue it, or start a fresh session.',
+  )
+  assert.equal(recoveryFor(vm, 'failed'), "This session can't continue. Start a fresh session.")
 })
 
 test("output over the app's limits is a resources failure with resources guidance on either route", () => {

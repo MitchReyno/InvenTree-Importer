@@ -7,8 +7,10 @@ import {
   type SessionFailureCode,
   type SessionFailureDto,
   type SessionFailureSummaryDto,
+  type SessionStateDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { recoveryFor } from '#/agents/failure-model.ts'
 import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 
@@ -68,14 +70,22 @@ export function failureCause(diagnostic: SessionFailureDto): SessionFailureCause
   }
 }
 
-/** Each attempt's failure for its current turn, with its cause and its last status line. */
+/**
+ * Each attempt's failure for its current turn, with its cause, its last status line and the
+ * advice for the session's state now.
+ */
 export async function latestSessionFailures(client: Pool | PoolClient, attemptIds: string[]) {
   if (!attemptIds.length) {
     return new Map<string, SessionFailureSummaryDto>()
   }
-  const result = await client.query<{ attempt_id: string; diagnostic: SessionFailureDto }>(
+  const result = await client.query<{
+    attempt_id: string
+    diagnostic: SessionFailureDto
+    session_state: SessionStateDto | null
+  }>(
     `
-    SELECT failure.attempt_id, failure.diagnostic FROM agent_session_failure failure
+    SELECT failure.attempt_id, failure.diagnostic, session.session_state
+    FROM agent_session_failure failure
     JOIN agent_session session ON session.attempt_id = failure.attempt_id AND session.turn_count = failure.turn_count
     WHERE failure.attempt_id = ANY($1::uuid[])`,
     [attemptIds],
@@ -87,14 +97,14 @@ export async function latestSessionFailures(client: Pool | PoolClient, attemptId
   const summaries = new Map<string, SessionFailureSummaryDto>()
   for (const row of result.rows) {
     validate('SessionFailure', row.diagnostic)
-    const { id, category, summary, recovery, details_available, timestamp } = row.diagnostic
+    const { id, category, summary, details_available, timestamp } = row.diagnostic
     const cause = failureCause(row.diagnostic)
     const lastStatus = statuses.get(row.attempt_id)
     summaries.set(row.attempt_id, {
       id,
       category,
       summary,
-      recovery,
+      recovery: recoveryFor(row.diagnostic, row.session_state),
       details_available,
       failed_at: timestamp,
       ...(cause ? { cause } : {}),

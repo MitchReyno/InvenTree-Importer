@@ -293,3 +293,86 @@ Checked and found sound:
 ### Open items
 
 [#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490).
+
+## 2026-12-09T16:54+11:00 — Resume advice follows the session's state ([#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490))
+
+The post-merge review's finding 1: the failure's "What to do" offered resuming "if the session can be resumed", while the session page said every stopped session needs a fresh conversation. Neither said which was true.
+
+### Facts, from the code
+
+A message resumes a session only in `RESUMABLE` (`waiting_input`, `finished`, `interrupted`, `session-runner.ts`): the operator's chat appends an inbox item (`appendSessionInbox`, `tools/inbox.ts`), and the worker's sweep (`session-execution.ts`) re-queues the lineage's latest session in those states with pending items, unless its batch is paused or archived (`queueSessionResume`). An interrupted session's pending items that a failed turn left unacknowledged wake it the same way, since acknowledgement happens only on `finished`.
+
+| State | Does a message resume it | What the operator does otherwise |
+| --- | --- | --- |
+| `interrupted` | Yes | Start a fresh session (`start-fresh-eligibility.ts` admits it) |
+| `failed` | No | Start a fresh session |
+| `resume_unavailable` | No | Start a fresh session |
+| `waiting_for_login` | No; nothing moves it on | Sign in again, then start a fresh session |
+| `cancelled` | No (Processing never revives a cancelled, superseded or replaced attempt, `setSessionState`) | Start a fresh session |
+| `waiting_input`, `finished` | Yes | — |
+| `running`, `cancelling` with a failure (an unconfirmed reap) | No; the slot is held | Wait: the held-capacity check releases the slot once the reap is confirmed and interrupts the session (`interruptSessionState`) |
+
+Where each code whose guidance mentioned resuming settles (turn settlement in `runSessionTurn`):
+
+| Code | Host | VM (`agent_turn_failed` with the code as its cause) |
+| --- | --- | --- |
+| `agent_process_failed`, `agent_delivery_failed` | `interrupted` | `failed` |
+| `agent_input_closed` | `failed` | `failed` |
+| `agent_cancelled` (the turn aborted because its attempt left `running`) | `interrupted`, or `cancelled` when the attempt was cancelled, superseded or replaced | the same: the runner checks the abort before the error; a guest-reported cause settles `failed` |
+| `agent_worker_interrupted` (shutdown, start sweep, released slot) | `interrupted` (or `cancelled`) | the same |
+| `agent_reap_pending` | stays `running` with its slot, then `interrupted` or `cancelled` once released | the same |
+
+So one code settles in several states, and a session can change state after its failure is stored while that failure stays current: a reap-pending failure and the later interruption share a turn, and the second insert is dropped (`ON CONFLICT DO NOTHING`); an interrupted session can be queued again or cancelled. Text stored once can't be right in each without a condition.
+
+### Decision
+
+The failure summary read (`latestSessionFailures`, `agents/failures.ts`) already joins the session for its current turn; it now passes the session's state to `recoveryFor` (`failure-model.ts`), which gives an `interrupted`-category failure the advice for that state and leaves every other category's stored advice as stored. The stored `interrupted` recovery is "Wait until the process is confirmed stopped. The session then shows how to continue it.", true in any state, and `agent_process_failed` keeps only its own summary. Codes, categories, contracts and the retained diagnostic are unchanged; a failure stored with the conditional wording reads with the new advice. Other categories don't mention resuming and keep their text.
+
+The delta spec's "Resume advice is offered only where a session can resume" now states this rule in place of the conditional wording, and a new requirement, "The session page says what continues a stopped session", covers the page and the job card. The design's remap bullet, the task 1 outcome and map, and the proposal's requirement list follow; `agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` describe the read and the page copy.
+
+Considered and not taken: choosing the text at retention from the settled state, which goes stale when the session later changes state (above); and dropping server advice for the panel's line, which would leave the Agents page and drawers, which show the help without the panel, with no advice.
+
+### Wording, before and after
+
+| Where | Before | After |
+| --- | --- | --- |
+| Server, `interrupted` category (stored) | Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one. | Wait until the process is confirmed stopped. The session then shows how to continue it. |
+| Server, `agent_process_failed` recovery | If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing. | (the category's) |
+| Server, read for `interrupted` | (stored text) | Send the session a message to continue it, or start a fresh session. |
+| Server, read for `failed` | (stored text) | This session can't continue. Start a fresh session. |
+| Server, read for `resume_unavailable` | (stored text) | This session can't be resumed. Start a fresh session. |
+| Server, read for `waiting_for_login` | (stored text) | Sign the agent in again, then start a fresh session. |
+| Server, read for `cancelled` | (stored text) | This session was cancelled, so it won't continue. Start a fresh session to run the step again. |
+| Server, read for `queued`, `waiting_for_capacity` | (stored text) | The session is queued to continue. |
+| Server, read for `waiting_input`, `finished` | (stored text) | Send the session a message to continue it. |
+| Server, read for `running`, `cancelling` | (stored text) | the stored text |
+| `SessionChatPanel`, `interrupted` | This session needs a fresh conversation. History and queued messages will be kept. | This session was interrupted. Send a message to continue it, or start a fresh session. History and queued messages will be kept. |
+| `SessionChatPanel`, `failed` | (same as above) | This session stopped with an error and can't continue. Start a fresh session to go on. History and queued messages will be kept. |
+| `SessionChatPanel`, `resume_unavailable` | (same as above) | This session can't be resumed. Start a fresh session to go on. History and queued messages will be kept. |
+| `SessionChatPanel`, `waiting_for_login` | (same as above) | Sign the agent in again, then start a fresh session to go on. History and queued messages will be kept. |
+| `ProcessingJobCard`, interrupted attempt of an `interrupted` session | Interrupted. Start a new attempt to continue. | Interrupted. Send the session a message to continue it, or start fresh. |
+| `ProcessingJobCard`, interrupted attempt of a `resume_unavailable` session | Interrupted. Start a new attempt to continue. | Interrupted and can't be resumed. Start fresh to continue. |
+
+Unchanged: the panel's cancelled line, the send confirmations (an interrupted session's is already "Queued. The session resumes to answer."), and the card's line for an interrupted attempt with no session (an earlier native runner's), which keeps "Start a new attempt to continue." since this fix covers sessions only. The `NEEDS_RECOVERY` comment in `agents/session-list.ts` said every listed state needs a fresh conversation and now names the exception.
+
+### Frontend search
+
+`git grep -n -i -E "fresh conversation|fresh session|new attempt|resum|can't continue|Interrupted\." -- 'frontend/src/**/*.ts' 'frontend/src/**/*.tsx'`, leaving out tests, `frontend/src/test` and fixtures. Matches that state what to do or what happens after a session stops:
+
+- `SessionChatPanel.tsx`: the stopped-session paragraph (changed), the send confirmations (checked, unchanged) and its two Start a fresh session buttons.
+- `ProcessingJobCard.tsx`: `STATE_REASON.interrupted` (changed for sessions); `blockerLabels`' two "new attempt" lines are about inputs, not a failure.
+- `agents/session-list.ts`: the `NEEDS_RECOVERY` comment (corrected).
+- `processing/answered-line.ts`: an undelivered answer reads "‹step› will read it when it resumes", which is untrue for a `failed`, `resume_unavailable` or `waiting_for_login` session; reported to the coordinator, not changed here.
+- `processing/start-fresh.ts` and `ProcessingWorkspace.tsx`: Start fresh's refusal reasons and the "About new attempts" help, which don't state what to do after a failure.
+
+Every other match is about pausing batches, archived batches, uploads or executor recovery.
+
+### Tests
+
+- `intake-server/tests/session-failures.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
+- `intake-server/tests/pg/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
+- `SessionChatPanel.test.tsx`, `ProcessingJobCard.test.tsx`: every session state's line against hand-written copy, and the same rule.
+
+The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; the default page is unchanged.
+
+No test compares the server's text with the frontend's directly: that would need one package to import the other's source (the frontend resolves `#/` through Vite, the server through `package.json` imports). Instead both test files keep the same hand-written rule table, citing each other, so a text that offers resuming where the runner can't, or misses a fresh session where one is needed, fails on its own side.

@@ -163,3 +163,36 @@ it('says a superseded attempt’s inputs changed, without claiming a newer attem
   expect(screen.getByText(/Its inputs changed since it ran/)).toBeInTheDocument()
   expect(screen.queryByText(/newer attempt/)).toBeNull()
 })
+
+it.each([
+  [
+    'interrupted',
+    'interrupted',
+    'Attempt 1 · Interrupted. Send the session a message to continue it, or start fresh.',
+  ],
+  [
+    'interrupted',
+    'resume_unavailable',
+    "Attempt 1 · Interrupted and can't be resumed. Start fresh to continue.",
+  ],
+  ['interrupted', undefined, 'Attempt 1 · Interrupted. Start a new attempt to continue.'],
+  ['failed', 'failed', 'Attempt 1'],
+] as const)(
+  'a %s attempt whose session is %s says what continues it',
+  (state, sessionState, line) => {
+    const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+    render(
+      <ProcessingJobCard
+        job={
+          {
+            ...job('l1'),
+            state,
+            ...(sessionState ? { session_state: sessionState } : {}),
+          } as unknown as ProcessingJobDto
+        }
+        {...props}
+      />,
+    )
+    expect(screen.getByText(line)).toBeVisible()
+  },
+)

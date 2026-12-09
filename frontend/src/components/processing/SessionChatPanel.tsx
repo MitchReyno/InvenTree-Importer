@@ -126,6 +126,18 @@ const confirmation: Partial<Record<SessionStateDto, string>> = {
   waiting_for_login: 'Queued. Sign the agent in again, then start a fresh session to continue.',
 }
 
+/**
+ * What continues a stopped session. A message resumes an interrupted one, as it does a finished
+ * one (the session runner's `RESUMABLE` states); the others need a fresh conversation.
+ */
+const NEXT_STEP: Partial<Record<SessionStateDto, string>> = {
+  interrupted:
+    'This session was interrupted. Send a message to continue it, or start a fresh session.',
+  failed: "This session stopped with an error and can't continue. Start a fresh session to go on.",
+  resume_unavailable: "This session can't be resumed. Start a fresh session to go on.",
+  waiting_for_login: 'Sign the agent in again, then start a fresh session to go on.',
+}
+
 /** What a queued message means for a session in this state. */
 export function chatConfirmation(state: SessionStateDto) {
   return confirmation[state] ?? 'Queued. The session resumes to answer.'
@@ -164,6 +176,7 @@ export function SessionChatPanel({
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
   const cancelled = state === 'cancelled'
+  const nextStep = NEXT_STEP[state]
   const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
 
   const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
@@ -219,9 +232,9 @@ export function SessionChatPanel({
           </Button>
         </Paragraph>
       ) : (
-        ['resume_unavailable', 'failed', 'interrupted', 'waiting_for_login'].includes(state) && (
+        nextStep && (
           <Paragraph>
-            This session needs a fresh conversation. History and queued messages will be kept.{' '}
+            {nextStep} History and queued messages will be kept.{' '}
             <Button
               type="button"
               onClick={startFresh}

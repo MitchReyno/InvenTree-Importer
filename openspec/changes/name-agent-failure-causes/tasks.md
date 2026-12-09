@@ -17,7 +17,7 @@ Record departures from this plan, unexpected challenges and open items in `notes
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Describe failures by where they came from | Behaviour | None | "A failed VM turn is described by its cause"; "Failure categories follow where the failure came from"; "Resume advice is offered only where a session can resume" |
+| 1. Describe failures by where they came from | Behaviour | None | "A failed VM turn is described by its cause"; "Failure categories follow where the failure came from"; "Resume advice is offered only where a session can resume"; "The session page says what continues a stopped session" (#490) |
 | 2. Type the no-connection failures | Behaviour | None | "A turn without a free VM connection goes back to the queue" (modified) |
 | 3. Decide a session turn's error in one place | Behaviour | None | "A delivery failure doesn't replace an earlier result" |
 | 4. Characterize the VM turn-end frames | Test only | None | Design, "One turn-end codec for every hop" |
@@ -42,7 +42,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 ## 1. Describe failures by where they came from
 
 - PR delivery: PR-A.
-- Outcome: a VM failed turn takes its category and guidance from its registered cause; `agent_output_capacity` and `agent_frame_capacity` are `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` are `interrupted`; `agent_process_failed` has its own summary and recovery.
+- Outcome: a VM failed turn takes its category and guidance from its registered cause; `agent_output_capacity` and `agent_frame_capacity` are `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` are `interrupted`; `agent_process_failed` has its own summary, and an `interrupted` failure's recovery follows the session's state when read (#490).
 - Scope and approach: `agents/failure-model.ts` (`categories`, `codeDescriptions`, `described`, removing `DESCRIBING_CAUSES`), as the design's "Categories" decision describes. No contract change: every category and code already exists. Update `agents/ARCHITECTURE.md` where it says only the memory cause describes a failed turn (line 195) and wherever it names these categories.
 - Prerequisites: None.
 - Acceptance: the two added requirements' scenarios, including "No relay for the route keeps its guidance", "A failure stored before the change" and "An older build reads a failure stored after the change".

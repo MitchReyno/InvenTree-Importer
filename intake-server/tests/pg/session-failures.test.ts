@@ -208,3 +208,93 @@ test('a failure stored before its code was remapped is read with the category it
     await fixture.dispose()
   }
 })
+
+/** The advice a read gives an interruption, written out from the session runner's states. */
+const RESUME_BY_MESSAGE = 'Send the session a message to continue it, or start a fresh session.'
+const CANNOT_CONTINUE = "This session can't continue. Start a fresh session."
+
+for (const route of ['host', 'vm'] as const) {
+  test(`a ${route} CLI crash reads with the advice for the state it settled in`, async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+    try {
+      const capture = await fixture.seedCapture()
+      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const crash = new NativeSessionError('agent_process_failed')
+      const deps = {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+        toolUrl: 'http://127.0.0.1:1/unused',
+        drivers: {
+          'synthetic-session/1': async () => {
+            // A VM guest reports the crash as the cause of a failed turn.
+            throw route === 'host'
+              ? crash
+              : new NativeSessionError('agent_turn_failed', { cause: crash })
+          },
+        },
+      }
+      const settled = await runSessionTurn(deps, session.attempt, new AbortController().signal)
+      assert.equal(settled, route === 'host' ? 'interrupted' : 'failed')
+      const list = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+      const failure = list.sessions.find((item) => item.attempt_id === session.attempt)?.failure
+      assert.equal(failure?.category, 'interrupted')
+      assert.equal(failure?.recovery, route === 'host' ? RESUME_BY_MESSAGE : CANNOT_CONTINUE)
+      const read = (
+        await fixture.http(`/batches/${capture.batch.id}/processing/${session.job}/history`)
+      ).value as SessionHistoryDto
+      const attempt = read.session.attempts.find((item) => item.id === session.attempt)
+      assert.equal(attempt?.failure?.recovery, failure?.recovery)
+    } finally {
+      await fixture.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}
+
+test("a stored interruption's advice follows the session's state, including advice stored earlier", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  try {
+    const capture = await fixture.seedCapture()
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    // As retained before the advice followed the session's state.
+    const stored: SessionFailureDto = {
+      ...sessionFailure(new NativeSessionError('agent_delivery_failed'), {
+        attemptId: session.attempt,
+        lineageId: session.job,
+        turn: '1',
+        stage: 'turn',
+        provider: 'claude',
+      }),
+      recovery:
+        'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+    }
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_failure(id, attempt_id, turn_count, diagnostic)
+      VALUES ($1, $2, 1, $3::jsonb)`,
+      [stored.id, session.attempt, JSON.stringify(stored)],
+    )
+    const expected = {
+      interrupted: RESUME_BY_MESSAGE,
+      failed: CANNOT_CONTINUE,
+      queued: 'The session is queued to continue.',
+      running:
+        'Wait until the process is confirmed stopped. The session then shows how to continue it.',
+    }
+    for (const [state, advice] of Object.entries(expected)) {
+      await fixture.db.pool.query(
+        'UPDATE agent_session SET turn_count=1, session_state=$2 WHERE attempt_id=$1',
+        [session.attempt, state],
+      )
+      const list = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+      const failure = list.sessions.find((item) => item.attempt_id === session.attempt)?.failure
+      assert.equal(failure?.recovery, advice, state)
+    }
+    // The retained record itself is unchanged.
+    const details = await fixture.http(`/agent-sessions/${session.attempt}/failures/${stored.id}`)
+    assert.deepEqual(details.value, stored)
+  } finally {
+    await fixture.dispose()
+  }
+})

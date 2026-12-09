@@ -5,6 +5,7 @@ import {
   CODEX_ERROR_KINDS,
   type SessionFailureCode,
   type SessionFailureDto,
+  type SessionStateDto,
 } from '@invimport/contracts'
 
 type Category = SessionFailureDto['category']
@@ -78,8 +79,9 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
   },
   interrupted: {
     summary: 'The provider turn was interrupted.',
+    // Stored before the session settles; reads replace it with `interruptedRecovery`'s advice.
     recovery:
-      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+      'Wait until the process is confirmed stopped. The session then shows how to continue it.',
   },
   resources: {
     summary: 'The session ran out of a resource it needs and was stopped.',
@@ -165,8 +167,8 @@ interface Context {
   cliVersion?: string | null
 }
 
-/** Codes whose summary and recovery are more specific than their category's. */
-const codeDescriptions: Partial<Record<string, { summary: string; recovery: string }>> = {
+/** Codes whose summary, and recovery where given, are more specific than their category's. */
+const codeDescriptions: Partial<Record<string, { summary: string; recovery?: string }>> = {
   agent_profile_retired: {
     summary: 'This step was queued under an agent profile that has since been retired.',
     recovery: 'Run the step again to start it under the current profile. Its history is kept.',
@@ -183,14 +185,49 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
   },
   agent_process_failed: {
     summary: 'The provider CLI stopped before the turn finished.',
-    recovery:
-      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
   },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',
     recovery:
       'Check that the VM and its relays are running (pnpm dev starts them), then run the step again.',
   },
+}
+
+/**
+ * What continues a session after an interruption, by the state it is in now. Only the states
+ * `RESUMABLE` lists in `session-runner.ts` resume when the session gets a message; the stopped
+ * ones need a fresh session, and an unsettled turn must first have its process confirmed gone.
+ */
+const interruptedRecovery: Record<SessionStateDto, string> = {
+  queued: 'The session is queued to continue.',
+  waiting_for_capacity: 'The session is queued to continue.',
+  running: descriptions.interrupted.recovery,
+  cancelling: descriptions.interrupted.recovery,
+  interrupted: 'Send the session a message to continue it, or start a fresh session.',
+  waiting_input: 'Send the session a message to continue it.',
+  finished: 'Send the session a message to continue it.',
+  failed: "This session can't continue. Start a fresh session.",
+  resume_unavailable: "This session can't be resumed. Start a fresh session.",
+  waiting_for_login: 'Sign the agent in again, then start a fresh session.',
+  cancelled:
+    "This session was cancelled, so it won't continue. Start a fresh session to run the step again.",
+}
+
+/**
+ * A retained failure's advice for the session as it is now. An interruption settles in different
+ * states (a host crash `interrupted`, the same crash on a VM `failed`, a cancelled attempt
+ * `cancelled`), so its advice follows the session's state; other categories keep their stored
+ * advice.
+ */
+export function recoveryFor(
+  failure: Pick<SessionFailureDto, 'category' | 'recovery'>,
+  state: SessionStateDto | null,
+) {
+  // A row with no session state predates sessions and keeps what it stored.
+  if (failure.category !== 'interrupted' || state === null) {
+    return failure.recovery
+  }
+  return interruptedRecovery[state]
 }
 
 function known(error: unknown) {
