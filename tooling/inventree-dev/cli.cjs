@@ -67,7 +67,7 @@ async function context(settings) {
     BENCH_INVENTREE_DEV_STATE: stateDir,
   }
   requireDockerDaemon(docker, childEnv)
-  let pool
+  const pools = new Map()
   const ctx = {
     env: settings,
     stateDir,
@@ -87,18 +87,28 @@ async function context(settings) {
       }
       if (result.status !== 0) throw new lib.InventreeDevError('postgres_start_failed')
     },
-    query: async (text) => {
+    query: async (text, options = {}) => {
+      const database = options.database ?? 'postgres'
+      if (!/^[a-z_]+$/.test(database)) {
+        throw new lib.InventreeDevError('inventree_dev_failed')
+      }
+      let pool = pools.get(database)
       if (!pool) {
         const { Pool } = intakeRequire('pg')
-        pool = new Pool({
-          connectionString: (await identity.sharedServerAdmin(settings)).toString(),
-          max: 1,
-        })
+        const url = new URL((await identity.sharedServerAdmin(settings)).toString())
+        url.pathname = `/${database}`
+        pool = new Pool({ connectionString: url.toString(), max: 1 })
+        pools.set(database, pool)
+      }
+      if (options.values) {
+        return pool.query(text, options.values)
       }
       return pool.query(text)
     },
     seed: (state) => seeding.seed(ctx, state),
-    close: async () => pool?.end(),
+    close: async () => {
+      await Promise.all([...pools.values()].map((pool) => pool.end()))
+    },
   }
   return ctx
 }

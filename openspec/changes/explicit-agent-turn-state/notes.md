@@ -1119,6 +1119,23 @@ The capacity controls (n10, n1b) and n2 were not rerun: the capacity test and ad
 - The four smoke tests without the smoke environment: 7 skipped.
 - The full PG and process tiers are left to CI.
 
+### PR-F post-merge review
+
+**2026-12-09.** #381 merged after round 3 without a clean round, so the merge (`87ba2111`) had a fresh review against its parent, covering the round-3 fixes, the guard's extension to every mode and the merge with #380 in `relay.mjs`. Static review and a local probe only; nothing ran on the VM. The checks already run on `df909354` and the merge head `f4b27756`, and CI on `f4b27756`, were not rerun.
+
+No blocking finding under the agreed bar. No path found lets a run reach the personal services, `/var/tmp/bench-personal-m1` or a credential store, and no witness was found that passes with its behaviour absent: each normal case's barrier is bounded below every competing timer, and each has a control or a recorded mutation that fails it.
+
+- **The merge with #380 holds.** `INTAKE_VM_STATUS_FORWARDING=0` leaves `statusContainer` undefined, and all four carriers (status, credential command and two catalogue) start only behind it (`relay.mjs:268–276`), so forwarding off starts none, the command pump included. The forwarding-off relay test asserts no `docker exec` at all, so it covers the command pump; with forwarding on, the command pump stays covered by `provider-status.test.ts` in the process tier.
+- **KI-111 (Medium): the guard fails every forwarding run.** It refuses every `docker exec`, so on a VM with no other containers, where `run_body` leaves forwarding on, a subscription relay's own pumps are refused and cleanup fails the run. This is the `controlled` mode as the README documents it (a dedicated VM), and any run with `INTAKE_VM_STATUS_FORWARDING=1`, which the README said needs a dedicated VM. Probe: `guard_vm` taken from `smoke.sh`, a stand-in Lima with an empty inventory and the pump's command line: refused, exit 97, logged. The round-3 `controlled` run was on the personal VM, with forwarding off, so it did not reach this. A false failure, not a reach into a personal service. `TODO(KI-111)` marks `guard_vm`.
+- **KI-112 (Low): cleanup does not cover the default mode's guests.** The default mode's relays launch `bench-turn-<run>` containers; the guard records run IDs only from `tool-turn` launches, and cleanup removes and checks only `bench-tool-` names. A guest is left unreported only if a relay ignores `SIGTERM` for 40 s and its `--rm` guest does not exit when its input closes. `TODO(KI-112)` marks `run_guests`.
+- **Guard reach, documented rather than registered.** The guard reads whole arguments: it does not look inside a `sh -c` script (the relay's tool-turn launcher) or an option such as `--volume=/var/tmp/bench-personal-m1`, both shown passing by the same probe. No current call makes such a command, so this is a limit of the safety net, not a defect; the README now states it.
+- **Doc drift fixed here.**
+  - README: `INTAKE_VM_STATUS_FORWARDING=0` also stops the credential command connection (#380), so the credential routes cannot reach the guest. The capacity cases need a turn capacity of exactly 3, not just below 4: the relay-lanes case requires its 2 lanes below the capacity. The guard's description now matches its matching rules and names KI-111.
+  - design.md: the capacity case counts admitted turns by a stored provider session ID, not by openings the worker received.
+  - tasks.md: task 8's scope notes the guard in every mode and KI-111, the unneeded worker hold mode and the sampler's `memory.current` and deadline; the PR-F delivery row is ticked.
+
+Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm format:check`, `openspec validate explicit-agent-turn-state --strict` and `bash -n` on `smoke.sh`. The two TODO comments are the only change to code.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
@@ -1138,6 +1155,8 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [KI-085](../../../docs/known-issues/KI-085.md) (Low): the resume test pins the checkpoint's key order, so it fails on the pre-refactor lead unless each save's fields are compared as a set (PR-A post-merge review).
 - [KI-086](../../../docs/known-issues/KI-086.md) (Low): no sweep scenario reaches a dropped lot, an unformed group or a forgotten cached lot, so a drop split over two saves passes every lead test (PR-A post-merge review).
 - [KI-087](../../../docs/known-issues/KI-087.md) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
+- [KI-111](../../../docs/known-issues/KI-111.md) (Medium): `smoke.sh`'s guard refuses a forwarding relay's own pumps, so the `controlled` mode and any forwarding run fail on a VM with no other containers (PR-F post-merge review).
+- [KI-112](../../../docs/known-issues/KI-112.md) (Low): `smoke.sh` cleanup neither removes nor checks the default mode's `bench-turn-` guests (PR-F post-merge review).
 
 Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-machine)): KI-097 (the three unpinned orderings) and KI-098 (the decoder that replaced invalid UTF-8).
 
