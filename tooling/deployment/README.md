@@ -174,6 +174,10 @@ The session worker reads each signed-in provider's model list in the guest, with
 
 Neither read sends a user message or starts a paid turn. The guest's API-key routes have no key, so those modes keep the built-in list.
 
+### Credential commands from the guest
+
+Each subscription relay also carries one connection for its credential process's command socket (`/tmp/bench-status/command.sock`), beside the status and catalogue ones. The intake API's credential routes reach the guest through it. A guest image older than the coordinator greets without the command capability, and the API reports `credential_guest_outdated` until it is replaced. Deploy the relays, the coordinator and the runner image from the same build.
+
 Refresh the runner image and rerun both provider scripts after updating the intake server; managed `pnpm dev` does both. Until then a provider's read fails as `guest_outdated` (an older image) or `unavailable` (containers not yet restarted on the new one), and Settings shows the last stored or built-in list.
 
 ### Shared VM sessions with native tools
