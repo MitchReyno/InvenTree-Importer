@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   changes:
@@ -31,9 +32,11 @@ jobs:
           persist-credentials: false
       - name: Test path selection
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
-      # Runs on every change, since a register entry or a TODO can be added in any path.
-      - name: Check the known-issues register and its TODOs
-        run: node --test tooling/tests/known-issues.test.cjs tooling/tests/known-issue-claims.test.cjs
+      # Runs on every change, since a TODO can be added in any path.
+      - name: Check known-issue TODOs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --test tooling/tests/known-issues.test.cjs && node tooling/known-issues/check.cjs
       - name: Select checks
         id: paths
         run: python3 .github/scripts/ci_paths.py

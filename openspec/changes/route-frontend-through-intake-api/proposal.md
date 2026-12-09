@@ -24,7 +24,7 @@ Linked item: [BI-035](../../../docs/PLANNED_FUNCTIONALITY.md#bi-035--route-the-a
 
 **Status already uses the paired worker.** `GET /api/v1/agents/provider-status` asks the session worker, which reads each credential process on a status-only socket that accepts only the paired worker and has no mutating action (`intake-server/src/agents/shared-vm/provider-status.ts`). The browser answer carries no token and no credential revision (`contracts/src/agents.ts`). The guest's own status answer does include Claude's revision; the display mapping drops it, so the public read cannot be used to save. The dialog therefore does a separate key-protected `status` read to learn the revision before Save or Remove.
 
-**Codex sign-in is a long guest call.** One Codex action can run up to four provider RPCs of about 20 seconds each. The dialog allows about 90 seconds and queues calls so the guest sees one at a time. Closing the dialog takes one final poll, completes a login already approved, and cancels one still pending. A cancel can hit a login another tab started (`TODO(KI-018)` in `useChatGPTSignIn.ts`).
+**Codex sign-in is a long guest call.** One Codex action can run up to four provider RPCs of about 20 seconds each. The dialog allows about 90 seconds and queues calls so the guest sees one at a time. Closing the dialog takes one final poll, completes a login already approved, and cancels one still pending. A cancel can hit a login another tab started (`TODO(#403)` in `useChatGPTSignIn.ts`).
 
 **Everything else the page fetches is already the API.** Other `fetch` calls and the live socket (`/api/v1/live`) stay on `/api/v1`. Images and downloads do too. Vite's development client and the production modulepreload polyfill are injected beside those calls; this change treats them as programmatic requests and removes them. The page also offers links the operator clicks: the InvenTree target URL, OpenAI's device-code page, ChatGPT's security settings, and agent-cited web pages the contract accepts. The app does not fetch those URLs.
 
@@ -39,14 +39,14 @@ Included:
 - A frontend rule that `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` and `EventSource` are called only by the intake transport and the live-socket module, and only for the intake API on the page origin. The transport refuses any other target before sending. Bundle assets, including lazy-loaded chunks, stay ordinary loads.
 - Removal of the `/personal-runner` proxy, the SSH forwards of ports 14315 and 14317, and the guest HTTP management listener.
 - Setup and image refresh stop requiring the operator key. Existing key files are left in place and are not deleted.
-- Docs: `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md`, `tooling/deployment/README.md`, the root `README.md`, `docs/development.md` and the reached-by line in `docs/known-issues/KI-018.md`.
+- Docs: `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md`, `tooling/deployment/README.md`, the root `README.md`, `docs/development.md` and the reached-by line in `[#403](https://github.com/MitchReyno/InvenTree-Importer/issues/403)`.
 
 Not included:
 
 - A verified human login, or any new second factor. Credential changes use the same origin and CSRF gate as other Settings commands. That is the accepted authority change.
 - Proxying links the operator clicks. InvenTree, the ChatGPT device page, ChatGPT security settings and agent-cited web pages stay navigation.
 - Changing what the public provider-status read returns. It stays display-only, with no revision and no device code.
-- Fixing KI-018. Closing a dialog can still cancel a ChatGPT login another tab started.
+- Fixing #403. Closing a dialog can still cancel a ChatGPT login another tab started.
 - `pnpm codex:login`. That command signs the host Codex CLI in and does not call the guest management listener.
 - Deleting operator key files already on disk. An older guest image can still find one if it is rolled back onto a machine that has it.
 

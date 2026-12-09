@@ -496,7 +496,7 @@ export async function processingSnapshot(
       questions,
     })
   }
-  // TODO(KI-069): a lot whose queue entry was cancelled before a claim is in neither list.
+  // TODO(#454): a lot whose queue entry was cancelled before a claim is in neither list.
   for (const job of waiting) {
     jobs.push({
       id: job.id,

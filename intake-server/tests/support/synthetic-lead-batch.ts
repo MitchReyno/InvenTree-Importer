@@ -31,7 +31,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
  * - `propose` refuses a proposal relying on a removed photo's evidence
  *   (`handlers.ts` `refuseRemovedSources`). Under `/7` it also refuses as `stale` one relying on an
  *   observation at another revision or a set at another version (`requireCurrentReliance`); `/6`
- *   skips that check (KI-001).
+ *   skips that check (#386).
  * - Review correcting an observation's region marks it operator-edited at the next revision
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
  *   region before and after and the proposals made stale (`processing/currentness.ts`

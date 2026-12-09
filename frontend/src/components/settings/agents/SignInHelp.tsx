@@ -14,7 +14,7 @@ export function SignInHelp({
       </>
     )
   }
-  // TODO(KI-017): no VM branch, so a VM profile's Subscription cards show these host steps.
+  // TODO(#402): no VM branch, so a VM profile's Subscription cards show these host steps.
   if (provider === 'codex') {
     return (
       <>
