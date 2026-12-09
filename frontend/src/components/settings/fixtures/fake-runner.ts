@@ -3,7 +3,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 /**
  * The fixture's stand-in for the agent VM: the read-only provider status, and the credential
  * commands the sign-in dialogs send through the intake API. Staged for the demo: a Claude token
- * saves when its shape is right, and a ChatGPT sign-in is confirmed on the second poll.
+ * saves when its shape is right, and a ChatGPT sign-in is confirmed on the third status read after a start.
  */
 export const fakeVm = {
   claudeSaved: true,

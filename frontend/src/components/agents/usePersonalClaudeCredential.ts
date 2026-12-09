@@ -78,8 +78,7 @@ export function listNotMarked(action: 'save' | 'remove') {
   return `${done} Claude’s model list may be out of date for up to a minute.`
 }
 
-const TOKEN_CHANGED =
-  'The token changed since this dialog read it, so nothing was saved. Its status was read again.'
+const TOKEN_CHANGED = 'The token changed since this dialog read it, so nothing was changed.'
 
 type Options = {
   /** The intake API's agent routes, through the page's write gate. */

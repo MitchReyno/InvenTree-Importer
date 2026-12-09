@@ -79,7 +79,7 @@ Task 1 adds the command path while the guest HTTP listener still serves the curr
 
 - [x] 2.4 Refactor the shared dialog generation so it no longer carries a key, and re-run the surrounding Settings tests.
 
-- [ ] 2.5 Run `pnpm test:frontend`, frontend typecheck, `pnpm lint:frontend` and `pnpm build`. Attach the results to the PR description.
+- [x] 2.5 Run `pnpm test:frontend`, frontend typecheck, `pnpm lint:frontend` and `pnpm build`. Attach the results to the PR description.
 
 ## 3. Remove the guest management listener
 

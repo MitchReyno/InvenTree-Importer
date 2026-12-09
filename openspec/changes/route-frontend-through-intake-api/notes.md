@@ -79,6 +79,11 @@ The dispatched-key guard is read by a later command with that key. The idempoten
   - Recorded, KI-118 (Low): a Codex status poll that may have promoted an approved login, then failed with `credential_unavailable`, counts as a refusal, so the draft lock is not held across a following boundary.
   - Recorded, KI-119 (Low): the browser check's standalone Vite server has no API, so the Settings and Agents route code never loads.
   - Impact check: `UNCONFIRMED` is read only by the two unconfirmed branches of `changeCredential`'s failure path in `usePersonalClaudeCredential.ts` (`rg -n UNCONFIRMED frontend/src`); tests match on "may or may not have applied".
+- **2026-12-09T15:40+11:00, PR-B round 3** (GPT-6.2 Sol, read-only, on `7ec4f18a`): one Important and one Minor finding, and one out of scope.
+  - Recorded, KI-120 (Low): after a lost Cancel, another tab's completed login makes Check again close this dialog as confirmed. The VM is signed in, so the card is right; the dialog on `main` confirmed on an unscoped read the same way, so this change does not introduce it.
+  - Fixed, Minor: the revision-conflict message also claimed the status was read again; it now says only that nothing was changed, the sibling of round 2's fix. Search: `rg -n "read again" frontend/src/components/agents` (runtime); no other message claims a read.
+  - Recorded, KI-121 (Medium, out of scope): a token typed while a save runs is dropped when that save is confirmed. The dialog on `main` behaves the same way.
+  - Stopping here, per the review-loop rule for a PR (about three rounds): round 3 found no defect this change introduces, and the fix since is a message string.
 
 ## Task 1.1 confirmation
 
@@ -121,6 +126,8 @@ The review decisions are in `design.md`. These settle what it left open:
 - KI-117 (Medium): the guest answers `unavailable`, so the API reports `credential_unavailable`, even after a change applied. The dialogs treat it as unconfirmed for a change.
 - KI-118 (Low): a failed Codex status poll that may have promoted a login counts as a refusal.
 - KI-119 (Low): the browser check never loads the Settings or Agents route code.
+- KI-120 (Low): Check again can close a Codex dialog as confirmed on another tab's completed login.
+- KI-121 (Medium): a token typed during a Claude save is dropped when the save is confirmed.
 - KI-100 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
 - A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
 - No live Claude or ChatGPT sign-in is part of this change.

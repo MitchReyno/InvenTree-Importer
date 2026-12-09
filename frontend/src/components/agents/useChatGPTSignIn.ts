@@ -503,6 +503,7 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
       return
     }
     if (reported.state === 'connected') {
+      // TODO(KI-120): an unscoped read can confirm another tab's sign-in as this dialog's.
       callbacks.current.onConfirmed()
     } else {
       void callbacks.current.onChanged()
