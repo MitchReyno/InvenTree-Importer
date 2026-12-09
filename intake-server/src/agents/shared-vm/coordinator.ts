@@ -792,7 +792,12 @@ export async function startSessionBridge(
   function startGuest(socket: Socket, askedBy: GuestAsker) {
     const launch = newGuestLaunch(peerKey(socket), askedBy)
     launches.set(launch.peer, launch)
-    socket.once('close', () => launches.delete(launch.peer))
+    // A later offer may reuse the peer address once this one closes; leave its launch alone.
+    socket.once('close', () => {
+      if (launches.get(launch.peer) === launch) {
+        launches.delete(launch.peer)
+      }
+    })
     socket.removeAllListeners('data')
     socket.pause()
     socket.write(LANE_START)
