@@ -7,6 +7,7 @@ import { once } from 'node:events'
 import { connect as connectNet } from 'node:net'
 import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN } from '@invimport/contracts'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
@@ -14,7 +15,11 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
+import {
+  CLAUDE_STORE_FILENAME,
+  credentialStore,
+  readClaudeToken,
+} from '#/agents/shared-vm/claude-credential.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
@@ -195,6 +200,40 @@ test('a save at a stale revision writes nothing and is not success', async (t) =
   assert.equal(readClaudeToken(directory), token)
 })
 
+test('a remove the store fails is unavailable: the revision stays and no output names the error', async (t) => {
+  const root = await scratch(t, 'cmd-fail-')
+  const { bridge, port } = await coordinator(t, root)
+  const { directory, store } = await claudeStore(t, root)
+  const saved = store.status().revision
+  assert.equal(store.change(saved, token), true)
+  const revision = store.status().revision
+  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  await relay(t, socketPath, port)
+  let output = ''
+  const capture = (chunk: string | Uint8Array) => {
+    output += String(chunk)
+    return true
+  }
+  t.mock.method(process.stdout, 'write', capture)
+  t.mock.method(process.stderr, 'write', capture)
+
+  // The database error names the token, so any echo of it would show.
+  const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME))
+  t.after(() => db.close())
+  db.exec(
+    `CREATE TRIGGER fixture_error BEFORE UPDATE ON credential BEGIN SELECT RAISE(ABORT, '${token}'); END`,
+  )
+  const failed = await bridge.credentialCommand(
+    { provider: 'claude', action: 'remove', revision },
+    2000,
+  )
+
+  assert.deepEqual(failed, { provider: 'claude', outcome: 'unavailable' })
+  assert.equal(store.status().revision, revision)
+  assert.equal(readClaudeToken(directory), token)
+  assert.equal(output.includes(token), false)
+})
+
 test('only the paired coordinator gets a command through, and nothing changes otherwise', async (t) => {
   const root = await scratch(t, 'cmd-impostor-')
   await pairedCertificates(root)
@@ -367,16 +406,6 @@ for (const action of ['start', 'disconnect'] as const) {
     assert.ok(!calls.includes('account/logout'))
   })
 }
-
-test('the management listener still answers an expired cleanup as plain disconnected', async (t) => {
-  const root = await scratch(t, 'cmd-expired-json-')
-  const { rpc } = fakeCodexRpc()
-  const account = new CodexAccount(join(root, 'codex-state'), rpc)
-  assert.equal((await account.action('start'))?.state, 'pending')
-  const realNow = Date.now
-  t.mock.method(Date, 'now', () => realNow() + 16 * 60_000)
-  assert.equal(JSON.stringify(await account.action('disconnect')), '{"state":"disconnected"}')
-})
 
 test('an answer lost after the command was sent is not a refusal before sending', async (t) => {
   const root = await scratch(t, 'cmd-lost-')

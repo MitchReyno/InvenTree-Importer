@@ -1,6 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { resolveDevelopmentSettings, DevelopmentSettingsError } = require('../dev/settings.cjs')
+const {
+  resolveDevelopmentSettings,
+  settingsRefusalLines,
+  DevelopmentSettingsError,
+} = require('../dev/settings.cjs')
 
 const VM = { INTAKE_VM_PAIR: '/pair', INTAKE_VM_PORT: '14313' }
 const STATE = { stateDirectory: '/state' }
@@ -238,7 +242,7 @@ test('an invalid switch value names the variable without echoing the value', () 
   }
 })
 
-test('retired names are refused with their replacements and no values', () => {
+test('retired names are refused with their replacements, the unused one as unused, and no values', () => {
   try {
     resolveDevelopmentSettings({
       INTAKE_TARGET_PROFILE: 'local-inventree',
@@ -261,9 +265,15 @@ test('retired names are refused with their replacements and no values', () => {
         'INTAKE_PERSONAL_MANAGEMENT',
       ],
     )
-    for (const entry of error.names) {
+    const replaced = error.names.filter((entry) => entry.name !== 'INTAKE_PERSONAL_MANAGEMENT')
+    for (const entry of replaced) {
       assert.match(entry.replacement, /^INTAKE_[A-Z_]+/)
     }
+    const unused = error.names.find((entry) => entry.name === 'INTAKE_PERSONAL_MANAGEMENT')
+    assert.equal(unused.replacement, undefined)
+    const lines = settingsRefusalLines(error)
+    assert.ok(lines.includes('  INTAKE_PERSONAL_MANAGEMENT: unused; remove it'), lines.join('\n'))
+    assert.doesNotMatch(lines.join('\n'), /INTAKE_PERSONAL_MANAGEMENT: use/)
     assert.doesNotMatch(
       JSON.stringify(error.names),
       /synthetic-secret|native-agent|local-inventree/,
@@ -320,8 +330,6 @@ test('the target environment replaces every user target value with the resolved 
   })
 })
 
-const { settingsRefusalLines } = require('../dev/settings.cjs')
-
 test('a refusal prints its code, then each named variable and its replacement', () => {
   const lines = settingsRefusalLines(
     new DevelopmentSettingsError('retired_development_setting', [
@@ -345,7 +353,6 @@ const { join } = require('node:path')
 const {
   agentProtectedOrigins,
   agentWorkerSettings,
-  personalManagementFlag,
   startupSummary,
 } = require('../dev/settings.cjs')
 
@@ -446,12 +453,8 @@ test('protected origins are refused when the app or inventory origin is missing'
   )
 })
 
-test('the credential-management proxy is on only with VM agents', () => {
-  assert.equal(personalManagementFlag(resolveDevelopmentSettings({})), undefined)
-  assert.equal(
-    personalManagementFlag(resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM })),
-    '1',
-  )
+test('VM agents turn on no credential-management proxy', () => {
+  assert.equal('personalManagementFlag' in require('../dev/settings.cjs'), false)
 })
 
 test('the startup summary names the inventory, access, profile and ignored settings', () => {

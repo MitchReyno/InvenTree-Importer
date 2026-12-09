@@ -64,6 +64,14 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - Readers of the changed state: the Claude dialog's `revision` is read by Save and Remove only, set by each read and cleared on close; the Codex `deviceCode` is read by `shown` only and replaced in `adopt` when the login id changes. Neither enters the query cache. The module-scoped Codex queue is reset in tests by `resetCodexQueue`.
 - What moved: the Codex dialog's first read is now on mount, not after a key pause; a bootstrap refetch that rebuilds the client no longer remounts the dialog (the client is read from a ref). The Vite transform now runs only for client modules outside Vitest.
 
+## PR-C impact check before round 1
+
+- **2026-12-09T17:30+11:00, PR-C:** Search for leftovers: `rg -n "managementServer|credential-http|personal-runner|personalManagementFlag|INTAKE_OPERATOR_ORIGIN|operator-key|vm_operator_key_mismatch|14315|14317|/run/operator|MANAGEMENT_CONTAINERS|keyFile|vm-tunnel"` outside `openspec/`. Remaining matches, each intended: `operator-key.sh` and its direct tests (kept for an older image); `tool-worker-smoke.sh` checking the worker cannot see `/run/operator` (still true); `environment.cjs` and its test loading `INTAKE_PERSONAL_MANAGEMENT` so it can be refused; negative assertions in `dev-ui-no-database.test.cjs`, `dev-vm.test.cjs`, `dev-vm-setup.test.cjs` and `test_operator_key.py`; `docs/PLANNED_FUNCTIONALITY.md`'s backlog description, which task 4 updates.
+- Readers of the Claude store: the status reader opens it read-only, so `startCredentialProcess` creates it before `startStatusService`, as `managementServer` did; the command runner shares that handle. Codex creates no store.
+- What moved: the start order in `credential-main.ts` is unchanged apart from the listener (proxy, store, status, commands, catalogue), now inside `startCredentialProcess`. The launcher's shutdown and `*_stopped_during_startup` names now cover the two relays only.
+- Existing guests: their management containers still mount `operator`, so they no longer match `SERVICE_MOUNTS` and are reprovisioned once on the next `pnpm dev` or `pnpm vm:setup`, keeping the store, egress and sign-in directories. The guest's `operator/key` and the host key file are left in place.
+- Sibling text: `push-agent-activity-live/design.md` described the direct `/personal-runner` mutations; updated here, since that change landed first. Its notes and tasks are history and stay.
+
 ## PR-B review rounds
 
 - **2026-12-09T14:30+11:00, PR-B round 1** (GPT-6.2 Sol, read-only, on `b7ce34b1`): three Important and two Minor findings.
@@ -101,6 +109,10 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-09T12:56+11:00, PR-B:** The contract client's request middleware is asynchronous, so a command's `POST` reaches the transport a tick after the click. Dialog tests that close the dialog or adopt a history "during a save" wait for the request to be sent first.
 
 - **2026-12-09T16:40+11:00, PR-B:** In CI the browser check passed but then failed removing its Chrome profile (`ENOTEMPTY`): Chrome's helper processes can still write after the main process exits. It now retries the removal, as `check-screenshots.cjs` and `check-masthead-mask.cjs` already do.
+- **2026-12-09T17:30+11:00, PR-C:** Nothing runs `credential-main.ts` outside its container, so a test could not show the process opens no listener. Its body moved to `startCredentialProcess` (`credential-process.ts`), which takes its paths and returns every server it opened; the guest test asserts they are exactly the Unix sockets. That test's RED was the missing module, not a served path.
+- **2026-12-09T17:30+11:00, PR-C:** The dev-UI no-proxy test skips when it cannot bind 14315 and 14317, and a running `pnpm dev` on this machine held them, so it skipped locally. It runs in CI.
+- **2026-12-09T17:30+11:00, PR-C:** The fast suite at load average 34 failed 10 frontend tests on 5 s timeouts; PR-C changes no frontend code, and the 9 files passed on their own (312 tests).
+
 ## Decisions made during implementation
 
 The review decisions are in `design.md`. These settle what it left open:
@@ -119,6 +131,9 @@ The review decisions are in `design.md`. These settle what it left open:
 - **2026-12-09T12:56+11:00, PR-B:** `sendToIntake` in `write-gate.ts` is the page's only `fetch`. It refuses, before sending, a target outside the page origin's `/api/v1` (another origin, another path, credentials in the URL) and never follows a redirect. It is the gate's default transport, and bootstrap and health send through it directly, because they must still run during a history boundary. The gate also checks the target itself, so an injected transport cannot bypass the refusal.
 - **2026-12-09T12:56+11:00, PR-B:** The development server has no hot reload at all (`server.hmr: false`), so the `sourceHmrGuard` plugin that suppressed unchanged-source updates is gone. A frontend edit needs a page reload.
 - **2026-12-09T12:56+11:00, PR-B:** The browser check (`scripts/check-request-targets.cjs`) watches Chrome's network events rather than wrapping the request APIs in the page, so a request a bundler injects counts as well as one in `src`. It runs in CI after the build. With the plugin removed and the polyfill on, it reported Vite's client, its socket and the polyfill's asset fetches. The Chrome helpers it shares with the screenshot check moved to `scripts/chrome.cjs`.
+
+- **2026-12-09T17:30+11:00, PR-C:** The `vm-tunnel` child is gone, not emptied: forwarding 14315 and 14317 was its only job. `vm:setup` no longer reads the tailnet identity, since the origin was used only by the management services.
+- **2026-12-09T17:30+11:00, PR-C:** The process test of a failed guest removal (`tests/process/credential-failure.test.ts`) drove the listener. Its behaviour moved to `shared-vm-credential-command.test.ts` over the command socket: a store failure answers `unavailable`, keeps the revision and token, and no output names the error. The two listener-only tests in `shared-vm-credential.test.ts` and `shared-vm-provider-status.test.ts` were deleted.
 
 ## Open items
 

@@ -99,15 +99,15 @@ Task 1 adds the command path while the guest HTTP listener still serves the curr
 
 - Risks and decisions: Do not delete `operator-key.sh` or existing operator key files. Do not change the `pnpm codex:login` flow or the browser policy. That command shares the settings formatter, so the retired-name message it prints changes with the formatter. Do not edit `openspec/specs/` in PR-C.
 
-- [ ] 3.1 Confirm the proxy, forwards, `personalManagementFlag`, `SERVICE_MOUNTS`, key checks, origin reprovision and provisioning scripts against `tooling/dev.cjs`, `tooling/dev/settings.cjs`, `tooling/dev/ui.cjs`, `tooling/dev/vm.cjs`, `tooling/dev/vm-provision.cjs`, `tooling/dev/vm-setup.cjs`, `tooling/deployment/bridge/personal-claude.sh`, `tooling/deployment/bridge/personal-codex.sh`, `tooling/deployment/bridge/operator-key.sh` and `tooling/deployment/tests/test_operator_key.py`.
+- [x] 3.1 Confirm the proxy, forwards, `personalManagementFlag`, `SERVICE_MOUNTS`, key checks, origin reprovision and provisioning scripts against `tooling/dev.cjs`, `tooling/dev/settings.cjs`, `tooling/dev/ui.cjs`, `tooling/dev/vm.cjs`, `tooling/dev/vm-provision.cjs`, `tooling/dev/vm-setup.cjs`, `tooling/deployment/bridge/personal-claude.sh`, `tooling/deployment/bridge/personal-codex.sh`, `tooling/deployment/bridge/operator-key.sh` and `tooling/deployment/tests/test_operator_key.py`.
 
-- [ ] 3.2 RED: failing launcher, dev-UI and deployment tests for the removed proxy, forwards, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and operator-key failure, plus a guest test that `/personal-runner/claude` and `/personal-runner/codex` are not served.
+- [x] 3.2 RED: failing launcher, dev-UI and deployment tests for the removed proxy, forwards, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and operator-key failure, plus a guest test that `/personal-runner/claude` and `/personal-runner/codex` are not served.
 
-- [ ] 3.3 GREEN: remove the listener, proxy (`personalManagementFlag`), tunnel, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and `operator-key.sh` requirement from provisioning, setup and refresh. Create the Claude store before status opens it. Leave `operator-key.sh` and existing key files untouched. Report `INTAKE_PERSONAL_MANAGEMENT` as unused. Update the docs listed above, including the root `README.md` and `docs/development.md`, and the dev-UI proxy test.
+- [x] 3.3 GREEN: remove the listener, proxy (`personalManagementFlag`), tunnel, published management ports, `INTAKE_OPERATOR_ORIGIN`, `/run/operator` mount and `operator-key.sh` requirement from provisioning, setup and refresh. Create the Claude store before status opens it. Leave `operator-key.sh` and existing key files untouched. Report `INTAKE_PERSONAL_MANAGEMENT` as unused. Update the docs listed above, including the root `README.md` and `docs/development.md`, and the dev-UI proxy test.
 
-- [ ] 3.4 Refactor setup only as far as the key and origin checks that this task removes, and re-run the surrounding VM setup and deployment tests.
+- [x] 3.4 Refactor setup only as far as the key and origin checks that this task removes, and re-run the surrounding VM setup and deployment tests.
 
-- [ ] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
+- [x] 3.5 Run `pnpm test:dev`, `pnpm test:deployment`, the intake process tier and `pnpm lint:tooling`. Note in the PR that a live provider sign-in was not run.
 
 ## 4. Sync specs and archive
 
