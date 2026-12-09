@@ -302,6 +302,8 @@ interface Faults {
   outcomeLine?: 'nothing' | 'partial' | 'unsynced'
   /** Held until released, while the detail's temporary file is created. */
   holdDetail?: Promise<void>
+  /** Called when the detail's temporary file is about to be created. */
+  reachedDetail?: () => void
 }
 
 /** File operations that fail at the given steps, as a full disk or a crash would. */
@@ -321,6 +323,7 @@ function faulty(faults: Faults): JournalFiles {
       const name = String(file)
       const temporary = /\.detail\.tmp-[0-9a-f]+$/.test(name)
       if (temporary) {
+        faults.reachedDetail?.()
         await faults.holdDetail
         if (faults.detail === 'create') {
           fail('create')
@@ -464,13 +467,17 @@ test('an abort while the detail is being written still completes the entry', asy
   const holdDetail = new Promise<void>((resolve) => {
     release = resolve
   })
+  let reachedDetail = () => {}
+  const reached = new Promise<void>((resolve) => {
+    reachedDetail = resolve
+  })
   const writing = journalTurnEnd(path, command, async () => memoryKill, {
     signal: abort.signal,
     provider: 'claude',
-    files: faulty({ holdDetail }),
+    files: faulty({ holdDetail, reachedDetail }),
   })
-  // Let the turn reach the held detail write, then abort and release it.
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  // Abort once the turn is held in its detail write, then release it.
+  await reached
   abort.abort()
   release()
   assert.deepEqual(await writing, memoryKill)

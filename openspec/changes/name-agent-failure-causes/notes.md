@@ -665,3 +665,12 @@ GREEN: the same files, 42 of 42 fast and 17 of 17 PG and process.
 Open items:
 
 - #531 (Medium): journal detail recovery after a dropped connection is tested only against the process tier's inline guest peer, not a real paired guest (task 6.6, the design's deferred limit).
+
+Mutation evidence (each applied to a copy-backed source, the named test run, the source restored from the backup and confirmed with `cmp`):
+
+| Mutation | Fails |
+| --- | --- |
+| The abort is checked after the detail write | journal tests, 1 of 16 (the abort during the detail write) |
+| The detail is published after the outcome line | journal tests, 3 of 16 |
+| The record's digest is not checked | journal tests, 1 of 16 (another command's record) |
+| The coordinator reads the probe answer without the route's provider | `shared-vm-turn-end`, 1 of 13 |
