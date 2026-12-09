@@ -5,6 +5,9 @@ import {
   CODEX_ERROR_KINDS,
   type SessionFailureCode,
   type SessionFailureDto,
+  sessionContinuation,
+  type SessionContinuation,
+  type SessionContinuationFacts,
   type SessionStateDto,
 } from '@invimport/contracts'
 
@@ -79,9 +82,9 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
   },
   interrupted: {
     summary: 'The provider turn was interrupted.',
-    // Stored before the session settles; reads replace it with `interruptedRecovery`'s advice.
+    // Kept as stored; reads give `recoveryFor`'s advice for the session as it is then.
     recovery:
-      'Wait until the process is confirmed stopped. The session then shows how to continue it.',
+      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
   },
   resources: {
     summary: 'The session ran out of a resource it needs and was stopped.',
@@ -167,8 +170,8 @@ interface Context {
   cliVersion?: string | null
 }
 
-/** Codes whose summary, and recovery where given, are more specific than their category's. */
-const codeDescriptions: Partial<Record<string, { summary: string; recovery?: string }>> = {
+/** Codes whose summary and recovery are more specific than their category's. */
+const codeDescriptions: Partial<Record<string, { summary: string; recovery: string }>> = {
   agent_profile_retired: {
     summary: 'This step was queued under an agent profile that has since been retired.',
     recovery: 'Run the step again to start it under the current profile. Its history is kept.',
@@ -185,6 +188,8 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery?: str
   },
   agent_process_failed: {
     summary: 'The provider CLI stopped before the turn finished.',
+    recovery:
+      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
   },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',
@@ -193,41 +198,60 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery?: str
   },
 }
 
-/**
- * What continues a session after an interruption, by the state it is in now. Only the states
- * `RESUMABLE` lists in `session-runner.ts` resume when the session gets a message; the stopped
- * ones need a fresh session, and an unsettled turn must first have its process confirmed gone.
- */
-const interruptedRecovery: Record<SessionStateDto, string> = {
+/** A turn still settling: its process must be confirmed gone before anything continues it. */
+const SETTLING =
+  'Wait until the process is confirmed stopped. The session then shows how to continue it.'
+
+/** An interrupted session's advice, by what continues it now (`sessionContinuation`). */
+const interruptedRecovery: Record<Exclude<SessionContinuation, 'message'>, string> = {
+  replaced: "A newer session took over from this one, so this one won't continue.",
+  archived: 'The batch is archived. Resume the batch to continue.',
+  paused:
+    "The batch's agents are paused. Press Resume to continue the session; a message sent meanwhile waits until then.",
   queued: 'The session is queued to continue.',
-  waiting_for_capacity: 'The session is queued to continue.',
-  running: descriptions.interrupted.recovery,
-  cancelling: descriptions.interrupted.recovery,
+  running: SETTLING,
+  fresh: "This session can't continue. Start a fresh session.",
+  sign_in: 'Sign the agent in again, then start a fresh session.',
+}
+
+/** A message resumes these, so the advice names it; Start fresh is offered while one is owed. */
+const byMessage: Partial<Record<SessionStateDto, string>> = {
   interrupted: 'Send the session a message to continue it, or start a fresh session.',
-  waiting_input: 'Send the session a message to continue it.',
-  finished: 'Send the session a message to continue it.',
-  failed: "This session can't continue. Start a fresh session.",
+}
+
+/** The stopped states each name their own cause. */
+const freshBecause: Partial<Record<SessionStateDto, string>> = {
   resume_unavailable: "This session can't be resumed. Start a fresh session.",
-  waiting_for_login: 'Sign the agent in again, then start a fresh session.',
   cancelled:
     "This session was cancelled, so it won't continue. Start a fresh session to run the step again.",
 }
 
+/** Where a retained failure's session stands now; null for a row that predates sessions. */
+export type FailureSessionFacts = SessionContinuationFacts | null
+
 /**
  * A retained failure's advice for the session as it is now. An interruption settles in different
  * states (a host crash `interrupted`, the same crash on a VM `failed`, a cancelled attempt
- * `cancelled`), so its advice follows the session's state; other categories keep their stored
- * advice.
+ * `cancelled`), and its batch may be paused or archived or the session replaced since, so its
+ * advice follows `sessionContinuation`; other categories keep their stored advice.
  */
 export function recoveryFor(
   failure: Pick<SessionFailureDto, 'category' | 'recovery'>,
-  state: SessionStateDto | null,
+  facts: FailureSessionFacts,
 ) {
   // A row with no session state predates sessions and keeps what it stored.
-  if (failure.category !== 'interrupted' || state === null) {
+  if (failure.category !== 'interrupted' || facts === null) {
     return failure.recovery
   }
-  return interruptedRecovery[state]
+  const continuation = sessionContinuation(facts)
+  if (continuation === 'message') {
+    return byMessage[facts.state] ?? 'Send the session a message to continue it.'
+  }
+  if (continuation === 'fresh') {
+    return freshBecause[facts.state] ?? interruptedRecovery.fresh
+  }
+
+  return interruptedRecovery[continuation]
 }
 
 function known(error: unknown) {

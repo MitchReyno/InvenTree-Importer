@@ -6,15 +6,45 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
-import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
+import {
+  interruptRunningSessions,
+  runSessionTurn,
+  type SessionRunnerDeps,
+} from '#/agents/session/session-runner.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { readSessionFailure } from '#/agents/failures.ts'
+import { setBatchPause } from '#/agents/pause.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import type {
   SessionFailureDto,
   SessionHistoryDto,
   AgentSessionListDto,
 } from '@invimport/contracts'
+
+/**
+ * The advice a read gives an interruption, written out from what the runner does next:
+ * `RESUMABLE` and the wake sweep (`session-runner.ts`, `session-execution.ts`) resume an
+ * interrupted session on a message, unless its batch is paused or archived or a newer session
+ * replaced it; a VM crash settles `failed`.
+ */
+const RESUME_BY_MESSAGE = 'Send the session a message to continue it, or start a fresh session.'
+const CANNOT_CONTINUE = "This session can't continue. Start a fresh session."
+const SETTLING =
+  'Wait until the process is confirmed stopped. The session then shows how to continue it.'
+const QUEUED = 'The session is queued to continue.'
+const PAUSED =
+  "The batch's agents are paused. Press Resume to continue the session; a message sent meanwhile waits until then."
+const ARCHIVED = 'The batch is archived. Resume the batch to continue.'
+const REPLACED = "A newer session took over from this one, so this one won't continue."
+const CANCELLED =
+  "This session was cancelled, so it won't continue. Start a fresh session to run the step again."
+/** What `failure-model.ts` writes for a CLI crash, kept as stored. */
+const STORED_CLI_CRASH =
+  'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.'
 
 for (const mode of ['retained', 'storage_failure', 'reap_pending'] as const) {
   test(`session failure ${mode} preserves settlement, scope and safe details`, async () => {
@@ -88,11 +118,13 @@ for (const mode of ['retained', 'storage_failure', 'reap_pending'] as const) {
       assert.equal(failure.turn, '1')
       assert.equal(failure.category, mode === 'reap_pending' ? 'interrupted' : 'tool_policy')
       assert.equal(JSON.stringify(failure).includes(secret), false)
+      // A reap leaves the turn running with its slot held, so its advice is to wait.
+      const shown = { ...failure, recovery: mode === 'reap_pending' ? SETTLING : failure.recovery }
       const details = await fixture.http(
         `/agent-sessions/${session.attempt}/failures/${failure.id}`,
       )
       assert.equal(details.status, 200)
-      assert.deepEqual(details.value, failure)
+      assert.deepEqual(details.value, shown)
       for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
         await assert.rejects(
           readSessionFailure(
@@ -112,7 +144,7 @@ for (const mode of ['retained', 'storage_failure', 'reap_pending'] as const) {
       assert.equal(history.sessions[0].failure?.id, failure.id)
       assert.equal('causes' in history.sessions[0].failure!, false)
       // Recovery shows with the summary, without the details read.
-      assert.equal(history.sessions[0].failure?.recovery, failure.recovery)
+      assert.equal(history.sessions[0].failure?.recovery, shown.recovery)
       assert.ok(failure.recovery.length > 0)
       const read = (
         await fixture.http(`/batches/${capture.batch.id}/processing/${session.job}/history`)
@@ -131,7 +163,7 @@ for (const mode of ['retained', 'storage_failure', 'reap_pending'] as const) {
       )
       assert.deepEqual(
         await readSessionFailure(fixture.api.pool, fixture.config, session.attempt, failure.id),
-        failure,
+        shown,
       )
       await assert.rejects(fixture.api.pool.query('DELETE FROM agent_session_failure'))
       await assert.rejects(
@@ -209,10 +241,6 @@ test('a failure stored before its code was remapped is read with the category it
   }
 })
 
-/** The advice a read gives an interruption, written out from the session runner's states. */
-const RESUME_BY_MESSAGE = 'Send the session a message to continue it, or start a fresh session.'
-const CANNOT_CONTINUE = "This session can't continue. Start a fresh session."
-
 for (const route of ['host', 'vm'] as const) {
   test(`a ${route} CLI crash reads with the advice for the state it settled in`, async () => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
@@ -253,48 +281,248 @@ for (const route of ['host', 'vm'] as const) {
   })
 }
 
-test("a stored interruption's advice follows the session's state, including advice stored earlier", async () => {
+/** A synthetic session whose every turn the provider CLI ends by crashing, as on a host. */
+async function crashingSession(
+  fixture: Awaited<ReturnType<typeof processingFixture>>,
+  root: string,
+) {
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+  const deps = {
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+    toolUrl: 'http://127.0.0.1:1/unused',
+    drivers: {
+      'synthetic-session/1': async () => {
+        throw new NativeSessionError('agent_process_failed')
+      },
+    },
+  }
+  assert.equal(
+    await runSessionTurn(deps, session.attempt, new AbortController().signal),
+    'interrupted',
+  )
+  const stored = await fixture.db.pool.query<{ diagnostic: SessionFailureDto }>(
+    'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+    [session.attempt],
+  )
+  const failure = stored.rows[0].diagnostic
+  /** The advice every read gives this failure: the list, the history and the details. */
+  const advice = async (attemptId = session.attempt) => {
+    const list = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+    const listed = list.sessions.find((item) => item.attempt_id === attemptId)?.failure?.recovery
+    const history = (
+      await fixture.http(
+        `/batches/${capture.batch.id}/processing/${session.job}/history?attempt_id=${attemptId}`,
+      )
+    ).value as SessionHistoryDto
+    const read = history.session.attempts.find((item) => item.id === attemptId)?.failure?.recovery
+    const details = await readSessionFailure(
+      fixture.api.pool,
+      fixture.config,
+      attemptId,
+      failure.id,
+    )
+    assert.equal(read, details.recovery, 'the history and the details agree')
+    if (listed !== undefined) {
+      assert.equal(listed, details.recovery, 'the list and the details agree')
+    }
+    return details.recovery
+  }
+  const state = async (attemptId = session.attempt) =>
+    (
+      await fixture.db.pool.query<{ session_state: string }>(
+        'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+        [attemptId],
+      )
+    ).rows[0].session_state
+  // A test double for DBOS: the wake sweep only enqueues the turn it queued.
+  const scheduler = {
+    getWorkflow: async () => ({ status: 'SUCCESS' }),
+    enqueue: async () => undefined,
+  } as never
+  const wake = () => wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+  const message = (key: string) =>
+    submitSessionInbox(fixture.db.pool, {
+      binding: fixture.config,
+      batchId: capture.batch.id,
+      lineageId: session.job,
+      actorId: fixture.config.actorId,
+      idempotencyKey: key,
+      kind: 'chat',
+      payload: { text: 'Check the marking again' },
+    })
+  return { capture, session, failure, advice, state, wake, message }
+}
+
+test('a newly captured crash keeps its stored advice, and every read gives the advice for now', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+  try {
+    const { capture, failure, advice, state, wake, message } = await crashingSession(fixture, root)
+    assert.equal(failure.recovery, STORED_CLI_CRASH, "the stored text is the writer's")
+    assert.equal(await advice(), RESUME_BY_MESSAGE)
+    // Paused: the sweep leaves the session as it is, so a message waits for Resume.
+    await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+    assert.equal(await advice(), PAUSED)
+    await message('while-paused')
+    await wake()
+    assert.equal(await state(), 'interrupted')
+    assert.equal(await advice(), PAUSED)
+    // Resumed: the same message wakes it.
+    await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, false)
+    await wake()
+    assert.equal(await state(), 'queued')
+    assert.equal(await advice(), QUEUED)
+    const stored = await fixture.db.pool.query<{ diagnostic: SessionFailureDto }>(
+      'SELECT diagnostic FROM agent_session_failure WHERE id=$1',
+      [failure.id],
+    )
+    assert.equal(stored.rows[0].diagnostic.recovery, STORED_CLI_CRASH, 'reads never rewrite it')
+  } finally {
+    await fixture.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an interruption in an archived batch says to resume the batch, and the sweep agrees', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+  try {
+    const { capture, advice, state, wake, message } = await crashingSession(fixture, root)
+    await message('before-archive')
+    const revision = (
+      await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM capture_batch WHERE id=$1',
+        [capture.batch.id],
+      )
+    ).rows[0].revision
+    const archived = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+      expected_revision: revision,
+      change: { kind: 'batch', archived: true },
+    })
+    assert.equal(archived.status, 200)
+    await wake()
+    assert.equal(await state(), 'interrupted')
+    assert.equal(await advice(), ARCHIVED)
+  } finally {
+    await fixture.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('after Start fresh the replaced session reads as history and is never woken', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+  try {
+    const { capture, session, advice, state, wake, message } = await crashingSession(fixture, root)
+    const revisions = await fixture.db.pool.query<{ job: string; batch: string }>(
+      `SELECT job.revision::text AS job, batch.revision::text AS batch
+       FROM processing_job job JOIN capture_batch batch ON batch.id = job.batch_id WHERE job.id=$1`,
+      [session.job],
+    )
+    const replaced = await fixture.http(
+      `/batches/${capture.batch.id}/processing/${session.job}/replacement`,
+      {
+        expected_capture_revision: revisions.rows[0].batch,
+        expected_revision: revisions.rows[0].job,
+        attempt_id: session.attempt,
+      },
+    )
+    assert.equal(replaced.status, 202)
+    const fresh = (replaced.value as { attempt_ids: string[] }).attempt_ids[0]
+    assert.notEqual(fresh, session.attempt)
+    // The idle sweep leaves the old session interrupted; only the newest of a lineage wakes.
+    await message('after-fresh')
+    await wake()
+    assert.equal(await state(), 'interrupted')
+    assert.equal(await advice(), REPLACED)
+  } finally {
+    await fixture.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a turn the reaper has not confirmed says to wait, then resumes by message once interrupted', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
   try {
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-    // As retained before the advice followed the session's state.
-    const stored: SessionFailureDto = {
-      ...sessionFailure(new NativeSessionError('agent_delivery_failed'), {
-        attemptId: session.attempt,
-        lineageId: session.job,
-        turn: '1',
-        stage: 'turn',
-        provider: 'claude',
-      }),
-      recovery:
-        'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+    const deps: SessionRunnerDeps = {
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+      toolUrl: 'http://127.0.0.1:1/unused',
+      drivers: {
+        // A VM turn whose guest has not yet confirmed its worker gone.
+        'synthetic-session/1': async (_turn, context) => {
+          await context.recordChild!({ kind: 'vm', command: '{"turn":"reap"}' })
+          throw new ResearchReapPendingError()
+        },
+      },
     }
-    await fixture.db.pool.query(
-      `INSERT INTO agent_session_failure(id, attempt_id, turn_count, diagnostic)
-      VALUES ($1, $2, 1, $3::jsonb)`,
-      [stored.id, session.attempt, JSON.stringify(stored)],
+    await assert.rejects(
+      runSessionTurn(deps, session.attempt, new AbortController().signal),
+      ResearchReapPendingError,
     )
-    const expected = {
-      interrupted: RESUME_BY_MESSAGE,
-      failed: CANNOT_CONTINUE,
-      queued: 'The session is queued to continue.',
-      running:
-        'Wait until the process is confirmed stopped. The session then shows how to continue it.',
-    }
-    for (const [state, advice] of Object.entries(expected)) {
-      await fixture.db.pool.query(
-        'UPDATE agent_session SET turn_count=1, session_state=$2 WHERE attempt_id=$1',
-        [session.attempt, state],
+    const stored = await fixture.db.pool.query<{ diagnostic: SessionFailureDto }>(
+      'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+      [session.attempt],
+    )
+    const failure = stored.rows[0].diagnostic
+    const details = () =>
+      readSessionFailure(fixture.api.pool, fixture.config, session.attempt, failure.id)
+    assert.equal((await details()).recovery, SETTLING)
+    // The startup check (`recoverHeldCapacity`) releases the slot once the guest confirms the
+    // worker removed, and interrupts the session (`interruptHeldSession`).
+    const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
+    try {
+      const outcomes = await recoverHeldCapacity(owner, fixture.config, {
+        confirmVmReaped: async () => true,
+      })
+      assert.deepEqual(
+        outcomes.map((outcome) => [outcome.attemptId, outcome.released]),
+        [[session.attempt, true]],
       )
-      const list = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
-      const failure = list.sessions.find((item) => item.attempt_id === session.attempt)?.failure
-      assert.equal(failure?.recovery, advice, state)
+    } finally {
+      owner.release(true)
     }
-    // The retained record itself is unchanged.
-    const details = await fixture.http(`/agent-sessions/${session.attempt}/failures/${stored.id}`)
-    assert.deepEqual(details.value, stored)
+    const state = await fixture.db.pool.query(
+      'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+      [session.attempt],
+    )
+    assert.equal(state.rows[0].session_state, 'interrupted')
+    assert.equal((await details()).recovery, RESUME_BY_MESSAGE)
   } finally {
     await fixture.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('cancelling an interrupted session reads as cancelled, not as one a message resumes', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+  try {
+    const { capture, session, advice, state, wake } = await crashingSession(fixture, root)
+    const revision = (
+      await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [session.job],
+      )
+    ).rows[0].revision
+    const cancelled = await fixture.http(
+      `/batches/${capture.batch.id}/processing/${session.job}/cancellation`,
+      { expected_revision: revision, attempt_id: session.attempt },
+    )
+    assert.equal(cancelled.status, 200)
+    // The sweep settles an idle cancelled session (`settleCancelledIdleSessions`).
+    await wake()
+    assert.equal(await state(), 'cancelled')
+    assert.equal(await advice(), CANCELLED)
+  } finally {
+    await fixture.dispose()
+    await rm(root, { recursive: true, force: true })
   }
 })
