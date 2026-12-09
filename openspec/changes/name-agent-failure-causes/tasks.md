@@ -50,13 +50,13 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: `pnpm test:intake` (`session-failures`, `shared-vm-*`), `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`, `pnpm contracts:check` with no diff, `pnpm test:frontend`, and `pnpm db:intake test` for `pg/startup-timeouts`, `pg/turn-capacity` and `pg/session-failures`.
 - Risks and decisions: the code description's wording is written and reviewed in the PR.
 
-- [ ] 1.1 Baseline: run `session-failures`, `pg/startup-timeouts` and `pg/turn-capacity`, and confirm no frontend or fixture asserts a remapped category for one of the five codes.
-- [ ] 1.2 RED: add the category table test and the cause-describes tests.
-  - [ ] 1.2.1 Each registered cause under `agent_turn_failed` takes its own category and text, and keeps the code `agent_turn_failed`.
-  - [ ] 1.2.2 A failed turn with a provider error keeps `provider_network`; an `agent_unknown` cause gives `internal`.
-  - [ ] 1.2.3 Regression guards: `agent_vm_unavailable` keeps `provider_network` and its text; `agent_admission_timeout` keeps `timeout` and its text; the memory test keeps its memory assertions unchanged, and its non-memory contrast (`session-failures.test.ts:180–184`, a wrapped `agent_process_failed` expected as `provider_network`) moves into the category table expecting `interrupted` and the new guidance.
-- [ ] 1.3 GREEN: change the table, the descriptions and `described`.
-- [ ] 1.4 Run the PG tiers named above: the admission-timeout requeue on the host and the VM cause path, and the busy-route requeue, unchanged.
+- [x] 1.1 Baseline: run `session-failures`, `pg/startup-timeouts` and `pg/turn-capacity`, and confirm no frontend or fixture asserts a remapped category for one of the five codes.
+- [x] 1.2 RED: add the category table test and the cause-describes tests.
+  - [x] 1.2.1 Each registered cause under `agent_turn_failed` takes its own category and text, and keeps the code `agent_turn_failed`.
+  - [x] 1.2.2 A failed turn with a provider error keeps `provider_network`; an `agent_unknown` cause gives `internal`.
+  - [x] 1.2.3 Regression guards: `agent_vm_unavailable` keeps `provider_network` and its text; `agent_admission_timeout` keeps `timeout` and its text; the memory test keeps its memory assertions unchanged, and its non-memory contrast (`session-failures.test.ts:180–184`, a wrapped `agent_process_failed` expected as `provider_network`) moves into the category table expecting `interrupted` and the new guidance.
+- [x] 1.3 GREEN: change the table, the descriptions and `described`.
+- [x] 1.4 Run the PG tiers named above: the admission-timeout requeue on the host and the VM cause path, and the busy-route requeue, unchanged.
 - [ ] 1.5 Update `agents/ARCHITECTURE.md`, then run the verification commands and record results on the PR.
 
 ## 2. Type the no-connection failures
@@ -70,10 +70,10 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: as task 1, plus `pnpm db:intake test:process` for `process/concurrent-relay-turns`.
 - Risks and decisions: none; the settled state is `failed` before and after.
 
-- [ ] 2.1 Baseline: run the coordinator and concurrent relay tests.
-- [ ] 2.2 RED: a synthetic-route turn with no relay, and a connection destroyed after the command is recorded and before it is sent, each expecting `agent_vm_unavailable`.
-- [ ] 2.3 GREEN: return the typed error in both places.
-- [ ] 2.4 Re-run the busy-route and no-relay tests unchanged, and the process tier.
+- [x] 2.1 Baseline: run the coordinator and concurrent relay tests.
+- [x] 2.2 RED: a synthetic-route turn with no relay, and a connection destroyed after the command is recorded and before it is sent, each expecting `agent_vm_unavailable`.
+- [x] 2.3 GREEN: return the typed error in both places.
+- [x] 2.4 Re-run the busy-route and no-relay tests unchanged, and the process tier.
 
 ## 3. Decide a session turn's error in one place
 

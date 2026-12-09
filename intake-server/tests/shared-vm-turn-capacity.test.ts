@@ -158,6 +158,47 @@ test('a tool turn whose route has no connection fails with agent_vm_unavailable'
   assert.deepEqual(turnContext.children, [])
 })
 
+test('a turn without tools or a subscription whose route has no connection fails with agent_vm_unavailable', async (t) => {
+  const { bridge } = await bridgeFixture(t)
+  const manifest = { profile_id: 'synthetic-session/1' } as SessionDriverContext['manifest']
+  const turnContext = context(manifest, new AbortController().signal)
+  await assert.rejects(
+    bridge.driver(turn, turnContext.value),
+    (error: unknown) =>
+      error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
+  )
+  assert.deepEqual(turnContext.children, [])
+})
+
+test('a claimed connection that closes before the command is sent fails with agent_vm_unavailable', async (t) => {
+  const { root, port, bridge } = await bridgeFixture(t)
+  const peer = await guest(t, root, port)
+  const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
+  const recorded = turnContext.value.recordChild!
+  let received = false
+  void peer.frames.read().then(
+    () => {
+      received = true
+    },
+    () => {},
+  )
+  // The guest leaves after the command is recorded and before it is sent. Its socket closes once
+  // the coordinator has ended its side too, which leaves the claimed connection destroyed.
+  turnContext.value.recordChild = async (child) => {
+    await recorded(child)
+    peer.socket.end()
+    await once(peer.socket, 'close')
+    await delay(100)
+  }
+  await assert.rejects(
+    bridge.driver(turn, turnContext.value),
+    (error: unknown) =>
+      error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
+  )
+  assert.equal(turnContext.children.length, 1)
+  assert.equal(received, false, 'Nothing reached the guest')
+})
+
 test('a subscription turn without tools and no connection still needs a sign-in', async (t) => {
   const { bridge } = await bridgeFixture(t)
   const turnContext = context(claudeManifest('shared-vm-agent/1'), new AbortController().signal)

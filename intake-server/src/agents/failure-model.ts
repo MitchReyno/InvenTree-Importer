@@ -27,14 +27,14 @@ export const categories: Record<Exclude<SessionFailureCode, 'agent_unknown'>, Ca
   agent_tool_refused: 'tool_policy',
   agent_request_refused: 'provider_network',
   agent_protocol_invalid: 'provider_network',
-  agent_process_failed: 'provider_network',
-  agent_input_closed: 'provider_network',
-  agent_delivery_failed: 'provider_network',
+  agent_process_failed: 'interrupted',
+  agent_input_closed: 'interrupted',
+  agent_delivery_failed: 'interrupted',
   agent_turn_failed: 'provider_network',
   agent_result_missing: 'provider_network',
   agent_truncated_frame: 'provider_network',
-  agent_output_capacity: 'provider_network',
-  agent_frame_capacity: 'provider_network',
+  agent_output_capacity: 'resources',
+  agent_frame_capacity: 'resources',
   agent_memory_exhausted: 'resources',
   agent_timeout: 'timeout',
   agent_cancelled: 'interrupted',
@@ -181,6 +181,11 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
     recovery:
       "Each session has a fixed memory limit, and the agent VM has its own. Loading full-size photos into scripts can exceed them. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts, or check the VM's memory and Sessions at once.",
   },
+  agent_process_failed: {
+    summary: 'The provider CLI stopped before the turn finished.',
+    recovery:
+      'Resume the session, or run the step again. If the CLI stops the same way, review what the session was doing.',
+  },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',
     recovery:
@@ -198,16 +203,17 @@ function known(error: unknown) {
 }
 
 /**
- * Causes that say more about a failed turn than the turn's own code. The guest reports them under
- * `agent_turn_failed`, which a host without the cause still reads as a failed turn.
+ * A failure's code, with the category and guidance of the cause a VM guest reported for its failed
+ * turn, so the turn reads as the same failure on a host would. A provider error is the more
+ * specific fact, so a turn that kept one stays a failed turn.
  */
-const DESCRIBING_CAUSES = new Set<string>(['agent_memory_exhausted'])
-
-/** A failure's code, with the category and guidance of a cause that describes it better. */
-function described(error: unknown) {
+function described(error: unknown, keptProviderError: boolean) {
   const failure = known(error)
   const causeCode = failureCauseCode(error)
-  if (failure.code !== 'agent_turn_failed' || !DESCRIBING_CAUSES.has(causeCode)) {
+  if (failure.code !== 'agent_turn_failed' || keptProviderError) {
+    return failure
+  }
+  if (causeCode === 'agent_turn_failed') {
     return failure
   }
   const { category, summary, recovery } = known(new NativeSessionError(causeCode))
@@ -216,7 +222,8 @@ function described(error: unknown) {
 
 /** Construct an allowlisted record; never serialize an Error, stack or provider payload. */
 export function sessionFailure(error: unknown, context: Context): SessionFailureDto {
-  const failure = described(error)
+  const keptProviderError = providerErrorField(error, context.provider)
+  const failure = described(error, 'provider_error' in keptProviderError)
   const causes: SessionFailureDto['causes'] = []
   const seen = new Set<unknown>([error])
   let cause = error instanceof Error ? error.cause : undefined
@@ -254,7 +261,7 @@ export function sessionFailure(error: unknown, context: Context): SessionFailure
         : null,
     causes,
     truncated: Boolean(cause),
-    ...providerErrorField(error, context.provider),
+    ...keptProviderError,
   }
 }
 

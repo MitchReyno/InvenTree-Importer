@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { validate } from '@invimport/contracts'
+import { validate, type SessionFailureDto } from '@invimport/contracts'
 import {
   NativeSessionError,
   providerError,
@@ -177,9 +177,179 @@ test('a turn that failed because it ran out of memory is a resources failure abo
   assert.deepEqual(sessionFailure(turn, context).causes, [
     { code: 'agent_memory_exhausted', summary: sessionFailure(turn, context).summary },
   ])
-  // Any other cause leaves a failed turn as it was.
-  const other = new NativeSessionError('agent_turn_failed', {
-    cause: new NativeSessionError('agent_process_failed'),
-  })
-  assert.equal(sessionFailure(other, context).category, 'provider_network')
+})
+
+/** Every typed code's category: a remap here is a deliberate change of the operator's guidance. */
+const EXPECTED_CATEGORIES = {
+  agent_login_required: 'authentication',
+  agent_credentials_unavailable: 'authentication',
+  agent_process_unavailable: 'configuration',
+  agent_vm_unavailable: 'provider_network',
+  agent_version_unqualified: 'configuration',
+  agent_version_unavailable: 'configuration',
+  agent_admission_unavailable: 'configuration',
+  agent_admission_timeout: 'timeout',
+  agent_home_unavailable: 'configuration',
+  agent_home_customizations_refused: 'configuration',
+  agent_input_invalid: 'configuration',
+  agent_profile_retired: 'configuration',
+  agent_host_customization_refused: 'configuration',
+  agent_policy_refused: 'tool_policy',
+  agent_tool_refused: 'tool_policy',
+  agent_request_refused: 'provider_network',
+  agent_protocol_invalid: 'provider_network',
+  agent_process_failed: 'interrupted',
+  agent_input_closed: 'interrupted',
+  agent_delivery_failed: 'interrupted',
+  agent_turn_failed: 'provider_network',
+  agent_result_missing: 'provider_network',
+  agent_truncated_frame: 'provider_network',
+  agent_output_capacity: 'resources',
+  agent_frame_capacity: 'resources',
+  agent_memory_exhausted: 'resources',
+  agent_timeout: 'timeout',
+  agent_cancelled: 'interrupted',
+  agent_worker_interrupted: 'interrupted',
+  resume_unavailable: 'configuration',
+  agent_reap_pending: 'interrupted',
+  invalid_contract: 'validation',
+  evidence_unavailable: 'evidence',
+} as const
+
+/** Codes whose summary and recovery are their own rather than their category's. */
+const OWN_GUIDANCE = new Set([
+  'agent_profile_retired',
+  'agent_admission_timeout',
+  'agent_memory_exhausted',
+  'agent_vm_unavailable',
+  'agent_process_failed',
+])
+
+function guidance(diagnostic: SessionFailureDto) {
+  return { summary: diagnostic.summary, recovery: diagnostic.recovery }
+}
+
+test("each code has its category, and shares its category's guidance unless it has its own", async () => {
+  const { categories } = await import('#/agents/failure-model.ts')
+  assert.deepEqual(Object.keys(EXPECTED_CATEGORIES).sort(), Object.keys(categories).sort())
+  const shared = new Map<string, ReturnType<typeof guidance>>()
+  for (const [code, category] of Object.entries(EXPECTED_CATEGORIES)) {
+    const diagnostic = sessionFailure(new NativeSessionError(code), context)
+    validate('SessionFailure', diagnostic)
+    assert.equal(diagnostic.code, code)
+    assert.equal(diagnostic.category, category, code)
+    if (!OWN_GUIDANCE.has(code)) {
+      const first = shared.get(category) ?? guidance(diagnostic)
+      shared.set(category, first)
+      assert.deepEqual(guidance(diagnostic), first, code)
+    }
+  }
+  for (const code of OWN_GUIDANCE) {
+    const diagnostic = sessionFailure(new NativeSessionError(code), context)
+    const categoryGuidance = shared.get(diagnostic.category)
+    assert.ok(categoryGuidance, `${code} has a category other codes share`)
+    assert.notEqual(diagnostic.summary, categoryGuidance.summary, code)
+    assert.notEqual(diagnostic.recovery, categoryGuidance.recovery, code)
+  }
+})
+
+test('a CLI that stopped is an interruption whose guidance names the CLI, not the provider', () => {
+  const host = sessionFailure(new NativeSessionError('agent_process_failed'), context)
+  // The same failure reported by a VM guest, which until this change read as provider_network.
+  const vm = sessionFailure(
+    new NativeSessionError('agent_turn_failed', {
+      cause: new NativeSessionError('agent_process_failed'),
+    }),
+    context,
+  )
+  for (const diagnostic of [host, vm]) {
+    assert.equal(diagnostic.category, 'interrupted')
+    assert.match(diagnostic.summary, /CLI stopped/)
+    assert.match(diagnostic.recovery, /[Rr]esume/)
+    assert.match(diagnostic.recovery, /run the step again/)
+    assert.doesNotMatch(diagnostic.recovery, /provider availability|confirmed stopped/)
+  }
+  assert.equal(vm.code, 'agent_turn_failed')
+})
+
+test('a VM failed turn takes its category and guidance from the cause the guest reported', () => {
+  for (const code of Object.keys(EXPECTED_CATEGORIES)) {
+    if (code === 'agent_turn_failed') {
+      continue
+    }
+    const vm = sessionFailure(
+      new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError(code) }),
+      { ...context, provider: 'claude' },
+    )
+    const host = sessionFailure(new NativeSessionError(code), { ...context, provider: 'claude' })
+    validate('SessionFailure', vm)
+    assert.equal(vm.code, 'agent_turn_failed', code)
+    assert.equal(vm.category, host.category, code)
+    assert.deepEqual(guidance(vm), guidance(host), code)
+    assert.deepEqual(vm.causes, [{ code, summary: host.summary }], code)
+  }
+})
+
+test('a VM failed turn with a provider error stays a provider failure; an untyped cause is internal', () => {
+  const failedTurn = sessionFailure(new NativeSessionError('agent_turn_failed'), context)
+  const overloaded = sessionFailure(
+    new NativeSessionError('agent_turn_failed', {
+      providerError: providerError('claude', { kind: 'overloaded', httpStatus: 529 }),
+    }),
+    { ...context, provider: 'claude' },
+  )
+  assert.equal(overloaded.category, 'provider_network')
+  assert.deepEqual(guidance(overloaded), guidance(failedTurn))
+  assert.equal(overloaded.provider_error?.kind, 'overloaded')
+
+  const untyped = sessionFailure(
+    new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError('agent_unknown') }),
+    context,
+  )
+  const unclassified = sessionFailure(new Error('raw text'), context)
+  assert.equal(untyped.code, 'agent_turn_failed')
+  assert.equal(untyped.category, 'internal')
+  assert.deepEqual(guidance(untyped), guidance(unclassified))
+  assert.equal(JSON.stringify(untyped).includes('raw text'), false)
+})
+
+test('the VM connection and admission timeout failures keep their categories and guidance', () => {
+  const unavailable = sessionFailure(new NativeSessionError('agent_vm_unavailable'), context)
+  assert.equal(unavailable.category, 'provider_network')
+  assert.equal(unavailable.summary, 'The agent VM had no connection for this provider.')
+  assert.equal(
+    unavailable.recovery,
+    'Check that the VM and its relays are running (pnpm dev starts them), then run the step again.',
+  )
+  // Once its retries are spent, an admission timeout fails with its own code on either route.
+  const admission = sessionFailure(new NativeSessionError('agent_admission_timeout'), context)
+  assert.equal(admission.category, 'timeout')
+  assert.equal(admission.summary, "The provider CLI didn't start in time.")
+  assert.equal(
+    admission.recovery,
+    'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
+  )
+})
+
+test('a failure stored before a remap still validates and keeps the category it was stored with', async () => {
+  const { failureCause } = await import('#/agents/failures.ts')
+  // As retained before agent_frame_capacity moved to resources.
+  const stored = {
+    ...sessionFailure(new NativeSessionError('agent_frame_capacity'), context),
+    category: 'provider_network' as const,
+    summary: 'The provider connection or protocol failed.',
+    recovery: 'Check provider availability and connection settings before explicitly retrying.',
+  }
+  validate('SessionFailure', stored)
+  assert.deepEqual(failureCause(stored), { code: 'agent_frame_capacity', provider: 'codex' })
+  // Each remapped code's new category is one the contract (and an older build) already lists.
+  for (const code of [
+    'agent_output_capacity',
+    'agent_frame_capacity',
+    'agent_process_failed',
+    'agent_input_closed',
+    'agent_delivery_failed',
+  ]) {
+    validate('SessionFailure', sessionFailure(new NativeSessionError(code), context))
+  }
 })
