@@ -59,8 +59,9 @@ function run(state: ChildLifecycle, events: ChildEvent[], now = T0, queuedBytes 
   return { state: current, effects }
 }
 
-/** The effects without the line takes between them. */
-const taken = (effects: ChildEffect[]) => effects.filter((effect) => effect.kind !== 'takeLine')
+/** The effects without the line takes and follow-ups that chain them. */
+const taken = (effects: ChildEffect[]) =>
+  effects.filter((effect) => effect.kind !== 'takeLine' && effect.kind !== 'followUp')
 
 const kinds = (effects: ChildEffect[]) => effects.map((effect) => effect.kind)
 const bytes = (text: string) => Buffer.from(text)
@@ -183,9 +184,9 @@ test('the drain wake ends the drain at its deadline, and an early one waits agai
     { kind: 'armDrainWake', ms: 30 },
   ])
   assert.deepEqual(kinds(transition(draining, { kind: 'drainWake' }, deadline).effects), ['wake'])
-  const closed = transition(draining, { kind: 'close', code: null }, T0).state
+  const closed = run(draining, [{ kind: 'close', code: null }]).state
   assert.deepEqual(kinds(transition(closed, { kind: 'drainWake' }, T0).effects), ['wake'])
-  const failed = transition(draining, { kind: 'abort' }, T0).state
+  const failed = run(draining, [{ kind: 'abort' }]).state
   assert.deepEqual(transition(failed, { kind: 'drainWake' }, deadline).effects, [])
   assert.deepEqual(transition(draining, { kind: 'drainWake' }, deadline).state, draining)
 })
@@ -193,32 +194,39 @@ test('the drain wake ends the drain at its deadline, and an early one waits agai
 test('the close parses nothing for lines and reports an unterminated last line', () => {
   const partial = run(fresh(), [stdout('{"a":1}')]).state
   const result = transition(partial, { kind: 'close', code: 0 }, T0)
-  assert.deepEqual(result.effects, [{ kind: 'recordUnterminated', bytes: 7 }, { kind: 'wake' }])
-  assert.deepEqual(result.state.output, { kind: 'closed', code: 0 })
-  assert.equal(result.state.stream.buffer.length, 7, 'kept, so the read reports a truncated frame')
+  assert.deepEqual(result.effects, [
+    { kind: 'recordUnterminated', bytes: 7 },
+    { kind: 'followUp', event: { kind: 'outputClosed', code: 0 } },
+  ])
+  // A close from inside the report still finds the output open, as the CLI may still be writing.
+  assert.deepEqual(result.state.output, { kind: 'open' })
+  const closed = transition(result.state, { kind: 'outputClosed', code: 0 }, T0)
+  assert.deepEqual(closed.effects, [{ kind: 'wake' }])
+  assert.deepEqual(closed.state.output, { kind: 'closed', code: 0 })
+  assert.equal(closed.state.stream.buffer.length, 7, 'kept, so the read reports a truncated frame')
   const failed = run(partial, [{ kind: 'inputError' }]).state
-  assert.deepEqual(kinds(transition(failed, { kind: 'close', code: 0 }, T0).effects), ['wake'])
+  assert.deepEqual(kinds(taken(run(failed, [{ kind: 'close', code: 0 }]).effects)), ['wake'])
 })
 
 test('the close parses a json body, and refuses one that is not UTF-8 without a failure tap', () => {
   const body = run(fresh('json'), [stdout('{"ok":'), stdout('true}')]).state
-  const parsed = transition(body, { kind: 'close', code: 0 }, T0)
-  assert.deepEqual(parsed.effects, [
+  const parsed = run(body, [{ kind: 'close', code: 0 }])
+  assert.deepEqual(taken(parsed.effects), [
     { kind: 'enqueue', frame: { ok: true }, bytes: 0 },
     { kind: 'wake' },
   ])
   assert.equal(parsed.state.stream.buffer.length, 0)
   assert.equal(parsed.state.failure, undefined)
   const accented = run(fresh('json'), [stdout(Buffer.from([0x22, 0xc3, 0xa9, 0x22]))]).state
-  assert.deepEqual(transition(accented, { kind: 'close', code: 0 }, T0).effects[0], {
+  assert.deepEqual(run(accented, [{ kind: 'close', code: 0 }]).effects[0], {
     kind: 'enqueue',
     frame: 'é',
     bytes: 0,
   })
   for (const raw of [Buffer.from([0x22, 0xff, 0x22]), bytes('{"ok":')]) {
     const invalid = run(fresh('json'), [stdout(raw)]).state
-    const refused = transition(invalid, { kind: 'close', code: 0 }, T0)
-    assert.deepEqual(kinds(refused.effects), ['wake'])
+    const refused = run(invalid, [{ kind: 'close', code: 0 }])
+    assert.deepEqual(kinds(taken(refused.effects)), ['wake'])
     assert.equal(failureCode(refused.state), 'agent_protocol_invalid')
     assert.equal(refused.state.stopping, false, 'the group has already closed its output')
   }
@@ -226,15 +234,13 @@ test('the close parses a json body, and refuses one that is not UTF-8 without a 
   // whatever the exit, and a valid one still fails a non-zero exit.
   const malformed = run(fresh('json'), [stdout('{"ok":')]).state
   assert.equal(
-    failureCode(transition(malformed, { kind: 'close', code: 1 }, T0).state),
+    failureCode(run(malformed, [{ kind: 'close', code: 1 }]).state),
     'agent_protocol_invalid',
   )
-  const validFailed = transition(body, { kind: 'close', code: 1 }, T0)
+  const validFailed = run(body, [{ kind: 'close', code: 1 }])
   assert.equal(failureCode(validFailed.state), 'agent_process_failed')
   const afterFailure = run(fresh('json'), [stdout('{}'), { kind: 'abort' }]).state
-  assert.deepEqual(kinds(transition(afterFailure, { kind: 'close', code: 0 }, T0).effects), [
-    'wake',
-  ])
+  assert.deepEqual(kinds(taken(run(afterFailure, [{ kind: 'close', code: 0 }]).effects)), ['wake'])
 })
 
 test('the close decides the exit failure: a memory exit replaces only a closed input', () => {
@@ -261,7 +267,7 @@ test('the close decides the exit failure: a memory exit replaces only a closed i
   ]
   for (const [name, before, code, expected] of cases) {
     const state = run(fresh(), before).state
-    const closed = transition(state, { kind: 'close', code }, T0).state
+    const closed = run(state, [{ kind: 'close', code }]).state
     assert.equal(failureCode(closed), expected, name)
   }
 })
@@ -270,6 +276,7 @@ test('accepted lines are counted, recorded and queued in order, then the reader 
   const result = run(fresh(), [stdout('{"a":1}\n\n{"b":2}\n{"c"')])
   assert.deepEqual(kinds(result.effects), [
     'recordRead',
+    'followUp',
     'takeLine',
     'recordAccepted',
     'enqueue',
@@ -280,36 +287,93 @@ test('accepted lines are counted, recorded and queued in order, then the reader 
     'wake',
   ])
   assert.deepEqual(result.effects[0], { kind: 'recordRead', bytes: 21 })
-  assert.deepEqual(result.effects[3], { kind: 'enqueue', frame: { a: 1 }, bytes: 7 })
-  assert.deepEqual(result.effects[6], { kind: 'enqueue', frame: { b: 2 }, bytes: 7 })
-  const accepted = result.effects[2] as Extract<ChildEffect, { kind: 'recordAccepted' }>
+  assert.deepEqual(result.effects[4], { kind: 'enqueue', frame: { a: 1 }, bytes: 7 })
+  assert.deepEqual(result.effects[7], { kind: 'enqueue', frame: { b: 2 }, bytes: 7 })
+  const accepted = result.effects[3] as Extract<ChildEffect, { kind: 'recordAccepted' }>
   assert.equal(accepted.line.toString(), '{"a":1}')
   assert.equal(result.state.stream.buffer.toString(), '{"c"')
   assert.equal(result.state.stream.outputBytes, 21)
   const rest = run(result.state, [stdout(':3}\n')])
-  assert.deepEqual(rest.effects[3], { kind: 'enqueue', frame: { c: 3 }, bytes: 7 })
+  assert.deepEqual(rest.effects[4], { kind: 'enqueue', frame: { c: 3 }, bytes: 7 })
 })
 
-test('a chunk is counted, then each line is recorded and queued before the next is looked at', () => {
-  const chunk = transition(fresh(), stdout('{"a":1}\nnope\n'), T0)
-  assert.deepEqual(kinds(chunk.effects), ['recordRead', 'takeLine'])
-  assert.equal(chunk.state.stream.outputBytes, 13)
-  const first = transition(chunk.state, { kind: 'stdoutLine', queuedBytes: 0 }, T0)
+test('a chunk is reported, then counted, then each line is recorded and queued before the next', () => {
+  const bytesOf = bytes('{"a":1}\nnope\n')
+  const chunk = transition(fresh(), stdout(bytesOf), T0)
+  assert.deepEqual(chunk.effects, [
+    { kind: 'recordRead', bytes: 13 },
+    { kind: 'followUp', event: { kind: 'stdoutCounted', bytes: bytesOf } },
+  ])
+  // Nothing about the chunk has changed while its report runs.
+  assert.deepEqual(chunk.state, fresh())
+  const counted = transition(chunk.state, { kind: 'stdoutCounted', bytes: bytesOf }, T0)
+  assert.deepEqual(kinds(counted.effects), ['takeLine'])
+  assert.equal(counted.state.stream.outputBytes, 13)
+  const first = transition(counted.state, { kind: 'stdoutLine', queuedBytes: 0 }, T0)
   assert.deepEqual(kinds(first.effects), ['recordAccepted', 'enqueue', 'takeLine'])
-  // A read from inside the first line's tap finds that frame queued and no failure yet.
+  // A read from inside the first line's report finds no failure, and the rest still buffered.
   assert.equal(first.state.failure, undefined)
-  assert.deepEqual(readStep(first.state, true, T0), { kind: 'frame' })
+  assert.equal(first.state.stream.buffer.toString(), 'nope\n')
   const second = transition(first.state, { kind: 'stdoutLine', queuedBytes: 7 }, T0)
-  assert.deepEqual(kinds(second.effects), ['recordInvalidLine', ...FAIL])
-  assert.equal(failureCode(second.state), 'agent_protocol_invalid')
-  // A cancellation from inside a tap ends the chunk.
-  const cancelled = transition(first.state, { kind: 'abort' }, T0).state
-  assert.deepEqual(transition(cancelled, { kind: 'stdoutLine', queuedBytes: 0 }, T0).effects, [])
+  assert.deepEqual(second.effects, [
+    { kind: 'recordInvalidLine', bytes: 4 },
+    {
+      kind: 'followUp',
+      event: { kind: 'reject', code: 'agent_protocol_invalid', dropBuffer: false },
+    },
+  ])
+  assert.equal(second.state.failure, undefined, 'stored only after the report has run')
+  assert.equal(
+    failureCode(run(first.state, [{ kind: 'stdoutLine', queuedBytes: 7 }]).state),
+    'agent_protocol_invalid',
+  )
+})
+
+test('a cancellation from inside a report fails the turn as the parent does, and the chunk runs on', () => {
+  const bytesOf = bytes('{"a":1}\n{"b":2}\n')
+  // From the chunk's report: nothing is buffered yet, and both lines are still taken.
+  const early = run(fresh(), [{ kind: 'abort' }]).state
+  const counted = run(early, [{ kind: 'stdoutCounted', bytes: bytesOf }])
+  assert.deepEqual(kinds(taken(counted.effects)), [
+    'recordAccepted',
+    'enqueue',
+    'recordAccepted',
+    'enqueue',
+    'wake',
+  ])
+  assert.equal(failureCode(counted.state), 'agent_cancelled')
+  // From the first line's report: the second line is the partial line, and is not taken.
+  const first = run(fresh(), [stdout('{"a":1}\n')]).state
+  const withRest = { ...first, stream: { ...first.stream, buffer: bytes('{"b":2}\n') } }
+  const cancelled = run(withRest, [{ kind: 'abort' }])
+  assert.deepEqual(taken(cancelled.effects)[0], { kind: 'recordPartialLine', bytes: 8 })
+  assert.deepEqual(
+    kinds(transition(cancelled.state, { kind: 'stdoutLine', queuedBytes: 0 }, T0).effects),
+    ['wake'],
+  )
+  // From an output-limit refusal's report: the cancellation is the failure.
+  const refused = transition(fresh(), { kind: 'stdoutCounted', bytes: Buffer.alloc(65) }, T0)
+  assert.equal(refused.state.failure, undefined)
+  const both = run(refused.state, [
+    { kind: 'abort' },
+    { kind: 'reject', code: 'agent_output_capacity', dropBuffer: false },
+  ])
+  assert.equal(failureCode(both.state), 'agent_cancelled')
+  // From a failure's own early-end report: the failure is not stored yet, so the cancellation is.
+  const reported = transition(fresh(), { kind: 'inputError' }, T0)
+  assert.equal(reported.state.failure, undefined)
+  const inner = run(reported.state, [
+    { kind: 'abort' },
+    { kind: 'rejected', code: 'agent_input_closed' },
+  ])
+  assert.equal(failureCode(inner.state), 'agent_cancelled')
+  // The escalation is armed once, by the first failure stored.
+  assert.equal(kinds(inner.effects).filter((kind) => kind === 'armEscalation').length, 1)
 })
 
 test('json output is only buffered until the close, and wakes no reader', () => {
-  const result = transition(fresh('json'), stdout('{"a":\n1}'), T0)
-  assert.deepEqual(result.effects, [{ kind: 'recordRead', bytes: 8 }])
+  const result = run(fresh('json'), [stdout('{"a":\n1}')])
+  assert.deepEqual(taken(result.effects), [{ kind: 'recordRead', bytes: 8 }])
   assert.equal(result.state.stream.buffer.toString(), '{"a":\n1}')
 })
 
@@ -417,7 +481,7 @@ test('a partial line past the frame limit is refused after the whole lines, then
     { kind: 'enqueue', frame: { a: 1 }, bytes: 7 },
     { kind: 'recordRefused', bytes: 17, reason: 'frame limit' },
   ])
-  assert.deepEqual(kinds(effects.slice(4)), [...FAIL, 'wake'])
+  assert.deepEqual(kinds(effects.slice(4)), FAIL)
 })
 
 test('error output is counted to its limit, and recorded as refused after a failure or the drain', () => {
@@ -441,8 +505,8 @@ test('error output is counted to its limit, and recorded as refused after a fail
   assert.deepEqual(late.effects, [{ kind: 'recordStderr', chunk: bytes('oops'), accepted: false }])
   assert.equal(late.state.stream.errorBytes, 0)
   const big = Buffer.alloc(128 * 1024 + 1)
-  const over = transition(fresh(), { kind: 'stderr', chunk: big }, T0)
-  assert.deepEqual(kinds(over.effects), ['recordStderr', ...FAIL])
+  const over = run(fresh(), [{ kind: 'stderr', chunk: big }])
+  assert.deepEqual(kinds(taken(over.effects)), ['recordStderr', ...FAIL])
   assert.equal((over.effects[0] as { accepted: boolean }).accepted, false)
   assert.equal(failureCode(over.state), 'agent_output_capacity')
 })
@@ -454,15 +518,15 @@ test('each failure event fails the turn with its own code, and the first failure
     [{ kind: 'spawnError' }, 'agent_process_unavailable'],
   ]
   for (const [event, code] of events) {
-    const first = transition(fresh(), event, T0)
+    const first = run(fresh(), [event])
     assert.equal(failureCode(first.state), code)
-    assert.deepEqual(kinds(first.effects), FAIL)
+    assert.deepEqual(kinds(taken(first.effects)), FAIL)
     const original = first.state.failure
     for (const [later] of events) {
-      const again = transition(first.state, later, T0)
+      const again = run(first.state, [later])
       assert.equal(again.state.failure, original, 'the same failure, not a copy')
       // The group is stopped again, but the escalation is armed once.
-      assert.deepEqual(kinds(again.effects), [
+      assert.deepEqual(kinds(taken(again.effects)), [
         'recordEndedEarly',
         'discardQueued',
         'terminateGroup',
@@ -477,7 +541,7 @@ test("a failure during a memory exit's drain wins over the memory exit", () => {
   for (const event of [{ kind: 'abort' }, stdout('nope\n')] as ChildEvent[]) {
     const result = run(draining, [event], T0 + 10, 7)
     assert.ok(kinds(result.effects).includes('discardQueued'))
-    const closed = transition(result.state, { kind: 'close', code: null }, T0 + 20).state
+    const closed = run(result.state, [{ kind: 'close', code: null }], T0 + 20).state
     const step = readStep(closed, false, T0 + 20)
     assert.equal(step.kind, 'failure')
     assert.notEqual(step.kind === 'failure' && step.error.code, 'agent_memory_exhausted')
@@ -601,7 +665,10 @@ test('the output limit is checked before the chunk is buffered', () => {
   const over = run({ ...state, stream: { ...state.stream, outputBytes: 60 } }, [stdout('}\n{}\n')])
   assert.equal(failureCode(over.state), 'agent_output_capacity')
   assert.ok(!kinds(over.effects).includes('takeLine'))
-  assert.deepEqual(over.effects[2], { kind: 'recordPartialLine', bytes: 1 })
+  assert.deepEqual(taken(over.effects).slice(1, 3), [
+    { kind: 'recordRefused', bytes: 5, reason: 'output limit' },
+    { kind: 'recordPartialLine', bytes: 1 },
+  ])
 })
 
 /** A small seeded generator, so a failing sequence can be replayed from its seed. */
@@ -744,7 +811,7 @@ function brokenInvariants(
   }
   if (before.failure && after.failure !== before.failure) {
     const replacedByMemory =
-      event.kind === 'close' &&
+      event.kind === 'outputClosed' &&
       before.failure.code === 'agent_input_closed' &&
       after.failure?.code === 'agent_memory_exhausted' &&
       after.process.kind === 'exited' &&
@@ -798,18 +865,21 @@ function brokenInvariants(
     }
   }
   const partial = names.indexOf('recordPartialLine')
-  if (partial !== -1 && partial > names.indexOf('discardQueued')) {
-    broken.push('the partial line was recorded after the queue was discarded')
+  if (partial !== -1 && names.includes('discardQueued')) {
+    broken.push('the partial line was recorded in the step that discards the queue')
   }
   const newlyFailed = !before.failure && after.failure
-  if (newlyFailed && event.kind !== 'close') {
+  // A failure stored at the close keeps what is queued; `outputClosed` wakes the reader for both.
+  const atClose = event.kind === 'close' || event.kind === 'outputClosed'
+  if (newlyFailed && !atClose) {
     const lastEnqueue = names.lastIndexOf('enqueue')
     if (names.lastIndexOf('discardQueued') < lastEnqueue || !names.includes('discardQueued')) {
       broken.push('a failure left frames queued')
     }
   }
   if (
-    (newlyFailed || (event.kind === 'close' && before.output.kind !== 'closed')) &&
+    ((newlyFailed && event.kind !== 'close') ||
+      (event.kind === 'outputClosed' && before.output.kind !== 'closed')) &&
     !names.includes('wake')
   ) {
     broken.push('a waiting read was not woken')
@@ -841,13 +911,18 @@ test('reachable event sequences keep every invariant, step by step', () => {
         assert.notEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
       }
     }
-    for (let step = 0; step < 40; step += 1) {
-      now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
-      let event: ChildEvent | undefined = randomEvent(random, state, reach)
+    /**
+     * An event, then its follow-ups and line takes at once, the clock moved by the effects. Between
+     * any two, a report may read, cancel or close, as a tap can from inside itself: that event and
+     * its own follow-ups run before the rest.
+     */
+    const apply = (first: ChildEvent, nested: boolean) => {
+      let event: ChildEvent | undefined = first
       let followUp = false
-      // An event, then its follow-ups and line takes at once, the clock moved by the effects.
       while (event) {
-        trail.push(`${now - T0}: ${followUp ? 'then ' : ''}${JSON.stringify(event)}`)
+        trail.push(
+          `${now - T0}: ${nested ? 'inside: ' : ''}${followUp ? 'then ' : ''}${JSON.stringify(event)}`,
+        )
         const { state: next, effects } = transition(state, event, now)
         const broken = brokenInvariants(state, event, now, next, effects, armed)
         assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
@@ -867,15 +942,28 @@ test('reachable event sequences keep every invariant, step by step', () => {
         if (last?.kind === 'followUp') {
           event = last.event
         }
-        if (last?.kind === 'takeLine') {
-          if (random.below(3) === 0) {
+        if (event || last?.kind === 'takeLine') {
+          const inside = nested ? 3 : random.below(8)
+          if (inside === 0) {
             read('inside a tap')
           }
+          if (inside === 1 && state.output.kind !== 'closed' && !reach.aborted) {
+            apply({ kind: 'abort' }, true)
+          }
+          if (inside === 2) {
+            apply({ kind: 'closeRequested' }, true)
+          }
+        }
+        if (last?.kind === 'takeLine') {
           event = { kind: 'stdoutLine', queuedBytes: queue.reduce((sum, bytes) => sum + bytes, 0) }
         }
         followUp = true
         now += random.pick([0, 0.5, 2])
       }
+    }
+    for (let step = 0; step < 40; step += 1) {
+      now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
+      apply(randomEvent(random, state, reach), false)
       if (random.below(3) === 0) {
         read('between events')
       }

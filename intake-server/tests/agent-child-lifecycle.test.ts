@@ -32,6 +32,8 @@ interface Spawned {
   onEndedEarly?: () => void
   /** Runs inside the tap's report of each accepted line, after it is logged. */
   onLine?: (frame: unknown) => void
+  /** Runs inside every tap report, after it is logged, with its log entry. */
+  onReport?: (entry: string) => void
 }
 
 function spawned(script: string, options: Spawned = {}) {
@@ -46,7 +48,7 @@ function spawned(script: string, options: Spawned = {}) {
     options.limits ?? DEFAULT_LIMITS,
     counts && (() => counts.shift()),
     options.log && {
-      tap: recordingTap(options.log, options.onEndedEarly, options.onLine),
+      tap: recordingTap(options.log, options.onEndedEarly, options.onLine, options.onReport),
       providerIsChild: true,
     },
   )
@@ -61,22 +63,27 @@ function recordingTap(
   log: string[],
   onEndedEarly?: () => void,
   onLine?: (frame: unknown) => void,
+  onReport?: (entry: string) => void,
 ): ChildOutputTap {
+  const report = (entry: string) => {
+    log.push(entry)
+    onReport?.(entry)
+  }
   return {
-    providerStarted: () => log.push('started'),
-    stdoutChunk: (bytes) => log.push(`stdout ${bytes}`),
+    providerStarted: () => report('started'),
+    stdoutChunk: (bytes) => report(`stdout ${bytes}`),
     stdoutLine: (_line, frame) => {
-      log.push(`line ${JSON.stringify(frame)}`)
+      report(`line ${JSON.stringify(frame)}`)
       onLine?.(frame)
     },
-    stdoutInvalidLine: () => log.push('invalid line'),
-    stdoutRefused: (_bytes, reason) => log.push(`refused ${reason}`),
-    stdoutPartialLine: () => log.push('partial line'),
-    stdoutDiscarded: (bytes) => log.push(`discarded ${bytes}`),
-    stdoutUnterminated: () => log.push('unterminated'),
-    stderrChunk: (chunk, accepted) => log.push(`stderr ${chunk.length} ${accepted}`),
+    stdoutInvalidLine: () => report('invalid line'),
+    stdoutRefused: (_bytes, reason) => report(`refused ${reason}`),
+    stdoutPartialLine: () => report('partial line'),
+    stdoutDiscarded: (bytes) => report(`discarded ${bytes}`),
+    stdoutUnterminated: () => report('unterminated'),
+    stderrChunk: (chunk, accepted) => report(`stderr ${chunk.length} ${accepted}`),
     endedEarly: () => {
-      log.push('ended early')
+      report('ended early')
       onEndedEarly?.()
     },
   }
@@ -609,6 +616,149 @@ test('each line of a chunk is recorded and queued before the next is looked at',
     // The first frame was queued, and the turn not yet failed, when the second line was recorded.
     assert.deepEqual(await within(inner!), { a: 1 })
     await assert.rejects(within(child.next()), /agent_protocol_invalid/)
+  } finally {
+    await child.close()
+  }
+})
+
+test('a 60,000-byte chunk of short lines at the production limits is read whole', async () => {
+  // One write of 20,000 lines, each inside every production limit, arrives as one or a few chunks.
+  const log: string[] = []
+  const chunks: number[] = []
+  const child = spawned(`require('node:fs').writeSync(1, '{}\\n'.repeat(20000)); process.exit(0)`, {
+    log,
+    onReport: (entry) => entry.startsWith('stdout ') && chunks.push(Number(entry.slice(7))),
+  })
+  try {
+    const { frames, ended } = await readAll(child, 20_000)
+    assert.equal(ended, 'end')
+    assert.equal(frames.length, 20_000)
+    assert.equal(log.filter((entry) => entry === 'line {}').length, 20_000)
+    // At least one chunk carried thousands of lines, as a pipe delivers a single write.
+    assert.ok(Math.max(...chunks) >= 16 * 1024, `chunks: ${chunks.join(', ')}`)
+  } finally {
+    await child.close()
+  }
+})
+
+/**
+ * A tap that cancels the turn from inside a report sees the turn as it was before that report's
+ * event changed anything, and the rest of the event runs on.
+ */
+test('a cancellation from inside a report is applied where the report was made', async (t) => {
+  const twoLines = `process.stdout.write('{"a":1}\\n{"b":2}\\n'); setInterval(() => {}, 1000)`
+  const cases: {
+    name: string
+    script: string
+    limits?: ChildLimits
+    cancelAt: (entry: string, seen: number) => boolean
+    until: string
+    /** What the log starts with. */
+    log: string[]
+    /** An entry that must never be logged. */
+    absent?: string
+    code: RegExp
+  }[] = [
+    {
+      // The chunk is not buffered yet, so nothing is partial, and its lines are still taken.
+      name: 'the chunk report',
+      script: twoLines,
+      cancelAt: (entry) => entry === 'stdout 16',
+      until: 'line {"b":2}',
+      log: ['started', 'stdout 16', 'ended early', 'line {"a":1}', 'line {"b":2}'],
+      code: /agent_cancelled/,
+    },
+    {
+      // The refusal has not failed the turn yet, so the cancellation is the failure.
+      name: "the output limit's refusal",
+      script: twoLines,
+      limits: { ...SMALL, outputBytes: 8 },
+      cancelAt: (entry) => entry === 'refused output limit',
+      until: 'ended early',
+      log: ['started', 'stdout 16', 'refused output limit', 'ended early', 'ended early'],
+      code: /agent_cancelled/,
+    },
+    {
+      // The second line is still buffered, so it is the partial line, and it is not taken.
+      name: "the first line's report",
+      script: twoLines,
+      cancelAt: (entry) => entry === 'line {"a":1}',
+      until: 'ended early',
+      log: ['started', 'stdout 16', 'line {"a":1}', 'partial line', 'ended early'],
+      absent: 'line {"b":2}',
+      code: /agent_cancelled/,
+    },
+    {
+      // The invalid line's failure has not been stored when its early end is reported.
+      name: "a refusal's early-end report",
+      script: `process.stdout.write('nope\\n'); setInterval(() => {}, 1000)`,
+      cancelAt: (entry, seen) => entry === 'ended early' && seen === 1,
+      until: 'ended early',
+      log: ['started', 'stdout 5', 'invalid line', 'ended early', 'ended early'],
+      code: /agent_cancelled/,
+    },
+    {
+      // Error output over its limit is reported before the turn fails for it.
+      name: 'the refused error output',
+      script: `require('node:fs').writeSync(2, Buffer.alloc(129 * 1024)); setInterval(() => {}, 1000)`,
+      cancelAt: (entry) => /^stderr \d+ false$/.test(entry),
+      until: 'ended early',
+      log: [],
+      code: /agent_cancelled/,
+    },
+  ]
+  for (const each of cases) {
+    await t.test(each.name, async () => {
+      const controller = new AbortController()
+      const log: string[] = []
+      let seen = 0
+      const child = spawned(each.script, {
+        log,
+        limits: each.limits,
+        signal: controller.signal,
+        onReport: (entry) => {
+          if (entry === 'ended early') {
+            seen += 1
+          }
+          if (each.cancelAt(entry, seen)) {
+            controller.abort()
+          }
+        },
+      })
+      try {
+        await until(() => log.includes(each.until), each.until)
+        await delay(20)
+        // The stopped CLI's own exit reports another early end after these.
+        assert.deepEqual(log.slice(0, each.log.length), each.log)
+        assert.ok(!each.absent || !log.includes(each.absent), log.join(', '))
+        await assert.rejects(within(child.next()), each.code)
+      } finally {
+        await child.close()
+      }
+    })
+  }
+})
+
+test('a close from inside the report of an unterminated last line records the early end', async () => {
+  // The output counts as open until the report has run, so the close stops a child still writing.
+  const log: string[] = []
+  let child: AgentChild | undefined
+  let closing: Promise<void> | undefined
+  child = spawned(`process.stdout.write('{"a":'); process.exit(0)`, {
+    log,
+    onReport: (entry) => {
+      if (entry === 'unterminated') {
+        closing = child!.close()
+      }
+    },
+  })
+  try {
+    await until(() => log.includes('unterminated'), 'the unterminated line')
+    await closing
+    assert.deepEqual(
+      log.filter((entry) => entry !== 'exit' && entry !== 'close'),
+      ['started', 'stdout 5', 'unterminated', 'ended early'],
+    )
   } finally {
     await child.close()
   }

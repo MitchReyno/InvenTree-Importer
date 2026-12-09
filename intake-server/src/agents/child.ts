@@ -154,16 +154,25 @@ export class AgentChild {
     return this.lifecycle.process.kind === 'exited'
   }
 
-  /** Applies one event: the next state is stored before any of its effects runs. */
+  /**
+   * Applies one event: the next state is stored before any of its effects runs. A follow-up, the
+   * last effect of its result, is applied next in the same loop with a fresh clock reading, so a
+   * chunk of many lines does not deepen the stack.
+   */
   private apply(event: ChildEvent) {
-    const result = transition(this.lifecycle, event, performance.now())
-    this.lifecycle = result.state
-    for (const effect of result.effects) {
-      this.run(effect)
+    let next: ChildEvent | undefined = event
+    while (next) {
+      const result = transition(this.lifecycle, next, performance.now())
+      this.lifecycle = result.state
+      next = undefined
+      for (const effect of result.effects) {
+        next = this.run(effect)
+      }
     }
   }
 
-  private run(effect: ChildEffect) {
+  /** Runs one effect, and returns the event a follow-up effect applies next. */
+  private run(effect: ChildEffect): ChildEvent | undefined {
     switch (effect.kind) {
       case 'recordStarted':
         this.tap((tap) => tap.providerStarted())
@@ -220,11 +229,9 @@ export class AgentChild {
         this.wake?.()
         return
       case 'followUp':
-        this.apply(effect.event)
-        return
+        return effect.event
       case 'takeLine':
-        this.apply({ kind: 'stdoutLine', queuedBytes: this.queue.bytes })
-        return
+        return { kind: 'stdoutLine', queuedBytes: this.queue.bytes }
     }
   }
 

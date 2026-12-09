@@ -70,10 +70,21 @@ export type ChildEvent =
    */
   | { kind: 'exit'; code: number | null; signal: NodeJS.Signals | null; oomKills?: number }
   | { kind: 'close'; code: number | null }
+  /** The close's report of an unterminated line has run: the output is closed. */
+  | { kind: 'outputClosed'; code: number | null }
   | { kind: 'stdout'; bytes: Buffer }
+  /** The chunk's report has run: it is counted, then refused or buffered. */
+  | { kind: 'stdoutCounted'; bytes: Buffer }
   /** The next whole buffered stdout line is taken, with the bytes of the frames queued now. */
   | { kind: 'stdoutLine'; queuedBytes: number }
   | { kind: 'stderr'; chunk: Buffer }
+  /**
+   * A refusal's report has run: the turn fails with `code`, after dropping the buffered rest when
+   * the refused bytes included it.
+   */
+  | { kind: 'reject'; code: string; dropBuffer: boolean }
+  /** A failure's reports have run: it is stored, and what it holds is released. */
+  | { kind: 'rejected'; code: string }
   /** The input stream's `error` event: a write the CLI refused. */
   | { kind: 'inputError' }
   | { kind: 'abort' }
@@ -181,13 +192,26 @@ export function transition(state: ChildLifecycle, event: ChildEvent, now: number
     case 'exit':
       return exited(state, event)
     case 'close':
+      return closing(state, event.code)
+    case 'outputClosed':
       return closed(state, event.code)
     case 'stdout':
       return received(state, event.bytes, now)
+    case 'stdoutCounted':
+      return counted(state, event.bytes)
     case 'stdoutLine':
       return lineTaken(state, event.queuedBytes)
     case 'stderr':
       return receivedError(state, event.chunk, now)
+    case 'reject':
+      return fail(
+        event.dropBuffer
+          ? { ...state, stream: { ...state.stream, buffer: Buffer.alloc(0) } }
+          : state,
+        event.code,
+      )
+    case 'rejected':
+      return rejected(state, event.code)
     case 'drainStarted':
       return drainStarted(state, now)
     case 'drainWake':
@@ -213,9 +237,8 @@ function killed(state: ChildLifecycle): ChildTransition {
 }
 
 /**
- * The first failure wins. Nothing more is read after one, so the queue and the partial line are
- * released, the group is stopped, and the escalation is armed once: it must not depend on the
- * caller leaving a backpressured input write.
+ * A failure is reported first, partial line and all, with nothing changed yet: a report that
+ * cancels or reads sees the turn as it was. Then `rejected` stores it.
  */
 function fail(state: ChildLifecycle, code: string): ChildTransition {
   const effects: ChildEffect[] = []
@@ -223,8 +246,17 @@ function fail(state: ChildLifecycle, code: string): ChildTransition {
     effects.push({ kind: 'recordPartialLine', bytes: state.stream.buffer.length })
   }
   effects.push({ kind: 'recordEndedEarly' })
-  effects.push({ kind: 'discardQueued' })
-  effects.push({ kind: 'terminateGroup' })
+  effects.push({ kind: 'followUp', event: { kind: 'rejected', code } })
+  return { state, effects }
+}
+
+/**
+ * The first failure wins. Nothing more is read after one, so the queue and the partial line are
+ * released, the group is stopped, and the escalation is armed once: it must not depend on the
+ * caller leaving a backpressured input write.
+ */
+function rejected(state: ChildLifecycle, code: string): ChildTransition {
+  const effects: ChildEffect[] = [{ kind: 'discardQueued' }, { kind: 'terminateGroup' }]
   if (!state.stopping) {
     effects.push({ kind: 'armEscalation' })
   }
@@ -296,36 +328,43 @@ function drainWake(state: ChildLifecycle, now: number): ChildEffect[] {
 }
 
 /**
- * Every stream has closed. A `json` body is parsed now, an unterminated line is reported, and the
- * exit code decides the failure.
+ * Every stream has closed. A `json` body is parsed now, and an unterminated line is reported while
+ * the output still counts as open; `outputClosed` then follows.
  */
-function closed(state: ChildLifecycle, code: number | null): ChildTransition {
-  const effects: ChildEffect[] = []
+function closing(state: ChildLifecycle, code: number | null): ChildTransition {
   const { framing, limits } = state.config
-  let failure = state.failure
-  let buffer = state.stream.buffer
-  if (framing === 'json' && buffer.length && !failure) {
+  const { buffer } = state.stream
+  const settle: ChildEffect = { kind: 'followUp', event: { kind: 'outputClosed', code } }
+  if (framing === 'json' && buffer.length && !state.failure) {
     try {
       const frame = strictJson(decodeUtf8(buffer), limits.frameBytes)
-      effects.push({ kind: 'enqueue', frame, bytes: 0 })
-      buffer = Buffer.alloc(0)
+      return {
+        state: { ...state, stream: { ...state.stream, buffer: Buffer.alloc(0) } },
+        effects: [{ kind: 'enqueue', frame, bytes: 0 }, settle],
+      }
     } catch {
-      failure = new NativeSessionError('agent_protocol_invalid')
+      return {
+        state: { ...state, failure: new NativeSessionError('agent_protocol_invalid') },
+        effects: [settle],
+      }
     }
   }
-  if (framing === 'lines' && buffer.length && !failure) {
-    effects.push({ kind: 'recordUnterminated', bytes: buffer.length })
+  if (framing === 'lines' && buffer.length && !state.failure) {
+    return { state, effects: [{ kind: 'recordUnterminated', bytes: buffer.length }, settle] }
   }
+  return { state, effects: [settle] }
+}
+
+/** The output is closed, and the exit code decides the failure. */
+function closed(state: ChildLifecycle, code: number | null): ChildTransition {
   const forMemory = state.process.kind === 'exited' && state.process.forMemory
-  effects.push({ kind: 'wake' })
   return {
     state: {
       ...state,
       output: { kind: 'closed', code },
-      failure: exitFailure(failure, forMemory, code),
-      stream: { ...state.stream, buffer },
+      failure: exitFailure(state.failure, forMemory, code),
     },
-    effects,
+    effects: [{ kind: 'wake' }],
   }
 }
 
@@ -353,51 +392,64 @@ function exitFailure(
 
 /**
  * A stdout chunk. A failed child is being stopped, and a drained memory exit has its result;
- * whatever either still prints is discarded. Otherwise it is counted against the output limit and
- * buffered, and its lines are taken one at a time, each recorded and queued before the next is
- * looked at. `json` framing only buffers until the close.
+ * whatever either still prints is discarded. Otherwise it is reported before anything about it
+ * changes, then `stdoutCounted` counts it.
  */
 function received(state: ChildLifecycle, bytes: Buffer, now: number): ChildTransition {
   if (state.failure || drainOver(state, now)) {
     return { state, effects: [{ kind: 'recordDiscarded', bytes: bytes.length }] }
   }
-  const effects: ChildEffect[] = [{ kind: 'recordRead', bytes: bytes.length }]
-  const outputBytes = state.stream.outputBytes + bytes.length
-  const counted: ChildLifecycle = { ...state, stream: { ...state.stream, outputBytes } }
-  if (outputBytes > state.config.limits.outputBytes) {
-    effects.push({ kind: 'recordRefused', bytes: bytes.length, reason: 'output limit' })
-    const failed = fail(counted, 'agent_output_capacity')
-    return { state: failed.state, effects: [...effects, ...failed.effects] }
+  return {
+    state,
+    effects: [
+      { kind: 'recordRead', bytes: bytes.length },
+      { kind: 'followUp', event: { kind: 'stdoutCounted', bytes } },
+    ],
   }
-  const buffer = Buffer.concat([state.stream.buffer, bytes])
-  const next: ChildLifecycle = { ...counted, stream: { ...counted.stream, buffer } }
-  if (state.config.framing === 'lines') {
-    effects.push({ kind: 'takeLine' })
-  }
-  return { state: next, effects }
 }
 
 /**
- * The next whole line of a chunk: recorded and queued, then the one after it is taken; or refused,
- * which fails the turn. With no whole line left, an unterminated rest over the frame limit is
- * refused, and the reader is woken.
+ * A reported chunk is counted against the output limit and refused, or buffered and its lines
+ * taken one at a time, each recorded and queued before the next is looked at. Its lines are taken
+ * even if its report cancelled the turn: a read reports the failure first, whatever is queued.
+ * `json` framing only buffers until the close.
+ */
+function counted(state: ChildLifecycle, bytes: Buffer): ChildTransition {
+  const outputBytes = state.stream.outputBytes + bytes.length
+  if (outputBytes > state.config.limits.outputBytes) {
+    return {
+      state: { ...state, stream: { ...state.stream, outputBytes } },
+      effects: [
+        { kind: 'recordRefused', bytes: bytes.length, reason: 'output limit' },
+        refuse('agent_output_capacity', false),
+      ],
+    }
+  }
+  const buffer = Buffer.concat([state.stream.buffer, bytes])
+  return {
+    state: { ...state, stream: { ...state.stream, outputBytes, buffer } },
+    effects: state.config.framing === 'lines' ? [{ kind: 'takeLine' }] : [],
+  }
+}
+
+/** The follow-up that fails the turn once a refusal's report has run. */
+function refuse(code: string, dropBuffer: boolean): ChildEffect {
+  return { kind: 'followUp', event: { kind: 'reject', code, dropBuffer } }
+}
+
+/**
+ * The next whole line of a chunk: recorded and queued, then the one after it is taken; or
+ * reported as refused, with the rest still buffered, which then fails the turn. With no whole
+ * line left, an unterminated rest over the frame limit is refused, and otherwise the reader is
+ * woken.
  */
 function lineTaken(state: ChildLifecycle, queuedBytes: number): ChildTransition {
-  // A failure from inside a tap (a cancellation) ends the chunk here.
-  if (state.failure) {
-    return { state, effects: [] }
-  }
   const { limits } = state.config
   const step = nextLine(state.stream.buffer, limits, queuedBytes)
-
-  const withBuffer = (buffer: Buffer): ChildLifecycle => ({
-    ...state,
-    stream: { ...state.stream, buffer },
-  })
-
+  const next: ChildLifecycle = { ...state, stream: { ...state.stream, buffer: step.rest } }
   if (step.kind === 'line') {
     return {
-      state: withBuffer(step.rest),
+      state: next,
       effects: [
         { kind: 'recordAccepted', line: step.line, frame: step.frame },
         { kind: 'enqueue', frame: step.frame, bytes: step.line.length },
@@ -406,19 +458,18 @@ function lineTaken(state: ChildLifecycle, queuedBytes: number): ChildTransition 
     }
   }
   if (step.kind === 'refused') {
-    const failed = fail(withBuffer(step.rest), step.code)
-    return { state: failed.state, effects: [step.report, ...failed.effects] }
+    return { state: next, effects: [step.report, refuse(step.code, step.dropBuffer)] }
   }
   if (step.rest.length > limits.frameBytes) {
-    const report: ChildEffect = {
-      kind: 'recordRefused',
-      bytes: step.rest.length,
-      reason: 'frame limit',
+    return {
+      state: next,
+      effects: [
+        { kind: 'recordRefused', bytes: step.rest.length, reason: 'frame limit' },
+        refuse('agent_frame_capacity', true),
+      ],
     }
-    const failed = fail(withBuffer(Buffer.alloc(0)), 'agent_frame_capacity')
-    return { state: failed.state, effects: [report, ...failed.effects, { kind: 'wake' }] }
   }
-  return { state: withBuffer(step.rest), effects: [{ kind: 'wake' }] }
+  return { state: next, effects: [{ kind: 'wake' }] }
 }
 
 /** A stderr chunk: counted to its limit, never kept, and discarded past the drain deadline. */
@@ -427,16 +478,18 @@ function receivedError(state: ChildLifecycle, chunk: Buffer, now: number): Child
     return { state, effects: [{ kind: 'recordStderr', chunk, accepted: false }] }
   }
   const errorBytes = state.stream.errorBytes + chunk.length
-  const counted: ChildLifecycle = { ...state, stream: { ...state.stream, errorBytes } }
+  const next: ChildLifecycle = { ...state, stream: { ...state.stream, errorBytes } }
   if (errorBytes > MAX_STDERR_BYTES) {
-    const failed = fail(counted, 'agent_output_capacity')
     return {
-      state: failed.state,
-      effects: [{ kind: 'recordStderr', chunk, accepted: false }, ...failed.effects],
+      state: next,
+      effects: [
+        { kind: 'recordStderr', chunk, accepted: false },
+        refuse('agent_output_capacity', false),
+      ],
     }
   }
   return {
-    state: counted,
+    state: next,
     effects: [{ kind: 'recordStderr', chunk, accepted: !state.failure }],
   }
 }
@@ -493,8 +546,10 @@ export type LineStep =
       kind: 'refused'
       code: 'agent_output_capacity' | 'agent_frame_capacity' | 'agent_protocol_invalid'
       report: Extract<ChildEffect, { kind: 'recordRefused' | 'recordInvalidLine' }>
-      /** What is still buffered when the turn fails, which the failure reports as a partial line. */
+      /** What is buffered after the line while it is reported. */
       rest: Buffer
+      /** Whether the report counted the rest as refused, so the failure drops it unreported. */
+      dropBuffer: boolean
     }
   /** No whole line left; empty lines before the rest are dropped. */
   | { kind: 'none'; rest: Buffer }
@@ -514,7 +569,7 @@ export function nextLine(buffer: Buffer, limits: ChildLimits, queuedBytes: numbe
     const line = rest.subarray(0, newline)
     rest = rest.subarray(newline + 1)
     if (line.length > limits.frameBytes) {
-      return refusedLine('agent_frame_capacity', line.length + 1 + rest.length, 'frame limit')
+      return refusedLine('agent_frame_capacity', line, rest, 'frame limit')
     }
     if (!line.length) {
       continue
@@ -526,7 +581,7 @@ export function nextLine(buffer: Buffer, limits: ChildLimits, queuedBytes: numbe
       return invalidLine(rest, line.length)
     }
     if (queuedBytes + line.length > limits.queuedBytes) {
-      return refusedLine('agent_output_capacity', line.length + 1 + rest.length, 'queue limit')
+      return refusedLine('agent_output_capacity', line, rest, 'queue limit')
     }
     let frame: unknown
     try {
@@ -538,17 +593,19 @@ export function nextLine(buffer: Buffer, limits: ChildLimits, queuedBytes: numbe
   }
 }
 
-/** A refusal of bytes over a limit: the refused bytes include the rest, so nothing is left. */
+/** A refusal of a line over a limit: the refused bytes include the rest, which is then dropped. */
 function refusedLine(
   code: 'agent_output_capacity' | 'agent_frame_capacity',
-  bytes: number,
+  line: Buffer,
+  rest: Buffer,
   reason: StdoutRefusal,
 ): LineStep {
   return {
     kind: 'refused',
     code,
-    report: { kind: 'recordRefused', bytes, reason },
-    rest: Buffer.alloc(0),
+    report: { kind: 'recordRefused', bytes: line.length + 1 + rest.length, reason },
+    rest,
+    dropBuffer: true,
   }
 }
 
@@ -559,6 +616,7 @@ function invalidLine(rest: Buffer, bytes: number): LineStep {
     code: 'agent_protocol_invalid',
     report: { kind: 'recordInvalidLine', bytes },
     rest,
+    dropBuffer: false,
   }
 }
 
