@@ -668,7 +668,7 @@ Every mutation and swapped file was restored from a copy with `cmp` clean after.
 
 **The harness** (`tests/child-differential.test.ts`), rebuilt:
 
-- **Process.** The spawn's outcome is fixed at the call; Node's `spawn` event or spawn `error` comes on the next tick, after any app calls in the constructor's tick. A failed spawn has no PID and no group, its stdin is destroyed at the error, its writes fail at once with `EPIPE`, and it closes with code -2 and no `exit`. `exit` destroys stdin before its listeners run, as Node's `onexit` does. The group goes only after the exit, before or after the close.
+- **Process.** The spawn's outcome is fixed at the call; Node's `spawn` event or spawn `error` comes on the next tick, after any app calls in the constructor's tick. A failed spawn has no PID and no group, its stdin is destroyed at the error, its writes fail at once with `EPIPE`, and it closes with code -2 and no `exit`. `exit` destroys stdin before its listeners run, as Node's `onexit` does. ~~The group goes only after the exit, before or after the close.~~ Corrected in round 4: the group's lifetime does not follow when Node reports the exit; a CLI with no descendants is already gone in the first `exit` listener, and the group can also refuse signals with `EPERM`.
 - **Stdin** is a real `Writable`, so writes after `end()` and on a destroyed stream behave as Node's do; a script completes or refuses only a write actually held.
 - **Checked against a real child.** "the scripted process behaves as a real child does" runs a failed spawn, a write after `end()`, and a write refused in flight followed by a write after the exit, on a real child and on the scripted one, and requires the same observations; the comment cites the Node source for each.
 - **Timers.** `clock` moves the clocks without firing anything, so the next fire is late; `fire` runs the next timer alone, late or half a millisecond early; `advance` does both, as before. The real-process early-timer test stays.
@@ -731,6 +731,107 @@ On `d130c8b1`, on an idle machine after a reboot (nothing else heavy running; th
 - VM guest turn, since the interpreter's loop runs in every guest turn: the app and `controlled-provider` runner images built from `d130c8b1` and the dispatch smoke run on `bench-agent-m1-local` (disposable pairing and database, fixture providers; started after another agent's run on the VM had finished). The sealed Claude and Codex sessions and the synthetic ask-and-resume session passed; the two paired-subscription cases skipped, as they need a real account. The five personal `bench-*` services were the same before and after, and the test image was removed from the guest. The VM was running when this round started, and was left running.
 
 Left to CI: the full PG and process tiers.
+
+### PR-C review round 4
+
+**2026-12-09.** Reviewed `9ae8d8c3`: no fault in the interpreter. Three blocking gaps in the test harness, where the parity tests could not tell the parent from a plausible regression, and one Low. This is the second round in a row to find gaps in how well the fake world matches Node, so the fix is a rule, not three cases. Every behaviour the fake world models is now listed below with a citation: a Node 24.22.2 source, or a real-child probe in "the scripted process behaves as a real child does". Writing the table found three more modelled behaviours with no citation. Each now has a probe.
+
+1. **High: a write in flight at the exit was never settled.** On Node 24.22.2, a CLI that exits during a backpressured write while a descendant holds stdin gives:
+   - `exit`, with stdin destroyed;
+   - then a callback-only `ECANCELED`, with no stdin `error`;
+   - then `close` (or `close` first, when the CLI's output closes with it).
+
+   The fake only destroyed its `Writable`. It left the callback held until a scripted `EPIPE` or past the close, so a change treating `ECANCELED` as success passed.
+2. **High: the process group's lifetime followed the reported exit.** The generator allowed the group to go only after `exit`. A detached CLI with no descendants is already `ESRCH` in its first `exit` listener. Every failed probe was also `ESRCH`, so a change counting any probe error as absent passed. That change would let `close()` report a reap it never confirmed.
+3. **Medium, blocking under the test bar: a `null` frame and the end of output looked the same in the trace.** The trace logged `undefined` as `null`, and no chunk printed `null`, so `this.queue.shift() ?? undefined` passed.
+4. **Low:** `fire(true)` could move the monotonic clock backwards when it already read within half a millisecond of the timer.
+
+**Fixes.**
+
+- **Stdin.**
+  - Refusing a held write (`EPIPE`, then the stream `error`) is possible only before the exit.
+  - A new `writeCancelled` step after the exit, before or after the close, gives each held callback `ECANCELED` and no stream `error`.
+  - A script that ends with writes still held after the exit cancels them, as libuv always does.
+- **Exit and close.** `exit` can now emit `close` in its own tick (`closeNow`). Node does this when the output has already closed: `onexit` calls `maybeClose`. Before, the generator always let a tick pass between them.
+- **Group.**
+  - The group's state is none (a failed spawn), alive, refusing or gone.
+  - `groupGone` and `probesRefused` can come at any point after the spawn, whether or not the exit has been reported.
+  - While refusing, signal 0 and kills throw `EPERM`.
+- **Read trace.** A read's end is tagged `eof`; a `null` frame is `ok null`. A calm chunk prints `null` before a normal line.
+- **Clock.** An early fire is clamped to the current clock and counted as early only when it is.
+- **Required orderings.** The search must now also reach: the group gone at the exit, the close in the exit's tick, a refused probe, a write cancelled at the exit and a `null` frame read. Calm scripts can now act from the refusal and invalid-line reports, which keeps `abort from stdoutRefused` reachable.
+- **Direct assertions on both implementations:**
+  - "a write the exit cancels rejects its send as a closed input, and fails nothing else": the send rejects `NativeSessionError` `agent_input_closed`, a read gets the end, and there is no stdin `error`;
+  - "only ESRCH from the group probe lets a reap finish": with `EPERM`, `close()` rejects `research_reap_unconfirmed`; once the group is gone, a second close succeeds;
+  - "a null frame is read as null, then the next frame, then the end".
+
+**Mutations of the fixed `child.ts`.** Each was restored from a copy, `cmp` clean. Each passes the round-3 harness (`9ae8d8c3`'s test file) and fails the new one, both in its direct test and in the 600-seed search:
+
+| Mutation | First divergence (parent, then machine) |
+| --- | --- |
+| any probe error counts as absent (`groupAlive` returns `false` on every error) | `arm delay` (the reap waits), then `clearTimeout` (the reap ends) |
+| `next()` returns `this.queue.shift() ?? undefined` | `app read 1 ok null`, then `app read 1 eof` |
+| `send()` takes `ECANCELED` as success | `send 5 !! NativeSessionError agent_input_closed`, then `send 5 ok` |
+
+**The fake world, behaviour by behaviour.** A "probe" is a case in the real-child comparison, which runs each case on a real Node 24.22.2 child and on the scripted process and requires the same observations. Where Node orders an event either way, the real child must match one of the orderings the script produces.
+
+| Area | Behaviour modelled | Citation |
+| --- | --- | --- |
+| spawn | the outcome comes on the next tick, after any app calls in the constructor's tick | `lib/internal/child_process.js`, `spawn`: `process.nextTick(onSpawnNT)` or `process.nextTick(onErrorNT)` |
+| spawn | a failed spawn has no PID and no group | probe `failedSpawn`: `pid undefined`, `group none` |
+| spawn | a failed spawn destroys stdin, emits `error` instead of `exit`, then closes with -2 | probe `failedSpawn`; `onErrorNT` runs `onexit`'s path |
+| stdin | a write that the CLI reads completes | probe `writeAfterEnd`: `write ok` |
+| stdin | a write after `end()` calls back and errors the stream with `ERR_STREAM_WRITE_AFTER_END` | probe `writeAfterEnd`; `lib/internal/streams/writable.js`, `_write` |
+| stdin | a write on destroyed stdin calls back with `ERR_STREAM_DESTROYED` and nothing else | probes `failedSpawn`, `refusedInFlight`, `cancelledAtExit`, `cancelledAfterClose` |
+| stdin | a failed spawn's writes fail with `EPIPE`, callback only | probe `failedSpawn` |
+| stdin | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite` |
+| stdin | `exit` destroys stdin before its listeners run | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit` |
+| stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after) |
+| stdout, stderr | `data` delivers Buffers of any size, a single write's many lines in one chunk | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more) |
+| stdout, stderr | output can arrive after the exit, until the close | real process: "output that arrives after the CLI exited cleanly is still read" |
+| stdout, stderr | no output after the close | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed |
+| exit, close | `exit` once, with a code or a signal | `onexit`: emitted once, with `exitCode` or `signalCode` |
+| exit, close | `close` in the exit's tick or a later one, with the exit's code | probe `refusedInFlight` (both seen), `cancelledAfterClose` (both seen); `onexit` calls `maybeClose` |
+| exit, close | `close` waits for a descendant that holds the output | probe `cancelledAtExit`: the cancelled write before `close` |
+| group | gone already at the exit when the CLI has no descendants | probe `refusedInFlight`: `exit … group ESRCH` |
+| group | alive at the exit, and at the close, while a descendant runs | probes `cancelledAtExit` (`exit … group alive`) and `cancelledAfterClose` (`close 0 group alive`) |
+| group | gone before a close that waited for the descendant | probe `cancelledAtExit`: `close 0 group ESRCH` |
+| probes | signal 0 throws `ESRCH` once the group is gone | probes above |
+| probes | signal 0 can throw `EPERM` | `kill(2)`: `EPERM` when the caller may not signal any member. Observed by the round-4 reviewer on a sandboxed macOS host before the exit; it cannot be produced on an unsandboxed host, so it has no probe here |
+| kills | `SIGTERM` and `SIGKILL` to a gone group throw `ESRCH`, to a refusing one `EPERM`; both implementations catch them | `kill(2)` |
+| timers | `setTimeout` returns a handle whose `ref()` and `unref()` return it; `clearTimeout` takes it | `lib/internal/timers.js`, `Timeout.prototype.ref`/`unref` return `this` |
+| timers | a timer fires late when the loop is busy | Node's `setTimeout` documentation: no exact timing guarantee |
+| timers | a timer fires up to about a millisecond before its deadline by `performance.now()` | real process: "a drain timer that fires just before its deadline waits again, then ends the waiting read"; the parent's own comment on the coarser timer clock |
+| timers | `timers/promises` `setTimeout` uses the same timers | `lib/timers/promises.js` |
+| clocks | `performance.now()` and `Date.now()` never move backwards | monotonic clock; the early-fire clamp (finding 4) |
+| abort | a real `AbortSignal` | not faked |
+
+**Impact check** (written before the checks below).
+
+- **Readers of the changed fake state.**
+  - `world.group` is read by `kill` (probes and signals), by the `close` step's coverage and by the comparison's probe.
+  - `stdin.held` is read by `writeDone`, `writeFails`, `writeCancelled` and the end-of-script cancellation.
+  - The `eof` tag is read by `settled()` in the direct tests; it is logged only for reads.
+- **Siblings.**
+  - Search: `grep -n "held\|group\b\|groupGone\|'close'\|value === undefined" tests/child-differential.test.ts`.
+  - Every `held` consumer now follows the exit rule (before the exit, complete or refuse; after it, cancel).
+  - Every reader of the old `groupAlive` now reads `group`.
+  - `close` is emitted from the `close` step and from `exit` with `closeNow`. Both now set the generator's `closed` flag, so no output is generated after either.
+  - `close()` resolves `undefined` too, so the `eof` tag is limited to reads.
+- **What moved.** `writeFails` can no longer follow the exit. Round 3's in-flight `EPIPE` case still comes before it, as the probe shows.
+- **Production code.** Unchanged in this round; `child.ts` and `child-lifecycle.ts` are as at `d130c8b1`.
+
+**Adversarial pass.** For each gap in a turn's calls, I asked which process events the fake world can now deliver there that it could not before.
+- **The exit's tick:** a same-tick `close`.
+- **Between the exit and the close:** a write's `ECANCELED`, a gone group and refused probes.
+- **During a reap:** an `EPERM` probe.
+
+Each is in the generator and the required list.
+
+Residual: the `send()`/`endInput()` tap residual from round 3, which the round-4 reviewer accepted.
+
+**Checks.**
+CHECKS4
 
 ## Register rule pass
 

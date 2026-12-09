@@ -73,6 +73,7 @@ const SMALL_CHUNKS: Chunks = {
     text('{"e":"é"}\n'),
     text('{"f":6}\n{"g":'),
     text('{"h":8'),
+    text('null\n{"a":1}\n'),
     text('{"i":"'),
     // Leading whitespace: a partial line that the next line still parses with.
     text('  '),
@@ -86,7 +87,7 @@ const SMALL_CHUNKS: Chunks = {
     text('[1,2,3,4,5,6,7]\n[1,2,3,4,5,6,7]\n[1,2,3]\n'),
     text('z'.repeat(70)),
   ],
-  calmLines: 12,
+  calmLines: 13,
   json: [
     text('{"ok":'),
     text('true}'),
@@ -129,14 +130,34 @@ type Step =
   | { kind: 'spawnError' }
   | { kind: 'stdout'; chunk: number }
   | { kind: 'stderr'; size: number; fill: number }
-  /** The held stdin write completes: written, or refused as the pipe's reader has gone. */
+  /**
+   * The held stdin write completes while the CLI runs: written, or refused as the pipe's reader
+   * has gone (a callback with `EPIPE`, then the stream's `error`).
+   */
   | { kind: 'writeDone' }
   | { kind: 'writeFails' }
+  /**
+   * After the exit, libuv cancels the writes the exit's `destroy()` left in flight: a callback
+   * with `ECANCELED` each and no stream `error`, before or after the close.
+   */
+  | { kind: 'writeCancelled' }
   /** Node's `exit`, which destroys stdin first. */
-  | { kind: 'exit'; code: number | null; signal: NodeJS.Signals | null; oomKills: number }
+  | {
+      kind: 'exit'
+      code: number | null
+      signal: NodeJS.Signals | null
+      oomKills: number
+      /**
+       * The output had already closed, so Node emits `close` in the same tick, straight after
+       * `exit`'s listeners (lib/internal/child_process.js, `onexit` calls `maybeClose`).
+       */
+      closeNow?: boolean
+    }
   | { kind: 'close' }
   /** The last member of the process group has gone; only after the exit, before or after close. */
   | { kind: 'groupGone' }
+  /** Signal 0 and kills to the group fail with `EPERM` from now until the group is gone. */
+  | { kind: 'probesRefused' }
   | { kind: 'abort' }
   | { kind: 'next' }
   | { kind: 'send' }
@@ -169,6 +190,8 @@ const ACTING_TAPS = [
   'stdoutUnterminated',
   'stdoutUnterminated',
   'stdoutUnterminated',
+  'stdoutRefused',
+  'stdoutInvalidLine',
   'stdoutLine',
   'stdoutChunk',
   'endedEarly',
@@ -180,14 +203,19 @@ const ACTING_TAPS = [
  * A script a real process could follow (see `the scripted process behaves as a real child does`):
  * the spawn's outcome is fixed at the call, and its event or error comes first of the process's
  * events; output and the exit only after a spawn; the exit once, with a code or a signal; the close
- * once, after the exit or the spawn error; the group gone only after the exit. The app's calls, the
- * clocks and the timers can come at any point.
+ * once, after the exit (in its tick or later) or the spawn error; a held write completed or refused
+ * only before the exit, and cancelled after it; the group gone, or refusing signals, at any point
+ * after a spawn, whenever the exit is reported. The app's calls, the clocks and the timers can come
+ * at any point. Each behaviour is listed with its source in notes.md's fake-world table.
  */
 function script(seed: number, chunks: Chunks, length: number): Script {
   const random = seeded(seed)
   const framing = random.pick(['lines', 'json'] as const)
   const spawnFails = random.below(8) === 0
   const calm = random.below(2) === 0
+  const actingTap = calm ? random.pick(ACTING_TAPS) : undefined
+  // A calm script acting from a refusal's report prints refused output too.
+  const refusing = actingTap === 'stdoutRefused' || actingTap === 'stdoutInvalidLine'
   // The app may call in before Node's `spawn` event or spawn error, which come on the next tick
   // after the constructor, ahead of anything else the process does.
   const steps: Step[] = Array.from({ length: random.below(3) }, () =>
@@ -206,6 +234,8 @@ function script(seed: number, chunks: Chunks, length: number): Script {
   let exited = false
   let closed = false
   let gone = false
+  let probesRefused = false
+  let cancelled = false
   while (steps.length < length) {
     const choices: (() => Step)[] = [
       () => ({ kind: 'next' }),
@@ -218,10 +248,13 @@ function script(seed: number, chunks: Chunks, length: number): Script {
     // Cancellation, close and refused input end most scripts early, so they come less often, and
     // not at all in a calm script, which mostly runs on to the close.
     if (!calm) {
-      choices.push(
-        () => ({ kind: 'endInput' }),
-        () => ({ kind: 'writeFails' }),
-      )
+      choices.push(() => ({ kind: 'endInput' }))
+    }
+    if (!calm && spawned && !exited) {
+      choices.push(() => ({ kind: 'writeFails' }))
+    }
+    if (exited && !cancelled) {
+      choices.push(() => ({ kind: 'writeCancelled' }))
     }
     if (!calm && random.below(4) === 0) {
       choices.push(
@@ -236,7 +269,7 @@ function script(seed: number, chunks: Chunks, length: number): Script {
       const menu =
         framing === 'json'
           ? chunks.json
-          : chunks.lines.slice(0, calm ? chunks.calmLines : undefined)
+          : chunks.lines.slice(0, calm && !refusing ? chunks.calmLines : undefined)
       choices.push(
         () => ({ kind: 'stdout', chunk: random.below(menu.length) }),
         () => ({ kind: 'stdout', chunk: random.below(menu.length) }),
@@ -255,6 +288,7 @@ function script(seed: number, chunks: Chunks, length: number): Script {
             code: signal ? null : random.pick([0, 1]),
             signal,
             oomKills: random.pick([0, 1]),
+            closeNow: random.below(4) === 0,
           }
         })
       }
@@ -263,13 +297,20 @@ function script(seed: number, chunks: Chunks, length: number): Script {
       // A calm script closes soon after the exit, often with a line still unterminated.
       choices.push(...Array.from({ length: calm ? 6 : 1 }, () => (): Step => ({ kind: 'close' })))
     }
-    if (exited && !gone) {
+    // The group's lifetime is the process's and its descendants', not when Node reports the exit:
+    // a CLI with no descendants is already gone when its exit is delivered.
+    if (spawned && !gone) {
       choices.push(() => ({ kind: 'groupGone' }))
+    }
+    if (spawned && !gone && !probesRefused) {
+      choices.push(() => ({ kind: 'probesRefused' }))
     }
     const step = random.pick(choices)()
     exited ||= step.kind === 'exit'
-    closed ||= step.kind === 'close'
+    closed ||= step.kind === 'close' || (step.kind === 'exit' && step.closeNow === true)
     gone ||= step.kind === 'groupGone'
+    probesRefused ||= step.kind === 'probesRefused'
+    cancelled ||= step.kind === 'writeCancelled'
     steps.push(step)
   }
   const acting: TapAction[] = ['abort', 'read', 'close', 'throw']
@@ -286,7 +327,7 @@ function script(seed: number, chunks: Chunks, length: number): Script {
     steps,
     tapCost: Array.from({ length: 200 }, () => random.pick([0, 0, 0, 1, 2])),
     tapAction: Array.from({ length: 200 }, () => (TAP_ACTIONS ? random.pick(actions) : 'none')),
-    actingTap: calm ? random.pick(ACTING_TAPS) : undefined,
+    actingTap,
   }
 }
 
@@ -314,6 +355,8 @@ function described(error: unknown) {
 
 const epipe = () =>
   Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' })
+const ecanceled = () =>
+  Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', errno: -89, syscall: 'write' })
 
 /**
  * The child's stdin: a real `Writable`, so writes after `end()` and on a destroyed stream behave
@@ -347,7 +390,9 @@ class World {
   reached = new Set<string>()
   timers: Timer[] = []
   nextTimer = 1
-  groupAlive = false
+  /** The process group: none for a failed spawn, refusing while signals fail with `EPERM`. */
+  group: 'none' | 'alive' | 'refusing' | 'gone' = 'none'
+  exited = false
   proc: (EventEmitter & Record<string, unknown>) | undefined
   stdin: ScriptedInput | undefined
   taps = 0
@@ -419,16 +464,22 @@ class World {
     if (pid !== -PID) {
       throw new Error(`unexpected kill of ${pid}`)
     }
-    const alive = this.groupAlive
-    this.log(signal === 0 ? 'probe' : `kill ${signal}`, alive ? 'alive' : 'ESRCH')
+    const result = this.group === 'alive' ? 'alive' : this.group === 'refusing' ? 'EPERM' : 'ESRCH'
+    this.log(signal === 0 ? 'probe' : `kill ${signal}`, result)
+    if (result === 'EPERM' && signal === 0) {
+      this.reached.add('probe refused')
+    }
     if (signal === 'SIGKILL' && this.firing?.kind === 'timeout' && this.firing.ms === 250) {
       this.reached.add('escalation kill')
     }
     if (signal === 'SIGKILL' && this.firing?.kind === 'delay') {
       this.reached.add('reap kill')
     }
-    if (!alive) {
+    if (result === 'ESRCH') {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH', errno: -3, syscall: 'kill' })
+    }
+    if (result === 'EPERM') {
+      throw Object.assign(new Error('kill EPERM'), { code: 'EPERM', errno: -1, syscall: 'kill' })
     }
     return true
   }
@@ -456,7 +507,7 @@ class World {
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
     })
-    this.groupAlive = !this.plan.spawnFails
+    this.group = this.plan.spawnFails ? 'none' : 'alive'
     this.proc = proc
     this.stdin = stdin
     return proc
@@ -529,7 +580,15 @@ class World {
     operation.then(
       (value) => {
         this.operations.set(id, 'settled')
-        this.log(`${id} ok`, value === undefined ? null : value)
+        // A read's end has its own tag, so a `null` frame cannot pass for it.
+        if (value === undefined) {
+          this.log(id.includes(' read ') ? `${id} eof` : `${id} ok`)
+          return
+        }
+        if (value === null) {
+          this.reached.add('null frame read')
+        }
+        this.log(`${id} ok`, value)
       },
       (error: unknown) => {
         this.operations.set(id, 'settled')
@@ -600,9 +659,12 @@ class World {
     }
     if (due.at < this.now) {
       this.reached.add('timer fired late')
-    } else if (early) {
-      this.reached.add('timer fired early')
-      this.now = due.at - 0.5
+    } else if (early && this.now < due.at) {
+      // Early by up to half a millisecond, never before the clock already reads.
+      this.now = Math.max(this.now, due.at - 0.5)
+      if (this.now < due.at) {
+        this.reached.add('timer fired early')
+      }
     } else {
       this.now = due.at
     }
@@ -676,6 +738,12 @@ async function perform(world: World, plan: Script, chunks: Chunks, step: Step) {
       }
       return
     }
+    case 'writeCancelled':
+      while (stdin.held.length) {
+        world.reached.add('write cancelled at exit')
+        stdin.held.shift()!(ecanceled())
+      }
+      return
     case 'exit':
       world.counts[0] = step.oomKills
       world.exitCode = step.code
@@ -683,18 +751,29 @@ async function perform(world: World, plan: Script, chunks: Chunks, step: Step) {
       if (step.signal === 'SIGKILL' && step.oomKills > 0 && plan.counted) {
         world.reached.add('memory exit')
       }
+      if (world.group === 'gone') {
+        world.reached.add('group gone at exit')
+      }
+      world.exited = true
       // Node destroys stdin before it emits `exit` (lib/internal/child_process.js, `onexit`).
       stdin.destroy()
       proc.emit('exit', step.code, step.signal)
+      if (step.closeNow) {
+        world.reached.add('close in the exit tick')
+        await perform(world, plan, chunks, { kind: 'close' })
+      }
       return
     case 'close':
-      if (world.groupAlive) {
+      if (world.group !== 'gone') {
         world.reached.add('close before the group is gone')
       }
       proc.emit('close', world.exitCode, world.exitSignal)
       return
     case 'groupGone':
-      world.groupAlive = false
+      world.group = 'gone'
+      return
+    case 'probesRefused':
+      world.group = 'refusing'
       return
     case 'abort':
       world.controller.abort()
@@ -778,6 +857,12 @@ async function traced(
         pending: world.pending(),
       })
     }
+    // An exited CLI's in-flight writes are always cancelled in the end.
+    if (world.exited && world.stdin!.held.length) {
+      world.log('>', { kind: 'writeCancelled' })
+      await perform(world, plan, chunks, { kind: 'writeCancelled' })
+      await settle()
+    }
     // Let every timer and reap the script started run out.
     await world.advance(world.now + 5000)
     await settle()
@@ -851,6 +936,11 @@ const REQUIRED = [
   'write on destroyed stdin',
   'write failed in flight',
   'close before the group is gone',
+  'group gone at exit',
+  'close in the exit tick',
+  'probe refused',
+  'write cancelled at exit',
+  'null frame read',
   'timer fired early',
   'timer fired late',
   ...(['abort', 'read', 'close', 'throw'] as const).flatMap((action) =>
@@ -903,15 +993,20 @@ test('the scripted process behaves as a real child does', async (t) => {
   type Observed = string[]
   const code = (error: Error | null | undefined) =>
     error ? `${error.constructor.name} ${(error as { code?: string }).code}` : 'ok'
-  const observe = (proc: EventEmitter & Record<string, unknown>, seen: Observed) => {
+  const observe = (
+    proc: EventEmitter & Record<string, unknown>,
+    seen: Observed,
+    probe: () => string,
+  ) => {
     const stdin = proc.stdin as Writable
+    proc.on('close', (exit) => seen.push(`close ${exit} group ${probe()}`))
     stdin.on('error', (error) => seen.push(`stdin error ${code(error)}`))
     proc.on('error', (error: Error) => {
       seen.push(`error ${code(error)} stdin destroyed=${stdin.destroyed}`)
       stdin.write('late\n', (failure) => seen.push(`write after error ${code(failure)}`))
     })
     proc.on('exit', () => {
-      seen.push(`exit stdin destroyed=${stdin.destroyed}`)
+      seen.push(`exit stdin destroyed=${stdin.destroyed} group ${probe()}`)
       stdin.write('late\n', (failure) => seen.push(`write after exit ${code(failure)}`))
     })
     return stdin
@@ -919,16 +1014,29 @@ test('the scripted process behaves as a real child does', async (t) => {
   const wait = (ms: number) =>
     new Promise((resolve) => setImmediate(() => setTimeoutReal(resolve, ms)))
   const setTimeoutReal = globalThis.setTimeout
+  const probeOf = (pid: number | undefined) => () => {
+    if (pid === undefined) {
+      return 'none'
+    }
+    try {
+      process.kill(-pid!, 0)
+      return 'alive'
+    } catch (error) {
+      return String((error as NodeJS.ErrnoException).code)
+    }
+  }
+  // A descendant in the CLI's group that holds only its input open.
+  const holdingInput = `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 400)'], { stdio: ['inherit', 'ignore', 'ignore'] }); setTimeout(() => process.exit(0), 150)`
+  // A descendant in the CLI's group that holds its stdio open, as a CLI's tool process can.
+  const holding = `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 400)'], { stdio: 'inherit' }); setTimeout(() => process.exit(0), 150)`
 
   const real = {
     async failedSpawn() {
       const seen: Observed = []
       const proc = spawnReal('/nonexistent/cli', [], { detached: true, stdio: 'pipe' })
       seen.push(`pid ${proc.pid}`)
-      const closed = new Promise((resolve) =>
-        proc.on('close', (exit) => resolve(seen.push(`close ${exit}`))),
-      )
-      const stdin = observe(proc as never, seen)
+      const closed = new Promise((resolve) => proc.on('close', resolve))
+      const stdin = observe(proc as never, seen, probeOf(proc.pid))
       stdin.write('early\n', (error) => seen.push(`write before error ${code(error)}`))
       await closed
       await wait(20)
@@ -945,8 +1053,11 @@ test('the scripted process behaves as a real child does', async (t) => {
         },
       )
       const closed = new Promise((resolve) => proc.on('close', resolve))
-      const stdin = observe(proc as never, seen)
+      const stdin = observe(proc as never, seen, probeOf(proc.pid))
       await new Promise((resolve) => proc.once('spawn', resolve))
+      await new Promise((resolve) =>
+        stdin.write('a\n', (error) => resolve(seen.push(`write ${code(error)}`))),
+      )
       stdin.end()
       stdin.write('x\n', (error) => seen.push(`write after end ${code(error)}`))
       await wait(20)
@@ -962,7 +1073,31 @@ test('the scripted process behaves as a real child does', async (t) => {
         stdio: 'pipe',
       })
       const closed = new Promise((resolve) => proc.on('close', resolve))
-      const stdin = observe(proc as never, seen)
+      const stdin = observe(proc as never, seen, probeOf(proc.pid))
+      await new Promise((resolve) => proc.once('spawn', resolve))
+      stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
+      await closed
+      await wait(20)
+      return seen
+    },
+    async cancelledAfterClose() {
+      const seen: Observed = []
+      const proc = spawnReal(process.execPath, ['-e', holdingInput], {
+        detached: true,
+        stdio: 'pipe',
+      })
+      const stdin = observe(proc as never, seen, probeOf(proc.pid))
+      await new Promise((resolve) => proc.once('spawn', resolve))
+      stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
+      await new Promise((resolve) => proc.on('close', resolve))
+      await wait(100)
+      return seen
+    },
+    async cancelledAtExit() {
+      const seen: Observed = []
+      const proc = spawnReal(process.execPath, ['-e', holding], { detached: true, stdio: 'pipe' })
+      const closed = new Promise((resolve) => proc.on('close', resolve))
+      const stdin = observe(proc as never, seen, probeOf(proc.pid))
       await new Promise((resolve) => proc.once('spawn', resolve))
       stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
       await closed
@@ -984,7 +1119,17 @@ test('the scripted process behaves as a real child does', async (t) => {
       const world = new World({ spawnFails: false, ...plan } as Script)
       const seen: Observed = []
       const proc = world.spawn()
-      const stdin = observe(proc, seen)
+      const stdin = observe(proc, seen, () => {
+        if (world.group === 'none') {
+          return 'none'
+        }
+        try {
+          world.kill(-PID, 0)
+          return 'alive'
+        } catch (error) {
+          return String((error as NodeJS.ErrnoException).code)
+        }
+      })
       await drive(world, proc, stdin, seen)
       await wait(20)
       return seen
@@ -996,36 +1141,207 @@ test('the scripted process behaves as a real child does', async (t) => {
         // Node queues the spawn error at the call, ahead of the write's callback.
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'spawnError' })
         await settle()
-        proc.on('close', (exit) => seen.push(`close ${exit}`))
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
       })
     },
     writeAfterEnd() {
-      return scripted.run({}, async (_world, _proc, stdin, seen) => {
+      return scripted.run({}, async (world, _proc, stdin, seen) => {
+        stdin.write('a\n', (error) => seen.push(`write ${code(error)}`))
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeDone' })
+        await settle()
         stdin.end()
         stdin.write('x\n', (error) => seen.push(`write after end ${code(error)}`))
         await settle()
       })
     },
-    refusedInFlight() {
+    refusedInFlight(closeNow: boolean) {
       return scripted.run({}, async (world, _proc, stdin, seen) => {
         stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
         await settle()
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeFails' })
         await settle()
+        // No descendant: the group is gone by the time Node reports the exit.
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'groupGone' })
         await perform(world, world.plan, SMALL_CHUNKS, {
           kind: 'exit',
           code: 3,
           signal: null,
           oomKills: 0,
+          closeNow,
         })
+        if (!closeNow) {
+          await settle()
+          await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
+        }
+      })
+    },
+    cancelledAfterClose(closeNow: boolean) {
+      return scripted.run({}, async (world, _proc, stdin, seen) => {
+        stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
+        await settle()
+        // The output closes with the CLI, the descendant keeps the group, and the cancelled
+        // write comes after the close.
+        await perform(world, world.plan, SMALL_CHUNKS, {
+          kind: 'exit',
+          code: 0,
+          signal: null,
+          oomKills: 0,
+          closeNow,
+        })
+        await settle()
+        if (!closeNow) {
+          await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
+          await settle()
+        }
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeCancelled' })
+      })
+    },
+    cancelledAtExit() {
+      return scripted.run({}, async (world, _proc, stdin, seen) => {
+        stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
+        await settle()
+        // The descendant keeps the group and the output: the exit comes first, then the
+        // cancelled write, and the close only once the descendant has gone.
+        await perform(world, world.plan, SMALL_CHUNKS, {
+          kind: 'exit',
+          code: 0,
+          signal: null,
+          oomKills: 0,
+        })
+        await settle()
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeCancelled' })
+        await settle()
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'groupGone' })
+        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
       })
     },
   }
 
-  for (const name of ['failedSpawn', 'writeAfterEnd', 'refusedInFlight'] as const) {
-    const observed = await real[name]()
+  // Node emits the close in the exit's tick or a later one, as the output's end is read; the
+  // scripted process does either, and the real one must match one of them.
+  const cases: [string, () => Promise<Observed>, (() => Promise<Observed>)[]][] = [
+    ['failedSpawn', real.failedSpawn, [scripted.failedSpawn]],
+    ['writeAfterEnd', real.writeAfterEnd, [scripted.writeAfterEnd]],
+    [
+      'refusedInFlight',
+      real.refusedInFlight,
+      [() => scripted.refusedInFlight(true), () => scripted.refusedInFlight(false)],
+    ],
+    ['cancelledAtExit', real.cancelledAtExit, [scripted.cancelledAtExit]],
+    [
+      'cancelledAfterClose',
+      real.cancelledAfterClose,
+      [() => scripted.cancelledAfterClose(true), () => scripted.cancelledAfterClose(false)],
+    ],
+  ]
+  for (const [name, observeReal, alternatives] of cases) {
+    const observed = await observeReal()
     t.diagnostic(`${name}: ${JSON.stringify(observed)}`)
-    assert.deepEqual(await scripted[name](), observed, name)
+    const modelled = await Promise.all(alternatives.map((run) => run()))
+    assert.ok(
+      modelled.some((each) => JSON.stringify(each) === JSON.stringify(observed)),
+      `${name}: real ${JSON.stringify(observed)}, scripted ${JSON.stringify(modelled)}`,
+    )
+  }
+})
+
+/** A fixed script, for a case asserted directly on both implementations. */
+function fixed(steps: Step[], lines: Buffer[] = []): [Script, Chunks] {
+  const plan: Script = {
+    framing: 'lines',
+    sameTick: 0,
+    providerIsChild: false,
+    counted: false,
+    spawnFails: false,
+    steps,
+    tapCost: [],
+    tapAction: [],
+    actingTap: undefined,
+  }
+  return [plan, { lines, calmLines: lines.length, json: [] }]
+}
+
+/** What each app operation settled with, by its id, from a trace. */
+function settled(trace: string[]) {
+  return trace
+    .map((line) => /^\S+ ((?:app read|send|app close) \d+) (ok|eof|!!)(?: (.*))?$/.exec(line))
+    .filter((match) => match !== null)
+    .map(([, id, how, detail]) => `${id} ${how}${detail ? ` ${detail}` : ''}`)
+}
+
+const implementations: [string, Construct][] = [
+  ['parent', ParentAgentChild as unknown as Construct],
+  ['machine', AgentChild],
+]
+
+test('a write the exit cancels rejects its send as a closed input, and fails nothing else', async (t) => {
+  const [plan, chunks] = fixed([
+    { kind: 'spawn' },
+    { kind: 'send' },
+    { kind: 'exit', code: 0, signal: null, oomKills: 0 },
+    { kind: 'writeCancelled' },
+    { kind: 'groupGone' },
+    { kind: 'close' },
+    { kind: 'next' },
+  ])
+  for (const [name, Implementation] of implementations) {
+    const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+    assert.deepEqual(
+      settled(world.trace),
+      [
+        'send 1 !! {"class":"NativeSessionError","code":"agent_input_closed","message":"agent_input_closed"}',
+        'app read 2 eof',
+      ],
+      name,
+    )
+    assert.ok(!world.trace.some((line) => line.includes('stdin error')), name)
+  }
+})
+
+test('only ESRCH from the group probe lets a reap finish', async (t) => {
+  const steps: Step[] = [
+    { kind: 'spawn' },
+    { kind: 'exit', code: 0, signal: null, oomKills: 0, closeNow: true },
+    { kind: 'probesRefused' },
+    { kind: 'closeChild' },
+    { kind: 'advance', ms: 2100 },
+    { kind: 'groupGone' },
+    { kind: 'closeChild' },
+    { kind: 'advance', ms: 100 },
+  ]
+  const [plan, chunks] = fixed(steps)
+  for (const [name, Implementation] of implementations) {
+    const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+    assert.deepEqual(
+      settled(world.trace),
+      [
+        'app close 1 !! {"class":"ResearchReapPendingError","code":"research_reap_unconfirmed","message":"research_reap_unconfirmed"}',
+        'app close 2 ok',
+      ],
+      name,
+    )
+  }
+})
+
+test('a null frame is read as null, then the next frame, then the end', async (t) => {
+  const [plan, chunks] = fixed(
+    [
+      { kind: 'spawn' },
+      { kind: 'stdout', chunk: 0 },
+      { kind: 'exit', code: 0, signal: null, oomKills: 0, closeNow: true },
+      { kind: 'groupGone' },
+      { kind: 'next' },
+      { kind: 'next' },
+      { kind: 'next' },
+    ],
+    [text('null\n{"a":1}\n')],
+  )
+  for (const [name, Implementation] of implementations) {
+    const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+    assert.deepEqual(
+      settled(world.trace),
+      ['app read 1 ok null', 'app read 2 ok {"a":1}', 'app read 3 eof'],
+      name,
+    )
   }
 })
