@@ -163,6 +163,7 @@ export function initialLifecycle(options: {
  * with a count at start to compare against.
  */
 export function needsOomSample(state: ChildLifecycle, signal: NodeJS.Signals | null) {
+  // TODO(#514): an escalation that fires before an outside kill's exit is handled hides the kill.
   const killedFromOutside = signal === 'SIGKILL' && !state.killSent
   return killedFromOutside && state.oomKillsAtStart !== undefined
 }

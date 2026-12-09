@@ -176,8 +176,8 @@ test('a fixed failure code is printed as is, including child names with hyphens'
   const { failureCode } = require('../dev/process.cjs')
   assert.equal(failureCode(new Error('vm_start_failed')), 'vm_start_failed')
   assert.equal(
-    failureCode(new Error('vm-tunnel_stopped_during_startup')),
-    'vm-tunnel_stopped_during_startup',
+    failureCode(new Error('vm-relay-claude_stopped_during_startup')),
+    'vm-relay-claude_stopped_during_startup',
   )
   assert.equal(
     failureCode(new Error('tailscale-serve_stopped_during_startup')),

@@ -476,6 +476,32 @@ I re-read every scenario in `specs/processing-agent-sessions/spec.md` that PR-B'
 - **Fixture modes.** `rg -n "'refused-write-then-oom'|'success-then-crash'" intake-server` matches only the fixture and `session-effort.test.ts`.
 - **Production code.** Unchanged this round.
 
+## 2026-12-09T17:49+11:00 — PR-B post-merge review (at 46f0afa9)
+
+[#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512) merged after round 3 under the stopping rule, so its round-3 fixes had no review. A fresh review of the squash commit `46f0afa9` against the deployed-path bar found no wrong settlement, no unrecorded behaviour change and no spec drift. It found one timing dependency in a round-3 test, which a production race shares, and two plan and issue corrections.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | Minor (a test that depends on timing; outside PR-B's code) | The refused-write memory test still depends on a 250 ms window. Round 3 said the wrapper kills the CLI "before any timer runs". It does, but the same step that records `agent_input_closed` arms the app's 250 ms `SIGKILL` escalation. If the test process doesn't reach the CLI's `exit` within 250 ms, the escalation fires first and sets `killSent`, so `needsOomSample` skips the count and the turn ends `agent_delivery_failed`. A busy-wait after the wrapper's kill confirmed it: 200 ms passes, 300 ms fails. The production path has the same race: a guest whose Node process stalls for 250 ms after a write hits a CLI the kernel killed for memory loses the memory cause. Both need a rare stall | [#514](https://github.com/MitchReyno/InvenTree-Importer/issues/514), Medium, linked to #391 and #421, with `TODO(#514)` in `needsOomSample` |
+| 2 | Doc | BI-031's task 5 (its PR-D) still described the adapter's `failDelivery` and `memoryKillOr`. It didn't say that PR-B merged first, so PR-D must add the `refusal` fact, map the expired wait in row 4 and do task 3.5 | Task 5 now says so |
+| 3 | Doc | #420 cited `failDelivery`, the Codex `turnSignal.throwIfAborted()` and the adapter `catch` by line. Its behaviour is unchanged | A comment on #420 names the new sites |
+
+Checked and found sound:
+
+- **The wrapper is a state the real system can produce.** The real kernel kills the CLI first, and the app's write then fails with `EPIPE`. `AgentChild` sees a stdin error, then an `exit` by a `SIGKILL` it didn't send, with the container's count risen. The wrapper produces the same events in the same order. The `SIGTERM` the fixture ignores reaches a dead process in the real case, and `AgentChild` reads neither. The latch keeps the child's `agent_input_closed` from before the exit replaces it, so the test reaches row 4 and then row 8, as the plan intends.
+- **The Codex post-success crash test waits on the real exit.** The held first inbox read keeps `stopDelivery()` waiting, because it awaits the poll, not only the write race. The app can't signal the CLI before exit code 3. The read is a slow inbox query, which the real runner can produce.
+- **The three reworded scenarios match the code on both adapters.** "Has read" is the point where each adapter records: Claude's frame check, and Codex's interpretation of a queued notification. A delivery failure that lands between a read and that point wins, as it did on main, because main also checked the turn signal before interpreting. The authentication scenario holds because the body throws in the same step that records `provider`.
+- **The production code matches the design's rows.** Rows 3 to 8 are checked against main's `catch`, `resumeEndedEarly` and `memoryKillOr`. Codex passes `killedForMemory`, but its child has no out-of-memory reader, so row 8 can't change a Codex result. Codex's resume mapping catches only an unrecorded `agent_request_refused`, so a recorded child failure is never remapped.
+- **The adversarial pass found no new order.** Between each adapter's calls, the events below can land, and each gives the plan's result:
+  - an inbox read or write failing before init (impossible, since delivery starts after `onStarted`);
+  - one failing while the body awaits `next()`, `stopDelivery()` after a success, or teardown after the body threw;
+  - a callback-only steer refusal after Codex's exit (a `delivery` record, as on main);
+  - an external abort during a delivery failure.
+
+### Open items
+
+[#514](https://github.com/MitchReyno/InvenTree-Importer/issues/514). Task 3.5 stays with whichever of this change and BI-031 PR-D merges second, which is now PR-D.
+
 ## 2026-12-09T14:42+11:00 — PR-C implementation (tasks 4 and 5)
 
 Built on `refactor/name-agent-failure-causes-codec` from `main` at `9b5dc710`. BI-029 PR-C (`feat/capture-agent-raw-output-vm`) has not merged and has no branch, so the codec has no trailer frame type; BI-029 adds it to the codec, as the order table prefers.

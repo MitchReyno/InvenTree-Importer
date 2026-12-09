@@ -17,7 +17,6 @@ import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.ts'
-import { credentialPath, managementServer } from '#/agents/shared-vm/credential-http.ts'
 import {
   credentialStore,
   readClaudeStatus,
@@ -896,37 +895,6 @@ test('the status endpoint answers only the paired coordinator, with no secret', 
     await relayed.closed
     assert.deepEqual(received, [], identity + ' received a status frame')
   }
-})
-
-test('the browser-facing management listener has no status-only path', async (t) => {
-  const directory = await scratch(t, 'status-management-')
-  const key = 'b'.repeat(64)
-  const origin = 'https://personal.example'
-  const server = managementServer(directory, origin, key)
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
-  const address = server.address()
-  assert.ok(address && typeof address === 'object')
-  const base = 'http://127.0.0.1:' + address.port
-  const headers = { origin, 'content-type': 'application/json' }
-  for (const path of [credentialPath + '/status', '/personal-runner/status', '/status']) {
-    for (const method of ['GET', 'POST']) {
-      const response = await fetch(base + path, {
-        method,
-        headers,
-        body: method === 'POST' ? '{"status":true}' : undefined,
-      })
-      assert.equal(response.status, 404, method + ' ' + path)
-    }
-  }
-  // Its own status action still needs the management key.
-  const unkeyed = await fetch(base + credentialPath, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ action: 'status' }),
-  })
-  assert.equal(unkeyed.status, 403)
 })
 
 test('each provider reads independently: one not answering leaves the other answered', async (t) => {

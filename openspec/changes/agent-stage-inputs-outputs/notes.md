@@ -893,6 +893,14 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Fixed — the release-write catch had no `TODO(#507)`.** Added at the site.
 - **Fixed — design drift:** the release paragraph in `design.md` names task 14 and says what the release tests cover and what they bypass (#509, #499).
 
+### PR-G2a post-merge review (Codex gpt-6.2-sol, squash commit `35462ccd`, 2026-12-09)
+
+Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) and the changes that landed beside it: #512 (turn settlement by its first recorded result) and #483 (sign-in through the intake API).
+
+- **No conflict with #512 or #483.** An unsent put-back requeues only while the attempt is still live under settlement's locks; a committed cancellation isn't revived; a peer lost before or inside the gate fails as `agent_vm_unavailable`. All precede any provider result, so they don't meet #512's first-recorded-result rule. `/4` still uses `/3`'s web readiness after #483.
+- **Registered — #516 (Medium):** the gate doesn't repeat the claim's Inventory prerequisite check (`successorsCurrent`), so a `/3` Inventory turn waiting for a VM peer can be sent after a photo removal made its Research input stale. `TODO(#516)` at `sendGate`.
+- **Fixed here — #517 (Medium):** the design's release paragraph overstated the bound (it is the relay's own wait for a pending release commit, not one over the acknowledgement and commit together) and described the write-failure test as failing after staging; it is a client disconnect before the reply is written. The after-staging case stays in #499.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)
@@ -900,6 +908,8 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **2026-11-25T11:05+11:00, task 5 (PR-E1):** the design said the montage is a `sharp` composite and the 6.9 MB logo set is bundled. The montage takes `sharp` thumbnails onto a canvas, since its labels are drawn with canvas text in the decoder's bundled font (LiberationSans from `pdfjs-dist`), and the bundle is the set's index and logos (222,134 bytes of files); its grid pages are for reading by eye and stay with the skill. The design is updated to match.
 
 - **2026-11-25T09:39+11:00, task 5 (PR-E1):** the contract schemas for recipe `/2` and the new decoder headers were written with their contract tests rather than before them; the decoder's parity tests were written first and failed first.
+
+- **2026-12-09, from `route-frontend-through-intake-api` task 4.2:** the "VM credential management" scenario in this change's development-launcher delta now says the UI proxies no `/personal-runner` path with the VM switch on or off. That change removed the proxy, so a later sync of this delta must not restore the proxy sentence. The landed scenario in `openspec/specs/development-launcher/spec.md` got the same edit.
 
 ## Unexpected challenges
 

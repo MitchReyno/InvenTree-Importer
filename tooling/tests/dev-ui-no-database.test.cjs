@@ -5,9 +5,10 @@ const { once } = require('node:events')
 const { createServer: createHttpServer } = require('node:http')
 const { createServer } = require('node:net')
 const { join, resolve } = require('node:path')
-const { CREDENTIAL_PORTS } = require('../dev/vm.cjs')
 
 const repository = resolve(__dirname, '../..')
+/** The loopback ports the guest's Claude and Codex credential listeners were forwarded to. */
+const RETIRED_CREDENTIAL_PORTS = [14315, 14317]
 
 async function freePort() {
   const reservation = createServer()
@@ -84,52 +85,80 @@ test(
 )
 
 test(
-  'the no-database web API behind the dev UI, runner proxy on, marks its bootstrap as having no history and proxies runner calls',
+  'the no-database web API behind the dev UI marks its bootstrap as having no history, and the UI proxies no runner credential path',
   { timeout: 120_000 },
   async (t) => {
     const [apiPort, uiPort] = [await freePort(), await freePort()]
     const origin = `http://127.0.0.1:${uiPort}`
-    // A stand-in for the runner's Claude credential endpoint, counting what reaches it.
     const runnerCalls = []
-    const runner = createHttpServer((req, res) => {
-      runnerCalls.push(`${req.method} ${req.url}`)
-      res.writeHead(204).end()
-    })
-    runner.listen(CREDENTIAL_PORTS.claude, '127.0.0.1')
+    const runners = []
+    let busy
     try {
-      await once(runner, 'listening')
-    } catch (error) {
-      // A running development VM forwards this port; the proxy target can't be stood in for.
-      if (error.code === 'EADDRINUSE') {
-        t.skip(`the runner credential port ${CREDENTIAL_PORTS.claude} is in use`)
-        return
+      for (const port of RETIRED_CREDENTIAL_PORTS) {
+        const runner = await standIn(port, runnerCalls)
+        if (runner) {
+          runners.push(runner)
+        } else {
+          // An older launcher may still forward this port, so it can't be stood in for.
+          busy = `the retired runner credential port ${port} is in use`
+        }
       }
-      throw error
+      await checkDevUi(t, apiPort, uiPort, origin, runnerCalls, busy)
+    } finally {
+      await Promise.all(runners.map((runner) => new Promise((done) => runner.close(done))))
     }
-    let api
-    let ui
-    try {
-      api = start(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
-        cwd: join(repository, 'intake-server'),
-        env: {
-          PATH: process.env.PATH,
-          INTAKE_ORIGIN: origin,
-          INTAKE_DEV_LISTEN_PORT: String(apiPort),
-          INTAKE_ACTOR_ID: '00000000-0000-4000-8000-000000000009',
-          INTAKE_CREDENTIAL_REF: 'dev-ui-fixture',
-          INTAKE_DEV_API_KEY: 'fake-process-only',
-        },
-      })
-      await ready(api, isWebReady)
-      ui = start(process.execPath, [join(repository, 'tooling/dev/ui.cjs')], {
-        env: {
-          PATH: process.env.PATH,
-          INTAKE_DEV_PUBLIC_PORT: String(uiPort),
-          INTAKE_DEV_API_PORT: String(apiPort),
-          INTAKE_PERSONAL_MANAGEMENT: '1',
-        },
-      })
-      await ready(ui, (line) => line === 'DEV_UI_READY')
+  },
+)
+
+/**
+ * A stand-in for a retired guest credential listener on its old loopback port, recording each
+ * request that reaches it; null when the port is taken.
+ */
+async function standIn(port, calls) {
+  const runner = createHttpServer((req, res) => {
+    calls.push(`${port} ${req.method} ${req.url}`)
+    res.writeHead(204).end()
+  })
+  runner.listen(port, '127.0.0.1')
+  try {
+    await once(runner, 'listening')
+  } catch (error) {
+    if (error.code === 'EADDRINUSE') {
+      return null
+    }
+    throw error
+  }
+  return runner
+}
+
+async function checkDevUi(t, apiPort, uiPort, origin, runnerCalls, busy) {
+  let api
+  let ui
+  try {
+    api = start(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+      cwd: join(repository, 'intake-server'),
+      env: {
+        PATH: process.env.PATH,
+        INTAKE_ORIGIN: origin,
+        INTAKE_DEV_LISTEN_PORT: String(apiPort),
+        INTAKE_ACTOR_ID: '00000000-0000-4000-8000-000000000009',
+        INTAKE_CREDENTIAL_REF: 'dev-ui-fixture',
+        INTAKE_DEV_API_KEY: 'fake-process-only',
+      },
+    })
+    await ready(api, isWebReady)
+    ui = start(process.execPath, [join(repository, 'tooling/dev/ui.cjs')], {
+      env: {
+        PATH: process.env.PATH,
+        INTAKE_DEV_PUBLIC_PORT: String(uiPort),
+        INTAKE_DEV_API_PORT: String(apiPort),
+        // Neither the switch that once turned the runner proxy on nor VM agents adds one.
+        INTAKE_PERSONAL_MANAGEMENT: '1',
+        INTAKE_RUN_AGENTS_IN_VM: 'true',
+      },
+    })
+    await ready(ui, (line) => line === 'DEV_UI_READY')
+    await t.test('the bootstrap is marked as having no history', async () => {
       const response = await fetch(`${origin}/api/v1/bootstrap`, {
         signal: AbortSignal.timeout(5000),
       })
@@ -139,18 +168,20 @@ test(
       const body = await response.json()
       assert.equal('history_id' in body, false)
       assert.equal(body.mutation_enabled, false)
-
-      // The runner route is proxied, so only the app's gate keeps its mutations from the runner.
-      const proxied = await fetch(`${origin}/personal-runner/claude`, {
-        method: 'POST',
-        signal: AbortSignal.timeout(5000),
-      })
-      assert.equal(proxied.status, 204)
-      assert.deepEqual(runnerCalls, ['POST /personal-runner/claude'])
-    } finally {
-      await stop(ui)
-      await stop(api)
-      await new Promise((done) => runner.close(done))
-    }
-  },
-)
+    })
+    await t.test('no runner credential path is proxied', { skip: busy }, async () => {
+      for (const path of ['/personal-runner/claude', '/personal-runner/codex']) {
+        const notProxied = await fetch(`${origin}${path}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(5000),
+        })
+        await notProxied.arrayBuffer()
+        assert.notEqual(notProxied.status, 204, path)
+      }
+      assert.deepEqual(runnerCalls, [])
+    })
+  } finally {
+    await stop(ui)
+    await stop(api)
+  }
+}

@@ -53,7 +53,7 @@ export function codexStatusReader(account: CodexAccount): StatusReader {
 
 /**
  * Starts the status endpoint with the guest pairing identity. A container provisioned without
- * that identity keeps serving credential management; its provider then reads as unavailable.
+ * that identity serves no status endpoint; its provider then reads as unavailable.
  */
 export async function startStatusService(
   provider: StatusProvider,

@@ -1,5 +1,6 @@
-"""Run operator-key.sh and the personal provisioning scripts against a fake guest, and check that
-a key is made only when neither side has one and that neither key is ever replaced."""
+"""Run operator-key.sh and the personal provisioning scripts against a fake guest. operator-key.sh
+makes a key only when neither side has one and never replaces either; the provisioning scripts no
+longer use a key, publish no port and leave any key file where it is."""
 import os
 from pathlib import Path
 import stat
@@ -167,23 +168,59 @@ class OperatorKey(unittest.TestCase):
         self.assertEqual(self.guest_key.read_text(), "same-key\n")
 
     def provision(self, provider):
-        args = {
-            "claude": ["personal-claude.sh", "bench-agent-test", str(self.guest), "runner:test",
-                       str(self.key_file), "http://127.0.0.1:4330"],
-            "codex": ["personal-codex.sh", "bench-agent-test", str(self.guest), "runner:test",
-                      "http://127.0.0.1:4330", str(self.key_file)],
-        }[provider]
-        return self.run_script(*args)
+        script = {"claude": "personal-claude.sh", "codex": "personal-codex.sh"}[provider]
+        return self.run_script(script, "bench-agent-test", str(self.guest), "runner:test")
 
-    def test_provisioning_refuses_a_mismatched_key_before_any_container(self):
+    def key_files(self):
+        """Each key file's bytes and modification time, or None when it is absent."""
+        return {
+            path: (path.read_bytes(), path.stat().st_mtime_ns) if path.exists() else None
+            for path in (self.key_file, self.guest_key)
+        }
+
+    def test_provisioning_succeeds_with_a_missing_or_mismatched_key_and_touches_neither(self):
+        cases = {
+            "both missing": (None, None),
+            "guest only": (None, "guest-key\n"),
+            "host only": ("host-key\n", None),
+            "mismatched": ("host-key\n", "guest-key\n"),
+        }
+        for provider in ("claude", "codex"):
+            for name, (host, guest) in cases.items():
+                with self.subTest(provider=provider, keys=name):
+                    for path in (self.key_file, self.guest_key):
+                        path.unlink(missing_ok=True)
+                    if host is not None:
+                        self.key_file.write_text(host)
+                    if guest is not None:
+                        self.put_guest_key(guest)
+                    before = self.key_files()
+                    self.docker_log.write_text("")
+                    result = self.provision(provider)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("vm_operator_key_mismatch", result.stderr)
+                    self.assertEqual(self.key_files(), before)
+                    runs = [call for call in self.docker_log.read_text().splitlines()
+                            if call.startswith("run ")]
+                    self.assertTrue(runs)
+
+    def test_provisioning_publishes_no_port_and_gives_no_operator_origin_or_key(self):
         for provider in ("claude", "codex"):
             with self.subTest(provider):
-                self.put_guest_key("guest-key\n")
-                self.key_file.write_text("host-key\n")
+                self.docker_log.write_text("")
                 result = self.provision(provider)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.docker_log.read_text(), "")
-                self.assertEqual(self.guest_key.read_text(), "guest-key\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                runs = [call for call in self.docker_log.read_text().splitlines()
+                        if call.startswith("run ")]
+                self.assertTrue(runs)
+                for run in runs:
+                    self.assertNotIn(" -p ", run)
+                    self.assertNotIn("--publish", run)
+                    self.assertNotIn("14315", run)
+                    self.assertNotIn("14317", run)
+                    self.assertNotIn("INTAKE_OPERATOR_ORIGIN", run)
+                    self.assertNotIn("/run/operator", run)
+                    self.assertNotIn(f"{self.guest}/operator", run)
 
     def test_provisioning_replaces_only_its_own_containers_and_keeps_state(self):
         for provider, own, kept in (
@@ -256,8 +293,6 @@ class OperatorKey(unittest.TestCase):
                 self.assertIn(pairing, management[0])
                 self.assertNotIn("/run/bench-pair", egress[0])
                 self.assertNotIn(f"{self.guest}/guest,", egress[0])
-                # Nothing is published for it: only the management port is.
-                self.assertEqual(management[0].count(" -p "), 1)
 
     def test_a_container_without_mounts_is_not_removed(self):
         (self.containers / "bench-claude-egress").write_text(" ")
