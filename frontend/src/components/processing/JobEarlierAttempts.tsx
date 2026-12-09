@@ -37,7 +37,7 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
   const historyCurrent =
     session !== undefined &&
     (attemptId === undefined || session.attempts.some((attempt) => attempt.id === attemptId))
-  // TODO(KI-080): earlier attempts carry no page link, so they can't be opened from here.
+  // TODO(#465): earlier attempts carry no page link, so they can't be opened from here.
   const attempts = historyCurrent ? earlierAttemptsOf(session, attemptId) : undefined
   let status: 'loading' | 'failed' | undefined
   if (open && !attempts) {

@@ -84,7 +84,7 @@ export async function attemptMembers(
      JOIN public.processing_job j ON j.id=m.job_id
      JOIN public.processing_attempt a ON a.id=m.attempt_id
      WHERE m.attempt_id=$1 AND ($2 OR m.state='active')
-     ORDER BY (m.job_id=a.job_id) DESC, m.joined_at, m.job_id`, // TODO(KI-066): one claim's lots tie on joined_at and list by job ID.
+     ORDER BY (m.job_id=a.job_id) DESC, m.joined_at, m.job_id`, // TODO(#451): one claim's lots tie on joined_at and list by job ID.
     [attemptId, all],
   )
   return rows.rows.map((row) => ({

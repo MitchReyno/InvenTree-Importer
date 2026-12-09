@@ -342,7 +342,7 @@ test('json framing parses the trailing body at close, and refuses a malformed on
     await body.close()
   }
   const malformedLog: string[] = []
-  // TODO(KI-098): an ASCII body, so a non-fatal decoder at close passes too.
+  // TODO(#474): an ASCII body, so a non-fatal decoder at close passes too.
   const malformed = chunked(['{"loggedIn":'], (name) => path(`malformed-${name}`), {
     framing: 'json',
     log: malformedLog,
@@ -380,7 +380,7 @@ test('each output limit refuses the turn with its own code', async () => {
       'refused frame limit',
     ],
     // A line that is not UTF-8, and one that is not JSON.
-    // TODO(KI-098): these bytes are not JSON under any decoding, so a non-fatal decoder passes.
+    // TODO(#474): these bytes are not JSON under any decoding, so a non-fatal decoder passes.
     [
       `process.stdout.write(Buffer.from([0xff, 0x0a]))`,
       SMALL,

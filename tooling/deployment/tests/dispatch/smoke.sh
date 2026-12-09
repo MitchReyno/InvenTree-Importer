@@ -76,7 +76,7 @@ probe() {
 }
 
 # This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
-# TODO(KI-112): tool turns only; the default mode's bench-turn-<run> guests are neither removed nor checked.
+# TODO(#478): tool turns only; the default mode's bench-turn-<run> guests are neither removed nor checked.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
     awk '{ print "bench-tool-" $0; print "bench-tool-" $0 "-peer"; print "bench-tool-" $0 "-egress" }' "$state/guest-runs"
@@ -173,7 +173,7 @@ guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 # command naming one of the VM's other containers or the personal pairing directory, recording
 # it, and records the run ID of each tool turn a relay launches, for cleanup. An inventory that
 # cannot be read stops the run.
-# TODO(KI-111): refuses a forwarding relay's own pumps too, so a forwarding run on an empty VM fails.
+# TODO(#477): refuses a forwarding relay's own pumps too, so a forwarding run on an empty VM fails.
 guard_vm() {
   local real names
   real=$limactl_bin

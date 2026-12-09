@@ -1172,7 +1172,7 @@ export const ProcessingJob = object({
   revision: Revision,
   state: ProcessingState,
   /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
-  // TODO(KI-064): a claimed job missing one of these still passes; split the two shapes.
+  // TODO(#449): a claimed job missing one of these still passes; split the two shapes.
   attempt_id: Type.Optional(Id),
   input_sha256: Type.Optional(Digest),
   attempt_number: Type.Optional(Revision),
