@@ -1,0 +1,42 @@
+---
+name: Known issue
+about: A defect in merged code, left for follow-up
+title: ''
+labels: known-issue
+assignees: ''
+
+---
+
+<!--
+Set these on the issue, not only in the text below:
+- Type: Bug, or change it to Performance or Missing Functionality. Required.
+- Priority: one of Critical, High, Medium, Low. Required. Set the Priority field to the same value. Do not add a priority label.
+- Effort: High, Medium, or Low. Set the Effort field only when a rough estimate can be given.
+- Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
+
+The headings below are the description. Area, Reached by, Impact, and Found in are required. Direction is optional; delete that heading when the fix is not known.
+-->
+
+### Priority
+
+<!-- The same value as the Priority field: Critical, High, Medium, or Low. -->
+
+### Area
+
+<!-- The code and, where one applies, the spec capability this falls short of. -->
+
+### Reached by
+
+<!-- The sequence of events that reaches it. -->
+
+### Impact
+
+<!-- What goes wrong, and how likely it is in normal use. -->
+
+### Direction
+
+<!-- The likely fix, when known. Delete this heading otherwise. -->
+
+### Found in
+
+<!-- The change or pull request that found it. -->

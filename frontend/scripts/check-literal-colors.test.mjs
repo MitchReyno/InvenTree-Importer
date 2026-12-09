@@ -25,6 +25,7 @@ describe('literal colour check', () => {
       '  background: rgba(0, 0, 0, 0.5);',
       '  fill: hsl(210 40% 50%);',
       '  outline-color: #ffffffcc;',
+      '  box-shadow: 0 0 0 #455;',
       '`',
     ].join('\n')
 
@@ -34,10 +35,13 @@ describe('literal colour check', () => {
       { line: 4, literal: 'rgba(' },
       { line: 5, literal: 'hsl(' },
       { line: 6, literal: '#ffffffcc' },
+      { line: 7, literal: '#455' },
     ])
   })
 
   it('ignores token references, hash routes and non-colour hashes', () => {
+    // Built at runtime so the known-issue scan does not read this fixture as a live TODO.
+    const issue = ['// TODO', '(#455): an issue number, not a colour'].join('')
     const source = [
       'color: ${color.fg};',
       "const href = '#agents'",
@@ -45,6 +49,7 @@ describe('literal colour check', () => {
       "const other = '#settings'",
       'const id = `#${batchId}`',
       "const digest = 'sha256:#abcde'",
+      issue,
     ].join('\n')
 
     expect(literalColours(source)).toEqual([])

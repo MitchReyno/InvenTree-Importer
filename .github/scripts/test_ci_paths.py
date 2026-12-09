@@ -5,11 +5,22 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+import unittest.mock
 
-from ci_paths import CHECKS, PRETTIER_SUFFIXES, changed_paths, select_checks
+from ci_paths import (
+    CHECKS,
+    PRETTIER_SUFFIXES,
+    changed_files,
+    changed_paths,
+    comment_only_paths,
+    select_checks,
+)
+import comment_changes
+from comment_changes import is_comment_only_change
 
 
 class SelectionTests(unittest.TestCase):
@@ -340,6 +351,551 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(None, *CHECKS)
 
 
+TYPESCRIPT = os.environ.get("CI_TYPESCRIPT")
+# Changes keep line 1, which must match byte for byte.
+HEADER = "'use strict'\n"
+needs_typescript = unittest.skipUnless(
+    TYPESCRIPT or os.environ.get("GITHUB_ACTIONS"),
+    "set CI_TYPESCRIPT to the pinned typescript package",
+)
+
+
+class CommentClassifierTests(unittest.TestCase):
+    def assert_comment_only(self, path, before, after, expected, header=HEADER):
+        self.assertEqual(
+            is_comment_only_change(
+                path, (header + before).encode(), (header + after).encode()
+            ),
+            expected,
+        )
+
+    @needs_typescript
+    def test_script_comment_edits_are_exempt(self):
+        for before, after in (
+            ("const a = 1.0; // old\n", "const a = 1.0; // new\n"),
+            (
+                "/** Old. */\nexport function f() {}\n",
+                "/** New. */\nexport function f() {}\n",
+            ),
+            ("f();\n", "// Added.\nf();\n"),
+            ("x = a / b; // old\n", "x = a / b; // new\n"),
+            ("x = /a[/]b/; // old\n", "x = /a[/]b/; // new\n"),
+            (
+                "t = `x ${ {a: 1}.a } // y`; /* old */\n",
+                "t = `x ${ {a: 1}.a } // y`; /* new */\n",
+            ),
+            ("// One long\n// comment.\nf();\n", "// One long comment.\nf();\n"),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("tooling/script.cjs", before, after, True)
+
+    @needs_typescript
+    def test_literal_and_code_edits_are_code(self):
+        for before, after in (
+            ("s = '// a';\n", "s = '// b';\n"),
+            ("t = `x // a`;\n", "t = `x // b`;\n"),
+            ("t = `${ {a: `// a`}.a }`;\n", "t = `${ {a: `// b`}.a }`;\n"),
+            ("x = /a\\/\\/b/;\n", "x = /a\\/\\/c/;\n"),
+            ("x = 0x1F; // old\n", "x = 0x1f; // new\n"),
+            # The printer writes both as 1000, but the function's source text differs.
+            (
+                "console.log((() => 1_000).toString())\n",
+                "console.log((() => 1000).toString())\n",
+            ),
+            ("x = 'a'; // old\n", "x = 'b'; // new\n"),
+            ("x = a + +b;\n", "x = a ++b;\n"),
+            # The removed line break changes automatic semicolon insertion.
+            ("return /* old\n */ value;\n", "return /* new */ value;\n"),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("tooling/script.mjs", before, after, False)
+
+    @needs_typescript
+    def test_review_reproductions_are_code(self):
+        for path, before, after in (
+            # Node runs line 2 of the HTML-like comment; TypeScript refuses the syntax.
+            (
+                "tooling/script.cjs",
+                "<!-- /*\nconsole.log('old')\n// */\n",
+                "<!-- /*\nconsole.log('new')\n// */\n",
+            ),
+            (
+                "intake-server/src/a.ts",
+                "export type Alias = number\n/[//]/.test('/') && console.log('old')\n",
+                "export type Alias = number\n/[//]/.test('/') && console.log('new')\n",
+            ),
+            # Moving an unchanged pragma changes what the bundler may drop.
+            (
+                "frontend/src/a.ts",
+                "const a = /* @__PURE__ */ f()\nconst b = g()\n",
+                "const a = f()\nconst b = /* @__PURE__ */ g()\n",
+            ),
+        ):
+            with self.subTest(path=path):
+                self.assert_comment_only(path, before, after, False)
+
+    @needs_typescript
+    def test_parse_errors_and_tool_pragmas_are_code(self):
+        for before, after in (
+            ("x = 1; /* old\n", "x = 1; /* new\n"),
+            ("x = 'a; // old\n", "x = 'a; // new\n"),
+            (
+                "// @vitest-environment node\nx;\n",
+                "// @vitest-environment node\n// Added.\nx;\n",
+            ),
+            (
+                "// eslint-disable-next-line\nx;\n",
+                "// eslint-disable-next-line -- why\nx;\n",
+            ),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
+
+    @needs_typescript
+    def test_compiler_directives_are_code_in_any_case(self):
+        directives = (
+            "// @TS-NOCHECK\n",
+            "/// <REFERENCE path='./types.d.ts' />\n",
+            "/// <reference types='node' />\n",
+            "/// <reference lib='dom' />\n",
+            "// @ts-check\n",
+            "/** @jsx h */\n",
+        )
+        never = re.compile(r"(?!)")
+        for directive in directives:
+            for text_guard in (True, False):
+                with (
+                    self.subTest(directive=directive, text_guard=text_guard),
+                    unittest.mock.patch.object(
+                        comment_changes,
+                        "SCRIPT_PRAGMA",
+                        comment_changes.SCRIPT_PRAGMA if text_guard else never,
+                    ),
+                ):
+                    # Directives count only in the file's leading comments.
+                    self.assert_comment_only(
+                        "frontend/src/a.ts",
+                        "// Note.\nconst x: number = 1\n",
+                        directive + "const x: number = 1\n",
+                        False,
+                        header="// Header.\n",
+                    )
+        with unittest.mock.patch.object(comment_changes, "SCRIPT_PRAGMA", never):
+            self.assert_comment_only(
+                "frontend/src/a.ts",
+                "x()\n// Note.\ny()\n",
+                "x()\n// @ts-expect-error\ny()\n",
+                False,
+            )
+
+    def test_first_line_bytes_and_terminator_must_match(self):
+        for path, before, after in (
+            (
+                "tooling/a.cjs",
+                "#!/usr/bin/env node\nrun()\n",
+                "#!/usr/bin/env node\r\nrun()\n",
+            ),
+            ("tooling/a.cjs", "run() // old\n", "run() // new\n"),
+            (
+                "backend/a.py",
+                "#!/usr/bin/env python3\nx = 1\n",
+                "#!/usr/bin/python3\nx = 1\n",
+            ),
+            ("backend/a.py", "x = 1  # old\n", "x = 1  # new\n"),
+        ):
+            with self.subTest(path=path, before=before):
+                self.assertFalse(
+                    is_comment_only_change(path, before.encode(), after.encode())
+                )
+
+    def test_scripts_are_code_without_the_pinned_compiler(self):
+        with unittest.mock.patch.dict(os.environ, {"CI_TYPESCRIPT": ""}):
+            self.assert_comment_only(
+                "tooling/a.cjs", "f() // old\n", "f() // new\n", False
+            )
+        missing = {
+            "CI_TYPESCRIPT": "/nonexistent/typescript",
+            "PATH": os.environ["PATH"],
+        }
+        with (
+            unittest.mock.patch.dict(os.environ, missing),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assert_comment_only(
+                "tooling/a.cjs", "f() // old\n", "f() // new\n", False
+            )
+
+    @needs_typescript
+    def test_only_understood_suffixes_and_roots_are_exempt(self):
+        for path in (
+            "frontend/src/legacy.jsx",
+            "frontend/src/styles.css",
+            "backend/src/a.py",
+            "intake-server/src/a.mts",
+            "intake-server/src/a.cts",
+            ".github/scripts/ci_paths.py",
+            "intake-server/migrations/0001_foundation.ts",
+            "contracts/src/index.ts",
+            "tooling/openapi-generator/index.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_comment_only(path, "x; // old\n", "x; // new\n", False)
+        for suffix in (".js", ".mjs", ".cjs", ".ts", ".tsx"):
+            with self.subTest(suffix=suffix):
+                self.assert_comment_only(
+                    f"frontend/src/a{suffix}", "x; // old\n", "x; // new\n", True
+                )
+
+    @needs_typescript
+    def test_tsx_comment_edits_are_exempt_and_jsx_text_is_not(self):
+        self.assert_comment_only(
+            "frontend/src/App.tsx",
+            "export function A() {\n  // old\n  return <b>keep</b>\n}\n",
+            "export function A() {\n  // new\n  return <b>keep</b>\n}\n",
+            True,
+        )
+        self.assert_comment_only(
+            "frontend/src/App.tsx",
+            "export function A() {\n  return <b>// old</b>\n}\n",
+            "export function A() {\n  return <b>// new</b>\n}\n",
+            False,
+        )
+
+    def test_identical_or_binary_contents_are_not_comment_only(self):
+        self.assert_comment_only("backend/src/a.py", "x = 1\n", "x = 1\n", False)
+        self.assertFalse(
+            is_comment_only_change("frontend/src/a.ts", b"x;\n\0// a", b"x;\n\0// b")
+        )
+
+
+class CommentOnlySelectionTests(unittest.TestCase):
+    def selected(self, paths, comment_only=()):
+        return {
+            name
+            for name, wanted in select_checks(paths, frozenset(comment_only)).items()
+            if wanted
+        }
+
+    def test_comment_only_app_code_selects_static_checks_instead_of_tests(self):
+        path = "intake-server/src/api/server.ts"
+        self.assertEqual(self.selected([path], [path]), {"intake_static", "formatting"})
+        path = "frontend/src/main.ts"
+        self.assertEqual(
+            self.selected([path], [path]), {"frontend_static", "formatting"}
+        )
+        path = "eslint.config.mjs"
+        self.assertEqual(
+            self.selected([path], [path]),
+            {"frontend_static", "intake_static", "formatting"},
+        )
+
+    def test_python_is_never_comment_only(self):
+        for path in (
+            "backend/src/invimport/cli.py",
+            ".claude/skills/company-logos/scripts/scan_logo.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path], [path]), self.selected([path]))
+        self.assertEqual(
+            self.selected(["backend/src/invimport/cli.py"]),
+            {"backend", "backend_lint"},
+        )
+
+    def test_a_code_change_elsewhere_still_runs_its_tests(self):
+        comment = "intake-server/src/api/server.ts"
+        code = "frontend/src/main.ts"
+        self.assertEqual(
+            self.selected([comment, code], [comment]),
+            {"intake_static", "frontend", "formatting"},
+        )
+        code = "intake-server/src/config.ts"
+        self.assertEqual(
+            self.selected([comment, code], [comment]),
+            {"intake", "intake_static", "formatting"},
+        )
+
+    def test_ci_definitions_and_migrations_are_never_exempt(self):
+        for path in (".github/scripts/ci_paths.py", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path], [path]), set(CHECKS))
+        path = "intake-server/migrations/0002_backfill.ts"
+        self.assertEqual(self.selected([path], [path]), {"intake", "formatting"})
+
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
+ROOT = Path(__file__).resolve().parents[2]
+CONDITION_TOKEN = re.compile(r"\s*(\(|\)|&&|\|\||!|true\b|false\b|inputs\.[a-z][\w-]*)")
+
+
+def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
+    """`inputs.x`, `!`, `&&`, `||`, parentheses and boolean literals; anything else fails."""
+    tokens = []
+    position = 0
+    expression = expression.strip()
+    while position < len(expression):
+        match = CONDITION_TOKEN.match(expression, position)
+        if not match:
+            raise ValueError(f"unsupported condition: {expression!r}")
+        tokens.append(match.group(1))
+        position = match.end()
+
+    def either(index):
+        value, index = both(index)
+        while index < len(tokens) and tokens[index] == "||":
+            right, index = both(index + 1)
+            value = value or right
+        return value, index
+
+    def both(index):
+        value, index = unary(index)
+        while index < len(tokens) and tokens[index] == "&&":
+            right, index = unary(index + 1)
+            value = value and right
+        return value, index
+
+    def unary(index):
+        token = tokens[index]
+        if token == "!":
+            value, index = unary(index + 1)
+            return not value, index
+        if token == "(":
+            value, index = either(index + 1)
+            if tokens[index] != ")":
+                raise ValueError(f"unbalanced condition: {expression!r}")
+            return value, index + 1
+        if token in ("true", "false"):
+            return token == "true", index + 1
+        if token.startswith("inputs."):
+            return inputs[token.removeprefix("inputs.")], index + 1
+        raise ValueError(f"unsupported condition: {expression!r}")
+
+    value, end = either(0)
+    if end != len(tokens):
+        raise ValueError(f"unsupported condition: {expression!r}")
+    return value
+
+
+def unwrap(condition: str) -> str:
+    match = re.fullmatch(r"\$\{\{(.*)\}\}", condition.strip())
+    return match.group(1) if match else condition
+
+
+def workflow_jobs(name: str) -> dict[str, str]:
+    """Each job's text in a workflow, keyed by job id."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    jobs = text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z][\w-]*):\n", jobs, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def commands_run(
+    name: str, inputs: dict[str, bool], jobs: tuple[str, ...] = (), steps: bool = True
+) -> list[str]:
+    """The `run` commands of steps whose job and step conditions hold.
+
+    With `steps` false only job conditions are resolved, for shards whose step conditions
+    depend on earlier step outcomes.
+    """
+    commands = []
+    for job_id, job in workflow_jobs(name).items():
+        if jobs and job_id not in jobs:
+            continue
+        guard = re.search(r"^    if: (.*)$", job, flags=re.MULTILINE)
+        if guard and not evaluate(unwrap(guard.group(1)), inputs):
+            continue
+        for step in job.split("\n      - ")[1:]:
+            step_guard = re.search(r"^\s*if: (.*)$", step, flags=re.MULTILINE)
+            if (
+                steps
+                and step_guard
+                and not evaluate(unwrap(step_guard.group(1)), inputs)
+            ):
+                continue
+            run = re.search(r"^\s*run: (.*)$", step, flags=re.MULTILINE)
+            if run:
+                commands.append(run.group(1))
+    return commands
+
+
+def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
+    """What ci.yml passes the reusable workflow its `caller` job calls."""
+    ci = workflow_jobs("ci.yml")
+    outputs = dict(
+        re.findall(
+            r"^      ([\w-]+): \$\{\{ steps\.paths\.outputs\.(\w+) \}\}$",
+            ci["changes"],
+            flags=re.MULTILINE,
+        )
+    )
+    block = ci[caller].split("    with:\n", 1)[1]
+    inputs = {}
+    for line in block.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        name, value = line.strip().split(": ", 1)
+        flag = re.fullmatch(
+            r"\$\{\{ needs\.changes\.outputs\.([\w-]+) == 'true' \}\}", value
+        )
+        if flag:
+            inputs[name] = selected[outputs[flag.group(1)]]
+        elif value in ("true", "false", "${{ true }}", "${{ false }}"):
+            inputs[name] = "true" in value
+        else:
+            raise ValueError(f"unsupported input: {line!r}")
+    return inputs
+
+
+def caller_runs(caller: str) -> bool:
+    """A ci.yml caller job's own `if`; any form the evaluator does not know fails."""
+    guard = re.search(
+        r"^    if: (.*)$", workflow_jobs("ci.yml")[caller], flags=re.MULTILINE
+    )
+    return guard is None or evaluate(unwrap(guard.group(1)), {})
+
+
+def ci_commands(paths, comment_only=()) -> list[str]:
+    selected = select_checks(paths, frozenset(comment_only))
+    commands = []
+    if caller_runs("test"):
+        commands += commands_run("test.yml", workflow_inputs("test", selected))
+    if caller_runs("lint"):
+        commands += commands_run("lint.yml", workflow_inputs("lint", selected))
+    if caller_runs("intake-database"):
+        commands += commands_run(
+            "intake-database.yml",
+            workflow_inputs("intake-database", selected),
+            ("intake-pg", "intake-process"),
+            steps=False,
+        )
+    return commands
+
+
+INTAKE_TYPECHECKS = [
+    "pnpm --filter @invimport/contracts check:generated",
+    "pnpm --filter @invimport/contracts typecheck",
+    "pnpm --filter @invimport/media-decoder typecheck",
+    "pnpm --filter @invimport/intake-server typecheck",
+]
+SOURCE_AUDITS = (
+    "pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts"
+    " tests/session-failures.test.ts tests/capture-boundaries.test.ts"
+)
+FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
+TEST_COMMANDS = (
+    "uv run pytest",
+    "pnpm --filter @invimport/frontend test",
+    "pnpm --filter @invimport/intake-server test",
+    'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
+)
+
+
+class WorkflowRouteTests(unittest.TestCase):
+    def assert_runs(self, commands, expected, absent=()):
+        for command in expected:
+            with self.subTest(command=command):
+                self.assertEqual(commands.count(command), 1, commands)
+        for command in absent:
+            with self.subTest(absent=command):
+                self.assertNotIn(command, commands)
+
+    def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
+        path = "intake-server/src/agents/child.ts"
+        self.assert_runs(
+            ci_commands([path], [path]),
+            [
+                *INTAKE_TYPECHECKS,
+                SOURCE_AUDITS,
+                "pnpm lint:readability",
+                "pnpm format:check",
+            ],
+            [
+                *TEST_COMMANDS,
+                FRONTEND_TYPECHECK,
+                "pnpm --filter @invimport/frontend lint",
+            ],
+        )
+
+    def test_comment_only_frontend_runs_typecheck_and_lint(self):
+        path = "frontend/src/main.ts"
+        self.assert_runs(
+            ci_commands([path], [path]),
+            [
+                FRONTEND_TYPECHECK,
+                "pnpm --filter @invimport/frontend lint",
+                "pnpm format:check",
+            ],
+            [*TEST_COMMANDS, *INTAKE_TYPECHECKS, SOURCE_AUDITS],
+        )
+
+    def test_mixed_and_code_changes_typecheck_once_in_their_test_jobs(self):
+        comment = "intake-server/src/agents/child.ts"
+        code = "intake-server/src/config.ts"
+        for paths, comment_only in (([comment, code], [comment]), ([code], [])):
+            with self.subTest(paths=paths):
+                self.assert_runs(
+                    ci_commands(paths, comment_only),
+                    [*INTAKE_TYPECHECKS, "pnpm --filter @invimport/intake-server test"],
+                    [SOURCE_AUDITS],
+                )
+        self.assert_runs(
+            ci_commands(["frontend/src/main.ts"]),
+            [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
+        )
+
+    def test_python_comments_run_the_same_checks_as_code(self):
+        lint = "uv run --directory backend ruff check --config pyproject.toml .."
+        for path in (
+            "backend/src/invimport/cli.py",
+            "tooling/deployment/bridge/guest-egress.py",
+            "openspec/changes/example/check.py",
+            ".claude/skills/company-logos/scripts/scan_logo.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(ci_commands([path], [path]), ci_commands([path]))
+        backend = "backend/src/invimport/cli.py"
+        self.assert_runs(ci_commands([backend], [backend]), [lint, "uv run pytest"])
+
+    def test_the_evaluator_refuses_forms_it_does_not_know(self):
+        self.assertTrue(
+            evaluate("inputs.a && !(inputs.b || false)", {"a": True, "b": False})
+        )
+        for expression in ("inputs.a == 'true'", "always()", "inputs.a &&"):
+            with (
+                self.subTest(expression=expression),
+                self.assertRaises((ValueError, IndexError)),
+            ):
+                evaluate(expression, {"a": True})
+
+    def test_caller_guards_are_resolved(self):
+        for caller in ("test", "lint", "intake-database"):
+            with self.subTest(caller=caller):
+                self.assertTrue(caller_runs(caller))
+
+    def test_audit_files_exist(self):
+        for name in SOURCE_AUDITS.split()[6:]:
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / "intake-server" / name).is_file())
+
+    @needs_typescript
+    def test_classifier_loads_the_pinned_compiler(self):
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        pinned = re.findall(r"typescript@(\S+)", ci)
+        lock = (ROOT / "pnpm-lock.yaml").read_text(encoding="utf-8")
+        server = lock.split("\n  intake-server:\n", 1)[1].split("\n\n", 1)[0]
+        locked = re.search(
+            r"\n      typescript:\n        specifier: \S+\n        version: (\S+)",
+            server,
+        )
+        loaded = subprocess.run(
+            ["node", str(Path(__file__).with_name("strip_comments.cjs")), "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        self.assertEqual(pinned, [locked.group(1)])
+        self.assertEqual(loaded, locked.group(1))
+
+
 class GitComparisonTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
@@ -371,6 +927,70 @@ class GitComparisonTests(unittest.TestCase):
 
     def pr_event(self, base, head):
         return {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
+
+    def selection(self, base, head):
+        changes = changed_files("push", self.push_event(base, head), self.root)
+        paths = [change.path for change in changes]
+        comment_only = comment_only_paths(changes, self.root)
+        return comment_only, {
+            name
+            for name, wanted in select_checks(paths, comment_only).items()
+            if wanted
+        }
+
+    @needs_typescript
+    def test_comment_only_and_code_commits_select_different_checks(self):
+        server = "intake-server/src/server.ts"
+        backend = "backend/src/cli.py"
+        self.write(server, "import 'node:fs'\nexport const port = 1; // Old.\n")
+        self.write(backend, '"""CLI."""\nPORT = 1  # Old.\n')
+        base = self.commit()
+        self.write(
+            server, "import 'node:fs'\n// Added.\nexport const port = 1; // New.\n"
+        )
+        self.write(backend, '"""CLI."""\nPORT = 1  # New.\n')
+        comments = self.commit()
+        self.assertEqual(
+            self.selection(base, comments),
+            (
+                frozenset({server}),
+                {"intake_static", "formatting", "backend", "backend_lint"},
+            ),
+        )
+        self.write(
+            server, "import 'node:fs'\n// Added.\nexport const port = 2; // New.\n"
+        )
+        code = self.commit()
+        self.assertEqual(
+            self.selection(comments, code),
+            (frozenset(), {"intake", "formatting"}),
+        )
+        self.assertEqual(
+            self.selection(base, code),
+            (frozenset(), {"intake", "formatting", "backend", "backend_lint"}),
+        )
+
+    def test_mode_changes_additions_and_deletions_are_code(self):
+        script = "tooling/dev.cjs"
+        self.write(script, "'use strict'\nrun(); // Old.\n")
+        base = self.commit()
+        self.write(script, "'use strict'\nrun(); // New.\n")
+        (self.root / script).chmod(0o755)
+        self.write("tooling/added.cjs", "// Only a comment.\n")
+        head = self.commit()
+        self.assertEqual(self.selection(base, head)[0], frozenset())
+
+    def test_shebang_line_ending_of_an_executable_fixture_is_code(self):
+        fixture = "intake-server/tests/fixtures/model-catalog-cli.cjs"
+        self.write(fixture, "#!/usr/bin/env node\nrun() // Old.\n")
+        (self.root / fixture).chmod(0o755)
+        base = self.commit()
+        (self.root / fixture).write_bytes(b"#!/usr/bin/env node\r\nrun() // Old.\n")
+        head = self.commit()
+        self.assertEqual(self.git("ls-tree", head, fixture).split()[0], "100755")
+        self.assertEqual(
+            self.selection(base, head), (frozenset(), {"intake", "formatting"})
+        )
 
     def test_pr_merge_base_excludes_new_base_only_files(self):
         self.git("checkout", "-qb", "fork-head")
@@ -579,6 +1199,8 @@ class GitComparisonTests(unittest.TestCase):
                 "workflow_sync=false",
                 "intake=false",
                 "formatting=true",
+                "frontend_static=false",
+                "intake_static=false",
             ],
         )
 

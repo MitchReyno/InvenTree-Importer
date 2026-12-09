@@ -47,7 +47,7 @@ export async function withWaitingAdmission<T>(
 ) {
   const deadline = performance.now() + busyWaitMs
   for (;;) {
-    // TODO(KI-107): a reservation can run past the deadline; pass it the remaining budget.
+    // TODO(#508): a reservation can run past the deadline; pass it the remaining budget.
     const offer = await reserve(image, kind)
     // An offer that arrives after the wait has run out is given back unused.
     if (offer && performance.now() > deadline) {

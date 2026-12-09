@@ -1,6 +1,6 @@
 # Planned Bench Intake functionality
 
-This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `interactive-app`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
+This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `main`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
 
 Maintain the index with the project-level `planned-functionality` skill. Use the [Bench Intake OpenSpec workflow](openspec.md) for detailed planning. Capturing an item can create a change scaffold with its brief description; it does not require completing all proposal/design/tasks artifacts or authorize implementation.
 

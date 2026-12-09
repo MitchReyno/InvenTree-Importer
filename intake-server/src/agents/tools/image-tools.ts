@@ -61,7 +61,7 @@ export function sharedOwnerImageOperations(image: string): SessionImageOperation
  * itself: through the deployment's dispatcher when its socket is configured, or through the
  * host's shared local owner when `pnpm dev` selects it. Otherwise they are refused.
  */
-// TODO(KI-096): the runner reads the socket again when called, instead of this checked one.
+// TODO(#501): the runner reads the socket again when called, instead of this checked one.
 export function configuredImageOperations(env: NodeJS.ProcessEnv) {
   const image = env.INTAKE_MEDIA_DECODER_IMAGE
   if (!image) {

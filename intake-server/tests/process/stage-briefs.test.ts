@@ -271,7 +271,7 @@ test(
 
     // The worker comes back with the switch on, and new evidence reaches the retained lead.
     fixture.config.stageInputs = 'local'
-    // Read from the label, since a note delivered after sealing is not citable (KI-004).
+    // Read from the label, since a note delivered after sealing is not citable (#389).
     await seedPhoto(
       fixture,
       batchId,
