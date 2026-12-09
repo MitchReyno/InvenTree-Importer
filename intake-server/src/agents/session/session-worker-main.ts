@@ -1,3 +1,4 @@
+import { startRawOutputSweep } from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -152,6 +153,7 @@ async function main() {
   let ownerLost = false
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
   let settledRecheck: Promise<void> | undefined
+  let rawOutputSweep: { close: () => Promise<void> } | undefined
   try {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
@@ -329,6 +331,8 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
+    // On the worker's own connection pool: the runner role has no connection to spare.
+    rawOutputSweep = startRawOutputSweep(db.pool, shutdown.signal)
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
@@ -393,6 +397,8 @@ async function main() {
     await turns.settle(UNCONFIRMED_SETTLE_MS)
     // The recheck uses the supervisor connection. Let it finish, or abort, before that connection closes.
     await settledRecheck
+    // Stops at its next batch once shutdown aborted, before the pool closes.
+    await rawOutputSweep?.close()
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.

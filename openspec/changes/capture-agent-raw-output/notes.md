@@ -179,3 +179,22 @@ Task 3.1 findings (on `13440e72`):
 - The next migration number is `0067`. There is no periodic row sweep in the worker; `startSettledRecheck` in `session-worker-main.ts` is the pattern for a gated background pass awaited at shutdown.
 
 Conflict with PR-A, found at 3.1: the design stores the record in a savepoint inside settlement, but PR-A (rounds 9 and 10) starts finalization only after settlement commits, so no record exists while settlement's transaction is open. Decision (2026-12-09, Mitch: option 1): the runner stores the record in a transaction of its own right after settlement commits, on the paths that store one, guarded by the turn still being current. The rejected alternative (savepoint inside settlement) would need the record finalized before settlement again. Accepted cost: a worker that stops between the two commits leaves that turn without a record. `design.md`, the spec delta, the proposal and tasks 3.2.3 and 3.2.5 now say this, and `design.md` has the record's state table.
+
+Post-merge review of PR-A (`13440e72^..13440e72`, no clean final round before the merge): three findings, all in capture code that production doesn't run yet (`onRawOutput` isn't wired and `RAW_OUTPUT_RETENTION` is off), so none is a production defect today. Registered in PR-B, each with a `TODO` at its code site:
+
+- KI-108 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
+- KI-109 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
+- KI-110 (Medium): doubly JSON-escaped padding ends the `Bearer` span before the token.
+
+KI-108 and KI-109 must be fixed before raw output capture is turned on in production.
+
+Task 3.2/3.3 decisions and departures:
+
+- The sink keeps the collected recorder's `provider`, since the record itself carries none and the synthetic profile has no agent selection.
+- `settle` returns `{ state, stores }`: `false` for a stale settlement and for `requeueUnstartedTurn`, `true` for normal settlement and the startup-timeout requeue.
+- `retainRawOutput` refuses a turn below 1 and any state outside the design's path table, before the database. The design gives `meta` a 4 KiB limit but no number for `capture`; it is 768 KiB serialized, the "about 770 KiB" row the cap's arithmetic assumes.
+- A store that inserts nothing tells why in the same transaction (duplicate, not current, or the cap), and only the cap logs an event.
+- `RAW_OUTPUT_RETENTION` stays `false`; tests pass `rawOutputRetention: true`. The sweep runs in production regardless, on an empty table.
+- `pg_dump`'s arguments are shared with the PG tier's `ownedPgTools` (`dumpArguments`), so the dump/restore test runs the real exclusion.
+- `supervisorFenceName` and `SUPERVISOR_FENCE_SEED` are exported so 3.2.4 holds the real fence to force a refusal and replay.
+- Covered by construction rather than a test (3.2.3): the retired profile and `interruptSessionState` take no capture at all, since neither runs a driver with a sink. The "parameter check cancelled" case of 3.2.5 is the same code path as any other failed statement (`unavailable`, connection destroyed); the slow-check case is tested as a store that starts with 300 ms left and gives up within it.

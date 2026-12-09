@@ -127,17 +127,17 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Risks and decisions: confirm that the agent worker process uses the runner role. If it doesn't, choose the least-privileged owner, and record the choice in `notes.md` and the design.
 
 - [x] 3.1 Confirm the agent worker's role, `turn_count` at each settlement path, and the archive dump's arguments.
-- [ ] 3.2 RED: add PG tests for:
-  - [ ] 3.2.1 a stored row for each settled state: `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`;
-  - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
-  - [ ] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, a stale settlement whose turn count moved on or whose slot was released, or a turn a later claim moved past before the store ran;
-  - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
-  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced foreign-key refusal, under the runner role, of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary; a successful insert with `log_statement = all` and `log_min_duration_statement = 0`, logging no canary; capture skipped when either parameter limit is not `0`; the migration has no `CHECK` constraint on the table; a capture table locked by another session, with settlement already committed, the store giving up within its aggregate 2-second deadline and no row, and a slow parameter check leaving the insert only the remaining time; the parameter-logging check cancelled, with the outcome, capability revocation and slot release still committing;
-  - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
-  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a seeded backlog over several runs with a reduced test batch budget, and stopping at shutdown (tested separately from the cap); the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
-  - [ ] 3.2.8 a dump and restore leaving the table empty.
-- [ ] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
-- [ ] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
+- [x] 3.2 RED: add PG tests for:
+  - [x] 3.2.1 a stored row for each settled state: `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`;
+  - [x] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
+  - [x] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, a stale settlement whose turn count moved on or whose slot was released, or a turn a later claim moved past before the store ran;
+  - [x] 3.2.4 one row after a settlement replayed following a fence refusal;
+  - [x] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced foreign-key refusal, under the runner role, of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary; a successful insert with `log_statement = all` and `log_min_duration_statement = 0`, logging no canary; capture skipped when either parameter limit is not `0`; the migration has no `CHECK` constraint on the table; a capture table locked by another session, with settlement already committed, the store giving up within its aggregate 2-second deadline and no row, and a slow parameter check leaving the insert only the remaining time; the parameter-logging check cancelled, with the outcome, capability revocation and slot release still committing;
+  - [x] 3.2.6 grants, including the runner role unable to read `capture`;
+  - [x] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a seeded backlog over several runs with a reduced test batch budget, and stopping at shutdown (tested separately from the cap); the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
+  - [x] 3.2.8 a dump and restore leaving the table empty.
+- [x] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
+- [x] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
 - [ ] 3.5 Apply the migration by the documented drain, stop, back up, migrate, regrant and start procedure to a fresh and to an existing dev database. Record the result in the PR description.
 
 ## 4. VM hand-off

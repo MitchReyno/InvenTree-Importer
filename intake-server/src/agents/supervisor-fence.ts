@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 
 /** `hashtextextended` seeds: the supervisor lock, and the fence ordering writes against a new one. */
 export const SUPERVISOR_LOCK_SEED = 7318
-const SUPERVISOR_FENCE_SEED = 7320
+export const SUPERVISOR_FENCE_SEED = 7320
 
 /**
  * How long a new supervisor waits for a lost worker's fenced writes before refusing to start.
@@ -27,7 +27,7 @@ export function supervisorLockName(actorId: string) {
   return `agent-supervisor:${actorId}`
 }
 
-function supervisorFenceName(actorId: string) {
+export function supervisorFenceName(actorId: string) {
   return `agent-supervisor-fence:${actorId}`
 }
 

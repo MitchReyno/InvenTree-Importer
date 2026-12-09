@@ -6,6 +6,7 @@ import type {
   SessionFailureDto,
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RAW_OUTPUT_RETENTION, retainRawOutput } from '#/agents/raw-output-storage.ts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
@@ -233,6 +234,8 @@ export interface SessionRunnerDeps {
    * turn has none. Without it no capture runs.
    */
   onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
+  /** Overrides `RAW_OUTPUT_RETENTION`, for tests: whether settled turns' records are stored. */
+  rawOutputRetention?: boolean
 }
 
 /** The turn a raw output record belongs to, and how it settled. */
@@ -1414,9 +1417,11 @@ export async function runSessionTurn(
     expired = true
     turnControl.abort()
   }, turnDeadlineMs)
-  const rawOutput = deps.onRawOutput
-    ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
-    : undefined
+  const retainsRawOutput = deps.rawOutputRetention ?? RAW_OUTPUT_RETENTION
+  const rawOutput =
+    deps.onRawOutput || retainsRawOutput
+      ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+      : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
   // removed on every way out, as the worker's shutdown signal outlives its turns.
@@ -1581,7 +1586,7 @@ export async function runSessionTurn(
           .where(and(eq(agentSlots.attemptId, attemptId), eq(agentSlots.turn, settledTurn))),
       )
       if (sessionNow[0]?.turnCount !== settledTurn || !ownSlot.length) {
-        return sessionNow[0]?.state ?? next
+        return { state: sessionNow[0]?.state ?? next, stores: false }
       }
       // A cancelled, superseded or replaced attempt leaves input pending for whatever replaces it.
       const live =
@@ -1591,11 +1596,12 @@ export async function runSessionTurn(
           : locked.job.current_attempt_id === locked.attempt.id)
       // An attempt cancelled since the driver gave up settles as a cancellation instead.
       if (unstarted && live) {
-        return requeueUnstartedTurn(client, current, attemptId)
+        return { state: await requeueUnstartedTurn(client, current, attemptId), stores: false }
       }
       const startupTimeouts = sessionNow[0].startupTimeouts
       if (startupTimeout && live && startupTimeouts < MAX_STARTUP_RETRIES) {
-        return requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        const state = await requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        return { state, stores: true }
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
       const retainedFailure = startupTimeout && !live ? undefined : diagnostic
@@ -1655,12 +1661,13 @@ export async function runSessionTurn(
           .where(eq(agentSessions.attemptId, attemptId)),
       )
       await publish(client, current.batchId, 'processing_changed')
-      return settled
+      return { state: settled, stores: true }
     })
 
-  let settled: SessionStateDto
+  // Whether this settlement's path keeps the turn's record: not a stale or unstarted turn.
+  let settlement: { state: SessionStateDto; stores: boolean }
   try {
-    settled = await retryFenceRefusal(
+    settlement = await retryFenceRefusal(
       settle,
       attemptId,
       deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
@@ -1670,14 +1677,26 @@ export async function runSessionTurn(
     rawOutput?.discard()
     throw error
   }
+  const settled = settlement.state
   if (rawOutput) {
     // The outcome is settled; the capture can only be kept or lost, never change it. Its work
     // starts only now, so nothing it does can move when settlement runs.
     const capture = signal.aborted ? undefined : await rawOutput.take()
     signal.removeEventListener('abort', discardRawOutput)
+    const turn = current.turnCount + 1n
+    if (retainsRawOutput && capture && settlement.stores && rawOutput.provider) {
+      // Its own transaction, bounded and never throwing: a lost record leaves the turn as settled.
+      await retainRawOutput(pool, {
+        attemptId,
+        turn,
+        provider: rawOutput.provider,
+        state: settled,
+        capture,
+      })
+    }
     try {
       // The observer sees the state settlement committed, not the one classified.
-      deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next: settled })
+      deps.onRawOutput?.(capture, { attemptId, turn, next: settled })
     } catch {
       // A failing observer loses only the record; the turn has settled.
     }

@@ -36,6 +36,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Confirming a lot's own proposed Part keeps the binding Match searched.
       GRANT INSERT ON processing_match_own_part TO ${role};
       GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
+      GRANT SELECT ON agent_session_raw_output TO ${role};
       GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_effect,executor_supported_effect,
         manual_preparation TO ${role};`)
     // Operators queue inbox items and mark proposals stale by correction; agents write the outbox.
@@ -88,7 +89,12 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- A brief's current views, kept per attempt within a bound.
       GRANT INSERT, DELETE, UPDATE(read_at) ON processing_brief_view TO ${role};
       -- Each provider's model list as this worker reads it.
-      GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};`,
+      GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
+      -- Raw output records: stored and swept by key and age, their text never read back.
+      GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};
+      -- A stored record's bound values must not reach the server log; the store checks both.
+      ALTER ROLE ${role} SET log_parameter_max_length = 0;
+      ALTER ROLE ${role} SET log_parameter_max_length_on_error = 0;`,
     )
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,

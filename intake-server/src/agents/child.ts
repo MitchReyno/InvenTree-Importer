@@ -54,7 +54,10 @@ export interface ChildCapture {
   providerIsChild: boolean
 }
 
-/** Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors. */
+/**
+ * Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors;
+ * only a session turn's capture keeps a bounded, redacted copy, for its raw output record.
+ */
 export class AgentChild {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly frames: unknown[] = []
@@ -335,6 +338,7 @@ export class AgentChild {
         this.refuseInvalidLine(frame.length)
         return
       }
+      // TODO(KI-109): the head walk runs here, before the frame is queued, and can delay the result.
       this.tap((tap) => tap.stdoutLine(frame, parsed))
       this.frames.push(parsed)
       this.frameSizes.push(frame.length)

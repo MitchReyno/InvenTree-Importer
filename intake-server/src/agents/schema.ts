@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   customType,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -181,3 +182,28 @@ export const agentBatchPauses = pgTable('agent_batch_pause', {
   actorId: uuid('actor_id').notNull(),
   pausedAt: timestamp('paused_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * A settled turn's redacted raw output; written after settlement, swept after 14 days.
+ * @planned task 5.2 the capture-agent-raw-output API reads select through it
+ */
+export const agentSessionRawOutput = pgTable(
+  'agent_session_raw_output',
+  {
+    attemptId: uuid('attempt_id')
+      .notNull()
+      .references(() => agentSessions.attemptId),
+    turnCount: bigint('turn_count', { mode: 'bigint' }).notNull(),
+    provider: text('provider').notNull(),
+    settledState: text('settled_state').$type<SessionStateDto>().notNull(),
+    /** Totals and flags, serialized; parsed by reads. */
+    meta: text('meta').notNull(),
+    /** The redacted stdout and stderr, serialized; never logged. */
+    capture: text('capture').notNull(),
+    capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.attemptId, table.turnCount] }),
+    index('agent_session_raw_output_captured_at').on(table.capturedAt),
+  ],
+)
