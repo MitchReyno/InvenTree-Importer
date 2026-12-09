@@ -23,7 +23,7 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
@@ -567,7 +567,10 @@ function wire(socket: Duplex) {
 }
 
 /** A sealed session input for the guest, which validates the manifest it is sent. */
-function guestManifest(profile: 'shared-vm-agent/1' | 'shared-vm-agent/3' | 'synthetic-session/1') {
+function guestManifest(
+  profile: 'shared-vm-agent/1' | 'shared-vm-agent/3' | 'synthetic-session/1',
+  provider: Provider = 'claude',
+) {
   const capture = manualInputFixture()
   const lot = capture.lots[0].id
   const media = emptyProcessingMedia(capture, lot)
@@ -582,9 +585,9 @@ function guestManifest(profile: 'shared-vm-agent/1' | 'shared-vm-agent/3' | 'syn
         : {
             id: profile,
             agent: {
-              provider: 'claude',
+              provider,
               authentication: profile === 'shared-vm-agent/3' ? 'subscription' : 'api_key',
-              model: 'claude-opus-5-5',
+              model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
             },
             settingsRevision: '1',
           },
@@ -604,27 +607,27 @@ async function viaProxy(port: number) {
   }
 }
 
-type ControlledTurn = (proxyPort: number) => typeof nativeTurn
+type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
 
 /**
- * The real tool worker entrypoint, with a real provider proxy relaying to a controlled provider
- * and `turn` in place of the provider CLI. `events` records, in order, each frame the worker
- * writes, its end of the connection and the proxy's close; the turn may add its own.
+ * The real tool worker entrypoint, listening, with a real provider proxy relaying to a controlled
+ * provider and `turn` in place of the provider CLI. `events` records, in order, each frame the
+ * worker writes, its end of the connection and the proxy's close; the turn may add its own.
  */
-async function toolWorker(t: TestContext, turn: ControlledTurn) {
+async function toolWorkerListening(t: TestContext, turn: ControlledTurn, provider: Provider) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const egressRoot = join(root, 'egress')
   await mkdir(egressRoot)
-  const provider = createNetServer((socket) => {
+  const upstream = createNetServer((socket) => {
     socket.on('data', () => socket.write('pong'))
     socket.on('error', () => {})
   })
-  provider.listen(join(egressRoot, 'claude.sock'))
-  await once(provider, 'listening')
-  t.after(() => provider.close())
+  upstream.listen(join(egressRoot, provider + '.sock'))
+  await once(upstream, 'listening')
+  t.after(() => upstream.close())
   const port = await freePort()
-  const proxy = await providerProxy('claude', { port, egressRoot })
+  const proxy = await providerProxy(provider, { port, egressRoot })
   t.after(() => proxy.close())
 
   const events: string[] = []
@@ -647,7 +650,7 @@ async function toolWorker(t: TestContext, turn: ControlledTurn) {
   t.after(() => server.close())
 
   const running = runToolWorker({
-    provider: 'claude',
+    provider,
     delivery: 'file',
     server,
     proxy: {
@@ -657,18 +660,34 @@ async function toolWorker(t: TestContext, turn: ControlledTurn) {
       },
     },
     sessionsRoot: join(root, 'sessions'),
-    runNative: turn(port),
+    runNative: turn(port, events),
   })
-  const supervisor = createConnection(socketPath)
+  return { socketPath, events, running, port }
+}
+
+/** The entrypoint as above, with the test as its supervisor, the command already sent. */
+async function toolWorker(t: TestContext, turn: ControlledTurn, provider: Provider = 'claude') {
+  const worker = await toolWorkerListening(t, turn, provider)
+  const supervisor = createConnection(worker.socketPath)
   t.after(() => supervisor.destroy())
   await once(supervisor, 'connect')
   const peer = wire(supervisor)
+  // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
   peer.send({
-    manifest: guestManifest('shared-vm-agent/3'),
+    manifest: guestManifest('shared-vm-agent/3', provider),
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },
   })
-  return { peer, events, running, port }
+  return { ...worker, peer, supervisor }
+}
+
+/** A promise with its resolver, to hold a controlled turn until the test lets it go. */
+function deferred() {
+  let resolve = () => {}
+  const promise = new Promise<void>((settle) => {
+    resolve = settle
+  })
+  return { promise, resolve }
 }
 
 test("the tool worker's frame for each end, sent before it ends the connection and closes its proxy", async (t) => {
@@ -707,6 +726,7 @@ test("the tool worker keeps its proxy through a held request, until its turn's e
   const events: string[] = []
   const worker = await toolWorker(t, (port) => async (_context, _opening, request) => {
     proxied.push(await viaProxy(port))
+    // A progress request (native-turn.ts:90), without its optional fields.
     const reply = await request({ progress: true })
     events.push('reply ' + JSON.stringify(reply))
     proxied.push(await viaProxy(port))
@@ -717,6 +737,7 @@ test("the tool worker keeps its proxy through a held request, until its turn's e
   assert.equal(await viaProxy(worker.port), 'pong')
   assert.deepEqual(worker.events, ['frame {"request":{"progress":true}}'])
 
+  // The coordinator's reply to progress (coordinator.ts), relayed by the supervisor.
   worker.peer.send({ ok: true })
   assert.deepEqual(await worker.peer.rawFrame(), frameBytes({ outcome: 'done' }))
   assert.deepEqual(await worker.peer.end(), Buffer.alloc(0))
@@ -730,6 +751,111 @@ test("the tool worker keeps its proxy through a held request, until its turn's e
     'proxy closed',
   ])
   await assert.rejects(viaProxy(worker.port), { code: 'ECONNREFUSED' })
+})
+
+test('the tool worker takes one connection: its listener stops once it has accepted it', async (t) => {
+  const started = deferred()
+  const release = deferred()
+  const worker = await toolWorker(t, () => async () => {
+    started.resolve()
+    await release.promise
+  })
+  await started.promise
+  await assert.rejects(
+    new Promise((settle, fail) => {
+      const second = createConnection(worker.socketPath)
+      second.once('connect', () => {
+        second.destroy()
+        settle(undefined)
+      })
+      second.once('error', fail)
+    }),
+    (error: NodeJS.ErrnoException) => ['ENOENT', 'ECONNREFUSED'].includes(error.code ?? ''),
+  )
+  release.resolve()
+  assert.deepEqual(await worker.peer.rawFrame(), frameBytes({ outcome: 'done' }))
+  assert.deepEqual(await worker.peer.end(), Buffer.alloc(0))
+  await worker.running
+})
+
+test(
+  "a supervisor that disconnects mid-turn aborts the worker's turn before its proxy closes",
+  { timeout: 20_000 },
+  async (t) => {
+    const started = deferred()
+    const worker = await toolWorker(t, () => async (context) => {
+      started.resolve()
+      await new Promise((settle) => context.signal.addEventListener('abort', settle))
+      worker.events.push('turn aborted')
+      throw new Error('turn_cancelled')
+    })
+    await started.promise
+    worker.supervisor.destroy()
+    await worker.running
+    // Node ends the worker's side when the supervisor goes, and refuses the failure frame as a
+    // write after that end, so it never reaches the wire. The turn aborts before the proxy closes.
+    assert.deepEqual(worker.events, ['socket end', 'turn aborted', 'socket end', 'proxy closed'])
+  },
+)
+
+test('a Codex rate limit crosses the real worker sender and the isolated guest with its detail', async (t) => {
+  // Produced: a Codex turn error (session-adapters.ts:640–655), normalized as codexTurnError does.
+  const codexFailure = () =>
+    nse('agent_turn_failed', {
+      providerError: providerError('codex', { kind: 'rateLimitExceeded', httpStatus: 429 }),
+    })
+  const failed = { outcome: 'agent_turn_failed', provider_error: codexRateLimit }
+
+  // The worker's frame, to a test supervisor.
+  const direct = await toolWorker(
+    t,
+    () => async () => {
+      throw codexFailure()
+    },
+    'codex',
+  )
+  assert.deepEqual(await direct.peer.rawFrame(), frameBytes(failed))
+  assert.deepEqual(await direct.peer.end(), Buffer.alloc(0))
+  await direct.running
+
+  // The same failure through the isolated guest: worker, real supervisor, guest final frame.
+  const worker = await toolWorkerListening(
+    t,
+    () => async () => {
+      throw codexFailure()
+    },
+    'codex',
+  )
+  const root = await guestRoot(t)
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    provider: 'codex',
+    isolated: true,
+    runNative: isolatedToolTurnAt(worker.socketPath),
+  })
+  assert.equal((await turn.coordinator.frame()).ready, protocol)
+  // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
+  turn.coordinator.send({
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/3', 'codex'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+    protected_hosts: [],
+    evidenceRelease: 1,
+  })
+  assert.deepEqual(await turn.coordinator.frame(), {
+    failure: 'agent_turn_failed',
+    provider_error: codexRateLimit,
+  })
+  assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
+  await serving
+  await worker.running
+  assert.deepEqual(worker.events, ['frame ' + JSON.stringify(failed), 'socket end', 'proxy closed'])
 })
 
 test("the supervisor's reading of each worker frame", async (t) => {
