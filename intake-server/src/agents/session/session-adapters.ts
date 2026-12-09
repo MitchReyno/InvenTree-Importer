@@ -637,17 +637,18 @@ export async function runCodexSession(
     if (selection.effort !== undefined) {
       await turn.onEffortSent(selection.effort)
     }
-    let started: Record<string, unknown>
+    let turnId: string
     try {
-      started = await result(turnStart.replied)
+      const started = await result(turnStart.replied)
+      const id = record(started.turn).id
+      if (typeof id !== 'string') {
+        throw new NativeSessionError('agent_protocol_invalid')
+      }
+      turnId = id
     } catch (error) {
-      // A refused start is the provider's, whatever notification it queued before it.
+      // A refused or malformed start is the provider's, whatever notification it queued before it.
       ending.record('provider', error)
       throw error
-    }
-    const turnId = record(started.turn).id
-    if (typeof turnId !== 'string') {
-      throw providerFailure(new NativeSessionError('agent_protocol_invalid'))
     }
     // A steer that misses the active turn leaves the item pending for read_inbox or resume.
     stopDelivery = deliveryLoop(

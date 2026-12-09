@@ -456,6 +456,11 @@ test('seeded event sequences keep the precedence rules', () => {
     if (firstRecording !== undefined) {
       assert.notEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
     }
+    // A CLI input the delivery's refused write closed is never reported as a closed input,
+    // whichever of the body and the delivery read it first.
+    if (turn.refusedWrite && turn.first?.source === 'child') {
+      assert.notEqual(codeOf(result), 'agent_input_closed', `${context}: refused write lost`)
+    }
     // Only a provider, body or child failure reaches the result as itself, rows 4, 7 and 8 aside.
     if (firstRecording?.source === 'delivery') {
       const expected =

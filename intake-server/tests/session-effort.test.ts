@@ -548,6 +548,7 @@ test('claude: output written after a refused write failed the child is lost, and
   await h.useMode('output-after-refused-write')
   const held = heldTurn(h)
   const ending = new WatchedEnding()
+  ending.onRefusedWrite = () => later(() => h.release('release-results'))
   void held.polled.then(async () => {
     await logged(h, 'stdin-closed')
     held.item(ITEM)
@@ -572,6 +573,7 @@ test('claude: a write refused after delivery stopped is agent_delivery_failed (R
     writeFileSync(join(h.cwd, 'release-refusal'), '')
     loggedBlocking(h, 'stdin-closed')
   }
+  ending.onRefusedWrite = () => later(() => h.release('release-exit'))
   await assert.rejects(run('claude', h, held.turn, ending), /agent_delivery_failed/)
   // The write settled only after stopping had won: the loop never saw it.
   assert.equal(ending.lateDelivery, false)
@@ -599,6 +601,7 @@ test('codex: a completion buffered before the start reply never masks it (charac
     for (const [startReply, expected] of [
       ['refused', 'agent_request_refused'],
       ['no-turn-id', 'agent_protocol_invalid'],
+      ['no-turn', 'agent_protocol_invalid'],
     ]) {
       const h = await harness(t)
       await h.useMode('normal', { early, startReply })
@@ -709,5 +712,61 @@ for (const provider of ['claude', 'codex'] as const) {
     })
     assert.equal(settled, 'rejected with undefined')
     assert.equal(ending.first?.source, 'body')
+  })
+}
+
+test('claude: a refused write, then the kernel killing the CLI for memory, is memory exhaustion (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('refused-write-then-oom')
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  const held = heldTurn(h)
+  void held.polled.then(async () => {
+    await logged(h, 'stdin-closed')
+    held.item(ITEM)
+  })
+  const ending = new WatchedEnding()
+  await assert.rejects(run('claude', h, held.turn, ending, host), /agent_memory_exhausted/)
+  // The write was refused first, and the CLI's exit was the kernel's kill.
+  assert.equal(ending.refusedWrite, true)
+  assert.equal(ending.first?.source, 'child')
+  assert.equal(code(ending.first?.error), 'agent_input_closed')
+  assert.equal(oomKills.reads, 2)
+  assert.deepEqual(held.delivered, [])
+})
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider}: a refused write the delivery handles before the turn reads the closed input fails the delivery (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('input-closed')
+    const held = heldTurn(h)
+    const body = holdChildFailures(t)
+    void held.polled.then(async () => {
+      await logged(h, 'stdin-closed')
+      held.item(ITEM)
+      // The app's SIGTERM follows the refused write, which the delivery has handled by then.
+      await logged(h, 'sigterm')
+      body.release()
+    })
+    const ending = new WatchedEnding()
+    await assert.rejects(run(provider, h, held.turn, ending), /agent_delivery_failed/)
+    assert.equal(ending.refusedWrite, true)
+  })
+
+  test(`${provider}: a non-zero exit after the success settles as before (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('success-then-crash')
+    const ending = new WatchedEnding()
+    ending.onSucceed = () => later(() => h.release('release-crash'))
+    const running = run(provider, h, sessionTurn(h).turn, ending)
+    if (provider === 'claude') {
+      // The drain still reads the exit after the success.
+      await assert.rejects(running, /agent_process_failed/)
+    } else {
+      // Codex stops reading once it has the completion.
+      await running
+      assert.equal(ending.first, undefined)
+    }
+    assert.equal(ending.succeeded, true)
   })
 }

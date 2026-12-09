@@ -384,9 +384,16 @@ async function codexOrderingMode(turnId) {
       process.stdout.write(OVERSIZE_LINE)
       return true
     case 'steer-refused':
+    case 'input-closed':
       logSigterm()
       closeInput()
       await forever()
+      return true
+    case 'success-then-crash':
+      // Exits non-zero once the app has read the success.
+      send(completed)
+      await released('release-crash')
+      process.exit(3)
       return true
     case 'steer-refused-in-teardown':
       // The test holds the steer in the app's write buffer and releases each step in turn.
@@ -449,27 +456,57 @@ async function claudeOrderingMode(sessionId) {
       return true
     case 'stop-wins':
       // The test holds the operator item in the app's write buffer, then has the CLI refuse it.
+      // Once the test has confirmed the refusal the CLI exits cleanly, whether or not the app
+      // stopped it first.
       await released('release-result')
       send(success)
       await released('release-refusal')
       closeInput()
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'input-closed':
+      logSigterm()
+      closeInput()
       await forever()
       return true
-    case 'output-after-refused-write':
-      // The app's SIGTERM follows the failed write, so this output comes after the failure: a
-      // success and a later refusal in one chunk. Logged only once the pipe has taken them.
+    case 'success-then-crash':
+      // Exits non-zero once the app has read the success.
+      send(success)
+      await released('release-crash')
+      process.exit(3)
+      return true
+    case 'refused-write-then-oom':
+      // The app's SIGTERM after the refused write is when the kernel kills it for memory.
       process.on('SIGTERM', () => {
-        process.stdout.write(
-          JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n',
-          (error) => {
-            log({ event: error ? 'results-write-failed' : 'results-written' })
-            process.exit(0)
-          },
-        )
+        log({ event: 'sigterm' })
+        process.kill(process.pid, 'SIGKILL')
       })
       closeInput()
       await forever()
       return true
+    case 'output-after-refused-write': {
+      // A success and a later refusal in one chunk, written once the test has confirmed the
+      // refused write, or on the app's SIGTERM that follows it, whichever comes first. Logged only
+      // once the pipe has taken them.
+      let writing
+      const writeResults = () =>
+        (writing ??= new Promise((resolve) =>
+          process.stdout.write(
+            JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n',
+            (error) => {
+              log({ event: error ? 'results-write-failed' : 'results-written' })
+              resolve()
+            },
+          ),
+        ))
+      process.on('SIGTERM', () => void writeResults().then(() => process.exit(0)))
+      closeInput()
+      await released('release-results')
+      await writeResults()
+      await forever()
+      return true
+    }
     default:
       return false
   }
@@ -546,8 +583,8 @@ if (args[0] === 'app-server') {
         send({ id: frame.id, error: { code: -32602, message: 'unsupported reasoning effort' } })
         return
       }
-      // The settings' `startReply` answers the start after an `early` notification: refused, or
-      // without a turn ID. The notification is buffered before the reply, as the CLI may.
+      // The settings' `startReply` answers the start after an `early` notification: refused,
+      // without a turn ID, or without a turn. The notification is buffered before the reply.
       if (settings.startReply) {
         const early = {
           completed: {
@@ -567,7 +604,7 @@ if (args[0] === 'app-server') {
         if (settings.startReply === 'refused') {
           send({ id: frame.id, error: { code: -32600, message: 'refused' } })
         } else {
-          reply({ turn: {} })
+          reply(settings.startReply === 'no-turn' ? {} : { turn: {} })
         }
         return
       }

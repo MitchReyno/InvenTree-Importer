@@ -130,6 +130,12 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 - **WHEN** the CLI's input closes and the turn settles
 - **THEN** its failure is `agent_delivery_failed` rather than `agent_input_closed` as before, and a host session is `interrupted` rather than `failed`, as when the same write is refused before delivery stops; the operator message stays pending
 
+#### Scenario: A refused write the turn reads first
+
+- **GIVEN** a running host session, Claude or Codex, whose operator-message write is refused before the CLI reports a result, and whose turn reads the CLI's closed input before the delivery handles the refused write
+- **WHEN** the turn settles
+- **THEN** its failure is `agent_delivery_failed` rather than `agent_input_closed` as before, and the session is `interrupted` rather than `failed`, as when the delivery handles the refusal first; the operator message stays pending
+
 #### Scenario: The delivery fails first while a result is buffered
 
 - **GIVEN** a running host session whose inbox read fails while a successful result the CLI has already written is still unread

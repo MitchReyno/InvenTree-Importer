@@ -973,6 +973,12 @@ test(
           release('release-refusal')
           loggedBlocking(h.logFile, 'stdin-closed')
         }
+
+        override noteRefusedWrite() {
+          super.noteRefusedWrite()
+          // Once the refusal is confirmed the CLI exits cleanly, whether or not it was stopped.
+          setImmediate(() => release('release-exit'))
+        }
       })()
       const deps = h.deps('stop-wins')
       const driver: SessionDriver = async (turn, context) => {
