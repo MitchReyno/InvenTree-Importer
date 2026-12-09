@@ -38,7 +38,8 @@ const CLAIMS_VERSION = 3
 const LOCK_WAIT_MS = 10_000
 const LOCK_RETRY_MS = 50
 const PID_START_SLACK_S = 2
-const DEFAULT_BASES = ['origin/interactive-app', 'origin/main']
+// `main` is the integration trunk. `interactive-app` was the trunk until it merged (#32).
+const DEFAULT_BASES = ['origin/main']
 
 function claimsFile() {
   return (

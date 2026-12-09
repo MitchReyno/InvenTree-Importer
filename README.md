@@ -205,7 +205,7 @@ There is no aggregate required **CI** gate, `continue-on-error` or success-forci
 
 ## Initiative and contributions
 
-`interactive-app` is the user-named integration trunk for this initiative, starting from the reviewed main base. Target initiative PRs there on separate conventional feature branches. Work is planned as [OpenSpec changes](docs/openspec.md), and each PR needs a fresh independent review of its exact head and passing selected checks before it merges. No merge into main is part of this work.
+`main` is the integration trunk. Target feature branches there. Work is planned as [OpenSpec changes](docs/openspec.md), and each PR needs a fresh independent review of its exact head and passing selected checks before it merges. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.
 
 Read the shared and owning app code guidelines before writing, changing or reviewing code, as [AGENTS.md](AGENTS.md#read-the-code-guidelines-first) requires, and the owning architecture before changes. Keep future product/workflow plans explicitly labeled until implemented; the file-picker scaffold is not capture/approval, and the separate intake foundation is not an inventory executor or release-qualified deployment.
 

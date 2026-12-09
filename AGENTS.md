@@ -56,6 +56,6 @@ The Python project is under `backend/` and remains uv-managed. The React/TypeScr
 
 Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omitted managed data defaults from the backend cwd share root data; explicit relative arguments always retain caller-cwd meaning. Importer config defaults to `backend/config/`. Platform execution/scanner state and explicit state overrides retain their existing identity. Do not migrate, delete or reseed real local data as part of layout/tooling work. See `docs/repository-layout.md`.
 
-## Initiative branch
+## Integration trunk
 
-The user-named `interactive-app` branch is the integration trunk for this initiative. Target the restructuring PR and subsequent initiative PRs to `interactive-app`, which starts at the reviewed main base. Keep work on separate conventional feature branches and obtain independent review before opening a PR. Do not merge initiative work into main as part of this change.
+`main` is the integration trunk. Target feature branches and their pull requests at `main`. Keep each change on its own conventional feature branch and obtain independent review before opening a pull request. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.
