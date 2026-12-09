@@ -831,7 +831,23 @@ Each is in the generator and the required list.
 Residual: the `send()`/`endInput()` tap residual from round 3, which the round-4 reviewer accepted.
 
 **Checks.**
-CHECKS4
+On `26396d3e`, on a quiet machine:
+
+- The three mutations above: each fails the new harness and passes the round-3 one (`9ae8d8c3`'s test file, against the same mutated `child.ts`).
+- The differential search: 20,000 seeds at the small limits (four runs of 5,000, 23–25 s each; every required ordering reached in the run from seed 1) and 3,000 at the production limits (three runs of 1,000, 22–24 s each), all identical.
+- The first Linux `--init` loop in `node:24.22.2-bookworm` (fresh install from the commit's tree, 91 tests a run): 26 of 30 passed. Each of the other four failed the real-child comparison only. In three, the group still answered `alive` at the close of `cancelledAtExit`, because the dead descendant was not yet reaped. In one, the `ECANCELED` came before the close of `cancelledAfterClose`. The generator already produced both orders, so the comparison was too narrow, not the model. `2b8abffb` checks both cancellation cases against all six orders the generator produces, and notes the Linux outcomes in the table above.
+
+On `2b8abffb` (the change from `26396d3e` is that comparison test and this note):
+
+- `pnpm test:intake`: 292, 114 and 1,125 tests, 0 failed.
+- The real-child comparison, ten runs on macOS: 10 passed.
+- The Linux `--init` loop: 30 of 30 runs passed, 0 hung, 9.4–11.5 s a run. `cancelledAtExit` saw the group gone at the close in 28 runs and alive in 2.
+- `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `lint:markdown` and `openspec validate --strict` passed.
+- The differential searches were not rerun on `2b8abffb`; its change does not touch the search or its generator.
+
+There was no VM guest turn this round: production code has not changed since round 3's guest turn on `d130c8b1`.
+
+Left to CI: the full PG and process tiers.
 
 ## Register rule pass
 
