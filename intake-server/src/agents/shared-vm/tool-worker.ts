@@ -5,8 +5,8 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ProcessingInputV6Dto } from '@invimport/contracts'
-import { validate } from '@invimport/contracts'
+import { vmToolProfile } from '#/processing/session-policy.ts'
+import { sessionManifest } from './session-manifest.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
 import { providerProxy } from './provider-proxy.ts'
@@ -27,11 +27,10 @@ const abort = new AbortController()
 socket.once('close', () => abort.abort())
 try {
   const message = await frames.read()
-  validate('ProcessingInputV6', message.manifest)
-  const manifest = message.manifest as ProcessingInputV6Dto
+  const manifest = sessionManifest(message.manifest)
   const identity = message.identity as SessionDriverContext['identity']
   if (
-    manifest.profile_id !== 'shared-vm-agent/3' ||
+    !vmToolProfile(manifest.profile_id) ||
     manifest.agent?.provider !== provider ||
     manifest.agent.authentication !== 'subscription' ||
     !/^[0-9a-f-]{36}$/.test(identity.lineage)

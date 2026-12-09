@@ -62,6 +62,22 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **WHEN** a build from before this change reads it
 - **THEN** the read succeeds, because the category and code are both ones the older build lists
 
+### Requirement: Resume advice is offered only where a session can resume
+
+Guidance that mentions resuming SHALL make it conditional on the session being resumable, because a VM failure settles `failed`, which can't resume. This applies to the recovery the `interrupted` category shares, so its other codes get the conditional wording too.
+
+#### Scenario: Resume advice on a session that can't resume
+
+- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_input_closed`, so the session settles `failed`
+- **WHEN** its failure is retained
+- **THEN** it is in the `interrupted` category, and its recovery offers resuming only if the session can be resumed, otherwise starting fresh
+
+#### Scenario: The shared interrupted guidance
+
+- **GIVEN** a worker interruption (`agent_worker_interrupted`), a cancellation (`agent_cancelled`) or a pending reap (`agent_reap_pending`), which keep the `interrupted` category
+- **WHEN** the failure is retained
+- **THEN** its recovery is the category's conditional wording, which changed with this requirement: wait until the process is confirmed stopped, then resume the session if it can be resumed, or start a fresh one
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
@@ -74,13 +90,13 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: The provider's error comes first
 
-- **GIVEN** a running host session whose CLI reports a failed result with a provider error kind, and whose inbox read then fails before the turn ends
+- **GIVEN** a running host session whose turn has read a failed result with a provider error kind from the CLI, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_turn_failed` with that provider error kind, not `agent_delivery_failed`, and the session is `failed`, as before
 
 #### Scenario: The provider's success comes first
 
-- **GIVEN** a running host session whose CLI reports a successful result, and whose inbox read then fails before the turn ends
+- **GIVEN** a running Claude host session whose turn has read a successful result from the CLI, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
 - **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, rather than `agent_delivery_failed` and `interrupted` as before, and the operator message the delivery didn't acknowledge stays pending
 
@@ -114,6 +130,12 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 - **WHEN** the CLI's input closes and the turn settles
 - **THEN** its failure is `agent_delivery_failed` rather than `agent_input_closed` as before, and a host session is `interrupted` rather than `failed`, as when the same write is refused before delivery stops; the operator message stays pending
 
+#### Scenario: A refused write the turn reads first
+
+- **GIVEN** a running host session, Claude or Codex, whose operator-message write is refused before the CLI reports a result, and whose turn reads the CLI's closed input before the delivery handles the refused write
+- **WHEN** the turn settles
+- **THEN** its failure is `agent_delivery_failed` rather than `agent_input_closed` as before, and the session is `interrupted` rather than `failed`, as when the delivery handles the refusal first; the operator message stays pending
+
 #### Scenario: The delivery fails first while a result is buffered
 
 - **GIVEN** a running host session whose inbox read fails while a successful result the CLI has already written is still unread
@@ -128,7 +150,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: An authentication result before a refused write and a memory kill
 
-- **GIVEN** a Claude VM subscription session whose CLI reports an authentication error, after which a delivery write is refused and the kernel kills the CLI for memory
+- **GIVEN** a Claude VM subscription session whose turn has read an authentication error from the CLI, after which a delivery write is refused and the kernel kills the CLI for memory
 - **WHEN** the turn settles
 - **THEN** it waits for login, as it would without the write
 

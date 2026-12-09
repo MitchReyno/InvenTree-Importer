@@ -6,26 +6,34 @@
 const { join, isAbsolute } = require('node:path')
 
 class DevelopmentSettingsError extends Error {
-  /** @param {string} code @param {{ name: string, replacement?: string }[]} names */
+  /** @param {string} code @param {{ name: string, replacement?: string, hint?: string }[]} names */
   constructor(code, names = []) {
     super(code)
     this.names = names
   }
 }
 
-/** Replaced user-facing names; only their names are ever reported, never their values. */
+/**
+ * Retired user-facing names, each with its replacement or, when nothing replaces it, a hint. Only
+ * their names are ever reported, never their values.
+ */
 const RETIRED_SETTINGS = [
-  [
-    'INTAKE_TARGET_PROFILE',
-    'INTAKE_USE_MOCK_INVENTREE, INTAKE_USE_LOCAL_INVENTREE, INTAKE_INVENTREE_URL',
-  ],
-  [
-    'INTAKE_PROCESSING_PROFILE',
-    'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_USE_AGENT_SESSIONS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
-  ],
-  ['INTAKE_READ_ORIGIN', 'INTAKE_INVENTREE_URL (keep INTAKE_CREDENTIAL_REF to reuse its data)'],
-  ['INTAKE_DEV_API_KEY', 'INTAKE_INVENTREE_TOKEN'],
-  ['INTAKE_PERSONAL_MANAGEMENT', 'INTAKE_RUN_AGENTS_IN_VM'],
+  {
+    name: 'INTAKE_TARGET_PROFILE',
+    replacement: 'INTAKE_USE_MOCK_INVENTREE, INTAKE_USE_LOCAL_INVENTREE, INTAKE_INVENTREE_URL',
+  },
+  {
+    name: 'INTAKE_PROCESSING_PROFILE',
+    replacement:
+      'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_USE_AGENT_SESSIONS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
+  },
+  {
+    name: 'INTAKE_READ_ORIGIN',
+    replacement: 'INTAKE_INVENTREE_URL (keep INTAKE_CREDENTIAL_REF to reuse its data)',
+  },
+  { name: 'INTAKE_DEV_API_KEY', replacement: 'INTAKE_INVENTREE_TOKEN' },
+  // Provider sign-in goes through the intake API, so there is no credential proxy to turn on.
+  { name: 'INTAKE_PERSONAL_MANAGEMENT', hint: 'unused; remove it' },
 ]
 
 /** The credential-reference length limit `developmentTarget` and the API enforce. */
@@ -52,9 +60,9 @@ function switchValue(settings, name) {
 }
 
 function refuseRetiredSettings(settings) {
-  const retired = RETIRED_SETTINGS.filter(([name]) => present(settings, name)).map(
-    ([name, replacement]) => ({ name, replacement }),
-  )
+  const found = RETIRED_SETTINGS.filter(({ name }) => present(settings, name))
+  // Copies, so a caller changing the error's names cannot change the table.
+  const retired = found.map((entry) => ({ ...entry }))
   if (retired.length > 0) {
     throw new DevelopmentSettingsError('retired_development_setting', retired)
   }
@@ -467,11 +475,6 @@ function startupSummary(targetKind, resolved) {
   return `${lines.join('\n')}\n`
 }
 
-/** The dev UI proxies the VM's personal credential management only when agents run in the VM. */
-function personalManagementFlag(resolved) {
-  return resolved.agentsInVm ? '1' : undefined
-}
-
 /** The user-facing settings behind each external-target refusal from the target policy. */
 const TARGET_REFUSAL_SETTINGS = {
   development_read_key_required: ['INTAKE_INVENTREE_TOKEN'],
@@ -527,7 +530,6 @@ module.exports = {
   withTargetSettingNames,
   agentProtectedOrigins,
   agentWorkerSettings,
-  personalManagementFlag,
   startupSummary,
   DevelopmentSettingsError,
 }

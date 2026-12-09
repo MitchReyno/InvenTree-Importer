@@ -1,5 +1,6 @@
 import { rename, writeFile } from 'node:fs/promises'
 import type { SessionInputDto } from '@invimport/contracts'
+import { vmToolProfile } from '#/processing/session-policy.ts'
 import { MAX_PROTECTED_HOSTS, protectedEntry } from './protected-hosts.ts'
 
 /** Mounted read-write for the supervisor and read-only for the turn's egress proxy. */
@@ -9,7 +10,6 @@ export const TURN_POLICY_PATH = '/run/policy/policy.json'
 export const MAX_TURN_POLICY_BYTES = 16384
 
 /** Profiles whose sealed web setting may open public pages. */
-const WEB_ACCESS_PROFILES: ReadonlySet<string> = new Set(['shared-vm-agent/3'])
 
 /** What the guest egress proxy allows for one tool turn; version 1 of its file format. */
 export interface TurnPolicy {
@@ -35,7 +35,7 @@ export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): 
   if (!validProtectedHosts(protectedHosts)) {
     throw new Error('invalid_turn')
   }
-  const webProfile = WEB_ACCESS_PROFILES.has(manifest.profile_id)
+  const webProfile = vmToolProfile(manifest.profile_id)
   const policy: TurnPolicy = {
     version: 1,
     public_pages: webProfile && manifest.web?.public_pages === true,

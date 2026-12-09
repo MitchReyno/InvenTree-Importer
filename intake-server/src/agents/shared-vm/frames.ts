@@ -12,14 +12,14 @@ const limit = 4 * 1024 * 1024
 /** The largest evidence reply the coordinator reads from its tools and sends to the guest. */
 export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'preview') {
   if (evidenceImage === 'original') {
-    // TODO(KI-059): the 20 MiB upload limit is the only bound; nothing here caps guest memory.
+    // TODO(#444): the 20 MiB upload limit is the only bound; nothing here caps guest memory.
     return unlimited
   }
   return evidenceReplyLimit
 }
 
 export const protocol = 'bench-vm-turn/1'
-// TODO(KI-057): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
+// TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
   private readonly chunks: AsyncIterator<Buffer>
   private remainder = Buffer.alloc(0)

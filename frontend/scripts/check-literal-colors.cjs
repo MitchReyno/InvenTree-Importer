@@ -18,7 +18,8 @@ const ALLOW = /literal-allowed:\s*\S/
 // A comment-only line with the allowance covers the line after it.
 const ALLOW_LINE = /^\s*(?:\/\/|\/\*).*literal-allowed:\s*\S/
 
-const HEX = /(?<![\w&$])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g
+// `TODO(#n)` is an issue number. A 3-digit one is also a hex colour.
+const HEX = /(?<![\w&$])(?<!TODO\()#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g
 const FUNCTION = /\b(?:rgba?|hsla?)\(/g
 
 function literalColours(source) {

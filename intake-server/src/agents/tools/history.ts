@@ -191,7 +191,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     client,
     rows.rows.map((row) => row.id),
   )
-  // TODO(KI-078): a pinned read takes its brief and divider from the URL's lot, not the session.
+  // TODO(#463): a pinned read takes its brief and divider from the URL's lot, not the session.
   const briefs: AttemptBrief[] = []
   const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)

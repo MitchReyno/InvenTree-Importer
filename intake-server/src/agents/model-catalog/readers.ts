@@ -12,6 +12,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
+import { vmAgentProfile } from '#/processing/session-policy.ts'
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
   CatalogReadError,
@@ -387,10 +388,7 @@ export function catalogRoute(
   profileId: string | undefined,
   authentication: CatalogAuthentication,
 ): 'guest' | 'host' | undefined {
-  const guestProfile =
-    profileId === 'shared-vm-agent/1' ||
-    profileId === 'shared-vm-agent/3' ||
-    profileId === 'synthetic-session/1'
+  const guestProfile = vmAgentProfile(profileId) || profileId === 'synthetic-session/1'
   if (guestProfile) {
     return authentication === 'subscription' ? 'guest' : undefined
   }

@@ -271,7 +271,7 @@ test(
 
     // The worker comes back with the switch on, and new evidence reaches the retained lead.
     fixture.config.stageInputs = 'local'
-    // Read from the label, since a note delivered after sealing is not citable (KI-004).
+    // Read from the label, since a note delivered after sealing is not citable (#389).
     await seedPhoto(
       fixture,
       batchId,
@@ -333,5 +333,18 @@ test(
     const unpaired = await control.exit()
     assert.equal(unpaired.code, 1)
     assert.doesNotMatch(unpaired.output, /session_agent_configuration_required/)
+
+    // The stage profile runs `/7` in the VM, so its paired worker takes the switch and also
+    // stops only at the bridge this fixture can't start.
+    const stage = await startWorker(fixture, root, true, {
+      INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
+      INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com',
+      INTAKE_VM_PAIR: join(root, 'pair'),
+      INTAKE_VM_PORT: '45999',
+    })
+    own(() => stage.stop())
+    const staged = await stage.exit()
+    assert.equal(staged.code, 1)
+    assert.doesNotMatch(staged.output, /session_agent_configuration_required/)
   },
 )

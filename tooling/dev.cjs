@@ -14,7 +14,6 @@ const {
   targetEnvironment,
   settingsRefusalLines,
   withTargetSettingNames,
-  personalManagementFlag,
   startupSummary,
   DevelopmentSettingsError,
 } = require('./dev/settings.cjs')
@@ -30,7 +29,6 @@ const {
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
-  VM_OPERATOR_KEY_FILE,
   VmSetupError,
   failureLine,
   hostToolEnv,
@@ -69,7 +67,7 @@ const AGENTS_READY_MS = 30_000 + 8 * 45_000
 
 // Survive source reloads: the browser keeps its connection through these.
 const FRONT_DOOR = new Set(['ui', 'tailnet', 'tailscale-serve'])
-// The VM tunnel does not use the app services, and the relays reconnect to the restarted worker.
+// The relays reconnect to the restarted worker.
 const KEPT_THROUGH_RELOAD = new Set([...FRONT_DOOR, ...VM_CHILD_NAMES])
 
 function isVmChild(item) {
@@ -77,7 +75,7 @@ function isVmChild(item) {
 }
 
 /**
- * The app first, then the VM tunnel and relays: a stopping agent worker confirms its VM turns
+ * The app first, then the VM relays: a stopping agent worker confirms its VM turns
  * were reaped through a relay's next connection, which a stopped relay never makes.
  */
 function stopOwned(items) {
@@ -346,9 +344,6 @@ async function main() {
         signal: startup.signal,
         env: vmEnv,
         repository,
-        // The guest services are bound to the origin the browser uses.
-        origin: tailnet ? tailnet.origin : publicOrigin,
-        keyFile: join(developmentState, VM_OPERATOR_KEY_FILE),
         launch,
         execPath: process.execPath,
         onBoot: () => {
@@ -548,6 +543,7 @@ async function main() {
           publicOrigin,
           tailnet,
           targetEnv,
+          decoderImage: worker.entry.endsWith('session-worker-main.ts') ? image : undefined,
         })
         await child('agents', worker.entry, agentEnv, (text) => text.includes(worker.ready)).ready(
           AGENTS_READY_MS,
@@ -571,7 +567,6 @@ async function main() {
         cwd: repository,
         env: {
           ...env,
-          INTAKE_PERSONAL_MANAGEMENT: personalManagementFlag(resolved),
           INTAKE_DEV_PUBLIC_PORT: String(port),
           INTAKE_DEV_API_PORT: String(apiPort),
         },

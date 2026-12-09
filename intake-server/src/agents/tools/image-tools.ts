@@ -11,6 +11,7 @@ import type {
 } from '@invimport/media-decoder/protocol'
 import { gridIsolated, logoMatchIsolated, previewIsolated } from '#/media/decoder-runner.ts'
 import { versionRemovedSql } from '#/media/removal.ts'
+import { withWaitingAdmission } from '#/media/decoder-admission.ts'
 import { ToolRefusal } from './refusal.ts'
 
 /**
@@ -36,6 +37,42 @@ export function isolatedImageOperations(image: string): SessionImageOperations {
     preview: (input) => previewIsolated(image, input, dispatch),
     logo: (input) => logoMatchIsolated(image, input, dispatch),
   }
+}
+
+/**
+ * Image operations that take each decode's slot from the host's shared local owner, which the
+ * local media worker's decodes also use, so the host's slot limit covers both.
+ */
+export function sharedOwnerImageOperations(image: string): SessionImageOperations {
+  const admitted =
+    <T>(run: () => Promise<T>) =>
+    () =>
+      withWaitingAdmission(image, 'figure', IMAGE_TOOL_BUSY_WAIT_MS, run)
+
+  return {
+    grid: (input) => admitted(() => gridIsolated(image, input))(),
+    preview: (input) => admitted(() => previewIsolated(image, input))(),
+    logo: (input) => admitted(() => logoMatchIsolated(image, input))(),
+  }
+}
+
+/**
+ * A session worker's image tools, in the pinned decoder image and never launched by the worker
+ * itself: through the deployment's dispatcher when its socket is configured, or through the
+ * host's shared local owner when `pnpm dev` selects it. Otherwise they are refused.
+ */
+// TODO(#501): the runner reads the socket again when called, instead of this checked one.
+export function configuredImageOperations(env: NodeJS.ProcessEnv) {
+  const image = env.INTAKE_MEDIA_DECODER_IMAGE
+  if (!image) {
+    return undefined
+  }
+  if (env.INTAKE_MEDIA_DISPATCH_SOCKET) {
+    return isolatedImageOperations(image)
+  }
+  return env.INTAKE_MEDIA_LOCAL_DECODER_OWNER === 'shared'
+    ? sharedOwnerImageOperations(image)
+    : undefined
 }
 
 /** A version a session may be given: pinned in its input or sent to it as a notice. */

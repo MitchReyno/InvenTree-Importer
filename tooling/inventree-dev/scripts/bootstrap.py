@@ -3,20 +3,25 @@
 Runs inside the one-shot init container through `manage.py shell`. Secrets
 arrive through that container's private env file; the resulting tokens are
 written to the container's own /tmp for the CLI to copy, never to a volume.
+A ready stamp on the data volume then records the image, this script and the
+applied migration count so a later start can skip init. The stamp holds no secrets.
 """
 
 import datetime
+import hashlib
 import json
 import os
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import connection
 
 from users.models import ApiToken, RuleSet, UserProfile
 from users.ruleset import RULESET_NAMES
 
 TOKEN_NAME = "bench-intake-dev"
 OUTPUT = "/tmp/bench-intake-tokens.json"
+READY_STAMP = "/home/inventree/data/.bench-intake-ready"
 User = get_user_model()
 
 
@@ -60,6 +65,26 @@ def token(owner, stored):
     return ApiToken.objects.create(user=owner, name=TOKEN_NAME).key
 
 
+def write_ready_stamp():
+    """Record what this init applied. The CLI compares it on the next start."""
+    with open("/opt/bench-intake/bootstrap.py", "rb") as handle:
+        script = handle.read()
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT COUNT(*) FROM django_migrations")
+        applied = int(cursor.fetchone()[0])
+    payload = {
+        "image": os.environ["BENCH_INTAKE_IMAGE"],
+        "bootstrap_sha256": hashlib.sha256(script).hexdigest(),
+        "migrations": applied,
+    }
+    temporary = f"{READY_STAMP}.tmp"
+    stamp = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(stamp, "w") as handle:
+        json.dump(payload, handle)
+        handle.write("\n")
+    os.replace(temporary, READY_STAMP)
+
+
 admin_password = os.environ["INVENTREE_ADMIN_PASSWORD"]
 user("admin", member_of=None, staff=True, superuser=True, password=admin_password)
 reader = user("intake-reader", member_of=group("intake-readers", write=False), staff=False)
@@ -72,4 +97,6 @@ result = {
 descriptor = os.open(OUTPUT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(descriptor, "w") as handle:
     json.dump(result, handle)
+
+write_ready_stamp()
 print("bench-intake bootstrap complete")

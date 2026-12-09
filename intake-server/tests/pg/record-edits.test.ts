@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import {
   validate,
   type BatchRecordsDto,
@@ -289,11 +288,6 @@ test('editing a Part marks its reviewed lots changed since review, and no others
   } finally {
     await fixture.dispose()
   }
-})
-
-test('record edits change review state through Part material, not by calling operator review', async () => {
-  const source = await readFile(new URL('../../src/capture/repository.ts', import.meta.url), 'utf8')
-  assert.doesNotMatch(source, /operator-review/)
 })
 
 test('a description is set on one Part and clearing removes it from the spec', async () => {

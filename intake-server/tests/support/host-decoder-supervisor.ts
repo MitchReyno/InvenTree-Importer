@@ -102,7 +102,7 @@ decoder.once('exit', (code) => {
 // Reported only once the watchdogs and exit handler are in place, and the decoder started only once
 // the report is written. A caller that cannot read the report has gone, so the held decoder is ended
 // and reaped through the exit handler.
-// TODO(KI-031): no test fails if the go byte below is sent before this report.
+// TODO(#416): no test fails if the go byte below is sent before this report.
 if (decoder.pid !== undefined) {
   try {
     // Written directly: with stderr a pipe, writing through `process.stderr` aborted this process.

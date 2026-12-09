@@ -603,7 +603,7 @@ export async function listAgentSessions(
       ...(summary.truncated ? { batches_truncated: true as const } : {}),
       paused_batch_ids: paused.ids,
       ...(paused.truncated ? { paused_truncated: true as const } : {}),
-      // TODO(KI-065): a row that moves above this cursor between page reads is skipped.
+      // TODO(#450): a row that moves above this cursor between page reads is skipped.
       next_before:
         rows.length > SESSION_PAGE_SIZE && last
           ? encodeSessionCursor({

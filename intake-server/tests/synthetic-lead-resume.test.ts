@@ -230,7 +230,7 @@ async function runScenario(scenario: Scenario, stop?: Stop) {
           } catch (error) {
             broken.push(`save ${save}: ${(error as Error).message}`)
           }
-          // TODO(KI-085): fields are listed in key order, so the old lead's saves compare unequal.
+          // TODO(#470): fields are listed in key order, so the old lead's saves compare unequal.
           const changed = Object.keys({ ...onDisk, ...saved }).filter(
             (field) =>
               JSON.stringify((onDisk as Checkpoint | undefined)?.[field]) !==
@@ -367,7 +367,7 @@ test('the uninterrupted /6 reference turn records, plans again after a stale rep
     { base: 3, stale: true },
     { base: 4, stale: false },
   ])
-  // A `/6` identity cites the revision the lead recorded; `/6` does not check it (KI-001).
+  // A `/6` identity cites the revision the lead recorded; `/6` does not check it (#386).
   assert.deepEqual(batch.summary(), {
     observations: ['photo1#LED 0603 red', 'photo2#LED 0603 red'],
     lots: ['L1: [photo2] suggested [photo1] at set 1'],

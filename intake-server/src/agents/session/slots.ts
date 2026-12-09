@@ -265,6 +265,31 @@ async function attemptStillRunning(client: PoolClient, attemptId: string) {
  * restart could not find. So does a turn whose attempt has stopped running, so a cancellation
  * committed while the turn waited for its runner sends nothing.
  */
+/**
+ * Whether the turn may still act: the supervisor's fence holds, its attempt runs and it holds its
+ * slot. Locks the job and attempt rows for share, in the order cancellation takes them, and the
+ * slot row without waiting (`55P03` when another change holds it), so all stay so until the
+ * caller's transaction ends.
+ */
+export async function requireTurnOwned(
+  client: PoolClient,
+  attemptId: string,
+  turn: bigint,
+  fence: SupervisorFence | undefined,
+) {
+  await requireSupervisorFence(client, fence, 'ownership')
+  if (!(await attemptStillRunning(client, attemptId))) {
+    throw new TurnAttemptNotRunning()
+  }
+  const slot = await client.query(
+    'SELECT 1 FROM public.agent_slot WHERE attempt_id=$1 AND turn=$2 FOR SHARE NOWAIT',
+    [attemptId, turn.toString()],
+  )
+  if (!slot.rowCount) {
+    throw new TurnAttemptNotRunning()
+  }
+}
+
 export async function recordTurnChild(
   pool: Pool,
   attemptId: string,

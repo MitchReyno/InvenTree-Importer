@@ -295,6 +295,7 @@ export function AgentsSection({
           credentials={{
             claude: (
               <PersonalClaudeCredential
+                client={client}
                 onChanged={(configured, late) =>
                   afterSignInChange('claude', { late }, () =>
                     providerStatus.signInChanged('claude', claudeState(configured), { late }),
@@ -304,6 +305,7 @@ export function AgentsSection({
             ),
             codex: (
               <ChatGPTSignIn
+                client={client}
                 onConfirmed={() =>
                   afterSignInChange('codex', {}, () =>
                     providerStatus.signInChanged('codex', 'signed_in'),

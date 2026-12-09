@@ -93,7 +93,7 @@ None yet.
 - **2026-12-07, sequence test:** a seeded test now drives a `/6` lot through random removals, Undo, note edits, operator edits, extensions and injected failures, checking every proposal against what it may cite and, once everything is restored, that the lot settles with no write left and no owed count unsent. 5,000 seeds of 16 steps pass. It found three bookkeeping faults, all fixed:
   - A newer count sent in place of the one Undo was owed never cleared the mark, so restoring the older photo later reverted the lot to the older count. The mark now ends when a count from a reading recorded after it is accepted.
   - Ending the mark on any newer-sent count would let an older reading, restored first, settle what a newer one is owed, so "newer" is by recording order.
-  - A count the operator had edited could still be promoted to the Undo mark when its photo was removed, and the mark then blocked a later removal's. `estimateFrom` is now cleared once its reading is seen edited. A check in `dropRestored` for edited hidden readings was dropped as unreachable: a reading on a removed photo is not listed, so its edit is never seen while hidden. The case where the edit and the removal both land before the lead's turn is KI-009.
+  - A count the operator had edited could still be promoted to the Undo mark when its photo was removed, and the mark then blocked a later removal's. `estimateFrom` is now cleared once its reading is seen edited. A check in `dropRestored` for edited hidden readings was dropped as unreachable: a reading on a removed photo is not listed, so its edit is never seen while hidden. The case where the edit and the removal both land before the lead's turn is #394.
   - Impact check: the mark's readers (`selected`, `estimateDueAmong`, `carried`, the `counted` gate) now stop preferring a reading only after a newer count was accepted, which is what they would choose anyway; the end-of-publication rule runs only after an accepted estimate, since a refused one returns first; `estimatePending` already ends on acceptance, so no sibling rule was needed; `estimateFrom` is read by `carried` and `forgetRemoved`, and neither should use an edited count.
   - The known-issues check moved from the TypeScript lint job, which skips changes outside `frontend/` and tooling scripts, to the always-run "Changed paths" job, so a register edit or a TODO anywhere is checked.
 - **Review scope from round 18:** single-photo removal and Undo, note edits, and failed or refused writes, on lots within the citation limits. Combinations involving capped lots are recorded in `docs/KNOWN_ISSUES.md` rather than fixed in the loop.
@@ -107,13 +107,13 @@ None yet.
   - The no-write shortcut checks every note the stated identity relies on: the brief under `/7`, a fetch under `/6` that leaves the lot as it is if it fails. A `/7` removal notice also requeues lots whose identity cites the removed photo's note.
   - The identity and the estimate are each forgotten when a removal touches what they rely on, since a restated identity keeps the estimate and the two can rely on different readings.
   - The sequence test now covers `/6`, `/6` with label-only lots relying on another photo's note, and `/7`, and checks the settled outcome directly: each lot's latest identity is current and cites every reading that can be cited, and its count is the newest. Failed turns' notices are delivered again, as the server does. Proposals go stale when a removal touches what they rely on, and under `/7` also on a note or reading edit, reported in the next notice.
-  - The extended test found, beyond the round's two findings: an estimate citing a reading the restated identity had left out was not made stale by that reading's removal; a `/6` note corrected on a settled lot was never noticed; an edit seen by a turn that then failed was forgotten; an estimate resting on a fallback note was not made stale when that note's photo was removed after the identity moved to another note. All fixed: every note either proposal relies on is now checked on each publication. It also found that a lot settled with nothing to cite, because Review corrected its notes or its fallback note, is never published again once a note is corrected back to its sealed text. Making such lots wait was tried and dropped: it kept every corrected lot pending and fetching on each turn, and changed six scenario tests that leave corrected readings for the operator. Recorded as KI-012 (Low risk of reach: a correction back to the exact sealed text); the sequence oracle exempts lots relying on a note edited back. Failed turns' notices are now redelivered in the world, which removed one false finding (seed 185). A 5,000-seed run then found (seed 4937) that under `/6` a removal Review undoes before the lead's next look leaves a proposal stale with no way for the lead to know; this is KI-008's case, which now names it, and the oracle exempts such a proposal only while no turn has run with the photo still removed. The round 17 regression about a refused estimate now expects no estimate, because the operator's later edit makes the count theirs.
+  - The extended test found, beyond the round's two findings: an estimate citing a reading the restated identity had left out was not made stale by that reading's removal; a `/6` note corrected on a settled lot was never noticed; an edit seen by a turn that then failed was forgotten; an estimate resting on a fallback note was not made stale when that note's photo was removed after the identity moved to another note. All fixed: every note either proposal relies on is now checked on each publication. It also found that a lot settled with nothing to cite, because Review corrected its notes or its fallback note, is never published again once a note is corrected back to its sealed text. Making such lots wait was tried and dropped: it kept every corrected lot pending and fetching on each turn, and changed six scenario tests that leave corrected readings for the operator. Recorded as #397 (Low risk of reach: a correction back to the exact sealed text); the sequence oracle exempts lots relying on a note edited back. Failed turns' notices are now redelivered in the world, which removed one false finding (seed 185). A 5,000-seed run then found (seed 4937) that under `/6` a removal Review undoes before the lead's next look leaves a proposal stale with no way for the lead to know; this is #393's case, which now names it, and the oracle exempts such a proposal only while no turn has run with the photo still removed. The round 17 regression about a refused estimate now expects no estimate, because the operator's later edit makes the count theirs.
   - Impact check:
     - `countFor` is read by `selected`, the shortcut, the `/7` identity and the `/6` estimate. Each now takes the same reading, so the selection always cites the reading the count comes from.
     - `estimateSent` is set only on an accepted estimate and cleared by `forgetIfHidden`, `forgetRemoved` and `drop`; an older checkpoint's `estimateFrom` carries over with no reliance key, so it is never cleared by a removal and is replaced by the next estimate.
     - The shortcut's note check fetches under `/6` on every notice, which the design accepted instead of a lot never noticing a corrected note; a failed fetch keeps the shortcut, so a waiting lot still cannot fail the turn.
     - `forgetIfHidden` now also runs after the fallback is chosen; it only forgets, so a later pass restates what it forgot.
-    - KI-009 changes impact under the new design and is rewritten. KI-011 is a separate gap the extended world exposed.
+    - #394 changes impact under the new design and is rewritten. #396 is a separate gap the extended world exposed.
 
 - **2026-12-07, review round 19** (at `e36847a4`, after merging `interactive-app` at `0bec8e02`): one important finding in scope and one out-of-scope minor.
   - Under `/6`, the last batch read before the estimate could show the operator editing a reading the identity does not cite. The lead checked only cited readings and did not keep the edit, so it could send an older count over the operator's. Every batch read after the first now keeps the edits it shows (`readBatch`), and the estimate check plans the lot again if the count to state changed. Regression: "a /6 estimate is not sent from an older count once its last read shows a newer reading edited", RED on the previous lead.
@@ -130,7 +130,7 @@ None yet.
   - The mid-turn events found more, all fixed or attributed:
     - A removal seen earlier in a turn and undone before the lead reached another lot relying on that photo's note left that lot's identity in place, though the removal made it stale. The lead now keeps, for the rest of the turn, every photo any read showed removed, for deciding what is stale.
     - Writes citing a reading the operator edited after the lead's last read are accepted under `/6`, which checks no revisions; the world now allows them, and the lead drops the reading on its next read.
-    - An edit to a reading followed by its photo's removal before any read is KI-009; a removal undone before the lead's next look is KI-008. The oracle exempts exactly those.
+    - An edit to a reading followed by its photo's removal before any read is #394; a removal undone before the lead's next look is #393. The oracle exempts exactly those.
     - The world sent the `/6` removal notice only for removals between steps; a removal mid-turn now queues one for the next turn too, as the server's does.
   - Impact check:
     - The membership check is read only at the `/6` estimate's last read; a replan there is one more pass, which the budget already covers, as each such pass follows a removal or Undo the lead has not yet planned around.
@@ -142,7 +142,7 @@ None yet.
     - A removal seen only by the turn's opening read, undone before the publication read, left the identity and estimate the removal made stale in place.
     - A photo a note fetch found removed stayed excluded after a later read listed it again, so the lead wrote the stand-in count.
     - Fixed by keeping the two apart: every read and fetch adds to the turn's removal history (`observe`), which only decides what is stale, and a read that lists a refused photo's readings again restores it for planning. Regressions check what was written; both are RED on the previous lead.
-  - World: rounds 19 to 21 all found mid-turn timing cases, and checking the world against the server code surfaced four more fixture gaps. Mitch chose to fix the lead findings, record the world gaps for follow-up and move to merge: KI-013 (`/7` currentness), KI-014 (Undo and `/7` correction notices), KI-015 (oracle exemptions scoped too wide), all Medium, and KI-016 (lot formation outcomes), Low.
+  - World: rounds 19 to 21 all found mid-turn timing cases, and checking the world against the server code surfaced four more fixture gaps. Mitch chose to fix the lead findings, record the world gaps for follow-up and move to merge: #398 (`/7` currentness), #399 (Undo and `/7` correction notices), #400 (oracle exemptions scoped too wide), all Medium, and #401 (lot formation outcomes), Low.
   - Impact check:
     - Searched `removedNow` (13 uses): recording (`listed`, the fetch refusals while examining photos), the fallback and sealed-note checks, `isHidden`, the `/7` unlisted fetch and the estimate check. `observe` only deletes from it when a read lists the photo's readings, which means the photo is live; each reader then treats it as live, which matches the server.
     - `seenRemoved` is read only by `forgetIfHidden`, which only forgets; it now also takes the opening read and every later read.
@@ -160,36 +160,36 @@ None yet.
     - Searched `removing(`: 16 callers, all in scenario tests; each passes on the faithful view.
 
 - **2026-12-07, post-merge review** (of the squash commit `a2c3fb4e` on `interactive-app`): three important lead findings and one minor tooling finding. Mitch chose to record them for follow-up rather than fix them.
-  - KI-025 and KI-026 are further cases of "Check the whole plan before a write" from rounds 19 to 22: a later lot planned from a read taken before an operator edit, and a `/6` note correction landing before the estimate's last read.
-  - KI-027 is a different class: a removal one read saw is not carried forward, so Undo before the lot is revisited leaves its identity and estimate stale.
-  - KI-028: the known-issues check reads its own test fixtures as live TODOs, so closing KI-001 fails it.
+  - #410 and #411 are further cases of "Check the whole plan before a write" from rounds 19 to 22: a later lot planned from a read taken before an operator edit, and a `/6` note correction landing before the estimate's last read.
+  - #412 is a different class: a removal one read saw is not carried forward, so Undo before the lot is revisited leaves its identity and estimate stale.
+  - #413: the known-issues check reads its own test fixtures as live TODOs, so closing #386 fails it.
 - **2026-12-07, sync and archive:** `skip_specs`, so there was nothing to sync. Mitch chose how to close the two delivery boxes that were not done as written:
   - The PG and process tiers did not run on PR-A's candidate. The box now records that, the two tier tests #357 fixed, and the passing run on `interactive-app` at `f4ed883c`.
   - No review round came back clean. The box now records the rounds, the fixes, the KI entries for what was left and Mitch's decision to merge.
-  - Every open item below has an open register entry. The design's open risks are covered by KI-004 (fewer citations) and KI-008 (staleness the lead is not told of); a lot left pending by a photo never restored is a chosen trade-off, not a defect.
+  - Every open item below has an open register entry. The design's open risks are covered by #389 (fewer citations) and #393 (staleness the lead is not told of); a lot left pending by a photo never restored is a chosen trade-off, not a defect.
 
 ## Open items
 
 Open at archive, each with its entry in the register ([docs/KNOWN_ISSUES.md](../../../../docs/KNOWN_ISSUES.md)):
 
-- [KI-009](../../../../docs/known-issues/KI-009.md) (Medium): The synthetic lead can send a stand-in count over an operator edit it has not seen.
-- [KI-008](../../../../docs/known-issues/KI-008.md) (Low): The synthetic lead keeps an identity made stale without a notice.
-- [KI-004](../../../../docs/known-issues/KI-004.md) (Medium): Notes delivered after sealing cannot be cited.
-- [KI-001](../../../../docs/known-issues/KI-001.md) (High): `/6` proposals are kept on a lot set that has moved.
-- [KI-002](../../../../docs/known-issues/KI-002.md) (High): A lot's estimate can come from a removed photo or a corrected note.
-- [KI-011](../../../../docs/known-issues/KI-011.md) (Medium): A delivered photo removed before the synthetic lead reads it is never read after Undo.
-- [KI-013](../../../../docs/known-issues/KI-013.md) (Medium): The synthetic lead's sequence world models `/7` proposal currentness too narrowly.
-- [KI-014](../../../../docs/known-issues/KI-014.md) (Medium): The synthetic lead's sequence world does not send Undo or `/7` correction notices.
-- [KI-015](../../../../docs/known-issues/KI-015.md) (Medium): The synthetic lead's sequence oracle exempts more than the cases it names.
-- [KI-016](../../../../docs/known-issues/KI-016.md) (Low): The synthetic lead's sequence world always forms lots as asked.
-- [KI-012](../../../../docs/known-issues/KI-012.md) (Low): A note corrected back to its sealed text does not bring a settled synthetic lot back.
-- [KI-010](../../../../docs/known-issues/KI-010.md) (Medium): `App.test.tsx` cannot find the Settings back link from a batch Review route.
-- [KI-006](../../../../docs/known-issues/KI-006.md) (Medium): Intermittent failure in `session-effort.test.ts`.
-- [KI-007](../../../../docs/known-issues/KI-007.md) (Medium): Intermittent failure in `shared-vm-codex-catalog.test.ts`.
-- [KI-025](../../../../docs/known-issues/KI-025.md) (Medium): A later synthetic lot publishes from a batch read taken before an operator edit.
-- [KI-026](../../../../docs/known-issues/KI-026.md) (Medium): A `/6` note correction can slip through the synthetic lead's last estimate check.
-- [KI-027](../../../../docs/known-issues/KI-027.md) (Medium): A removal the synthetic lead saw is lost if Undo lands before the lot is revisited.
+- [#394](https://github.com/MitchReyno/InvenTree-Importer/issues/394) (Medium): The synthetic lead can send a stand-in count over an operator edit it has not seen.
+- [#393](https://github.com/MitchReyno/InvenTree-Importer/issues/393) (Low): The synthetic lead keeps an identity made stale without a notice.
+- [#389](https://github.com/MitchReyno/InvenTree-Importer/issues/389) (Medium): Notes delivered after sealing cannot be cited.
+- [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386) (High): `/6` proposals are kept on a lot set that has moved.
+- [#387](https://github.com/MitchReyno/InvenTree-Importer/issues/387) (High): A lot's estimate can come from a removed photo or a corrected note.
+- [#396](https://github.com/MitchReyno/InvenTree-Importer/issues/396) (Medium): A delivered photo removed before the synthetic lead reads it is never read after Undo.
+- [#398](https://github.com/MitchReyno/InvenTree-Importer/issues/398) (Medium): The synthetic lead's sequence world models `/7` proposal currentness too narrowly.
+- [#399](https://github.com/MitchReyno/InvenTree-Importer/issues/399) (Medium): The synthetic lead's sequence world does not send Undo or `/7` correction notices.
+- [#400](https://github.com/MitchReyno/InvenTree-Importer/issues/400) (Medium): The synthetic lead's sequence oracle exempts more than the cases it names.
+- [#401](https://github.com/MitchReyno/InvenTree-Importer/issues/401) (Low): The synthetic lead's sequence world always forms lots as asked.
+- [#397](https://github.com/MitchReyno/InvenTree-Importer/issues/397) (Low): A note corrected back to its sealed text does not bring a settled synthetic lot back.
+- [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395) (Medium): `App.test.tsx` cannot find the Settings back link from a batch Review route.
+- [#391](https://github.com/MitchReyno/InvenTree-Importer/issues/391) (Medium): Intermittent failure in `session-effort.test.ts`.
+- [#392](https://github.com/MitchReyno/InvenTree-Importer/issues/392) (Medium): Intermittent failure in `shared-vm-codex-catalog.test.ts`.
+- [#410](https://github.com/MitchReyno/InvenTree-Importer/issues/410) (Medium): A later synthetic lot publishes from a batch read taken before an operator edit.
+- [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411) (Medium): A `/6` note correction can slip through the synthetic lead's last estimate check.
+- [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412) (Medium): A removal the synthetic lead saw is lost if Undo lands before the lot is revisited.
 
 Closed since the post-merge review:
 
-- KI-028: closing KI-001 failed the known-issues check on its own test fixtures. Fixed by #354, which moved the register to one file per entry.
+- #413: closing #386 failed the known-issues check on its own test fixtures. Fixed by #354, which moved the register to one file per entry.

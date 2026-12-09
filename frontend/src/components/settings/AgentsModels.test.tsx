@@ -10,8 +10,17 @@ import {
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { eventTimeText } from '#/components/ui'
-import { resetRunnerQueue } from '#/components/agents/useChatGPTSignIn'
-import { KEY_PAUSE_MS } from '#/components/agents/usePersonalClaudeCredential'
+import { POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
+import {
+  claudeChanged,
+  claudeRead,
+  codexPending,
+  codexStarted,
+  codexState,
+  credentialClient,
+  revision,
+  sentCalls,
+} from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { agentSettings } from '#/test/agent-settings'
@@ -49,7 +58,11 @@ const receipt: AgentModelCatalogRefreshReceiptDto = {
   stale_sign_in: false,
 }
 
+/** The sign-in dialogs' replies, through a real agents client that checks each against the contract. */
+let send = vi.fn<typeof fetch>()
+
 function client(saved = settings(), catalog = modelCatalog()) {
+  const credentials = credentialClient((...request) => send(...request))
   return {
     settings: vi.fn(async () => saved),
     saveSettings: vi.fn(
@@ -79,6 +92,10 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     modelCatalog: vi.fn(async (): Promise<AgentModelCatalogDto> => catalog),
     refreshModelCatalog: vi.fn(async () => receipt),
+    claudeCredential: credentials.claudeCredential,
+    changeClaudeCredential: credentials.changeClaudeCredential,
+    codexSignIn: credentials.codexSignIn,
+    codexSignInStatus: credentials.codexSignInStatus,
   }
 }
 
@@ -114,10 +131,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.stubGlobal('isSecureContext', true)
+  send = vi.fn<typeof fetch>()
 })
 
 afterEach(() => {
-  resetRunnerQueue()
+  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -393,20 +411,12 @@ test('the token dialog confirms only once the list is marked stale, and the card
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(NOW)
   const api = client()
-  const send = vi.fn<typeof fetch>()
-  vi.stubGlobal('fetch', send)
-  send
-    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'two' }))
+  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
   await renderAgents(api)
   const ack = deferred<AgentModelCatalogRefreshReceiptDto>()
   const held = deferred<AgentModelCatalogDto>()
   api.refreshModelCatalog.mockReturnValue(ack.promise)
   fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-  fireEvent.change(screen.getByLabelText('Personal runner management key'), {
-    target: { value: 'operator' },
-  })
-  await act(() => vi.advanceTimersByTimeAsync(KEY_PAUSE_MS))
   fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
   fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
   await waitFor(() =>
@@ -418,6 +428,16 @@ test('the token dialog confirms only once the list is marked stale, and the card
   )
   // The dialog waits for the server to mark the list.
   expect(screen.getByRole('dialog')).toBeVisible()
+  expect(sentCalls(send).at(-1)).toEqual({
+    method: 'POST',
+    path: '/api/v1/agents/credentials/claude',
+    body: {
+      idempotency_key: expect.any(String),
+      action: 'save',
+      revision: revision(1),
+      token: TOKEN,
+    },
+  })
   api.modelCatalog.mockReturnValue(held.promise)
   ack.resolve({ ...receipt, stale_sign_in: true })
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -466,18 +486,10 @@ test('a token saved while the server can’t mark the model list says it may be 
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(NOW)
   const api = client()
-  const send = vi.fn<typeof fetch>()
-  vi.stubGlobal('fetch', send)
-  send
-    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'two' }))
+  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
   await renderAgents(api)
   api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
   fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-  fireEvent.change(screen.getByLabelText('Personal runner management key'), {
-    target: { value: 'operator' },
-  })
-  await act(() => vi.advanceTimersByTimeAsync(KEY_PAUSE_MS))
   fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
   fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
   expect(
@@ -486,4 +498,33 @@ test('a token saved while the server can’t mark the model list says it may be 
     ),
   ).toBeVisible()
   expect(api.refreshModelCatalog).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('dialog')).toBeVisible()
+  expect(sentCalls(send).map(({ method }) => method)).toEqual(['GET', 'POST'])
+})
+
+test('a ChatGPT sign-in confirmed while the server can’t mark Codex’s list says it may be out of date', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.setSystemTime(NOW)
+  const api = client()
+  send
+    .mockResolvedValueOnce(codexState('disconnected'))
+    .mockResolvedValueOnce(codexStarted(1))
+    .mockResolvedValueOnce(codexPending(1))
+    .mockResolvedValueOnce(codexState('connected'))
+  await renderAgents(api)
+  api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+  expect(
+    await screen.findByText('Codex’s model list may be out of date for up to a minute.'),
+  ).toBeVisible()
+  expect(screen.getByRole('dialog')).toBeVisible()
+  // The start and the confirmed account each ask once; a refused request is not sent again.
+  const marks = api.refreshModelCatalog.mock.calls.length
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3))
+  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(marks)
+  const codexMark = { provider: 'codex', authentication: 'subscription', invalidate: true }
+  expect(api.refreshModelCatalog.mock.calls).toEqual(Array(marks).fill([codexMark]))
 })

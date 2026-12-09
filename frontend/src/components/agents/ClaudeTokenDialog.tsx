@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+import type { agentsClient } from '@invimport/contracts/client'
 import { Button, Dialog } from '#/components/ui'
 import { useWritesBlocked } from '#/context'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
@@ -7,13 +8,14 @@ import { color, space } from '#/theme/generated/tokens'
 import { usePersonalClaudeCredential } from './usePersonalClaudeCredential'
 
 type Props = {
+  client: ReturnType<typeof agentsClient>
   /** The VM confirmed a change, or one may have happened; the card reads its status again. */
   onChanged: (configured: boolean | undefined, late?: boolean) => void | Promise<boolean | void>
   onClose: () => void
 }
 
-/** The Claude subscription token dialog: the management key, the token, Save and Remove. */
-export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
+/** The Claude subscription token dialog: the token's status, the token, Save and Remove. */
+export function ClaudeTokenDialog({ client, onChanged, onClose }: Props) {
   const blocked = useWritesBlocked()
   const {
     token,
@@ -24,17 +26,18 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
     message,
     notice,
     readError,
-    editKey,
     editToken,
+    checkAgain,
     save,
     remove,
   } = usePersonalClaudeCredential({
+    client,
     onChanged,
     onClose,
   })
   const ready = status !== undefined && phase === 'idle'
 
-  let state = 'Enter the management key to read the token’s status.'
+  let state = 'The token’s status couldn’t be read.'
   if (phase === 'checking') {
     state = 'Checking…'
   } else if (status) {
@@ -53,14 +56,8 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           save()
         }}
       >
-        <TextField
-          label="Personal runner management key"
-          type="password"
-          autoComplete="off"
-          help="Held only while this dialog is open."
-          onChange={(event) => editKey(event.target.value)}
-        />
         <p role="status">{state}</p>
+        {/* TODO(#502): a token typed during a save is dropped when that save is confirmed. */}
         <TextField
           ref={token}
           label="Subscription token"
@@ -75,7 +72,7 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
             <Alert role="alert">
               {isBoundaryBlock(blocked)
                 ? 'An earlier token change didn’t confirm before the restore; discard to load the restored data and check its status.'
-                : 'An earlier token change wasn’t confirmed; enter the management key to check its status.'}
+                : 'An earlier token change wasn’t confirmed; check again to read its status.'}
             </Alert>
           )}
         {message && <Alert role="alert">{message}</Alert>}
@@ -85,6 +82,7 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           <Button type="submit" variant="primary" disabled={!ready}>
             {phase === 'saving' ? 'Saving…' : status?.configured ? 'Replace token' : 'Save token'}
           </Button>
+          {!status && phase === 'idle' && <Button onClick={checkAgain}>Check again</Button>}
           {status?.configured && (
             <Button disabled={!ready} onClick={remove}>
               {phase === 'removing' ? 'Removing…' : 'Remove token'}

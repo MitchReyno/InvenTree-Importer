@@ -3,6 +3,7 @@ const SESSION_PROFILES = new Set([
   'native-agent/2',
   'shared-vm-agent/1',
   'shared-vm-agent/3',
+  'shared-vm-agent/4',
 ])
 
 /** The agent worker for this profile, or null when the synthetic Processing child runs instead. */

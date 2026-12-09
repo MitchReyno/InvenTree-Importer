@@ -219,7 +219,7 @@ export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
     return { command: false, display: false }
   }
   // An unclassified read is assumed affected by everything; whether it is refetched is separate.
-  // TODO(KI-106): its established verification survives the hint.
+  // TODO(#526): its established verification survives the hint.
   if (signal.kind === 'boundary' || key === undefined || key.relevanceClass === undefined) {
     return { command: true, display: true }
   }

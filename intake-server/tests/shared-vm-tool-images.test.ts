@@ -435,7 +435,7 @@ test('in preview mode the coordinator refuses a fetched reply over the evidence 
     { evidenceImage: 'preview', greeting: { ...CLAUDE_TOOL_GUEST, terminalProbe: false } },
   )
 
-  // TODO(KI-056): the turn should fail with the frame limit as its cause, not an unconfirmed reap.
+  // TODO(#441): the turn should fail with the frame limit as its cause, not an unconfirmed reap.
   const refused = assert.rejects(running, /research_reap_unconfirmed/)
 
   await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })

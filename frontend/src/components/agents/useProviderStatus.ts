@@ -139,8 +139,7 @@ function pollInterval(query: Pick<Query<StatusRead>, 'state'>) {
 
 /**
  * The read-only sign-in status of both providers: read when Settings › Agents opens, freshly on
- * Check again and after a sign-in change, and again each second while the VM's Codex check runs,
- * never with the management key.
+ * Check again and after a sign-in change, and again each second while the VM's Codex check runs.
  */
 export function useProviderStatus(client: StatusSource) {
   const scope = useServerScope()

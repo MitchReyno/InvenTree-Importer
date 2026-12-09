@@ -18,15 +18,13 @@ const {
   browserPolicyCurrent,
   guestMemoryCurrent,
   buildImages,
-  checkHostIdentityAlone,
-  checkOperatorKey,
+  checkHostPairingAlone,
   checkPairing,
   checkPrerequisites,
   checkRunnerTag,
   ensureBrowserPolicy,
   ensureGuestMemory,
   ensureGuestServices,
-  ensureOperatorKey,
   ensurePairing,
   ensureVm,
   ensureVmSize,
@@ -41,9 +39,6 @@ const {
   sourceDigest,
 } = require('./vm-provision.cjs')
 
-/** The operator key file's name in the development state directory. */
-const VM_OPERATOR_KEY_FILE = 'vm-operator-key'
-
 /** Names the default guest directory before the guest exists to look it up. */
 const GUEST_DIR_LABEL = '~/bench-intake-guest in the guest'
 
@@ -56,7 +51,6 @@ const STANDARD_WRITE = {
 const NAMED_FAILURES = new Set([
   'vm_setup_prerequisite_missing',
   'vm_pairing_mismatch',
-  'vm_operator_key_mismatch',
   'vm_guest_service_start_failed',
   'vm_guest_service_provision_failed',
   'vm_guest_service_conflict',
@@ -131,24 +125,19 @@ async function ensureRunnerLoaded(context) {
   return 'changed'
 }
 
-/**
- * The pairing and key are checked before anything is built or written, so a mismatch stops the
- * run with nothing changed.
- */
+/** The pairing is checked before anything is built or written, so a mismatch changes nothing. */
 async function checkIdentity(context) {
   await checkPairing(context)
-  await checkOperatorKey(context)
   return 'done'
 }
 
 /** The steps after the VM is running, in order. */
 async function provisionGuest(context) {
   const { write, signal } = context
-  await step('Pairing and operator key checks', write, () => checkIdentity(context), signal)
+  await step('Pairing checks', write, () => checkIdentity(context), signal)
   await step('Images', write, () => ensureImages(context), signal)
   await step('Runner image in the VM', write, () => ensureRunnerLoaded(context), signal)
   await step('Pairing', write, () => ensurePairing(context), signal)
-  await step('Operator key', write, () => ensureOperatorKey(context), signal)
   await step('Browser policy', write, () => ensureBrowserPolicy(context), signal)
   await step('Guest memory', write, () => ensureGuestMemory(context), signal)
   await step('Guest services', write, () => ensureGuestServices(context), signal)
@@ -164,8 +153,7 @@ function nextSteps(plan) {
     '  INTAKE_USE_MOCK_AI_AGENTS=false',
     '  INTAKE_RUN_AGENTS_IN_VM=true',
     '',
-    `Then sign in under Settings › Agents with the operator key in ${plan.keyFile},`,
-    `as the README's "VM agent runner" section describes.`,
+    `Then sign in under Settings › Agents, as the README's "VM agent runner" section describes.`,
     '',
   ].join('\n')
 }
@@ -177,8 +165,6 @@ function nextSteps(plan) {
 async function runVmSetup({
   plan,
   repository,
-  origin,
-  keyFile,
   exec = runCommand,
   env,
   write = STANDARD_WRITE,
@@ -186,7 +172,7 @@ async function runVmSetup({
   settleMs,
   digestOf = sourceDigest,
 }) {
-  const context = { plan, repository, origin, keyFile, exec, env, write, signal, settleMs }
+  const context = { plan, repository, exec, env, write, signal, settleMs }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
   context.digest = await digestOf(repository)
@@ -203,15 +189,10 @@ async function runVmSetup({
       throw new VmSetupError('vm_setup_step_failed', 'VM', { cause: error })
     }
     if (status === '') {
-      // No VM yet, so no guest side: a host pairing or key already here is refused before a VM
-      // and its disk are created.
+      // No VM yet, so no guest side: a host pairing already here is refused before a VM and its
+      // disk are created.
       context.guestDir = plan.guestDir ?? GUEST_DIR_LABEL
-      await step(
-        'Pairing and operator key checks',
-        write,
-        () => checkHostIdentityAlone(context),
-        signal,
-      )
+      await step('Pairing checks', write, () => checkHostPairingAlone(context), signal)
     }
     if (status !== '') {
       // A new VM is created at the template's size; an existing one may predate it.
@@ -233,7 +214,7 @@ async function runVmSetup({
   if (!stopped) {
     throw new VmSetupError('vm_stop_failed', plan.name)
   }
-  write.out(nextSteps({ ...plan, keyFile }))
+  write.out(nextSteps(plan))
 }
 
 /**
@@ -245,8 +226,6 @@ async function refreshRunner({
   plan,
   guestDir,
   repository,
-  origin,
-  keyFile,
   exec = runCommand,
   env,
   write = STANDARD_WRITE,
@@ -260,14 +239,10 @@ async function refreshRunner({
     plan,
     guestDir,
     repository,
-    origin,
-    keyFile,
     exec,
     env,
     write,
     settleMs,
-    // A refresh only verifies the operator key; only setup makes one.
-    keyVerifyOnly: true,
     // Ctrl-C stops a build mid-way; nothing is loaded or reprovisioned after it.
     buildSignal: signal,
   }
@@ -286,9 +261,6 @@ async function refreshRunner({
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent) {
     return false
   }
-  // A key mismatch stops the refresh before anything is built, loaded or reprovisioned. Only setup
-  // makes a key: with both missing, the refresh refuses rather than creating a new identity.
-  await checkOperatorKey(context, { allowNone: false })
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
     let owned = null
@@ -334,8 +306,8 @@ async function refreshRunner({
       })
     }
   }
-  // Checks the operator key before reprovisioning, and starts stopped services.
-  // A Ctrl-C during the policy install changes no service.
+  // Reprovisions stale services and starts stopped ones. A Ctrl-C during the policy install
+  // changes no service.
   signal?.throwIfAborted()
   const servicesResult = await ensureGuestServices(context)
   if (servicesResult === 'changed') {
@@ -382,22 +354,11 @@ function startLocalBuild({
 /**
  * The launcher's VM side, in order: boot (recorded through `onBoot` before it starts, so the
  * launcher's shutdown stops a VM this run booted even after a failure), the guest directory, the
- * runner refresh, then the tunnel and relays. A failed refresh starts no relay. A stale local
+ * runner refresh, then the relays. A failed refresh starts no relay. A stale local
  * image is built while the VM boots, and that build is finished or stopped before this returns.
  */
 async function startManagedVm(plan, options) {
-  const {
-    onBoot,
-    onRefreshed,
-    signal,
-    env,
-    repository,
-    origin,
-    keyFile,
-    launch,
-    execPath,
-    steps = {},
-  } = options
+  const { onBoot, onRefreshed, signal, env, repository, launch, execPath, steps = {} } = options
   const {
     ensureRunning = ensureVmRunning,
     guestDirectory = resolveGuestDir,
@@ -420,8 +381,6 @@ async function startManagedVm(plan, options) {
       plan,
       guestDir,
       repository,
-      origin,
-      keyFile,
       env,
       localBuild: localBuild.result,
       freshBoot: booted,
@@ -477,16 +436,6 @@ function failureLine(error) {
   return detail ? `${error.code}: ${detail}` : error.code
 }
 
-/** The browser origin `pnpm dev` serves, which the guest management services are bound to. */
-async function developmentOrigin(settings, env) {
-  const { readTailnetIdentity, tailscaleOption } = require('./tailnet.cjs')
-  const tailscale = tailscaleOption(settings, [])
-  if (tailscale) {
-    return (await readTailnetIdentity('tailscale', tailscale.port, env)).origin
-  }
-  return `http://127.0.0.1:${Number(settings.INTAKE_DEV_PORT || 4330)}`
-}
-
 /**
  * The environment Lima and Docker commands get, in `pnpm vm:setup` and `pnpm dev` alike: the base
  * process settings, Lima's home, and whatever selects the Docker engine, so both use the same one.
@@ -520,7 +469,6 @@ async function main() {
   )
   const state = stateDirectory(settings)
   const plan = resolveVmSetup(settings, { stateDirectory: state })
-  const origin = await developmentOrigin(settings, env)
   // Steps run in their own process groups, so a Ctrl-C reaches only this process: the first one
   // stops the run after the current step and still stops a VM it started; the next quits at once.
   const cancel = new AbortController()
@@ -537,8 +485,6 @@ async function main() {
   await runVmSetup({
     plan,
     repository,
-    origin,
-    keyFile: join(state, VM_OPERATOR_KEY_FILE),
     env,
     signal: cancel.signal,
   })
@@ -558,7 +504,6 @@ module.exports = {
   startLocalBuild,
   hostToolEnv,
   staleImageWarning,
-  VM_OPERATOR_KEY_FILE,
   failureLine,
   VmSetupError,
 }

@@ -119,23 +119,28 @@ In both branches, never create the root as a side effect: do not run `openspec i
    **If `totalTasks` is zero:** Proceed without a task-related warning.
 
    **Then reconcile known issues**, when the project keeps
-   `docs/KNOWN_ISSUES.md` (one `docs/known-issues/KI-###.md` file per entry;
-   the guide describes the format, and `pnpm known-issues` lists them):
+   `docs/KNOWN_ISSUES.md` (defects in merged code are GitHub issues labelled
+   `known-issue`; the guide describes the fields, and the open issues are the
+   list):
 
    - Collect the change's unresolved items from the final `notes.md` open
      items, the deferred limits in `design.md`'s "Risks and open decisions",
      and the plan PR's body.
    - Each one that is a defect in merged behaviour, including a deferred
-     limit whose behaviour this change built, has a register entry cited by
-     its `KI-###` ID. Add any that are missing as new entry files, each with
-     an ID claimed through `pnpm known-issues:claim claim --subject
-     "<subject>"`, with a priority from the register's scale.
-   - Each one about behaviour still unbuilt is not registered: the final
+     limit whose behaviour this change built, has a known issue cited by its
+     number. Search open and closed issues before adding one, and do not add
+     a duplicate. Add any that are missing, each with an issue type, the
+     `known-issue` label, and the Priority field set to Critical, High,
+     Medium, or Low. Do not add a `priority:` label. Use the known-issue form or
+     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort only
+     when a rough estimate can be given, and leave Start date and Target date
+     empty unless a real date applies. Link a related issue, and add a
+     sub-issue when the new one is part of an existing one, as that guide says.
+   - Each one about behaviour still unbuilt is not a known issue: the final
      notes link the follow-up plan or backlog item that owns it. Add any
      missing links.
-   - Every entry the change fixed is marked Fixed in its file with the change
-     named, and its `TODO(KI-###)` comments are gone; run
-     `pnpm test:known-issues`.
+   - Every issue the change fixed has its `TODO(#n)` comments gone, and the
+     pull request says `Fixes #n`; run `pnpm test:known-issues`.
    - Report what was added or closed. A failing check stops the archive until
      it is fixed or the user decides otherwise.
 

@@ -1,6 +1,11 @@
 import { reserveLocalDecoder } from './local-launcher.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { reserveDispatcher, type DecoderWork } from './dispatcher-client.ts'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  DecoderDispatcherBusyError,
+  reserveDispatcher,
+  type DecoderWork,
+} from './dispatcher-client.ts'
 
 const active = new AsyncLocalStorage<{
   image: string
@@ -25,6 +30,41 @@ export async function withDecoderAdmission<T>(
     return await active.run({ image, run: offer.run }, action)
   } finally {
     offer.release()
+  }
+}
+
+/**
+ * Runs one decode under a slot from the host's shared local owner, as the media worker's own
+ * decodes do, so both count against one limit. Waits up to `busyWaitMs` for a slot, then
+ * refuses as busy; the caller never launches a decoder itself.
+ */
+export async function withWaitingAdmission<T>(
+  image: string,
+  kind: DecoderWork,
+  busyWaitMs: number,
+  action: () => Promise<T>,
+  reserve: typeof reserveLocalDecoder = reserveLocalDecoder,
+) {
+  const deadline = performance.now() + busyWaitMs
+  for (;;) {
+    // TODO(#508): a reservation can run past the deadline; pass it the remaining budget.
+    const offer = await reserve(image, kind)
+    // An offer that arrives after the wait has run out is given back unused.
+    if (offer && performance.now() > deadline) {
+      offer.release()
+      throw new DecoderDispatcherBusyError()
+    }
+    if (offer) {
+      try {
+        return await active.run({ image, run: offer.run }, action)
+      } finally {
+        offer.release()
+      }
+    }
+    if (performance.now() >= deadline) {
+      throw new DecoderDispatcherBusyError()
+    }
+    await delay(Math.min(250, Math.max(0, deadline - performance.now())))
   }
 }
 

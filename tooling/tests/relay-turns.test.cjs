@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const { chmod, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { createServer } = require('node:net')
+const { createRequire } = require('node:module')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -11,12 +12,39 @@ const { setTimeout: delay } = require('node:timers/promises')
 const RELAY = resolve(__dirname, '../deployment/bridge/relay.mjs')
 const MARKER = 'bench-turn-claimed'
 const OFFER = 'bench-lane/1 claude tools\n'
+const REPOSITORY = resolve(__dirname, '../..')
+// The intake server's compiler parses these sources, so comments cannot change what is read.
+const ts = createRequire(join(REPOSITORY, 'intake-server/package.json'))('typescript')
+
+/** The initializer of the top-level `const name` declared in a repository file. */
+async function declaredConstant(path, name) {
+  const text = await readFile(join(REPOSITORY, path), 'utf8')
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) {
+      continue
+    }
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === name) {
+        return declaration.initializer
+      }
+    }
+  }
+  assert.fail(`${path} declares ${name}`)
+}
+
+function numberValue(node) {
+  assert.ok(node && ts.isNumericLiteral(node), `a number literal, not ${node?.getText()}`)
+  return Number(node.text)
+}
 
 // Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
-// catalogue pumps fail, which the relay retries apart from its turns.
+// catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
+// logged to FAKE_LIMACTL_LOG, when set, before it runs.
 const FAKE_LIMACTL = `#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
+if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
 case "$1" in
   sh) exec node -e "$FAKE_LANE" ;;
   docker) [ "$2" = rm ] && exit 0; exit 1 ;;
@@ -204,6 +232,14 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
   await until(() => server.open().length === 2, 'second connection')
   await until(() => relayed.stderr().includes('guest says hello'), 'forwarded line')
   assert.ok(!relayed.stderr().includes(MARKER), relayed.stderr())
+  // The launch names its run and the lane's local port, which the coordinator sees as its peer.
+  const launch = relayed
+    .stderr()
+    .split('\n')
+    .map((line) => (line.startsWith('{') ? JSON.parse(line) : {}))
+    .find((entry) => entry.event === 'guest_launch')
+  assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
+  assert.equal(launch.lane_port, server.sockets[0].remotePort)
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {
@@ -230,27 +266,75 @@ test('SIGTERM closes every connection and the relay exits', async (t) => {
   assert.equal(server.sockets.length, 2)
 })
 
+/** The guest commands the relay ran, one line each, as the fake Lima logged them. */
+async function guestCommands(t) {
+  const root = await mkdtemp(join(tmpdir(), 'relay-commands-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const log = join(root, 'limactl.log')
+  await writeFile(log, '')
+  return { log, read: () => readFile(log, 'utf8') }
+}
+
+test('a subscription relay starts its status and catalogue pumps by default', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  await relay(t, server.port, { FAKE_LIMACTL_LOG: commands.log })
+  const pumps = ['docker exec -i bench-claude-management', 'docker exec -i bench-claude-catalog']
+  for (const pump of pumps) {
+    const deadline = Date.now() + 10_000
+    while (!(await commands.read()).includes(pump)) {
+      assert.ok(Date.now() < deadline, pump)
+      await delay(50)
+    }
+  }
+})
+
+test('with status forwarding off, a relay carries turns and starts nothing in the provider services', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  await relay(t, server.port, {
+    FAKE_LIMACTL_LOG: commands.log,
+    INTAKE_VM_STATUS_FORWARDING: '0',
+  })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'claim\n')
+  await until(() => server.open().length === 2, 'second connection')
+  // Longer than the first status retry, which a forwarding relay makes at once and after 1 s.
+  await delay(2500)
+  const logged = await commands.read()
+  assert.match(logged, /^sh -c /m, 'the turn ran')
+  assert.doesNotMatch(logged, /docker exec/, logged)
+})
+
+test('an invalid status forwarding setting stops the relay before it connects', async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_STATUS_FORWARDING: 'no' })
+  const [code] = await relayed.exited
+  assert.notEqual(code, 0)
+  assert.match(relayed.stderr(), /invalid_status_forwarding/)
+  assert.equal(server.sockets.length, 0)
+})
+
 test('the default capacity is the most slots a session limit can set', async () => {
-  const slots = await readFile(
-    resolve(__dirname, '../../intake-server/src/agents/session/slots.ts'),
-    'utf8',
-  )
-  const relaySource = await readFile(RELAY, 'utf8')
-  const max = slots.match(/export const MAX_SESSION_SLOTS = (\d+)/)[1]
-  assert.match(relaySource, new RegExp(`const DEFAULT_RELAY_TURNS = ${max}\\b`))
+  const slots = 'intake-server/src/agents/session/slots.ts'
+  const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
+  const relay = 'tooling/deployment/bridge/relay.mjs'
+  assert.equal(numberValue(await declaredConstant(relay, 'DEFAULT_RELAY_TURNS')), max)
 })
 
 test("pnpm dev waits for the worker's startup check of every held VM turn", async () => {
-  const read = (path) => readFile(resolve(__dirname, '../..', path), 'utf8')
-  const slots = await read('intake-server/src/agents/session/slots.ts')
-  const held = await read('intake-server/src/agents/held-capacity.ts')
-  const dev = await read('tooling/dev.cjs')
-  const max = Number(slots.match(/export const MAX_SESSION_SLOTS = (\d+)/)[1])
-  const check = Number(
-    held.match(/export const STARTUP_REAP_CHECK_MS = ([\d_]+)/)[1].replace(/_/g, ''),
+  const slots = 'intake-server/src/agents/session/slots.ts'
+  const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
+  const held = 'intake-server/src/agents/held-capacity.ts'
+  const check = numberValue(await declaredConstant(held, 'STARTUP_REAP_CHECK_MS'))
+  // AGENTS_READY_MS = base + count * each
+  const ready = await declaredConstant('tooling/dev.cjs', 'AGENTS_READY_MS')
+  assert.ok(ts.isBinaryExpression(ready) && ready.operatorToken.kind === ts.SyntaxKind.PlusToken)
+  const perTurn = ready.right
+  assert.ok(
+    ts.isBinaryExpression(perTurn) && perTurn.operatorToken.kind === ts.SyntaxKind.AsteriskToken,
   )
-  const [, base, count, each] = dev.match(/const AGENTS_READY_MS = ([\d_]+) \+ (\d+) \* ([\d_]+)/)
-  assert.equal(Number(count), max)
-  assert.equal(Number(each.replace(/_/g, '')), check)
-  assert.ok(Number(base.replace(/_/g, '')) > 0)
+  assert.equal(numberValue(perTurn.left), max)
+  assert.equal(numberValue(perTurn.right), check)
+  assert.ok(numberValue(ready.left) > 0)
 })

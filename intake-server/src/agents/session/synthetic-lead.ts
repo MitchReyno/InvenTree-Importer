@@ -821,7 +821,7 @@ async function publishIdentities(
 
   // The identity the lead last stated for a lot, as `lot@version@cited ids@note sources`. It is
   // kept once the lot settles, so a later call that changes nothing states nothing.
-  // TODO(KI-008): only removal notices tell the lead its identity is stale; other causes leave it.
+  // TODO(#393): only removal notices tell the lead its identity is stale; other causes leave it.
   const statedFor = (lotId: string) =>
     turn.state.identityPublished.filter((published) => published.startsWith(`${lotId}@`)).at(-1)
 
@@ -957,7 +957,7 @@ async function publishIdentities(
   // The count a lot states: its newest reading with one among `readings`, recorded after any
   // the operator has edited, since an edit makes the lot's count theirs until a newer reading
   // gives one. Worked out from the readings each time, so Undo brings back the count it had.
-  // TODO(KI-009): an edit not yet seen, on a photo since removed, is not counted here.
+  // TODO(#394): an edit not yet seen, on a photo since removed, is not counted here.
   const countFor = (lotId: string, readings: readonly Observation[]) => {
     const recorded = turn.lotReadings(lotId)
     const lastEdit = recorded.findLastIndex((observation) => observation.operatorEdited)
@@ -1296,7 +1296,7 @@ async function publishIdentities(
       // No note is left to cite: as for a batch with none, unless Undo can restore one. The
       // identity that cited the removed note is forgotten and the readings kept new, so Undo
       // states the identity and any estimate again.
-      // TODO(KI-012): a fallback note corrected back to its sealed text does not bring the lot back.
+      // TODO(#397): a fallback note corrected back to its sealed text does not bring the lot back.
       if (fallbackRemoved) {
         await forgetRemoved()
         await settle(lotId, new Set(turn.lotReadings(lotId)), true)
@@ -1422,7 +1422,7 @@ async function publishIdentities(
         rejectedFallbacks.add(fallback)
       }
       // Review may also have edited or moved a cited observation since the identity.
-      // TODO(KI-026): a `/6` read has no note revisions, so a note corrected since the fetch passes.
+      // TODO(#411): a `/6` read has no note revisions, so a note corrected since the fetch passes.
       publicationRead = await turn.readBatch()
       const now = publicationRead.lots.find((lot) => lot.id === lotId)
       // The lot is planned again from this read unless that would start from the same readings:

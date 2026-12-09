@@ -552,7 +552,7 @@ Risks:
 
 Known issues left open, out of the review bar (see `notes.md`):
 
-- [KI-047](../../../docs/known-issues/KI-047.md): hand-managed logins get only the writer checks, as today they get none.
+- [#432](https://github.com/MitchReyno/InvenTree-Importer/issues/432): hand-managed logins get only the writer checks, as today they get none.
 
 Decided by the coordinator: provisioning is additive everywhere. Automated revocation is out of scope; it is a follow-up in the register.
 

@@ -272,7 +272,7 @@ async function mutate<T>(
     const answer = await context.worker.send(input.command, input.key, budgetMs, held)
     const result = input.acknowledge(answer)
     // The first receipt for the key is the answer, should another process have stored one.
-    // TODO(KI-099): this write is not bounded by the request's deadline.
+    // TODO(#475): this write is not bounded by the request's deadline.
     try {
       return (await transaction(context.pool, (client) =>
         idempotent(client, scope, input.semantic, async () => result),

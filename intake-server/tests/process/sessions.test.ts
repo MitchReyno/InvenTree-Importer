@@ -17,7 +17,12 @@ import {
   interruptRunningSessions,
   queueSessionResume,
   runSessionTurn,
+  type SessionDriver,
 } from '#/agents/session/session-runner.ts'
+import { runClaudeSession } from '#/agents/session/session-adapters.ts'
+import { TurnEnding } from '#/agents/session/turn-error.ts'
+import { agentEnvironment } from '#/agents/environment.ts'
+import { holdItemWrite, loggedBlocking } from '../support/held-write.ts'
 
 type Provider = 'claude' | 'codex'
 
@@ -112,6 +117,7 @@ async function sessionHarness(provider: Provider, { guestTools = false } = {}) {
     fixture,
     session,
     stateRoot,
+    logFile,
     deps,
     events,
     state,
@@ -942,6 +948,74 @@ test(
       )
       const openings = (await h.events()).filter((event) => event.event === 'opening')
       assert.match(String(openings.at(-1)?.text), /1 new inbox item/)
+    } finally {
+      await h.dispose()
+    }
+  },
+)
+
+test(
+  'claude: a write refused after delivery stopped interrupts the session and keeps its item',
+  { timeout: 60000 },
+  async (t) => {
+    const h = await sessionHarness('claude')
+    try {
+      const text = 'Please check the back label.'
+      await h.chat('chat-1', text)
+      let cwd = ''
+      const release = (name: string) => writeFileSync(join(cwd, name), '')
+      // The item's write stays in the app's buffer until the adapter ends the CLI's input.
+      holdItemWrite(t, text, () => setImmediate(() => release('release-result')))
+      const ending = new (class extends TurnEnding {
+        override succeed() {
+          super.succeed()
+          // The CLI closes its input before stopping delivery wins, so the held write is refused.
+          release('release-refusal')
+          loggedBlocking(h.logFile, 'stdin-closed')
+        }
+
+        override noteRefusedWrite() {
+          super.noteRefusedWrite()
+          // Once the refusal is confirmed the CLI exits cleanly, whether or not it was stopped.
+          setImmediate(() => release('release-exit'))
+        }
+      })()
+      const deps = h.deps('stop-wins')
+      const driver: SessionDriver = async (turn, context) => {
+        cwd = context.cwd
+        const selection = context.manifest.agent!
+        await runClaudeSession(
+          deps.host,
+          selection,
+          turn,
+          context.cwd,
+          agentEnvironment(deps.host, selection, context.cwd),
+          context.signal,
+          context.rawOutput,
+          ending,
+        )
+      }
+      const outcome = await runSessionTurn(
+        { ...deps, drivers: { 'native-agent/2': driver } },
+        h.session.attempt,
+        new AbortController().signal,
+      )
+      assert.equal(outcome, 'interrupted', JSON.stringify(await h.events()))
+      assert.equal(ending.succeeded, true)
+      assert.equal(ending.refusedWrite, true)
+      assert.equal(ending.lateDelivery, false)
+      const retained = await h.fixture.db.pool.query(
+        'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+        [h.session.attempt],
+      )
+      assert.equal(retained.rows[0].diagnostic.code, 'agent_delivery_failed')
+      assert.equal((await h.state()).session_state, 'interrupted')
+      const pending = await h.fixture.db.pool.query<{ count: string }>(
+        `SELECT count(*) FROM agent_session_inbox i
+         WHERE i.session_lineage_id=$1 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor c WHERE c.session_lineage_id=$1),0)`,
+        [h.session.job],
+      )
+      assert.equal(pending.rows[0].count, '1')
     } finally {
       await h.dispose()
     }

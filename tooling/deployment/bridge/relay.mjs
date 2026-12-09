@@ -121,11 +121,20 @@ const relayTurns = Number(relayTurnsSetting)
 // connection and its model catalogue connections. The credential service is the TLS client on
 // each (see intake-server/src/agents/shared-vm/provider-status.ts, credential-command.ts and
 // model-catalog.ts, which also name the sockets); this end only moves bytes.
-const statusContainer = codex
-  ? 'bench-codex-management'
-  : subscription
-    ? 'bench-claude-management'
-    : undefined
+// `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and starts nothing in the credential and
+// catalogue services.
+const forwardingSetting = process.env.INTAKE_VM_STATUS_FORWARDING ?? '1'
+if (forwardingSetting !== '0' && forwardingSetting !== '1') {
+  throw new Error('invalid_status_forwarding')
+}
+const forwarding = forwardingSetting === '1'
+const statusContainer = !forwarding
+  ? undefined
+  : codex
+    ? 'bench-codex-management'
+    : subscription
+      ? 'bench-claude-management'
+      : undefined
 const statusSocket = '/tmp/bench-status/status.sock'
 const commandSocket = '/tmp/bench-status/command.sock'
 const catalogSocket = '/tmp/bench-status/catalog.sock'
@@ -502,6 +511,10 @@ async function carryTurn(socket, onClaimed) {
   const runId = randomUUID()
   let claimed = false
   const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
+  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)

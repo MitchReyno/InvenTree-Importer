@@ -1,8 +1,14 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { barrier } from './support/test-barrier.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { reserveDispatcher } from '#/media/dispatcher-client.ts'
+import {
+  DecoderDispatcherBusyError,
+  reserveDispatcher,
+  type DecoderWork,
+} from '#/media/dispatcher-client.ts'
+import { reservedLauncher, withWaitingAdmission } from '#/media/decoder-admission.ts'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { Agent, request } from 'node:http'
@@ -211,4 +217,50 @@ test('worktrees with distinct pinned images share the local owner and both make 
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('an image tool takes its decoder slot from the shared owner, waiting while it is busy', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'media-admit-'))
+  const socket = join(root, 'worker.sock')
+  const executed: string[] = []
+  const server = createDecoderDispatcher(image, 1, async (_image, packet) => {
+    executed.push(packet.toString())
+    return packet
+  })
+  server.listen(socket)
+  await once(server, 'listening')
+  t.after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  })
+  const reserve = (pinned: string, kind: DecoderWork) => reserveDispatcher(socket, pinned, kind)
+  const decode = () => reservedLauncher(image)!(Buffer.from('tool'))
+  // An upload's decode holds the host's one slot.
+  const upload = await reserveDispatcher(socket, image, 'decode')
+  assert.ok(upload)
+  await assert.rejects(
+    withWaitingAdmission(image, 'figure', 300, decode, reserve),
+    DecoderDispatcherBusyError,
+  )
+  assert.deepEqual(executed, [])
+  // The slot frees while the tool waits, and the tool's decode runs through the owner.
+  const waiting = withWaitingAdmission(image, 'figure', 5000, decode, reserve)
+  setTimeout(() => upload.release(), 200)
+  assert.equal((await waiting).toString(), 'tool')
+  assert.deepEqual(executed, ['tool'])
+})
+
+test('a decoder slot offered after the image tool’s wait has run out is given back unused', async () => {
+  let released = 0
+  let ran = 0
+  const late = async () => {
+    await delay(150)
+    return { run: async (packet: Buffer) => packet, release: () => void released++ }
+  }
+  await assert.rejects(
+    withWaitingAdmission(image, 'figure', 50, async () => void ran++, late),
+    DecoderDispatcherBusyError,
+  )
+  assert.equal(ran, 0)
+  assert.equal(released, 1)
 })

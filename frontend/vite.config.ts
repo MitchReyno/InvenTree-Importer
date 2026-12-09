@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Connect, Plugin } from 'vite'
@@ -9,7 +7,6 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))
-const repository = fileURLToPath(new URL('../', import.meta.url))
 
 /** The saved InvenTree read token and its temporary file while being replaced. */
 const CREDENTIAL_FILE = /^(?:inventory-read-token|\.inventory-read-token\..+)$/
@@ -69,39 +66,75 @@ function credentialFileGuard(): Plugin {
   }
 }
 
-function sourceHmrGuard(): Plugin {
-  const hashes = new Map<string, string>()
+/** Vite's development client, which opens a hot-reload socket the page must not open. */
+const VITE_CLIENT = '/@vite/client'
 
-  const admitted = (file: string) =>
-    (file.startsWith(join(frontend, 'src') + '/') ||
-      file.startsWith(join(repository, 'contracts/src') + '/')) &&
-    /\.(?:[cm]?[jt]sx?|css)$/.test(file)
+/** The import a served CSS module makes to style the page through Vite's client. */
+const CSS_CLIENT_IMPORT =
+  /^import \{ updateStyle as __vite__updateStyle, removeStyle as __vite__removeStyle \} from "\/@vite\/client"$/m
 
-  async function digest(file: string) {
-    return createHash('sha256')
-      .update(await readFile(file))
-      .digest('hex')
+/** The served CSS module's hot-reload calls, which only Vite's client can answer. */
+const CSS_HOT_CALLS = /^import\.meta\.hot\.(?:accept|prune)\(.*\)$/gm
+
+/** Styles the page as Vite's client would, by the module's id, without the client. */
+const STYLE_INJECTOR = [
+  'const __vite__updateStyle = (id, css) => {',
+  '  let style = document.querySelector(`style[data-vite-dev-id="${CSS.escape(id)}"]`)',
+  '  if (!style) {',
+  "    style = document.createElement('style')",
+  "    style.setAttribute('type', 'text/css')",
+  "    style.setAttribute('data-vite-dev-id', id)",
+  '    document.head.appendChild(style)',
+  '  }',
+  '  style.textContent = css',
+  '}',
+  'const __vite__removeStyle = () => {}',
+].join('\n')
+
+const CLIENT_SCRIPT = /<script type="module" src="\/@vite\/client"><\/script>/g
+/** The client's own first import, which installs `define` values; it opens nothing. */
+const ENV_SCRIPT = '<script type="module" src="/@vite/env"></script>'
+
+/**
+ * Keeps Vite's development client out of the page, so the development UI opens no socket but the
+ * intake API's live one. `server.hmr: false` does not stop Vite injecting it: its HTML hook
+ * always adds the script, and each served CSS module imports it and calls `import.meta.hot`.
+ * This runs after both, before import analysis, and a request for the client is refused, so an
+ * import it missed fails to load rather than running. The page loads `/@vite/env` in the client's
+ * place, as the client would, so `define` values such as `__APP_BUILD__` still exist.
+ */
+function withoutViteClient(): Plugin {
+  const refuseClient: Connect.NextHandleFunction = (request, response, next) => {
+    const path = (request.url ?? '').split('?')[0]
+    if (path === VITE_CLIENT) {
+      response.statusCode = 404
+      response.end()
+      return
+    }
+    next()
   }
 
   return {
-    name: 'source-byte-hmr',
-    enforce: 'pre',
-    async transform(_code, id) {
-      const file = id.split('?')[0]
-      if (admitted(file)) {
-        hashes.set(file, await digest(file))
-      }
-      return null
+    name: 'without-vite-client',
+    apply: 'serve',
+    enforce: 'post',
+    configureServer(server) {
+      server.middlewares.use(refuseClient)
     },
-    async handleHotUpdate(context) {
-      if (!admitted(context.file)) {
-        return
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) => html.replace(CLIENT_SCRIPT, ENV_SCRIPT),
+    },
+    transform(code, id) {
+      // Only what the browser loads; Vitest and server-side modules never run the client.
+      if (this.environment.config.consumer !== 'client' || process.env.VITEST) {
+        return null
       }
-      const next = await digest(context.file)
-      if (hashes.get(context.file) === next) {
-        return []
+      const next = code.replace(CSS_CLIENT_IMPORT, STYLE_INJECTOR).replace(CSS_HOT_CALLS, '')
+      if (next.includes(VITE_CLIENT) || next.includes('import.meta.hot')) {
+        this.error(`${id} still uses Vite's development client`)
       }
-      hashes.set(context.file, next)
+      return next === code ? null : { code: next, map: null }
     },
   }
 }
@@ -122,15 +155,19 @@ function buildIdentity() {
 
 export default defineConfig({
   define: { __APP_BUILD__: JSON.stringify(buildIdentity()) },
-  plugins: [credentialFileGuard(), sourceHmrGuard(), react()],
+  plugins: [credentialFileGuard(), withoutViteClient(), react()],
   // The app has no public files; without a public directory nothing is served or copied from one.
   publicDir: false,
   // `#/` names this package's src, matching the intake server's subpath imports.
   resolve: { alias: [{ find: /^#\//, replacement: join(frontend, 'src') + '/' }] },
   envDir: false,
+  // Vite's modulepreload polyfill fetches modules from script; native module loads remain.
+  build: { modulePreload: { polyfill: false } },
   server: {
     host: '127.0.0.1',
     strictPort: true,
+    // No hot reload: the page opens no socket but the intake API's. Reload to see a change.
+    hmr: false,
     watch: { ignored: ['**/.amp/**', '**/*.md', '**/*.test.*', '**/*.spec.*', '**/dist/**'] },
     fs: {
       // Vite's own defaults, which a deny list replaces, plus the saved InvenTree read token,

@@ -31,4 +31,4 @@ Keep planning self-contained in the repository: do not store external ticket-ser
 
 Check unique BI IDs, canonical-name consistency, direct OpenSpec links, type/priority placement, 2–5 sentence descriptions, current metadata and acceptance evidence. Mirror this skill and resources as identical real copies in `.agents/skills/` and `.claude/skills/`. Run `pnpm workflow-sync` after skill changes, plus relevant schema, Markdown and repository checks.
 
-Use separate conventional branches and `github-pr-tools` for PR operations targeting `interactive-app`. Obtain independent exact-head review and selected green CI; merge only under applicable user authorization. Item maintenance grants no implementation, provider, inventory, deployment or external messaging authority beyond the actual request.
+Use separate conventional branches and `github-pr-tools` for PR operations targeting `main`. Obtain independent exact-head review and selected green CI; merge only under applicable user authorization. Item maintenance grants no implementation, provider, inventory, deployment or external messaging authority beyond the actual request.

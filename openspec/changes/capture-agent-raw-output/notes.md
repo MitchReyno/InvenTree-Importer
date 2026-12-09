@@ -59,8 +59,8 @@ Round 4 (on `58538e60`) found three more blocking cases and one follow-up:
 
 - An embedded property name holding a serialized reasoning block was redacted but never checked for reasoning, and parsing the span exempted it from the residue check. The same class as earlier rounds. Fixed in one place for both walkers: a property name that holds reasoning refuses the frame to a size marker, as a property collision already does.
 - The JSON Web Token pattern backtracked from every `eyJ` start in a long run with no dot, which is quadratic and could hold the worker past the capture wait (a 240 KB run took 42 s). A new class. Tokens are now found by `jwtSpans`, which reads each run of token characters once; a seeded test checks it matches the old pattern exactly, and a timing test through `take()` fails with the old pattern.
-- A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up KI-046.
-- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up KI-042, marked at `AgentChild.refuseInvalidLine`.
+- A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up #431.
+- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up #427, marked at `AgentChild.refuseInvalidLine`.
 
 Two rounds in a row have found cases of the same class, and the loop is not converging case by case. The class shares one rule: a value is either fully inspected or not kept. What remains open after round 4 falls into the documented limits (plain-text reasoning, reformatted secrets), so the rule is enforced as the design states it rather than widened again.
 
@@ -71,7 +71,7 @@ Check of what the round-4 fixes could break, before round 5:
 - `jwtSpans` replaces the regex in both `spans` and `patternRemains`, so the redaction pass, the per-frame check and the record's last check all use the same finder. Its spans keep rank 1, as the pattern's did, so merging is unchanged.
 - Nothing moved relative to the sink, runner or outcome latch, and no stored state changed.
 
-Follow-ups are in the register (`docs/known-issues/`): KI-046 (a known value printed in short pieces, an accepted risk) and KI-042 (invalid-line accounting). The register reached `interactive-app` before this change merged, so these took IDs reserved for this branch instead of the KI-009 and KI-010 first noted.
+Follow-ups are known issues: #431 (a known value printed in short pieces, an accepted risk) and #427 (invalid-line accounting). The register reached `interactive-app` before this change merged, so these took IDs reserved for this branch instead of the #394 and #395 first noted.
 
 Round 5 (on `bfd30530`) found two more blocking cases and one follow-up, all fixed:
 
@@ -123,8 +123,8 @@ Round 8 (on `eada6dba`) found three blocking cases and two follow-ups. The loop 
 - Codex `item/agentMessage/delta` notifications are kept as text, so a quoted reasoning block split between its discriminator and its text passes each fragment's scan. Proposed fix: keep message deltas as size markers, as command-output deltas already are, and rely on the completed item.
 - An unconfigured `sk-` key directly after an escaped tab (`\tsk-…` in kept spelling) misses the `\b` in the API-key pattern, and the last check doesn't decode a JSON-quoted scalar inside a string. Proposed fix: drop the leading word boundary from the `sk-` rule, as the `sk-ant-` rule has none, and decode quoted scalars in the last check.
 - Awaiting the capture before the settlement transaction widens the window in which an operator cancellation commits first, so capture can change a finished turn into a cancelled one. A new class: an outcome change. Proposed fix: settle at the existing point without awaiting the capture, and hand the observer the committed state.
-- Follow-up KI-043, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
-- Follow-up KI-044, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
+- Follow-up #428, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
+- Follow-up #429, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
 
 Round 8 fixes:
 
@@ -144,7 +144,7 @@ Round 9, the confirming round (on `1d51b31f`), found two more blocking cases, bo
 - An unconfigured `sk-` key written just after an ANSI colour code, which ends in `m`, missed the word boundary. The boundary view now also reads each ANSI control sequence as spaces of the same length. The leading boundary stays, so a word such as `risk-` followed by a long hyphenated tail isn't redacted as a key.
 - `collect()` scheduled finalization on the next tick, so a dense tail walk could run during the watcher's hand-off and delay settlement by a slice. `collect()` now only holds the recorder; `take()` starts finalization, and the runner takes the record only after settlement commits. No capture work runs before settlement.
 - Fixed with it: the runner added its shutdown listener on every turn but removed it only when capture was on, so with capture off the worker's long-lived shutdown signal gathered one listener per turn. It is now added only with a capture, and removed on the settlement error path too.
-- Follow-up KI-045, Low: a Codex reasoning notification's own `method` is replaced by the residue check, since the bare `item/reasoning/` substring counts as residue. Display only.
+- Follow-up #430, Low: a Codex reasoning notification's own `method` is replaced by the residue check, since the bare `item/reasoning/` substring counts as residue. Display only.
 
 Check of what the round-9 fixes could break:
 
@@ -167,4 +167,4 @@ Round 11 (on `1f41863f..db9d5272`) found the same class once more: the wider ANS
 
 Round 12 (on `b58d5e16`) found the same class a fifth time: a damaged colour code and a tab between `Bearer` and an unconfigured token hid the token, since the separator still had to be parsed. Mitch approved changing the rule instead: each `Bearer` word, in any case, is redacted with the next 64 characters and the rest of any token begun in them, the word included, and the last check refuses any `bearer` left in a kept frame. This departs from the plan, which kept the word and the rest of its line; the spec delta and `design.md` now say so. A side effect: a stderr line ending within reach of the word loses its newline, joining the next line's start into the placeholder. Round 12's display-only follow-up (a truncated escape at a field's end) no longer applies, since separators aren't parsed.
 
-Round 13 (on `f450abf2`) found that padding defeats any fixed reach: 40 tabs, printed as `\t` in a JSON-quoted scalar, carried an unconfigured key past the 64 characters. The reach is now read one formatting unit at a time, so it never ends inside an escape or a colour code, and past the 64 characters it runs on through whitespace, escapes and colour codes to the end of the next token. What is left can't be closed by any rule: a token the app doesn't know, with no credential shape, more than 64 characters after the word and behind ordinary text. It is recorded as the accepted risk KI-060, like KI-046.
+Round 13 (on `f450abf2`) found that padding defeats any fixed reach: 40 tabs, printed as `\t` in a JSON-quoted scalar, carried an unconfigured key past the 64 characters. The reach is now read one formatting unit at a time, so it never ends inside an escape or a colour code, and past the 64 characters it runs on through whitespace, escapes and colour codes to the end of the next token. What is left can't be closed by any rule: a token the app doesn't know, with no credential shape, more than 64 characters after the word and behind ordinary text. It is recorded as the accepted risk #445, like #431.

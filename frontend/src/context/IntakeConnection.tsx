@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { intakeClient } from '@invimport/contracts/client'
 import { useOnForeground } from '#/browser/useOnForeground'
-import { HistoryChanged } from '#/lifecycle/write-gate'
+import { HistoryChanged, sendToIntake } from '#/lifecycle/write-gate'
 import { useUpdateHealth } from './LiveUpdatesContext'
 
 type Contact = 'checking' | 'connected' | 'degraded' | 'disconnected'
@@ -27,7 +27,7 @@ export function useIntakeConnection() {
   return useContext(Context)
 }
 
-const readHealth = () => intakeClient(location.origin).health()
+const readHealth = () => intakeClient(location.origin, sendToIntake).health()
 
 export function IntakeConnectionProvider({
   read = readHealth,

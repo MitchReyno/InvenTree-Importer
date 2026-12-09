@@ -309,6 +309,25 @@ test('the agent worker launches with its databases and protected origins, never 
   assert.equal(tailnet.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
 })
 
+test('the session worker gets the pinned decoder image and no socket of its own', () => {
+  const image = `sha256:${'a'.repeat(64)}`
+  const settings = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
+  const worker = agentChildEnvironment({
+    resolved: resolveDevelopmentSettings(settings, { stateDirectory: '/state' }),
+    settings,
+    profile: 'shared-vm-agent/3',
+    root: '/state/root',
+    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    publicOrigin: 'http://127.0.0.1:4330',
+    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+    decoderImage: image,
+  })
+  assert.equal(worker.INTAKE_MEDIA_DECODER_IMAGE, image)
+  assert.equal(worker.INTAKE_MEDIA_LOCAL_DECODER_OWNER, 'shared')
+  // Its image tools share the host's local decoder owner with the media worker.
+  assert.equal('INTAKE_MEDIA_DISPATCH_SOCKET' in worker, false)
+})
+
 test('docker is skipped only for a reap check that uses an external database and no VM', () => {
   const fake = { kind: 'fake' }
   const local = { kind: 'local-inventree' }

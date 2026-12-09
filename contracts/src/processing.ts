@@ -257,6 +257,7 @@ export const ProcessingCommandV5 = object({
     Type.Literal('shared-vm-agent/1'),
     Type.Literal('shared-vm-agent/2'),
     Type.Literal('shared-vm-agent/3'),
+    Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),
   ]),
   handler_version: Type.Literal('processing/5'),
@@ -1172,7 +1173,7 @@ export const ProcessingJob = object({
   revision: Revision,
   state: ProcessingState,
   /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
-  // TODO(KI-064): a claimed job missing one of these still passes; split the two shapes.
+  // TODO(#449): a claimed job missing one of these still passes; split the two shapes.
   attempt_id: Type.Optional(Id),
   input_sha256: Type.Optional(Digest),
   attempt_number: Type.Optional(Revision),
