@@ -3,11 +3,12 @@ description: A defect in merged code, left for follow-up
 title: ""
 labels:
   - known-issue
+type: Bug
 body:
   - type: markdown
     attributes:
       value: |
-        File this for a defect that already exists in merged code. After you create it, add exactly one priority label (`priority: Critical`, `priority: High`, `priority: Medium` or `priority: Low`) matching the priority below. Then mark the code site with `TODO(#n)`. See docs/KNOWN_ISSUES.md.
+        Search open and closed issues first, and do not file a duplicate. File this for a defect that already exists in merged code. The form sets the issue type to Bug; change it to Performance or Missing Functionality when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, add exactly one priority label (`priority: Critical`, `priority: High`, `priority: Medium` or `priority: Low`) and set the Priority field to the same value. Set Effort only when you can give a rough estimate (High, Medium or Low). Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. See docs/KNOWN_ISSUES.md.
   - type: dropdown
     id: priority
     attributes:
