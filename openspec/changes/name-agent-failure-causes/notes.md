@@ -110,4 +110,4 @@ Task 7 was built as planned. Three choices the design left open:
 
 The multiline child-process test points `INTAKE_APP_STATE` at a missing directory whose name holds a newline, a carriage return, an escape sequence and a C1 control: `realpath`'s `ENOENT` message quotes the path, which gives the decoder a real multiline error without a test hook in `media-main.ts`.
 
-Open item: the full fast suite on `aeda3e6c` with this change failed once in `child-differential.test.ts` (`failedSpawn`), which this change does not touch; the file alone passed three times. Registered as KI-114.
+Open item: the full fast suite on `aeda3e6c` with this change failed once in `child-differential.test.ts` (`failedSpawn`), which this change does not touch; the file alone passed three times. It is a fidelity gap in that test, not in this change, so the PR-C post-merge review of `explicit-agent-turn-state` owns it, under KI-114.
