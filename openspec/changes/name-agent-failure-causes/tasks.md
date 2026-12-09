@@ -106,9 +106,9 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: `pnpm test:intake`.
 - Risks and decisions: none.
 
-- [ ] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.
-- [ ] 4.2 Write the characterization tests for the worker, final and probe hops, including the asymmetric cases.
-- [ ] 4.3 Show one test discriminates by temporarily dropping the cause in `finalFrame`, restoring the file from a backup copy, not from git.
+- [x] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.
+- [x] 4.2 Write the characterization tests for the worker, final and probe hops, including the asymmetric cases.
+- [x] 4.3 Show one test discriminates by temporarily dropping the cause in `finalFrame`, restoring the file from a backup copy, not from git.
 
 ## 5. One turn-end codec
 
