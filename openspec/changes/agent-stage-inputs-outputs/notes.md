@@ -667,12 +667,12 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 - Two lineages' inbox items with the same sequence number had the same entry ID on a page. A peer lineage's entry is now `inbox:<lineage>:<seq>`; the page's own keeps `inbox:<seq>`, which pending-send receipts match.
 - An open drawer took the job's next session when a requeue moved the job on. The drawer now keeps the attempt it opened on (from its row, or the first read that holds the job live), carries it through the answer reload, and closes once the job's live attempt differs, unless it holds an unsaved answer.
 - A group whose anchor lot was cancelled routed its row, and so its drawer and composer, through the cancelled lot. The row is keyed by a lot still in the session first (`listed` in `agents/session/sessions.ts`). A lot whose membership ended while the session goes on can't send from its page or drawer, and says why (`leftSessionReason`); a session that ended for every lot keeps its composer as before.
-- A lot back in the queue lost its earlier sessions' questions from the read, so the Answered folds lost them. Unclaimed jobs now carry their retained questions; any still open reads as superseded, since the job has no attempt. A lot cancelled before another claim leaves the read: KI-069.
+- A lot back in the queue lost its earlier sessions' questions from the read, so the Answered folds lost them. Unclaimed jobs now carry their retained questions; any still open reads as superseded, since the job has no attempt. A lot cancelled before another claim leaves the read: #454.
 - (Minor) A legacy cursor holding the constant tie-breaker is read as the page's lineage (`readCursor`).
 - (Minor) A failed group's "Open lot in Review" link is named for the lot it opens, not the group's count, in the Agents list and Processing's rows.
 - (Minor) `SessionDrawerSubject` moved to its own file; `drawerAttemptOf` is shared by it and the drawer header.
 - (Minor) The frontend group fixtures cite the intake-server code for each behaviour they model.
-- (Minor, deferred) The PG tests don't walk a page boundary through peer inbox items or check peer acknowledgements across pages. The page reads use the same cursor and acknowledgement code as single-lot pages; follow-up with KI-065's paging work.
+- (Minor, deferred) The PG tests don't walk a page boundary through peer inbox items or check peer acknowledgements across pages. The page reads use the same cursor and acknowledgement code as single-lot pages; follow-up with #450's paging work.
 
 **Round 8 impact check.** `listed` order: its readers are the row's `job_id` (drawer, page link, composer) and `NOT EXISTS (… listed …)` for orphan counts; neither depends on which member keys the row, and each job still keys at most one row, since `served` holds only each job's newest attempt. `assertPagesShowRows` runs on the new scenario. Peer entry IDs: read by the page's conversation keys, `newestInboxSeq` (own lineage only, by its `^inbox:(\d+)$` pattern) and the contract pattern, which was widened and regenerated. Drawer attempt: `setSessionJobId` has two callers, the row opener (passes the row's attempt) and the close (null); a route change and a session link start unpinned and pin on the first live read; `sessionLeft` already closes a drawer whose live job is gone and keeps one with an unsaved answer; `drawerRestore` carries the attempt. `leftSessionReason`: read by `SessionPage` and the drawer's `SessionPanel`; it also disables the unconfirmed-send retry, through `sendUnavailable`. Unclaimed questions: the step page's Answered group now includes a waiting lot's earlier answers, as it did while the lot was claimed; open counts skip superseded questions; figure states and the per-job cap cover the waiting jobs; summaries (`sessions` false) still read no questions. Searched `unclaimedJobs(`, `staleOpenQuestion(`, `sendUnavailable` and `setDrawer(`; every match is listed above.
 
@@ -700,7 +700,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 
 Limits left: a replay without `attempt_id` of a message sent naming a session still returns its receipt, as before; the job-level page shows only the current session's unconfirmed send, so one left from an earlier session is retried from that session's drawer or page.
 
-Found while checking: KI-073, an App test of Settings' back link that fails since 2026-12-08 on `d3d57af7` too, likely time-dependent; not part of this change.
+Found while checking: #458, an App test of Settings' back link that fails since 2026-12-08 on `d3d57af7` too, likely time-dependent; not part of this change.
 
 **Round 10 impact check.** Searched `pendingSendKey(`, `usePendingSendKey(`, `SessionChatPanel`, `sessionPageHref(`, `'page'`, `earlierAttemptsOf(`, `historyRows(`, `sessionSpans(`, `ownItemInSession(` and `appendSessionInbox(`.
 - `usePendingSendKey` has two callers, the drawer's panel and the page, both now passing the session; `pendingSendKey`'s other caller is its test. `retireCoveredSends` reads the session from the store and filters reads by the key segment after `newest`/`page`; a key without one counts as all sessions.
@@ -739,22 +739,22 @@ Found while checking: KI-073, an App test of Settings' back link that fails sinc
 5. A pinned page's opening brief and first divider come from the lot in the URL, not the session.
 Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt folds name attempts without linking them; the drawer's retry isn't gated on archive or a pending read, and the notes overstate `sessionPageHref`'s `null` callers.
 
-**Round 11 decision (Mitch, 2026-12-08): register all eight and merge.** No round-11 finding was Critical. The five Important and three Minor findings are KI-074 to KI-081, each marked with a `TODO` at its code site; a follow-up change would make the session, not the lot, own sends, drafts and the opening brief.
+**Round 11 decision (Mitch, 2026-12-08): register all eight and merge.** No round-11 finding was Critical. The five Important and three Minor findings are #459 to #466, each marked with a `TODO` at its code site; a follow-up change would make the session, not the lot, own sends, drafts and the opening brief.
 
 **Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
 
 ### Open items
 
 - `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
-- KI-069: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
-- KI-067: the header summary and the activity popover count only claimed work.
-- KI-064: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
+- #454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
+- #452: the header summary and the activity popover count only claimed work.
+- #449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
 - A group's session page has one "Open lot in Review" link, for the lot the row opens.
 - The stored Processing snapshot replaced every attempt ID with one placeholder, which would have merged unrelated sessions into one row after a reload; each attempt now gets its own stand-in.
 - A Processing session row opens its drawer only when the Processing read holds that row's attempt live; otherwise, as for a failed group whose lots wait for another claim, a lot that has left the read, or a row older than the lot's live session, it opens the row's session page.
-- KI-063: a folded attempt's link opens its lot's session page, which lists the attempt as a conversation divider once its history is loaded that far back; it doesn't scroll to the attempt or load its history first. A one-lot retry's fold has always worked this way.
-- KI-065: a row that reappears above an issued cursor, because a lot moved between page reads, isn't returned by later pages; the next first-page read shows it. Paging isn't tied to a list revision.
-- KI-066: lots that joined a group in the same claim share `joined_at` and list by job ID, not in the claim's queue order; keeping that order needs a stored ordinal (a migration).
+- #448: a folded attempt's link opens its lot's session page, which lists the attempt as a conversation divider once its history is loaded that far back; it doesn't scroll to the attempt or load its history first. A one-lot retry's fold has always worked this way.
+- #450: a row that reappears above an issued cursor, because a lot moved between page reads, isn't returned by later pages; the next first-page read shows it. Paging isn't tied to a list revision.
+- #451: lots that joined a group in the same claim share `joined_at` and list by job ID, not in the claim's queue order; keeping that order needs a stored ordinal (a migration).
 - The page, counts and batch summaries each classify the scoped sessions. The cost on a long retained history isn't measured.
 - Processing's Sessions cards take their visibility and count from the loaded Agents list where it has loaded, so a failed group stays visible while its lots wait for another claim. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
 

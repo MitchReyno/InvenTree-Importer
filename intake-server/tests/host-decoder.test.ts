@@ -226,7 +226,7 @@ async function groupsGone(groups: DecoderGroups) {
   }
 }
 
-// TODO(KI-030): when the watchdog wins, the groups are signalled but not waited for.
+// TODO(#415): when the watchdog wins, the groups are signalled but not waited for.
 /** Runs `packet` in a controlled child and returns how it ended. */
 async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>) {
   let groups: DecoderGroups | undefined

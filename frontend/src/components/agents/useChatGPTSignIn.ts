@@ -185,7 +185,7 @@ function finishLogin(ending: Generation, login: Promise<LoginToFinish>) {
       if (!loginId) {
         return checked
       }
-      // TODO(KI-018): may cancel another tab's pending login, not one this dialog started.
+      // TODO(#403): may cancel another tab's pending login, not one this dialog started.
       const final = await callRunner(transport, holder.key, 'status', loginId)
       if (final.state === 'pending') {
         await callRunner(transport, holder.key, 'cancel', loginId)

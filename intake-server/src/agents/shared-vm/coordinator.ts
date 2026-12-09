@@ -423,7 +423,7 @@ export async function startSessionBridge(
   // Whether a credential command is running for each provider; a second is refused as busy.
   const commandBorrowed = { claude: false, codex: false }
 
-  // TODO(KI-100): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
+  // TODO(#476): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
   function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
     if (connected.size === 0) {
       return { provider, outcome: 'vm_unreachable' }
@@ -1216,7 +1216,7 @@ export async function startSessionBridge(
             throw new NativeSessionError(failure)
           }
         }
-        // TODO(KI-056): the caught error is dropped, so the turn is recorded as an interruption without its cause.
+        // TODO(#441): the caught error is dropped, so the turn is recorded as an interruption without its cause.
         throw new ResearchReapPendingError()
       }
       throw error

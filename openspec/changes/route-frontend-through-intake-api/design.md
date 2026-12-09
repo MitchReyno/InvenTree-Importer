@@ -17,7 +17,7 @@ This change adds a command path beside the status path and then deletes the brow
 - The Claude token is not written to the app database, logs, events or the browser's storage. The idempotency row stores a digest for conflict checks, not the token.
 - A lost acknowledgement is not reported as success, and a retry does not invent a second write at a stale revision.
 - An older guest image refuses the change and changes nothing. When `pnpm dev` manages the VM, it still refreshes a stale runner image.
-- KI-018 stays: a cancel names a login id, so another tab's pending login can be cancelled.
+- #403 stays: a cancel names a login id, so another tab's pending login can be cancelled.
 
 ## Decisions and alternatives
 
@@ -94,7 +94,7 @@ The second path stays read-only. The first carries the token or the sign-in acti
 | Guest Claude store | The subscription token and its revision | Guest save and remove, as today | Guest remove, or a later save | Guest launches and the credential read | Unchanged store. A stale revision does not write. |
 | Guest Codex account | The ChatGPT login, including a pending device code | Guest start, status (completion/expiry), cancel and disconnect, as today | Cancel, disconnect, expiry | The command status and the display status | Display status still omits the device code |
 
-A guest that is stopped, unpaired or on an image without the command endpoint refuses the change. Nothing is queued for later. Two saves at one revision: one is acknowledged, the other is stale. Closing the Codex dialog still does one final poll and cancels a login that is still pending. KI-018 remains that limit.
+A guest that is stopped, unpaired or on an image without the command endpoint refuses the change. Nothing is queued for later. Two saves at one revision: one is acknowledged, the other is stale. Closing the Codex dialog still does one final poll and cancels a login that is still pending. #403 remains that limit.
 
 Logs, traces, notification payloads, the query cache and live events do not include a plaintext token, the management key, a device user code or a provider refresh token. The dialog's own state may hold the device code while it is on screen. The command body is not written to access logs, and the API-to-worker notification payload is AEAD-encrypted with the channel secret.
 
@@ -123,4 +123,4 @@ None unresolved as product choices.
 
 `push-agent-activity-live` still describes the direct `/personal-runner` routes as covered only by the client write-gate latch, and `tooling/tests/dev-ui-no-database.test.cjs` still asserts that the dev UI proxies `/personal-runner` to a stand-in runner. The new credential routes are ordinary intake commands. Whichever of that change and this change's PR-C lands second updates the other's text and that test.
 
-A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. The deadline is on the wall clock, so a restart after the clock has stepped backward past an expired command's deadline makes that command live again, until the clock reaches its deadline once more. Closing that needs replay state that outlives the worker process, such as an authenticated startup epoch the API learns, which is out of proportion to a window that needs both a clock correction and a restart. It stays an accepted limit, deferred to no planned item. KI-018 stays a known limit of cancel-by-login-id. The token crosses the intake API in the request body for one command; that is the paste the operator already makes, and it is not retained. A replay record holds a digest, which is a verifier and not the token.
+A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. The deadline is on the wall clock, so a restart after the clock has stepped backward past an expired command's deadline makes that command live again, until the clock reaches its deadline once more. Closing that needs replay state that outlives the worker process, such as an authenticated startup epoch the API learns, which is out of proportion to a window that needs both a clock correction and a restart. It stays an accepted limit, deferred to no planned item. #403 stays a known limit of cancel-by-login-id. The token crosses the intake API in the request body for one command; that is the paste the operator already makes, and it is not retained. A replay record holds a digest, which is a verifier and not the token.

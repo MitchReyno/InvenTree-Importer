@@ -110,7 +110,7 @@ export function Batches({ client, onDirtyChange }: Props) {
     queryFn: () => client.listIdentities!(options),
     enabled: client.listIdentities !== undefined,
   })
-  // TODO(KI-084): no retained interval, so an untracked older batch's counts can stay stale.
+  // TODO(#469): no retained interval, so an untracked older batch's counts can stay stale.
   const fresh = useFreshRead({
     queryKey: serverQueryKey(scope, 'batches', optionsKey),
     queryFn: () => client.list(options),

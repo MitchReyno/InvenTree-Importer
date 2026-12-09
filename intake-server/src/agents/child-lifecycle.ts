@@ -609,7 +609,7 @@ function refusedLine(
   }
 }
 
-// TODO(KI-042): the newline and the rest of the chunk are reported as a partial line.
+// TODO(#427): the newline and the rest of the chunk are reported as a partial line.
 function invalidLine(rest: Buffer, bytes: number): LineStep {
   return {
     kind: 'refused',
