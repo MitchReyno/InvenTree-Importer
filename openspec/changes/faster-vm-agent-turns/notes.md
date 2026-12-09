@@ -221,19 +221,24 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **2026-12-09T09:00+11:00, decision (Mitch): manual cleanup check; automatic cleanup deferred to BI-037.** A failed or timed-out row stops qualification on that VM until the operator checks it by hand. The row-label scheme, the `INTAKE_QUALIFICATION_ROW` setting and the dropped-log regression moved unbuilt to `automatic-qualification-cleanup` (BI-037), together with round 21's two open findings. The production launchers change only their launch command.
 
-- **2026-12-09, plan review round 22 (GPT-6.2 Sol, on 48e3c779): 1 blocker, 1 minor, both fixed.**
+- **2026-12-09T11:41+11:00, plan review round 22 (GPT-6.2 Sol, on 48e3c779): 1 blocker, 1 minor, both fixed.**
   - **Blocker:** a row that times out during `pnpm vm:setup` can leave a detached provider script running, so the manual check could pass just before it starts another service. Fix: the operator first confirms setup and provisioning have finished, stays stopped while they run or their outcome is unknown, and after L3 checks the provider services run on the candidate image. Impact check: only the matrix preamble and task 1.4 describe the check (`grep -n "by hand" design.md tasks.md`); both updated.
   - **Minor:** archive task 3.2 now also repoints BI-037's links.
 
-- **2026-12-09, plan review round 23 (GPT-6.2 Sol, on e9846ca5): 2 blockers, 1 minor, all fixed.**
+- **2026-12-09T11:45+11:00, plan review round 23 (GPT-6.2 Sol, on e9846ca5): 2 blockers, 1 minor, all fixed.**
   - **Timing routes:** `pnpm dev` starts only the Claude and Codex subscription relays, both in one mode set by `INTAKE_VM_AGENT_TOOLS` (default on, `tooling/dev/settings.cjs`). Timing now names the four subscription routes and two matched configurations per revision; `none:plain` stays O1's functional coverage. Impact check: `grep -n "each route\|every route\|per route" design.md tasks.md` matched the latency row, the live-turn and timing bullets and 1.6; all updated, and 2.5 points at 1.6.
   - **L3 image identity:** a tag-only launch line can't prove the build, so L3 inspects the running management and catalogue containers' `.Image` and command. Launch lines are supporting evidence. No other row reuses old launch lines (`grep -n "reuse" design.md tasks.md`).
   - **Minor:** repository rollback reverts PR-2 before PR-1, or restores the last matched release.
 
-- **2026-12-09, plan review round 24 (GPT-6.2 Sol, on 24eef62f): 1 blocker, 2 minor, all fixed.**
+- **2026-12-09T11:49+11:00, plan review round 24 (GPT-6.2 Sol, on 24eef62f): 1 blocker, 2 minor, all fixed.**
   - **Blocker (source accuracy):** the proposal named `NativeAgentResult` and `SessionFailure` as guest validations; on the VM session paths the guest validates only the `ProcessingInputV6` manifest. Corrected, and the ~0.75 s is described as the first manifest validation including the contracts import. Impact check: `grep -n "NativeAgentResult\|SessionFailure\|Validator compile" *.md` found no other claim.
   - **Minor:** L3's Codex poll now waits for `signed_in` with a newer `checked_at` and `refreshing` false (`intake-server/src/agents/provider-status.ts`), so a running service's previous result can't pass.
   - **Minor:** the coordinator change is four timing events plus connection-scoped start attribution, dropped on close and never used for lane or gate decisions. Impact check: `grep -n "log lines" *.md` matched design (two places), the proposal (two) and the PR table in tasks; all updated.
+
+- **2026-12-09T11:53+11:00, plan review round 25 (GPT-6.2 Sol, on 61d77dad): 1 blocker, 2 minor, all fixed.**
+  - **Blocker:** L3's Codex check could still pass on a cached result: `CodexAccount.checkDue()` can skip a refresh, and `checked_at` is receipt time minus a reported age. Rounds 24 and 25 both found freshness gaps in this one check, so instead of another comparison rule the design removes the earlier result: after verifying the container's image and command, restart that Codex management container and poll for `signed_in` with `refreshing` false. Impact check: `grep -n "checked_at\|refresh" design.md tasks.md` matched only this status bullet and the separate catalogue freshness check, which is unchanged; the restart keeps the verified image and command.
+  - **Minor:** PR-1 makes `live-tools.sh` wait up to 30 s for its relay after signalling it, so the next L2 case can't start beside it.
+  - **Minor:** rounds 22 to 24 now carry the review files' completion times with offsets.
 
 ## Open items
 
