@@ -6,7 +6,7 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const test = require('node:test')
 
-const { checkKnownIssues, readTracked } = require('../known-issues/check.cjs')
+const { checkKnownIssues, issueFromNode, readTracked } = require('../known-issues/check.cjs')
 
 // Built at runtime so this file is not itself a live TODO.
 function todo(number) {
@@ -17,14 +17,14 @@ function oldTodo(id) {
   return ['TODO', `(${id})`].join('')
 }
 
-function issue(number, { state = 'OPEN', labels = ['known-issue', 'priority: Medium'] } = {}) {
-  return { number, state, labels: labels.map((name) => ({ name })) }
+function issue(number, { state = 'OPEN', labels = ['known-issue'], priority = 'Medium' } = {}) {
+  return { number, state, priority, labels: labels.map((name) => ({ name })) }
 }
 
 const issues = [
-  issue(1, { labels: ['known-issue', 'priority: High'] }),
+  issue(1, { priority: 'High' }),
   issue(2, { state: 'CLOSED' }),
-  issue(3, { labels: ['known-issue', 'priority: Low'], state: 'open' }),
+  issue(3, { priority: 'Low', state: 'open' }),
 ]
 
 test('TODOs naming open known issues pass', () => {
@@ -50,29 +50,61 @@ test('a TODO in the old file-id form fails', () => {
   ])
 })
 
-test('a known issue needs the known-issue label and exactly one priority', () => {
+test('a known issue needs the known-issue label and a Priority field, not a priority label', () => {
   const files = [
-    issue(10, { labels: ['priority: High'] }),
-    issue(11, { labels: ['known-issue'] }),
-    issue(12, { labels: ['known-issue', 'priority: Low', 'priority: High'] }),
-    issue(13, { labels: ['known-issue', 'priority: Urgent'] }),
-    issue(14, { labels: ['known-issue', 'priority: Medium'] }),
-    issue(14, { labels: ['known-issue', 'priority: Medium'] }),
+    issue(10, { labels: ['priority: High'], priority: 'High' }),
+    issue(11, { priority: null }),
+    issue(12, { labels: ['known-issue', 'priority: Low'], priority: 'Low' }),
+    issue(13, { priority: 'Urgent' }),
+    issue(14),
+    issue(14),
   ]
 
   assert.deepEqual(checkKnownIssues(files, []), [
     '#10 has no known-issue label',
-    '#11 has 0 priority labels (none)',
-    '#12 has 2 priority labels (priority: Low, priority: High)',
-    '#13 has 0 priority labels (none)',
+    '#10 has a priority label (priority: High)',
+    '#11 has Priority none',
+    '#12 has a priority label (priority: Low)',
+    '#13 has Priority "Urgent"',
     '#14 is listed more than once',
   ])
 })
 
 test('string labels are accepted', () => {
-  const listed = [{ number: 4, state: 'OPEN', labels: ['known-issue', 'priority: Critical'] }]
+  const listed = [{ number: 4, state: 'OPEN', labels: ['known-issue'], priority: 'Critical' }]
 
   assert.deepEqual(checkKnownIssues(listed, [{ path: 'a.ts', text: todo(4) }]), [])
+})
+
+test('a GraphQL issue node keeps the Priority field and its labels', () => {
+  const node = {
+    number: 7,
+    state: 'OPEN',
+    labels: { nodes: [{ name: 'known-issue' }] },
+    issueFieldValues: {
+      nodes: [
+        {},
+        { name: 'High', field: { name: 'Priority' } },
+        { name: 'Low', field: { name: 'Effort' } },
+      ],
+    },
+  }
+
+  assert.deepEqual(issueFromNode(node), {
+    number: 7,
+    state: 'OPEN',
+    labels: ['known-issue'],
+    priority: 'High',
+  })
+  assert.equal(
+    issueFromNode({
+      number: 8,
+      state: 'CLOSED',
+      labels: { nodes: [] },
+      issueFieldValues: { nodes: [] },
+    }).priority,
+    null,
+  )
 })
 
 test('a tracked file missing from the working tree is skipped, but an unreadable one fails', () => {
