@@ -323,10 +323,10 @@ const snapshot = (withSessions: boolean) =>
       job(
         4,
         'images',
-        'failed',
+        imagesState,
         lot(1),
         withSessions
-          ? { session_state: 'failed', attempt_number: '3', start_fresh: { allowed: true } }
+          ? { session_state: imagesState, attempt_number: '3', start_fresh: { allowed: true } }
           : {},
       ),
       ...(withSessions
@@ -414,7 +414,27 @@ function session(n: number, stage: string, subject: string | null, extra: object
   })
 }
 
-const failure: SessionFailureDto = {
+/**
+ * `?images=interrupted`: the Images session's host CLI stopped, so it settled `interrupted`;
+ * `?images=vm-crash`: the same crash on a VM, which settles `failed`. The recovery is what the
+ * server's failure summary read gives each state.
+ */
+const imagesVariant = new URLSearchParams(location.search).get('images')
+const imagesCrash =
+  imagesVariant === 'interrupted'
+    ? {
+        state: 'interrupted' as const,
+        recovery: 'Send the session a message to continue it, or start a fresh session.',
+      }
+    : imagesVariant === 'vm-crash'
+      ? {
+          state: 'failed' as const,
+          recovery: "This session can't continue. Start a fresh session.",
+        }
+      : null
+const imagesState = imagesCrash?.state ?? 'failed'
+
+const providerFailure: SessionFailureDto = {
   id: id(90),
   category: 'provider_network',
   summary: 'The provider connection or protocol failed.',
@@ -436,6 +456,21 @@ const failure: SessionFailureDto = {
   // The provider's own reason, as an oversized image would be refused.
   provider_error: { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 },
 }
+
+const failure: SessionFailureDto = imagesCrash
+  ? {
+      ...providerFailure,
+      category: 'interrupted',
+      summary: 'The provider CLI stopped before the turn finished.',
+      code: imagesCrash.state === 'interrupted' ? 'agent_process_failed' : 'agent_turn_failed',
+      causes:
+        imagesCrash.state === 'interrupted'
+          ? []
+          : [{ code: 'agent_process_failed', summary: 'The Claude process stopped unexpectedly.' }],
+      recovery: imagesCrash.recovery,
+      provider_error: undefined,
+    }
+  : providerFailure
 
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
 
@@ -527,8 +562,8 @@ const fixtureSessions = (supported: boolean) => {
     supported
       ? [
           session(4, 'images', lot(1), {
-            state: 'failed',
-            session_state: 'failed',
+            state: imagesState,
+            session_state: imagesState,
             occupies_lane: false,
             progress: 'settled',
             finished_at: failure.timestamp,
@@ -536,11 +571,13 @@ const fixtureSessions = (supported: boolean) => {
             failure: {
               ...failure,
               failed_at: failure.timestamp,
-              cause: {
-                code: 'agent_turn_failed',
-                provider: 'claude',
-                provider_error: failure.provider_error,
-              },
+              cause: imagesCrash
+                ? { code: 'agent_process_failed', provider: 'claude' }
+                : {
+                    code: 'agent_turn_failed',
+                    provider: 'claude',
+                    provider_error: failure.provider_error,
+                  },
             },
             attempt_number: 3,
             start_fresh: { allowed: true },
@@ -655,7 +692,24 @@ export function ProcessingProof() {
   const page = processingLink?.step ?? view.replace('-fixture', '')
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
-  const history = withGroupLots(fixtureHistory({ batchId, id, lot }, examineAnswerEntry))
+  const history = withGroupLots(
+    fixtureHistory({ batchId, id, lot }, examineAnswerEntry, {
+      state: imagesState,
+      session_state: imagesState,
+      ...(imagesCrash
+        ? {
+            failure: {
+              id: failure.id,
+              category: failure.category,
+              summary: failure.summary,
+              recovery: failure.recovery,
+              details_available: true,
+              cause: { code: 'agent_process_failed', provider: 'claude' },
+            },
+          }
+        : {}),
+    }),
+  )
   const client = {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
@@ -701,6 +755,14 @@ export function ProcessingProof() {
     chat: async () => {
       throw new Error('fixture commands are disabled')
     },
+    // The crash variants show Start fresh offered; the command itself stays disabled.
+    ...(imagesCrash
+      ? {
+          replaceSession: async () => {
+            throw new Error('fixture commands are disabled')
+          },
+        }
+      : {}),
   }
 
   return (
