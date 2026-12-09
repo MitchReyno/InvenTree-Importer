@@ -253,10 +253,22 @@ interface DecoderRun {
   stderr: string
 }
 
-async function runDevelopmentDecoder(env: NodeJS.ProcessEnv): Promise<DecoderRun> {
+async function runDevelopmentDecoder(
+  env: NodeJS.ProcessEnv,
+  preload: string[] = [],
+): Promise<DecoderRun> {
+  const preloads = preload.flatMap((fixture) => [
+    '--import',
+    fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url)),
+  ])
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL('../src/dev/media-main.ts', import.meta.url))],
+    [
+      '--import',
+      'tsx',
+      ...preloads,
+      fileURLToPath(new URL('../src/dev/media-main.ts', import.meta.url)),
+    ],
     { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
   )
   let stdout = ''
@@ -332,6 +344,33 @@ test(
     assert.equal(
       summary,
       `Development decoder stopped: ENOENT: ENOENT: no such file or directory, realpath '${escapedRoot}'. Inspect retained commands.`,
+    )
+  },
+)
+
+test(
+  'the development decoder prints the whole stack in its event and none in its summary',
+  { timeout: 20_000 },
+  async () => {
+    const run = await runDevelopmentDecoder({ INTAKE_APP_STATE: join(tmpdir(), 'decoder-state') }, [
+      'decoder-stop-realpath.ts',
+    ])
+
+    const { report, summary } = stopLines(run)
+    assert.deepEqual(report, {
+      event: 'development_decoder_stopped',
+      name: 'Error',
+      message: 'state read failed',
+      code: 'E_FIXTURE_STATE',
+      stack:
+        'Error: state read failed\n' +
+        '    at readState (fixture-state.ts:10:3)\n' +
+        '    at loadDecoder (fixture-decoder.ts:20:5)\n' +
+        '    at startDecoder (fixture-main.ts:30:7)',
+    })
+    assert.equal(
+      summary,
+      'Development decoder stopped: E_FIXTURE_STATE: state read failed. Inspect retained commands.',
     )
   },
 )
