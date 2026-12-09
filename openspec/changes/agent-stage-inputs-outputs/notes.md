@@ -901,6 +901,8 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 
 - **2026-11-25T09:39+11:00, task 5 (PR-E1):** the contract schemas for recipe `/2` and the new decoder headers were written with their contract tests rather than before them; the decoder's parity tests were written first and failed first.
 
+- **2026-12-09, from `route-frontend-through-intake-api` task 4.2:** the "VM credential management" scenario in this change's development-launcher delta now says the UI proxies no `/personal-runner` path with the VM switch on or off. That change removed the proxy, so a later sync of this delta must not restore the proxy sentence. The landed scenario in `openspec/specs/development-launcher/spec.md` got the same edit.
+
 ## Unexpected challenges
 
 ### Task 5 (PR-E1)

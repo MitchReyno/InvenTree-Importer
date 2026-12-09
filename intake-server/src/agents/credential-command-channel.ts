@@ -232,6 +232,7 @@ export function credentialCommandServer(
 ) {
   // Each accepted request id until it expires; a pruned id has expired on a clock that never goes
   // back, so it is never live again.
+  // TODO(#519): a worker restart empties this, so a captured command replays until its deadline.
   const accepted = new Map<string, number>()
   // Dispatch keys already sent towards the guest, per provider. Nothing else is kept with them.
   const dispatched = new Set<string>()

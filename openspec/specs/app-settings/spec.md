@@ -98,7 +98,7 @@ The cards SHALL keep the existing personal Claude credential (save, replace, rem
 
 #### Scenario: Sign-in status before a check
 
-- **GIVEN** personal management is on and no check has run this visit
+- **GIVEN** no check has run this visit
 - **WHEN** Settings › Agents opens
 - **THEN** each provider card shows its status read from the agent VM, with no key asked for and no "Not checked" state
 
@@ -111,8 +111,8 @@ The cards SHALL keep the existing personal Claude credential (save, replace, rem
 #### Scenario: Editing the key while signing in
 
 - **GIVEN** the Codex dialog is signing in
-- **WHEN** the operator edits the management key in it
-- **THEN** the old sign-in's polling stops, a late poll result for it is ignored, and the card's status still comes from the VM
+- **WHEN** the operator looks for a management key to edit
+- **THEN** the dialog has no key field, that sign-in keeps polling until the dialog is closed, and the card's status still comes from the VM
 
 #### Scenario: Sign-in completes
 
@@ -386,7 +386,6 @@ When a provider's most recently queued session, in either sign-in mode, used its
 - **WHEN** the card renders
 - **THEN** the pill still says "Token saved", and a separate line says "Last session couldn't sign in" with its time.
 
-
 #### Scenario: Missing token or unreachable guest
 
 - **GIVEN** the latest Claude session failed because no token was stored, or the guest couldn't be reached
@@ -417,41 +416,65 @@ On Settings › Agents, every on/off setting SHALL be a switch, and the default 
 
 ### Requirement: Subscription sign-in in a dialog
 
-Each provider card SHALL open its subscription sign-in in a dialog that asks for the management key, holds it only while open, and enables Save and Remove only after a fresh key-protected status read. Claude's dialog SHALL take the token, and Save SHALL close it only after a shape check passes and the agent VM confirms the token is stored; otherwise it stays open with the reason. Codex's dialog SHALL run the ChatGPT device sign-in and close once the VM confirms the account.
+Each provider card SHALL open its subscription sign-in in a dialog that does not ask for a management key. The dialog SHALL change credentials only through the intake API. It SHALL enable Save and Remove only after a fresh credential read through that API, and that read SHALL return Claude's current revision and no token. Claude's dialog SHALL take the token, and Save SHALL close it only after a shape check passes and the agent VM confirms the token is stored; otherwise it stays open with the reason. Codex's dialog SHALL run the ChatGPT device sign-in and close once the VM confirms the account.
 
 #### Scenario: An API key pasted as a token
 
 - **GIVEN** the Claude dialog
 - **WHEN** the operator pastes an API key and chooses Save
-- **THEN** the dialog stays open with "That looks like an API key, not a subscription token", and nothing is sent.
+- **THEN** the dialog stays open with "That looks like an API key, not a subscription token", and nothing is sent
 
 #### Scenario: Wrong management key
 
 - **GIVEN** the Claude dialog
-- **WHEN** the operator enters a wrong management key
-- **THEN** the protected status read is refused with the reason, Save and Remove stay disabled, and the saved token is kept.
+- **WHEN** the operator opens it and saves a token
+- **THEN** the dialog has no management-key field, the save does not depend on one, and a refused save leaves the stored token unchanged
+
+#### Scenario: The agent VM cannot take the change
+
+- **GIVEN** the Claude dialog, and the agent VM stopped, unpaired or still on an image without credential commands
+- **WHEN** the operator enters a token and chooses Save
+- **THEN** the dialog stays open with the reason, Save does not report success, and the saved token is kept
 
 #### Scenario: Token replaced elsewhere
 
-- **GIVEN** the Claude dialog open, and the token replaced from another tab since its status read
+- **GIVEN** the Claude dialog open, and the token replaced from another tab since its credential read
 - **WHEN** the operator chooses Save
-- **THEN** the VM refuses the stale revision, the dialog stays open saying the token changed, and reads the status again.
+- **THEN** the VM refuses the stale revision, the dialog stays open saying the token changed, and reads the credential again
 
 #### Scenario: Codex sign-in
 
 - **GIVEN** the Codex dialog with a code shown
 - **WHEN** the operator approves the code at OpenAI
-- **THEN** the dialog closes by itself once the VM confirms the account, and the card's pill says "Signed in".
+- **THEN** the dialog closes by itself once the VM confirms the account, and the card's pill says "Signed in"
+
+#### Scenario: Revision read
+
+- **GIVEN** the Claude dialog
+- **WHEN** it reads the current revision
+- **THEN** that read is a GET through the intake API, returns no token, and is not sent by live reconciliation
+
+#### Scenario: Device code from status
+
+- **GIVEN** a Codex sign-in the server has already remembered as started
+- **WHEN** the dialog shows the device code
+- **THEN** the code comes from the following status read, and the remembered start response contains no user code
+
+#### Scenario: Device code stays out of the cache
+
+- **GIVEN** the Codex dialog polling a sign-in
+- **WHEN** a status result that includes the device code is stored for the poll
+- **THEN** the cached seed and the cached poll result have no user code, including before the next poll resolves, and the code on screen is held only by the dialog
 
 ### Requirement: Closing a sign-in dialog drops its work
 
-Closing a sign-in dialog, or editing its key, SHALL drop the key, stop its polling, cancel queued requests that haven't been sent and ignore any late response. Closing the Codex dialog SHALL first make one final protected poll and cancel a login still pending, as shared-vm-execution requires.
+Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent and ignore any late response. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires.
 
 #### Scenario: Closing during a request
 
 - **GIVEN** the Codex dialog polling a sign-in
-- **WHEN** the operator closes it and reopens it with a different key
-- **THEN** one final poll runs and a login still pending is cancelled, later answers from the old dialog are ignored, and the new dialog holds only the new key.
+- **WHEN** the operator closes it and opens it again
+- **THEN** one final poll runs and a login still pending is cancelled, later answers from the old dialog are ignored, and the new dialog shows only its own sign-in
 
 ### Requirement: One searchable model picker
 
@@ -611,7 +634,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Sign-in changed outside the app
 
-- **GIVEN** the Codex sign-in changed through the guest's management service without the app's dialog
+- **GIVEN** the Codex sign-in changed in the agent VM without the app's dialog
 - **WHEN** 60 seconds pass
 - **THEN** Codex's list is marked as from an earlier sign-in, and a new read is requested.
 

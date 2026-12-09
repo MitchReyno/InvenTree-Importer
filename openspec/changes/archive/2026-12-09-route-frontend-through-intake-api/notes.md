@@ -158,7 +158,7 @@ The review decisions are in `design.md`. These settle what it left open:
 
 ## Open items
 
-- A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. Accepted in the design.
+- #519 (Low): a worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. Accepted in the design; filed at archive so the merged limit is tracked.
 - #403 stays: closing a Codex dialog can still cancel another tab's sign-in. Not fixed here.
 - #475 (Low): a credential command's receipt write is not bounded by its route deadline.
 - #495 (Medium): the guest answers `unavailable`, so the API reports `credential_unavailable`, even after a change applied. The dialogs treat it as unconfirmed for a change.
@@ -168,6 +168,10 @@ The review decisions are in `design.md`. These settle what it left open:
 - #502 (Medium): a token typed during a Claude save is dropped when the save is confirmed.
 - #476 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
 - #505 (Medium): an intermittent "settled" failure in `provider-status.test.ts`, seen once in CI on this PR.
-- A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
+- A replay after both a wall-clock step backward and a worker restart is the same limit, covered by #519.
 - No live Claude or ChatGPT sign-in is part of this change.
 - Review bar for the remaining rounds: a blocking finding is one that would let a credential command report success it did not get, store or log a token, run a captured command a second time, or leave a programmatic frontend request off the page origin's `/api/v1`. Docs, sibling text and wording are should-fix. Scope stays the proposal's included and not-included lists: no verified login, no #403 fix, no live sign-in.
+
+## Archive
+
+- **2026-12-09, PR-Z:** Every box outside task 4 was already checked. The "VM credential management" scenario now says the UI proxies no `/personal-runner` path, both in `agent-stage-inputs-outputs`' development-launcher delta (recorded in its `notes.md`) and in the landed `openspec/specs/development-launcher/spec.md`, which this change's delta does not cover. `pnpm openspec:overlap --change route-frontend-through-intake-api` found no sync conflicts; it warned that `load-inventory-details-on-demand`, `agent-stage-inputs-outputs`, `catch-version-skew-early` and `name-agent-failure-causes` change the same capabilities, in other requirements. Every open item above has an open issue: #403, #475, #476, #495, #496, #497, #500, #502, #505 and #519.
