@@ -22,7 +22,7 @@ const CLEANUP_MS = 250
 /** Live requests the worker accepts at once; more are left unanswered. */
 const MAX_LIVE_REQUESTS = 64
 /** Kept back from a request's budget for the reply to reach the API. */
-const REPLY_MARGIN_MS = 150
+export const REPLY_MARGIN_MS = 150
 
 type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId' | 'channelSecret'>
 
@@ -344,21 +344,84 @@ async function exchange(
 }
 
 /**
+ * Sends one notification on a short pool query, only while `expiresAt` hasn't passed: taking the
+ * connection, the query and a lost connection all end at that time. `proceed` is checked last,
+ * just before the query. Answers whether the query was issued, and so may have been delivered.
+ */
+export async function notifyBefore(
+  pool: Pool,
+  channel: string,
+  payload: string,
+  expiresAt: number,
+  proceed: () => boolean = () => true,
+): Promise<boolean> {
+  const expiry = new AbortController()
+  const timer = setTimeout(() => expiry.abort(), Math.max(0, expiresAt - Date.now()))
+  const expired = abortedAt(expiry.signal)
+  const connecting = pool.connect()
+  try {
+    const client = await Promise.race([connecting, expired]).catch(() => undefined)
+    if (!client) {
+      void connecting.then((late) => late.release()).catch(() => {})
+      return false
+    }
+    let healthy = true
+
+    const lost = () => {
+      healthy = false
+      expiry.abort()
+    }
+
+    client.on('error', lost)
+    try {
+      if (Date.now() < expiresAt && proceed()) {
+        const query = client.query('SELECT pg_notify($1, $2)', [channel, payload])
+        query.catch(() => {})
+        const sent = await Promise.race([
+          query.then(
+            () => true,
+            () => false,
+          ),
+          expired,
+        ])
+        healthy &&= sent === true
+        // The query was issued, so the notification may have gone out.
+        return true
+      }
+      return false
+    } finally {
+      client.off('error', lost)
+      // A notification still running at expiry, or a lost connection, is closed, not reused.
+      client.release(healthy ? undefined : true)
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * A handler for another channel on the worker's listening connection. It gets each notification's
+ * payload, and undefined after the connection listens again, when a notification may have been
+ * missed.
+ */
+export type ChannelHandler = (payload: string | undefined) => void
+
+/**
  * Answers this scope's signed requests with `read`, given what is left of the request's budget and
- * whether it is Check again, on one held connection that is opened again if it fails. `wakes`
- * names other channels to listen on with the same connection, each calling its handler on any
- * notification, since the worker's role has no connection to spare for another listener. Plain
- * requests arriving while a plain read runs share its answer; a Check again always reads anew; each request ID is answered at most
- * once, and its reply isn't sent after its expiry.
+ * whether it is Check again, on one held connection that is opened again if it fails. `channels`
+ * names other channels to listen on with the same connection, since the worker's role has no
+ * connection to spare for another listener. Plain requests arriving while a plain read runs share
+ * its answer; a Check again always reads anew; each request ID is answered at most once, and its
+ * reply isn't sent after its expiry.
  */
 export function serveProviderStatusRequests(
   pool: Pool,
   binding: Binding,
   read: (budgetMs: number, refresh: boolean) => Promise<BridgeProviderStatuses>,
-  wakes: Readonly<Record<string, () => void>> = {},
+  channels: Readonly<Record<string, ChannelHandler>> = {},
 ) {
   // Channel names go into `LISTEN` as identifiers, so only plain names are accepted.
-  if (!Object.keys(wakes).every((channel) => /^[a-z_]{1,63}$/.test(channel))) {
+  if (!Object.keys(channels).every((channel) => /^[a-z_]{1,63}$/.test(channel))) {
     throw new Error('invalid_listen_channel')
   }
   const stopping = new AbortController()
@@ -383,59 +446,14 @@ export function serveProviderStatusRequests(
   /** Answers in flight, which `close` waits for; each ends by its request's expiry. */
   const sending = new Set<Promise<void>>()
 
-  /** Sends the reply only while its request is live: connection, query and connection loss. */
-  const reply = async (request: StatusRequest, status: DisplayProviderStatuses) => {
-    const expiry = new AbortController()
-    const timer = setTimeout(() => expiry.abort(), Math.max(0, request.expires_at - Date.now()))
-    const expired = abortedAt(expiry.signal)
-    const connecting = pool.connect()
-    try {
-      const client = await Promise.race([connecting, expired]).catch(() => undefined)
-      if (!client) {
-        void connecting.then((late) => late.release()).catch(() => {})
-        return
-      }
-      let healthy = true
-
-      const lost = () => {
-        healthy = false
-        expiry.abort()
-      }
-
-      client.on('error', lost)
-      try {
-        if (Date.now() < request.expires_at) {
-          const query = client.query('SELECT pg_notify($1, $2)', [
-            STATUS_REPLY_CHANNEL,
-            sign(binding, 'reply', { id: request.id, status }),
-          ])
-          query.catch(() => {})
-          const sent = await Promise.race([
-            query.then(
-              () => true,
-              () => false,
-            ),
-            expired,
-          ])
-          healthy &&= sent === true
-        }
-      } finally {
-        client.off('error', lost)
-        // A reply still running at expiry, or a lost connection, is closed rather than reused.
-        client.release(healthy ? undefined : true)
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
   const answer = async (request: StatusRequest) => {
     const budgetMs = request.expires_at - Date.now() - REPLY_MARGIN_MS
     if (budgetMs <= 0) {
       return
     }
     const status = displayStatuses(await shared(budgetMs, request.refresh === true))
-    await reply(request, status)
+    const signed = sign(binding, 'reply', { id: request.id, status })
+    await notifyBefore(pool, STATUS_REPLY_CHANNEL, signed, request.expires_at)
   }
 
   const admit = (request: StatusRequest) => {
@@ -453,9 +471,9 @@ export function serveProviderStatusRequests(
   }
 
   const receive = (message: Notification) => {
-    const wake = Object.hasOwn(wakes, message.channel) ? wakes[message.channel] : undefined
+    const wake = Object.hasOwn(channels, message.channel) ? channels[message.channel] : undefined
     if (wake) {
-      wake()
+      wake(message.payload)
       return
     }
     if (message.channel !== STATUS_REQUEST_CHANNEL) {
@@ -483,10 +501,10 @@ export function serveProviderStatusRequests(
         client.on('error', lose)
         client.on('notification', receive)
         await client.query(`LISTEN ${STATUS_REQUEST_CHANNEL}`)
-        for (const channel of Object.keys(wakes)) {
+        for (const channel of Object.keys(channels)) {
           await client.query(`LISTEN ${channel}`)
           // A notification may have been missed while not listening.
-          wakes[channel]()
+          channels[channel](undefined)
         }
         await Promise.race([lost, abortedAt(stopping.signal)])
       } catch {

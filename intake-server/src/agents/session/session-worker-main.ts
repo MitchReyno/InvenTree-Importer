@@ -49,6 +49,12 @@ import {
 import { deliverMissingInstructions } from '#/agents/instructions.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import {
+  COMMAND_REQUEST_CHANNEL,
+  credentialCommandServer,
+  type WorkerCommandAnswer,
+} from '#/agents/credential-command-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
@@ -87,6 +93,11 @@ async function statusNotConfigured(): Promise<BridgeProviderStatuses> {
     claude: { state: 'unknown', reason: 'not_configured' },
     codex: { state: 'unknown', reason: 'not_configured' },
   }
+}
+
+/** A worker with no VM bridge has no guest to send a credential command to. */
+async function commandNotConfigured(command: CredentialCommand): Promise<WorkerCommandAnswer> {
+  return { provider: command.provider, outcome: 'not_configured' }
 }
 
 /**
@@ -146,6 +157,7 @@ async function main() {
   let tools: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   let bridge: Awaited<ReturnType<typeof startSessionBridge>> | undefined
   let statusRequests: ReturnType<typeof serveProviderStatusRequests> | undefined
+  let credentialCommands: ReturnType<typeof credentialCommandServer> | undefined
   let catalog: ModelCatalogWorker | undefined
   let launched = false
   const shutdown = new AbortController()
@@ -216,11 +228,20 @@ async function main() {
 
     // From the worker's own pool: its role's connection limit leaves no room for another, so the
     // catalogue's refresh notifications share the status listener's connection.
+    // Credential commands arrive on that same connection, sealed; replies are short pool queries.
+    credentialCommands = credentialCommandServer(
+      db.pool,
+      config,
+      bridge?.credentialCommand ?? commandNotConfigured,
+    )
     statusRequests = serveProviderStatusRequests(
       db.pool,
       config,
       bridge?.providerStatus ?? statusNotConfigured,
-      { [MODEL_CATALOG_CHANNEL]: catalogPass },
+      {
+        [MODEL_CATALOG_CHANNEL]: catalogPass,
+        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
+      },
     )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
@@ -396,6 +417,7 @@ async function main() {
     await settledRecheck
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
+    await credentialCommands?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.
     await catalog?.close()
     await scheduler?.destroy()

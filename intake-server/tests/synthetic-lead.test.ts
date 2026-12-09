@@ -701,8 +701,25 @@ async function saved(cwd: string) {
   }
 }
 
-/** A `stale` propose_lot reply, as the server gives it. */
-const STALE: Reply = { ok: false, error: 'stale', revision: '5' }
+/**
+ * A `stale` propose_lot reply, as the server gives it: with the row that changed since the base
+ * revision (`capture/evidence-observations.ts` `proposeLot`, `conflictsFor`).
+ */
+const STALE: Reply = {
+  ok: false,
+  error: 'stale',
+  revision: '5',
+  conflicts: [
+    {
+      kind: 'observation',
+      id: '00000000-0000-4000-8000-0000000000c5',
+      reason: 'changed',
+      revision: '5',
+      lot_id: null,
+      operator_edited: false,
+    },
+  ],
+}
 
 /** A brief page at `revision` listing `entries`. */
 const page = (revision: string, entries: Record<string, unknown>[] = []): Reply => ({

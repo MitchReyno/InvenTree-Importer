@@ -1,0 +1,163 @@
+{
+  "about": "Captured by running the synthetic lead from 4c0ca4e3 on the /6 reference batch in tests/support/synthetic-lead-batch.ts. Review corrected the first cited reading after the lead stated the lot's identity, so the lead stated it again from the other reading and appended a second key; the turn was stopped before that publication's estimate. `checkpoint` is the file that release left on disk; `batch` is the server's state at that point.",
+  "checkpoint": {
+    "revision": "4",
+    "lots": {
+      "led 0603 red": "0000000d-0000-4000-8000-000000000003"
+    },
+    "examined": ["0000000f-0000-4000-8000-000000000001", "0000000f-0000-4000-8000-000000000002"],
+    "observations": {
+      "0000000f-0000-4000-8000-000000000001#0": {
+        "id": "0000000d-0000-4000-8000-000000000001",
+        "marking": "LED 0603 red",
+        "key": "led 0603 red",
+        "quantity": "5",
+        "revision": "2",
+        "evidenceId": "0000000e-0000-4000-8000-000000000001",
+        "readFrom": "LED 0603 red \u00d75; Bad part xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "lotId": "0000000d-0000-4000-8000-000000000003"
+      },
+      "0000000f-0000-4000-8000-000000000001#1": null,
+      "0000000f-0000-4000-8000-000000000002#0": {
+        "id": "0000000d-0000-4000-8000-000000000002",
+        "marking": "LED 0603 red",
+        "key": "led 0603 red",
+        "quantity": "5",
+        "revision": "3",
+        "evidenceId": "0000000e-0000-4000-8000-000000000002",
+        "readFrom": "LED 0603 red \u00d75",
+        "lotId": "0000000d-0000-4000-8000-000000000003"
+      }
+    },
+    "pending": ["0000000d-0000-4000-8000-000000000003"],
+    "identityPublished": [
+      "0000000d-0000-4000-8000-000000000003@2@0000000d-0000-4000-8000-000000000001,0000000d-0000-4000-8000-000000000002@0000000a-0000-4000-8000-000000000001:95f2bc8cdb162f2b07f13bd5fef76207c704923c932dcbe969291f772b31a0cf,0000000a-0000-4000-8000-000000000002:531b2c24faa85c6480e7c7c3ba94facb7b3821dbd987ec32a1e14a543f179b15",
+      "0000000d-0000-4000-8000-000000000003@2@0000000d-0000-4000-8000-000000000002@0000000a-0000-4000-8000-000000000002:531b2c24faa85c6480e7c7c3ba94facb7b3821dbd987ec32a1e14a543f179b15"
+    ],
+    "items": {
+      "0000000f-0000-4000-8000-000000000001": [
+        {
+          "marking": "LED 0603 red",
+          "quantity": "5"
+        },
+        {
+          "marking": "Bad part xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "0000000f-0000-4000-8000-000000000002": [
+        {
+          "marking": "LED 0603 red",
+          "quantity": "5"
+        }
+      ]
+    },
+    "itemTexts": {
+      "0000000f-0000-4000-8000-000000000001": "LED 0603 red \u00d75; Bad part xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "0000000f-0000-4000-8000-000000000002": "LED 0603 red \u00d75"
+    }
+  },
+  "batch": {
+    "revision": 5,
+    "ids": 5,
+    "seq": 0,
+    "acknowledged": 0,
+    "removed": [],
+    "rows": [
+      {
+        "id": "0000000d-0000-4000-8000-000000000001",
+        "page": 1,
+        "region": {
+          "kind": "pixels",
+          "x": 1,
+          "y": 1,
+          "width": 10,
+          "height": 10,
+          "source_width": 100,
+          "source_height": 100
+        },
+        "readings": {
+          "markings": ["LED 0603 red"]
+        },
+        "visibleCount": null,
+        "revision": 5,
+        "operatorEdited": true,
+        "evidenceId": "0000000e-0000-4000-8000-000000000001"
+      },
+      {
+        "id": "0000000d-0000-4000-8000-000000000002",
+        "page": 1,
+        "region": {
+          "kind": "pixels",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 100,
+          "source_width": 100,
+          "source_height": 100
+        },
+        "readings": {
+          "markings": ["LED 0603 red"]
+        },
+        "visibleCount": null,
+        "revision": 3,
+        "operatorEdited": false,
+        "evidenceId": "0000000e-0000-4000-8000-000000000002"
+      }
+    ],
+    "lots": [
+      {
+        "id": "0000000d-0000-4000-8000-000000000003",
+        "name": "L1",
+        "label": "led 0603 red",
+        "version": 2,
+        "changedRevision": 4,
+        "members": ["0000000d-0000-4000-8000-000000000001", "0000000d-0000-4000-8000-000000000002"],
+        "suggested": [],
+        "estimate": "5",
+        "basis": "label \u00b7 same item in 2 photos"
+      }
+    ],
+    "proposals": [
+      {
+        "id": "0000000b-0000-4000-8000-000000000004",
+        "kind": "identity",
+        "schema": "bench-intake-proposal/5",
+        "lot": "L1",
+        "cites": "set 2 [photo1@2 photo2@3]",
+        "observations": [
+          "0000000d-0000-4000-8000-000000000001",
+          "0000000d-0000-4000-8000-000000000002"
+        ],
+        "notes": [
+          "0000000a-0000-4000-8000-000000000001",
+          "0000000a-0000-4000-8000-000000000002",
+          "0000000a-0000-4000-8000-000000000001",
+          "0000000a-0000-4000-8000-000000000002"
+        ],
+        "sets": ["0000000d-0000-4000-8000-000000000003"],
+        "stale": false
+      },
+      {
+        "id": "0000000b-0000-4000-8000-000000000005",
+        "kind": "identity",
+        "schema": "bench-intake-proposal/5",
+        "lot": "L1",
+        "cites": "set 2 [photo2@3]",
+        "observations": ["0000000d-0000-4000-8000-000000000002"],
+        "notes": ["0000000a-0000-4000-8000-000000000002", "0000000a-0000-4000-8000-000000000002"],
+        "sets": ["0000000d-0000-4000-8000-000000000003"],
+        "stale": false
+      }
+    ],
+    "inbox": [],
+    "writes": [
+      "record photo1#LED 0603 red",
+      "refused record_observation",
+      "record photo2#LED 0603 red",
+      "lot L1 +2 estimate 5",
+      "identity L1",
+      "review corrects photo1#LED 0603 red",
+      "identity L1"
+    ]
+  }
+}

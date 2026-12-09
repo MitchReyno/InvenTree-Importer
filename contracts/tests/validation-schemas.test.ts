@@ -775,6 +775,7 @@ const STRING_CANDIDATES = [
   'AUD',
   '1.2.3',
   'outbox:10000000-0000-4000-8000-000000000001:1',
+  'sk-ant-oat01-sample-token',
 ]
 // The strings above that only fill patterns, and are not worth trying at every string leaf.
 const SAMPLE_ONLY_FROM = STRING_CANDIDATES.indexOf('2026-01-15')
@@ -1239,7 +1240,6 @@ test('a live subscription with a repeated cursor or over 100 cursors is refused'
     type: 'subscribe',
     protocol: LIVE_PROTOCOL,
     csrf_token: 'a'.repeat(64),
-    batch_id: null,
     cursors,
   })
   const first = '10000000-0000-4000-8000-000000000001'

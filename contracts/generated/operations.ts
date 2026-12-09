@@ -216,6 +216,41 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/agents/credentials/claude",
+    {
+      "timeoutMs": 25000,
+      "errorMode": "typed",
+      "responseSchema": "ClaudeCredential"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/claude",
+    {
+      "timeoutMs": 25000,
+      "errorMode": "typed",
+      "responseSchema": "ClaudeCredentialChangeResult",
+      "requestSchema": "ClaudeCredentialChange"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/codex",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "CodexSignInCommandResult",
+      "requestSchema": "CodexSignInCommand"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/codex/status",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "CodexSignInStatus",
+      "requestSchema": "CodexSignInPoll"
+    }
+  ],
+  [
     "GET /api/v1/agents/sign-in-failures",
     {
       "timeoutMs": 10000,

@@ -81,6 +81,8 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     providerStatus: true,
     // And they read each provider's model list on a catalogue connection.
     modelCatalog: true,
+    // And they take credential commands from the paired worker on a command connection.
+    credentialCommands: true,
     memoryBytes: options.memoryBytes,
   })
   const packet = await frames.read()

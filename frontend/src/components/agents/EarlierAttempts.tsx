@@ -18,6 +18,8 @@ type Props = {
   status?: 'loading' | 'failed'
   /** Called when the list first opens, so a reader can load it then. */
   onOpen?: () => void
+  /** Called when the fold opens or closes, so a reader can pause polling while collapsed. */
+  onToggle?: (open: boolean) => void
   /** "2 earlier failed", after a line that already names the current attempt. */
   brief?: boolean
   /** The session serves a lot group, whose earlier attempts are on its lots' session pages. */
@@ -52,6 +54,7 @@ export function EarlierAttempts({
   attempts,
   status,
   onOpen,
+  onToggle,
   brief = false,
   group = false,
 }: Props) {
@@ -72,7 +75,9 @@ export function EarlierAttempts({
   return (
     <Fold
       onToggle={(event) => {
-        if (event.currentTarget.open) {
+        const isOpen = event.currentTarget.open
+        onToggle?.(isOpen)
+        if (isOpen) {
           onOpen?.()
         }
       }}
