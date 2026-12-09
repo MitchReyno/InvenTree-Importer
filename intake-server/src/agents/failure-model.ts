@@ -79,7 +79,7 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
   interrupted: {
     summary: 'The provider turn was interrupted.',
     recovery:
-      'Wait until the process is confirmed stopped before explicitly resuming or starting fresh.',
+      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
   },
   resources: {
     summary: 'The session ran out of a resource it needs and was stopped.',

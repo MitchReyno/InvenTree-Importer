@@ -216,40 +216,171 @@ const EXPECTED_CATEGORIES = {
   evidence_unavailable: 'evidence',
 } as const
 
-/** Codes whose summary and recovery are their own rather than their category's. */
-const OWN_GUIDANCE = new Set([
-  'agent_profile_retired',
-  'agent_admission_timeout',
-  'agent_memory_exhausted',
-  'agent_vm_unavailable',
-  'agent_process_failed',
-])
+type Guidance = { summary: string; recovery: string }
 
-function guidance(diagnostic: SessionFailureDto) {
+/** Each category's guidance, written out so no test takes its expectation from the code. */
+const CATEGORY_GUIDANCE: Record<SessionFailureDto['category'], Guidance> = {
+  authentication: {
+    summary: 'The provider needs authentication.',
+    recovery:
+      'Check the selected provider login or API credential, then explicitly start a fresh session.',
+  },
+  configuration: {
+    summary: 'The native session configuration was not accepted.',
+    recovery:
+      'Check the supported CLI version and configuration. Start a fresh conversation after correcting it.',
+  },
+  tool_policy: {
+    summary: 'The provider attempted an operation outside the allowed tool policy.',
+    recovery:
+      'Check the supported CLI configuration. Keep this conversation stopped and start a fresh session after correcting it.',
+  },
+  validation: {
+    summary: 'The session returned an invalid result.',
+    recovery: 'Review the required result fields before explicitly retrying.',
+  },
+  evidence: {
+    summary: 'Required evidence could not be delivered.',
+    recovery: 'Check that the evidence is available in this batch before explicitly retrying.',
+  },
+  provider_network: {
+    summary: 'The provider connection or protocol failed.',
+    recovery: 'Check provider availability and connection settings before explicitly retrying.',
+  },
+  timeout: {
+    summary: 'The provider turn exceeded its time limit.',
+    recovery: 'Review the session history before explicitly retrying the work.',
+  },
+  interrupted: {
+    summary: 'The provider turn was interrupted.',
+    recovery:
+      'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
+  },
+  resources: {
+    summary: 'The session ran out of a resource it needs and was stopped.',
+    recovery: 'Run the step again. If it stops the same way, review what the session was doing.',
+  },
+  internal: {
+    summary: 'The session failed for an unclassified reason.',
+    recovery:
+      'Use the correlation ID to investigate. Details from arbitrary exceptions are not retained.',
+  },
+}
+
+/** Codes whose summary and recovery are their own rather than their category's. */
+const OWN_GUIDANCE: Partial<Record<string, Guidance>> = {
+  agent_profile_retired: {
+    summary: 'This step was queued under an agent profile that has since been retired.',
+    recovery: 'Run the step again to start it under the current profile. Its history is kept.',
+  },
+  agent_admission_timeout: {
+    summary: "The provider CLI didn't start in time.",
+    recovery:
+      'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
+  },
+  agent_memory_exhausted: {
+    summary: 'The agent was stopped because its session ran out of memory.',
+    recovery:
+      "Each session has a fixed memory limit, and the agent VM has its own. Loading full-size photos into scripts can exceed them. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts, or check the VM's memory and Sessions at once.",
+  },
+  agent_vm_unavailable: {
+    summary: 'The agent VM had no connection for this provider.',
+    recovery:
+      'Check that the VM and its relays are running (pnpm dev starts them), then run the step again.',
+  },
+  agent_process_failed: {
+    summary: 'The provider CLI stopped before the turn finished.',
+    recovery:
+      'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
+  },
+}
+
+function expectedGuidance(code: keyof typeof EXPECTED_CATEGORIES) {
+  return OWN_GUIDANCE[code] ?? CATEGORY_GUIDANCE[EXPECTED_CATEGORIES[code]]
+}
+
+function guidance(diagnostic: SessionFailureDto): Guidance {
   return { summary: diagnostic.summary, recovery: diagnostic.recovery }
 }
 
-test("each code has its category, and shares its category's guidance unless it has its own", async () => {
+const RESOURCES_GUIDANCE = CATEGORY_GUIDANCE.resources
+const PROVIDER_GUIDANCE = CATEGORY_GUIDANCE.provider_network
+
+test("each code has its category and its own or its category's written guidance", async () => {
   const { categories } = await import('#/agents/failure-model.ts')
   assert.deepEqual(Object.keys(EXPECTED_CATEGORIES).sort(), Object.keys(categories).sort())
-  const shared = new Map<string, ReturnType<typeof guidance>>()
   for (const [code, category] of Object.entries(EXPECTED_CATEGORIES)) {
     const diagnostic = sessionFailure(new NativeSessionError(code), context)
     validate('SessionFailure', diagnostic)
     assert.equal(diagnostic.code, code)
     assert.equal(diagnostic.category, category, code)
-    if (!OWN_GUIDANCE.has(code)) {
-      const first = shared.get(category) ?? guidance(diagnostic)
-      shared.set(category, first)
-      assert.deepEqual(guidance(diagnostic), first, code)
-    }
+    assert.deepEqual(
+      guidance(diagnostic),
+      expectedGuidance(code as keyof typeof EXPECTED_CATEGORIES),
+      code,
+    )
   }
-  for (const code of OWN_GUIDANCE) {
-    const diagnostic = sessionFailure(new NativeSessionError(code), context)
-    const categoryGuidance = shared.get(diagnostic.category)
-    assert.ok(categoryGuidance, `${code} has a category other codes share`)
-    assert.notEqual(diagnostic.summary, categoryGuidance.summary, code)
-    assert.notEqual(diagnostic.recovery, categoryGuidance.recovery, code)
+})
+
+/** States a session can resume from (`RESUMABLE` in `session-runner.ts`). */
+const RESUMABLE_STATES = new Set(['waiting_input', 'finished', 'interrupted'])
+
+/** Codes this change remapped; on a host each settles as `session-runner.ts`'s turn settlement says. */
+const HOST_REMAPPED_SETTLES = {
+  // A provider crash or a failed delivery settles interrupted; anything else failed.
+  agent_process_failed: 'interrupted',
+  agent_delivery_failed: 'interrupted',
+  agent_input_closed: 'failed',
+  agent_output_capacity: 'failed',
+  agent_frame_capacity: 'failed',
+} as const
+
+/**
+ * Every failure whose guidance this change sets or newly reaches: each remapped code on a host,
+ * and every cause a VM guest wraps in `agent_turn_failed`, which settles `failed` (only the two
+ * codes above resume, and only unwrapped). A wrapped admission timeout is requeued instead, then
+ * stored under its own code; its row stands for that stored failure.
+ */
+const SETTLEMENT_ROWS = [
+  ...Object.entries(HOST_REMAPPED_SETTLES).map(([code, state]) => ({
+    route: 'host',
+    code: code as keyof typeof EXPECTED_CATEGORIES,
+    state: state as string,
+  })),
+  ...Object.keys(EXPECTED_CATEGORIES)
+    .filter((code) => code !== 'agent_turn_failed')
+    .map((code) => ({
+      route: 'vm',
+      code: code as keyof typeof EXPECTED_CATEGORIES,
+      state: 'failed',
+    })),
+]
+
+/** Resume advice either names a resumable session or says it depends on whether one can resume. */
+const CONDITIONAL_RESUME = /if (?:the session|it) can be resumed/i
+
+test("each changed failure's guidance is its own category's and offers resuming only where it can happen", () => {
+  for (const row of SETTLEMENT_ROWS) {
+    const error =
+      row.route === 'host'
+        ? new NativeSessionError(row.code)
+        : new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError(row.code) })
+    const diagnostic = sessionFailure(error, context)
+    const label = `${row.route} ${row.code} (${row.state})`
+    const category = EXPECTED_CATEGORIES[row.code]
+    assert.equal(diagnostic.category, category, label)
+    assert.deepEqual(guidance(diagnostic), expectedGuidance(row.code), label)
+    for (const [other, text] of Object.entries(CATEGORY_GUIDANCE)) {
+      if (other !== category) {
+        assert.notDeepEqual(guidance(diagnostic), text, `${label} has ${other} guidance`)
+      }
+    }
+    const offersResume = /resum/i.test(diagnostic.recovery)
+    const honest =
+      !offersResume ||
+      RESUMABLE_STATES.has(row.state) ||
+      CONDITIONAL_RESUME.test(diagnostic.recovery)
+    assert.ok(honest, `${label} offers resuming a session that can't resume`)
   }
 })
 
@@ -274,18 +405,6 @@ test('a CLI that stopped is an interruption whose guidance names the CLI, not th
   }
   assert.equal(vm.code, 'agent_turn_failed')
 })
-
-/** The `resources` guidance, written out so a remap to another category's text can't pass. */
-const RESOURCES_GUIDANCE = {
-  summary: 'The session ran out of a resource it needs and was stopped.',
-  recovery: 'Run the step again. If it stops the same way, review what the session was doing.',
-}
-
-/** The `provider_network` guidance, written out for the same reason. */
-const PROVIDER_GUIDANCE = {
-  summary: 'The provider connection or protocol failed.',
-  recovery: 'Check provider availability and connection settings before explicitly retrying.',
-}
 
 test("output over the app's limits is a resources failure with resources guidance on either route", () => {
   for (const code of ['agent_frame_capacity', 'agent_output_capacity']) {
