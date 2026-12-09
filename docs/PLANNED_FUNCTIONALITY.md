@@ -259,6 +259,16 @@ Even with prebuilt code, a VM turn still waits for its three containers and Node
 - Prerequisites: [BI-035](#bi-035--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
 - OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
 
+#### BI-037 — Automatic cleanup for VM qualification
+
+VM qualification is run by hand, and after a failed or timed-out row the operator checks the VM for leftover containers. Automatic confirmation would let qualification run unattended: every container a row starts carries a row label, and the row is clean once a label query in the VM returns nothing. A draft design came out of BI-035's plan review with two open findings: long-lived provider services, and the label not crossing the relay's hop into the VM. Plan it when unattended qualification is wanted.
+
+- Change: `automatic-qualification-cleanup`
+- Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
+- Size: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
+- Prerequisites: [BI-035](#bi-035--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
+- OpenSpec: [automatic-qualification-cleanup](../openspec/changes/automatic-qualification-cleanup/)
+
 ### Unassessed
 
 #### BI-019 — Agent interaction improvements

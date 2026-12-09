@@ -219,6 +219,9 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   Rounds 17, 19, 20 and 21 found the same class: automatic proof that a failed or timed-out row left nothing behind. Each fix added plumbing (labels, an environment variable in production launchers) that opened a new gap. The proposal to Mitch is to drop automatic cleanup confirmation in favour of a manual stop-and-inspect rule.
   - **Minor, fixed.** BI-035 no longer says every turn starts from cold.
 
+- **2026-12-09T09:00+11:00, decision (Mitch): manual cleanup check; automatic cleanup deferred to BI-037.** A failed or timed-out row stops qualification on that VM until the operator checks it by hand. The row-label scheme, the `INTAKE_QUALIFICATION_ROW` setting and the dropped-log regression moved unbuilt to `automatic-qualification-cleanup` (BI-037), together with round 21's two open findings. The production launchers change only their launch command.
+
 ## Open items
 
+- **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
