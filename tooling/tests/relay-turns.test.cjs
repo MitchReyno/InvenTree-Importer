@@ -13,10 +13,12 @@ const MARKER = 'bench-turn-claimed'
 const OFFER = 'bench-lane/1 claude tools\n'
 
 // Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
-// catalogue pumps fail, which the relay retries apart from its turns.
+// catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
+// logged to FAKE_LIMACTL_LOG, when set, before it runs.
 const FAKE_LIMACTL = `#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
+if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
 case "$1" in
   sh) exec node -e "$FAKE_LANE" ;;
   docker) [ "$2" = rm ] && exit 0; exit 1 ;;
@@ -204,6 +206,14 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
   await until(() => server.open().length === 2, 'second connection')
   await until(() => relayed.stderr().includes('guest says hello'), 'forwarded line')
   assert.ok(!relayed.stderr().includes(MARKER), relayed.stderr())
+  // The launch names its run and the lane's local port, which the coordinator sees as its peer.
+  const launch = relayed
+    .stderr()
+    .split('\n')
+    .map((line) => (line.startsWith('{') ? JSON.parse(line) : {}))
+    .find((entry) => entry.event === 'guest_launch')
+  assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
+  assert.equal(launch.lane_port, server.sockets[0].remotePort)
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {
@@ -228,6 +238,55 @@ test('SIGTERM closes every connection and the relay exits', async (t) => {
   assert.equal(code, 0)
   await until(() => server.open().length === 0, 'connections closed')
   assert.equal(server.sockets.length, 2)
+})
+
+/** The guest commands the relay ran, one line each, as the fake Lima logged them. */
+async function guestCommands(t) {
+  const root = await mkdtemp(join(tmpdir(), 'relay-commands-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const log = join(root, 'limactl.log')
+  await writeFile(log, '')
+  return { log, read: () => readFile(log, 'utf8') }
+}
+
+test('a subscription relay starts its status and catalogue pumps by default', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  await relay(t, server.port, { FAKE_LIMACTL_LOG: commands.log })
+  const pumps = ['docker exec -i bench-claude-management', 'docker exec -i bench-claude-catalog']
+  for (const pump of pumps) {
+    const deadline = Date.now() + 10_000
+    while (!(await commands.read()).includes(pump)) {
+      assert.ok(Date.now() < deadline, pump)
+      await delay(50)
+    }
+  }
+})
+
+test('with status forwarding off, a relay carries turns and starts nothing in the provider services', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  await relay(t, server.port, {
+    FAKE_LIMACTL_LOG: commands.log,
+    INTAKE_VM_STATUS_FORWARDING: '0',
+  })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'claim\n')
+  await until(() => server.open().length === 2, 'second connection')
+  // Longer than the first status retry, which a forwarding relay makes at once and after 1 s.
+  await delay(2500)
+  const logged = await commands.read()
+  assert.match(logged, /^sh -c /m, 'the turn ran')
+  assert.doesNotMatch(logged, /docker exec/, logged)
+})
+
+test('an invalid status forwarding setting stops the relay before it connects', async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_STATUS_FORWARDING: 'no' })
+  const [code] = await relayed.exited
+  assert.notEqual(code, 0)
+  assert.match(relayed.stderr(), /invalid_status_forwarding/)
+  assert.equal(server.sockets.length, 0)
 })
 
 test('the default capacity is the most slots a session limit can set', async () => {

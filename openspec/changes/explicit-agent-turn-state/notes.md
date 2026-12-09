@@ -413,6 +413,276 @@ The cases that exist hold: each forces the order it claims, witnesses its "nothi
 
 Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` on the changed Markdown, and `pnpm lint:readability`. The two TODO comments are the only change to code.
 
+## PR-F: real-VM smoke scenarios
+
+**2026-12-08.** Tasks 8.1 to 8.5, run on Mitch's personal Lima VM `bench-agent-m1-local` (4 CPUs, 4 GiB, 20 GiB disk; the bridge reports 3,915 MiB and a turn capacity of 3). Each run paired an isolated directory, `/tmp/bench-pair-<id>`, which `smoke.sh` removes on exit. Synthetic credentials only: `admission` and `gate-cancel` copy in an inert sentinel Claude token. The VM's own pairing directory, `/var/tmp/bench-personal-m1`, and its credential stores were not touched. Its five `bench-*` services ran throughout and were never restarted or changed. One leftover directory, `/tmp/bench-pair-cf1ca01f5ff6c280`, dates from 2026-11-09 and is not from these runs; it was left alone.
+
+**8.1 findings.**
+
+- **Admission.** The fake provider is admitted on the direct route in two steps under one 45 s bound: its `initialize` reply is checked, then MCP validation polls `mcp_status` until the `intake` server is connected with the sealed tools (`claude-session-admission.ts:75–97`). Delaying the `initialize` reply past the bound times admission out. (Corrected in review round 1, which found the note named only `initialize`.)
+- **Capacity.** `bridge.turnCapacity()` reaches the runner through the smoke world's `turnCapacity` dependency. It reports 1 until a guest greets with its memory.
+- **Hold marker.** The guest directory is mounted read-only at `/run/bench-pair` in the greeting peer, so a VM-side marker can hold it. The hold-every-guest fallback was not needed.
+- **Tool sessions.** These live at `<pair>/tool-sessions/<lineage>`, which is `/home/node/sessions/<lineage>` in the worker, so the tests write the fake CLI's settings there.
+
+**Departures from the plan.**
+
+- **No new hold mode in `vm-lifecycle-worker.mjs`.** Its existing sibling loop already holds a non-browser turn until a `finish sibling` delivery. The capacity and greeting cases drive that loop with `nextDelivery`.
+- **`held-guest-main.sh`, not `.mjs`.** The `controlled-greeting` entrypoint is a shell script run under `tini`, the image's existing init. It holds only the greeting peer's `guest-main.ts` invocation and execs every other command at once.
+- **The scenario modes run from the checkout only.** They read the VM's container events and markers through `limactl` themselves, so `smoke.sh` refuses an app image for them.
+- **The greeting-cancel case primes capacity and waits for the gate.** It runs a warm-up turn first, as the capacity mode does, because the bridge reports a capacity of 1 until a guest greets. It also waits for the sibling's provider start report, which releases the startup gate, before setting the hold. Otherwise the held turn waits at the gate and asks for no guest. It then checks that the sibling's three containers are the VM's only guests, so no guest started before the hold can carry the held turn.
+- **A recorded command is `turn_child` `vm`.** The claim sets `turn_child` to `none` (`slots.ts`), so "the sibling greeted" now waits for `vm`, and "no command recorded" asserts `none`. The relay-lanes case gained the same witness: while the extra session holds its slot, `turn_child` is seen as `none` and never `vm`.
+- **Each control is awaited only as far as its claim.** Under the VM-capacity control the extra session claims, then its turn waits for a guest the VM's own capacity holds back. So the control polls for the claim, then releases every turn and drives the extra session again if its invocation returned `queued`.
+- **Every case waits for its guests to go.** `noGuestLeft()` in `vm-smoke.ts` waits up to 60 s, so the mode's final leftover check never races a teardown.
+- **A step fails unless its named cases passed.** The admission bypass step's name pattern (`gate`) matched no test, so it passed as an empty run. It now selects its case, and `smoke.sh`'s `passed` check requires a `✔ <name>` line for each case a step names.
+- **`containerLogs` merges error output.** `docker logs` writes a container's stderr to its own stderr. The peer's `held` line is on stderr.
+
+**8.4 runs.** Rerun after review round 1 on head `12437b93`, each mode its own `smoke.sh` run on its labelled image under `timeout` (VM image IDs: `controlled-lifecycle` `6c76214aea00`, `controlled-provider` `85c100b908af`, rebuilt for the fake CLI's start-report hold, `controlled-greeting` `d0f46faf09e4`). Session limit 4. The runs before round 1, on `556243f0`, are superseded.
+
+| Mode | Image | Steps (normal, then control) | Result | Step times | Run time |
+| --- | --- | --- | --- | --- | --- |
+| `capacity` | `controlled-lifecycle` | VM capacity binding (lanes 8); relay lanes binding (lanes 2); each case's control with its limit lifted (lanes 8, then 4) | passed, each with its `normal` or `control` assertion line | 51.4 s, 67.4 s, 23.0 s, 27.5 s | 184 s |
+| `admission` | `controlled-provider` | always slow; slow once; two turns held at admission then at the start report; two turns with the gate bypassed | passed | 163.5 s, 57.7 s, 45.6 s, 15.2 s | 293 s |
+| `gate-cancel` | `controlled-provider` | normal run; `startupHoldMs: 0` bypass run | passed | 49.6 s, 42.1 s | 110 s |
+| `greeting-cancel` | `controlled-greeting` | held peer cancelled before greeting | passed | 38.7 s | 54 s |
+
+VM capacity 3 turns (3,915 MiB reported). Each run's cleanup confirmed its guests, pairing directory and database gone, and no guard refused a command. After every run, only `/tmp/bench-pair-cf1ca01f5ff6c280` (2026-11-09, not from these runs) and no `bench-tool-` container were in the VM. The five personal services' `docker top` lists (PID, parent and command) and start times were identical before the first round-1 run, after the four modes and after the negative runs; they include pump processes of Mitch's own relays (from the main checkout), which were running throughout and were left alone.
+
+**8.4 negative runs** on `12437b93`, each a temporary edit restored from a backup copy (`cmp` clean after each), run as a whole mode:
+
+| Mode | Broken | Fails with |
+| --- | --- | --- |
+| `capacity` | the held turns finish at once (`nextDelivery` always finishes) | the VM-capacity case's extra session returns `finished`, not `queued`. (The first attempt at this edit did not parse; that run failed on the syntax error, proving nothing, and was redone.) |
+| `admission` | the admission reply is not delayed (`ms: 0`) | the always-slow case's first run returns `finished`, not `queued`; slow-once likewise |
+| `admission` | the gate releases before the start report (`startupHoldMs: 35_000` in the normal run) | "no guest of the second turn while the first is admitted but has not reported its start" |
+| `gate-cancel` | the first CLI's admission reply is not held | "the first CLI reaches its held admission reply within 120000 ms" |
+| `gate-cancel` | `startup-gate.ts` adds no abort listener for a queued waiter | "the second turn settles within 10000 ms" |
+| `greeting-cancel` | the hold marker is never set | "the peer reports it is held" |
+| `greeting-cancel` | `turnConnection` ignores cancellation (`waiting` is the bridge lifetime only, `coordinator.ts:765`), design.md's mutation | "the held turn's peer, worker and egress are removed within 10000 ms", after "held peer seen; cancelled" |
+| `greeting-cancel` | `smoke.sh` does not set `INTAKE_VM_STATUS_FORWARDING=0` | `start_relay`: "would forward provider status into the personal services", before any relay starts |
+| `greeting-cancel` | that, and `start_relay`'s check removed | the guard refused three `docker exec` pumps (`bench-claude-management` once, `bench-claude-catalog` twice) before they reached the VM; the step and cleanup both failed the run. The personal services' process lists were unchanged after it |
+
+The bypass controls inside each normal mode run are the other half: each passed with its `control` assertion line. The first gate-cancel run during the fixes is in "A bug the controls found" above.
+
+**Not covered.** How much memory real provider turns use: `measure-turn-memory.sh` samples it, but a real-provider run needs Mitch's go-ahead and accounts. The out-of-memory kill (KI-036). The smoke suite in CI.
+
+**Personal services.** Until review round 1, the scenario modes' relays carried the subscription status and catalogue connections, starting a pump process by `docker exec` in `bench-claude-management` and `bench-claude-catalog` on every run. Round 1 turned that off for these modes; see below. The existing `controlled` mode still forwards, as it did before this change; it is documented for a dedicated qualification VM, where those containers don't exist.
+
+### PR-F review round 1
+
+**2026-12-08.** Reviewed `bf9d32ef`: six Important findings and two Lows. All hold. Findings 2 to 5 are design rule 2 again (a barrier test proves its barrier), the class PR-B's rounds turned into a checklist, so the checklist is applied to every case in the four process tests and `vm-smoke.ts` below, rather than fixing the four cases named. Findings 1 and 6 are rule 1 (ground each boundary in the code).
+
+**Finding 6: the modes started processes in the personal services.** `relay.mjs` started a status pump in the provider's management container and two catalogue pumps in its catalogue container whenever `INTAKE_VM_CLAUDE_SUBSCRIPTION=1` (`relay.mjs:265–272` start `carryStatus`, which spawns `limactl … docker exec -i <container> node -e <pump>` in `openStatusPeer`, `relay.mjs:171–189`). Turn routing needs that flag (the offer's route, `relay.mjs` `LANE_OFFER`, and the guest launch `tool-turn.sh … claude`), forwarding does not. Fix:
+
+- A relay setting, `INTAKE_VM_STATUS_FORWARDING` (`0` or `1`, default `1`; anything else stops the relay with `invalid_status_forwarding` before it connects), decides forwarding alone (`relay.mjs:120–137`). With `0`, `statusContainer` is undefined, so `status` (`relay.mjs:265`) starts no carrier. The default keeps today's behaviour for `pnpm dev` and every other caller.
+- `relay-turns.test.cjs` gains three cases: a default subscription relay runs both `docker exec` pumps (the live witness), a relay with forwarding off carries a claimed turn and runs no `docker exec` over 2.5 s, longer than its first two status retries would take, and an invalid setting stops the relay. With the relay change reverted (`forwarding` forced on), the forwarding-off case fails; restored from a copy, `cmp` clean.
+- `smoke.sh` sets `INTAKE_VM_STATUS_FORWARDING=0` for the four modes, and `start_relay` refuses to start a relay without it. Every `limactl` call of a scenario run goes through a guard on `PATH` (`guard_vm`) that refuses a `docker exec`, any argument naming a container the VM held before the run (read with `docker ps -a`, guests apart) and the personal pairing directory, before the call reaches the VM. A refusal is recorded and fails the step (`passed`) and the run (cleanup). The guard also records each tool turn's run ID for cleanup.
+
+**Finding 1: the watchdog did not bound the mode or its cleanup.** `smoke.sh` now names the run's resources (`id`, pairing directory, database and app container) before allocating any, installs the `EXIT` trap (and `HUP`, `INT` and `TERM` traps that exit through it) before `mktemp`, and runs everything that allocates or waits, the image label check included, as `run_body` in its own process group. The parent ends that group when the mode deadline passes (2,400 s, 1,800 s, 900 s and 600 s by mode; `INTAKE_TEST_VM_MODE_DEADLINE` overrides it). Cleanup is bounded apart (`INTAKE_TEST_VM_CLEANUP`, 180 s): every command in it runs under `bounded`, it sends `SIGTERM` to the body's group and each watched step's group, waits up to 40 s for the relays to stop their guests, then kills what is left, removes this run's guest containers (by the run IDs the guard recorded), the pairing directory and the database container, and then checks each is gone. A process group still alive, a container or directory still there, a check that cannot run and any guard refusal each fail the run with `smoke: cleanup failed: …`. Checked on the VM: a label mismatch exits 2 and leaves no local directory; a run whose mode deadline was cut to 25 s exits 124 with no pairing directory, database container, guest or process left.
+
+**Findings 2 to 5 and the checklist as applied to PR-F.** PR-B's rule-2 checklist, adapted to a real VM where orderings come from markers and holds:
+
+- **(a) Deadlines.** Every bound is a monotonic `deadline()` (`performance.now()`), made before the action it bounds: the 10 s settlement and removal bounds before the cancellation request, each window from the driver entry the world records with `performance.now()`, each runner invocation before it is called. `within()` gives each probe only the time left, abandons it when the time runs out (`before()`), and refuses a result that arrives after the cutoff. Every VM probe takes the time left as its `limactl` timeout. A host-only probe of the new `within()`: a check that takes 81 ms under a 10 ms bound is refused at 11 ms, a check made after its deadline has passed is refused, and work that outlasts `before()` fails.
+- **(b) Control mode.** Every `smoke.sh` step sets `INTAKE_TEST_VM_CONTROL` to `0` or `1` itself; `vm-smoke.ts` refuses any other value in a smoke run. Every case ends by printing `smoke: assertion normal|control passed: <case>`, and `passed` requires the line for the run the step asked for as well as the `✔` line.
+- **(c) Admission ordering.** The admission and gate-cancel cases witness an open lane offer on the route before the second driver is entered. The smoke world puts a pass-through in front of the bridge on `INTAKE_VM_PORT` that reads each connection's `bench-lane/1 claude tools` line and the bridge's `go` reply, so an offer is open from its line until `go` or close. The admission case then holds the first CLI twice: at its `initialize` reply for a 15 s window, then, after admission (initialize and MCP validation, checked by its `mcp_status` record), just before its `system/init`, the start report the gate waits for (`admitted()` before `onStarted`, `coordinator.ts:926–927`), for another 15 s window, asserting no create event of the second turn through both. Each second-turn create must then be stamped after the VM clock read just before the start report's release; the VM clock is the Docker engine's (`docker info` `SystemTime`), the clock `docker events` stamps, since the VM's busybox `date` has no sub-second field. Both cases also check that the first turn's gate hold (`startupHoldMs`, from its driver entry) has time left, so the hold's own expiry can't stand in for the event.
+- **(d) No command.** The smoke world wraps the driver context's real `recordChild`, counting each call by attempt before invoking production's. Every case claiming no command asserts zero calls: the VM-capacity and relay-lanes extra sessions, the gate-cancel second turn (in the window and through settlement), the admission second turn while the first is held, and the greeting-held turn. Each counter is live: the always-slow case counts three calls, slow-once two, each held capacity turn at least one, and the gate-cancel first turn, admission's two turns and the greeting sibling one each.
+- **(e) Negative controls**, in the "8.4 negative runs" table above: each case's barrier or witness removed must fail it.
+
+**Lows.** Task 8's text now names the four modes, the mode deadline and bounded cleanup, the forwarding guard, the start-report hold and the `held-guest-main.sh` shell entrypoint. The 8.1 admission note now says `initialize` is one step of admission, followed by MCP validation (`claude-session-admission.ts:75–97`).
+
+**A bug the controls found.** The first gate-cancel run after these changes passed its normal step and failed its bypass step: `vmNow()` had moved to `date +%s%N`, which the VM's busybox prints as seconds only, so `since` was 1 and every create query read an empty window. The normal step's "no create" was blind; the bypass control caught it. The clock now comes from the Docker engine and fails on a value it cannot parse.
+
+**Impact check before the reruns.**
+
+- Readers of what the fixes changed: `within`, `before`, `deadline`, `createdSince` (renamed from `createdBetween`), `vmNow`, `vmNowNs`, `smokeControl` and `assertionPassed` are used only by the four smoke tests and `vm-smoke-world.ts` (`grep -rn 'vm-smoke\|createdBetween' intake-server/tests intake-server/src`: no other match). No `Date.now()` is left in the four tests or the two support files (`grep -n 'Date.now()'`: no match).
+- `smokeControl` throws at import in a smoke run without a flag; outside a smoke run (`INTAKE_TEST_VM_LIFECYCLE` unset) it is false, so the process tier still skips the four files: run without the smoke environment, 7 skipped, 0 failed.
+- The bridge now listens on a free port behind the pass-through. `INTAKE_VM_PORT`'s other readers (`shared-vm.test.ts`, `shared-vm-cancellation.test.ts`, `session-worker.test.ts` in the default and `controlled` modes) don't use the smoke world and are unchanged.
+- `INTAKE_VM_STATUS_FORWARDING`'s readers: `relay.mjs` only; `tooling/dev/vm.cjs` and `live-tools.sh` don't set it and keep the default. `relay-turns.test.cjs` covers both values; `provider-status.test.ts` and `model-catalog.test.ts` (process tier) run the default.
+- `smoke.sh`'s default and `controlled` modes now run inside `run_body` too, with no mode deadline, unchanged steps and the same relay `SIGTERM` at the end; their cleanup gains the bounded removal and the gone check. The guard and forwarding-off apply to the four scenario modes only. Not run on the VM this round.
+- The fake CLI's `holdStart` acts only when the settings file names it; no other user writes that key.
+
+**Adversarial pass.** The calls of the gate-cancel normal case, in order: first run; admission-held probe; capacity read; offer witness; guest snapshot; VM clock; second run; driver entry; window; create probe; cancel; settlement probes; release. Events that could land between them: an offer witnessed and then closed before the second turn asks (a control would then fail late, a false failure, not a false pass); a first-turn container created after the snapshot (counted as the second's, a false failure); the first turn's gate hold expiring during the window or settlement, which would let the second turn reach `turnConnection` and be cancelled there. That last one could pass the normal case without the gate's abort listener, so the case now asserts the hold has more than the settlement bound left before cancelling, and the admission case asserts it at the end of its second window. In the greeting case, cancellation comes at most 15 s after driver entry and removal within 10 s of the request, so at most 25 s after entry, before the 45 s peer wait that starts after entry could end it. In the relay-lanes case a command recorded and cleared between slot samples is now counted at the call.
+
+### PR-F review round 2
+
+**2026-12-08.** Reviewed `d721d046`: five Important findings and one Low. All hold, and they are two classes, fixed as classes rather than case by case.
+
+**Rule A: every witness is scoped and timed.** A smoke test's observation counts only when it is:
+
+- keyed to this run's own attempt, lane or launch: never "any `bench-tool-*` container", because the personal VM runs other relays' guests;
+- recorded continuously across the whole invocation it judges, never read from an end-state snapshot that a later step (a requeue, a removal) could restore;
+- stamped on one monotonic clock (`performance.now()` in the test process) with the deadlines that bound it;
+- closed, for a positive witness, before any competing timer (the gate's own hold, a peer wait) could produce the same result.
+
+Each case was checked against it. What enforces it:
+
+- **Launches.** The relay logs each guest start as `{"event":"guest_launch","run_id":…,"lane_port":…}` (`relay.mjs` `carryTurn`), `lane_port` being the connection's local port. `smoke.sh` keeps each relay's error output in `$state/relay.log` (`INTAKE_TEST_VM_RELAY_LOG`). The smoke world's pass-through now keeps a record per lane: the relay's port, the route, and when the offer line and the bridge's `go` passed, on the test's clock. `launchOn(lane)` returns the run ID the relay logged for that lane's port (latest match, since ports are reused), counting only launches logged after the world started.
+- **Claims.** A trigger on `agent_slot` logs every committed claim (`attempt_id` set) to a test table, so `claims(session)` counts a claim that a requeue later undid.
+- **Start reports.** The world wraps `onStarted` and stamps when each attempt's report reaches the coordinator. The coordinator calls `admitted()` just before it (`coordinator.ts:926–927`), so the stamp follows the report-driven gate release.
+- **Guest waits.** `noGuestLeft` is now the world's and waits only for this world's launches' containers (`guestNames(runId)`: worker, `-peer`, `-egress`).
+
+Applied by finding:
+
+- **Finding 2 (capacity).** The VM-capacity case requires zero committed claims of the extra attempt over the whole invocation, as well as the end state; its control requires at least one. The relay-lanes case requires exactly one.
+- **Finding 3 (admission).** The positive witness is capped by the first turn's gate expiry (`startupHoldMs` from its driver entry), not given a fresh 60 s. The first start report's receipt and the second turn's lane `go` are both on the test's clock, and the `go` must follow the receipt. Both hold windows must end with the gate hold still running. Witnesses before the release are the second turn's lanes (none may start), not create events.
+- **Finding 4 (gate bypass controls).** In admission and gate-cancel, the second turn's guest is the launch on the first lane whose `go` passed after the second driver was entered, and only create events of that launch's three names count. The normal runs assert no lane started for the second turn at all.
+- **Greeting-cancel**, same rule. The sibling's launch is taken from its lane. The barrier "no other guest left" counts only this world's launches. The held turn's container name comes from the launch on its lane, not from "a new `-peer` container".
+- **Low.** `noGuestLeft` scoped as above.
+
+**Rule B: cleanup is one bounded, interrupt-safe phase.**
+
+- **One process group.** Every relay and step stays in the body's process group (`run_body` turns job control off), so nothing needs registering after launch. A step past its own deadline or stall limit is ended with its descendants (`kill_tree`); the body's group catches any the walk misses.
+- **Registration cannot be interrupted.** `HUP`, `INT` and `TERM` only set a flag while `mktemp` runs and while the body is launched and its ID recorded (`critical`). The run exits on the flagged signal once the ID is stored, so cleanup always knows the group.
+- **One absolute deadline.** Cleanup ignores further signals and computes one end time (`INTAKE_TEST_VM_CLEANUP`, 180 s). `bounded` refuses to start a command once no time is left, and the local `rm -rf` runs under it too. A command not run counts as unconfirmed.
+- **Unconfirmed removal.** If any removal is unconfirmed, the run exits non-zero. It prints the run ID, local state directory (kept), pairing directory, database container and guest launches.
+- **Probe.** `INTAKE_TEST_VM_SIGNAL_PROBE` (`allocation`, `launch`, `step`, `cleanup`) makes the run send itself `TERM` inside that gap; results below.
+
+**Finding 5 (docs).** The README now states what the guard covers: after the run lists the VM's containers, every `limactl` call made by the run, its relays and its tests. It also names the two kinds of call that go to Lima directly, each with a fixed command: the read-only inventory, and cleanup's own list, remove and check calls, limited to `bench-tool-` names of this run's launches and this run's pairing directory. Task 8.4 keeps its planned text (a dedicated qualification VM) and adds how it was actually run: on the personal VM with an isolated pairing directory and synthetic credentials. design.md's greeting barrier now names `held-guest-main.sh` run under `tini`.
+
+**Impact check before the reruns.**
+
+- **Readers of what changed.** These `vm-smoke.ts` and `vm-smoke-world.ts` exports (`noGuestLeft(runIds)`, `guestNames`, `relayLaunches`, world `claims`, `started`, `lanesStartedAfter`, `launchOn`, `launches`, `noGuestLeft`) are read only by the four smoke tests (`grep -rn "noGuestLeft\|guestContainers\|createdSince" intake-server/tests intake-server/src` outside them: no match).
+- **The new relay line.** `grep -rn 'guest_launch\|lane_port'` finds the relay, its test and the smoke world. `pnpm dev` formats relay standard error through `tooling/dev/log-format.cjs`, which shows any JSON `event` line, so each start now shows one more info line there. Nothing parses it otherwise.
+- **The claim trigger** is created in each smoke world's own sandbox database only, as `SECURITY DEFINER` with a fixed `search_path`, so the runner role's update of `agent_slot` can write it.
+- **`smoke.sh` siblings.** The default and `controlled` modes run in the same body and now share the single group and the deferred-signal launch. `watched` no longer starts its own group, and `kill_tree` replaced the group kill. `start_relay` is the only relay starter in the scenario modes, and the default modes' relays stay in the body group. Not rerun on the VM this round: they don't use `watched`, and their relays are started as before.
+- **Order.** The signal flag is checked right after each critical section, and cleanup sets its traps to ignore before its first command. `probe cleanup` fires after that.
+
+**8.4 runs, round 2**, normal, on `bench-agent-m1-local`, the same images (lifecycle `6c76214aea00`, provider `85c100b908af`, greeting `d0f46faf09e4`), each its own `smoke.sh` run under `timeout -k 300 2700`:
+
+| Mode | Exit, wall time | Steps |
+| --- | --- | --- |
+| `greeting-cancel` | 0, 24 s | held turn 16.5 s |
+| `gate-cancel` | 0, 50 s | normal 28.9 s, bypass control 11.9 s |
+| `admission` | 0, 299 s | always slow 163.9 s, slow once 57.8 s, two turns 47.5 s, bypass control 18.7 s |
+| `capacity` | 0, 181 s | VM-bound 52.8 s, relay-bound 63.6 s, VM control 26.7 s, relay control 20.1 s |
+
+The `docker top` process lists, start times and restart counts of the five personal services were the same before the first run, before and after the negative runs, and at the end (`diff`: no difference). After every run the VM held no `bench-tool-` container and no pairing directory of these runs. The only pairing directory left is the pre-existing `/tmp/bench-pair-cf1ca01f5ff6c280`.
+
+**Signal probes** (`greeting-cancel`, `INTAKE_TEST_VM_SIGNAL_PROBE`). Each was followed by a check for any relay or test process of this worktree, `bench-dispatch-` or `bench-coordinator-` container, VM pairing directory or guest of the run, and the local state directory:
+
+| Gap | Exit, time | Left behind |
+| --- | --- | --- |
+| `allocation` (inside `mktemp`) | 143, 1 s | nothing |
+| `launch` (between starting the body and recording its group) | 143, 2 s | nothing |
+| `step` (just after a step starts) | 143, 6 s | nothing: relay, database container and pairing directory removed |
+| `cleanup` (inside cleanup) | 0, 22 s: the signal was ignored and the mode passed | nothing |
+| `step` with `INTAKE_TEST_VM_CLEANUP=1` | 143, 6 s | cleanup ran out of time and ran nothing after it. It reported the pairing directory, guests and database container unconfirmed, and printed the run ID, the kept local directory, the pairing directory and the database name. Those were then removed by hand. |
+
+**8.4 negative runs, round 2**, at `fb30aaa6`. Each mutation was applied to a backup copy's original, run as its own mode, then restored from the copy, `cmp` clean:
+
+| Control | Mutation | Failed on |
+| --- | --- | --- |
+| n10 | Capacity enforced after the claim: `claimSessionSlot` ignores VM capacity, and the runner throws `SessionCapacityUnavailable` after claiming when occupied slots exceed it, so the turn is requeued by `requeueUnstartedTurn` with the same end state | "the extra session never claimed a slot" (VM-bound, 34 s) |
+| n1b | Held capacity turns released at once | "the extra session never claimed a slot" |
+| n11 | Only the report-driven release removed (`admitted()` before `onStarted`); the gate's own expiry and the `sentEffort` release remain | "a lane started for the second turn before the gate hold ends within 114134 ms" |
+| n2 | Admission delay 0 | `finished`, expected `queued` |
+| n9 | `startupHoldMs: 35_000` in the normal run | "no lane started for the second turn while the first is admitted but has not reported its start" |
+| n3 | First gate-cancel turn not held at admission | "the first CLI reaches its held admission reply within 120000 ms" |
+| n4 | Startup gate's abort listener removed | "the second turn settles within 10000 ms" |
+| n5 | Greeting hold marker never set | "the peer reports it is held" |
+| n6 | `turnConnection` wait ignores cancellation | "the held turn's peer, worker and egress are removed within 10000 ms" |
+| n7 | `INTAKE_VM_STATUS_FORWARDING=0` not exported | `start_relay` refused: "would forward provider status into the personal services" |
+| n8 | Forwarding not exported and `start_relay`'s check removed | The guard refused four `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run |
+
+**Checks at `fb30aaa6`.**
+
+- `pnpm test:intake`: 292/292, 114/114 and 1038/1039. The one failure, `agent-child.test.ts` "a reader that falls behind fails the turn before the queue outgrows its limit", is in code this change does not touch (no `src` file changed). It passed when rerun alone, so it is a timing flake under load.
+- `pnpm test:dev`: 328 passed, 1 skipped.
+- `relay-turns.test.cjs`: 14/14.
+- Typecheck (`typecheck:intake`), `lint:tooling`, `lint:readability`, `lint:unused`, `lint:markdown` and `format:check`: clean.
+- The four smoke tests without the smoke environment: 7 skipped.
+
+### PR-F review round 3
+
+**2026-12-09.** Reviewed `0feac4a9`: four blocking findings and one Medium, none of them in production code. All are further cases of round 2's two rules. Under the review-loop stopping rule this was the last round: the findings are fixed here, and the PR opens without a fourth round, followed by a review after merge.
+
+- **Finding 1 (rule B): cleanup could outlive its deadline.**
+  - The cause: `bounded` killed only the command it started. A descendant still holding the command substitution's pipe kept the caller waiting.
+  - The fix: each cleanup command now runs in its own process group, and its output goes to a file instead of a pipe. The group is killed when the command ends or when the shared deadline passes.
+  - Probe: `bounded`, taken from `smoke.sh`, ran a command whose descendant holds standard output, with a 1 s budget. At `0feac4a9` the caller waited 30.0 s. At the fix it returned 124 after 0.9 s, with no output and no process left.
+- **Finding 2 (rule B): helpers' temporary files lived outside the run's state.**
+  - `run_body` now sets `TMPDIR` to `$state/tmp` before `pair.sh` and the tests run. Pairing's staging directory and each smoke world's directory are then removed with `$state`, even when a helper is killed before its own cleanup.
+  - `ownedResources` gains a `continuePastFailure` option, which the smoke world uses because its releases don't depend on one another. Every release runs, and any failures are reported together; `owned-resources.test.ts` covers this.
+  - The other test files keep the default, which stops at the first failure so a worker stops before its database is dropped.
+- **Finding 3 (rule A): bypass witnesses could land outside their window.**
+  - In both bypass controls, the lane's `go`, the relay's launch line and that launch's `create` event must all land inside the one 15 s window.
+  - At the witness, the first turn must still be running and held: no start report, its admission-held marker present and no `mcp_status` received.
+  - Admission's bypass now also requires the first turn to finish.
+  - In admission's normal run, the launch and the create are bounded by the gate-expiry deadline rather than fresh bounds.
+  - Task 8 and design.md now describe the lane `go` witness instead of the earlier create-event checks.
+- **Finding 4 (rule A): the greeting test didn't show the egress was live.**
+  - Before cancelling, the test reads the engine's event log from just before the held turn starts (`lifecycleSince`). Each of `<name>`, `<name>-egress` and `<name>-peer` must have exactly one `create`, a `start` for that ID and no `die`.
+  - Removal is then proved by a `destroy` event for each of the three IDs within the 10 s bound.
+  - Control n12 stops the egress before the check, and the test must fail.
+- **Medium: the sampler could hang.**
+  - `measure-turn-memory.sh` now runs each sample in its own process group, with output to a file, under a deadline: a fourth argument, 30 s by default. A late sample is killed with everything it started, and the sampler exits 124.
+  - Probe: a stand-in `limactl` that stalls and leaves a child holding its output. At `0feac4a9` the sampler hung until an outside 40 s `timeout` killed it. At the fix it exited 124 after 2 s.
+- **Addition, decided after round 3: the guard covers every mode.**
+  - `guard_vm` now runs in the default and `controlled` modes as well. If its inventory can't be read, the run stops.
+  - When the VM already holds containers besides guests, status forwarding is turned off. A run that asks for it (`INTAKE_VM_STATUS_FORWARDING=1`) is refused with a message naming those containers, before anything is paired or started.
+  - `tooling/tests/smoke-guard.test.cjs` (in `test:dev`) runs `smoke.sh` against a stand-in Lima for the default and `controlled` modes. It checks exit 2, the message, and that no call reached the services and no pairing was made.
+  - With the refusal removed, both cases fail; the file was restored from a copy, `cmp` clean.
+
+**Impact check before the reruns.**
+
+- **`bounded` callers.** `grep -n 'bounded ' smoke.sh` finds only cleanup's calls. Each now passes an output file (`$state/cleanup.out` or `/dev/null`) and reads its result from that file. Cleanup returns at once when `$state` is unset, since nothing is allocated before it.
+- **`TMPDIR` readers.** These are `pair.sh` (`mktemp -d`) and Node's `os.tmpdir()` in the tests (the smoke world and the processing fixture). None of them creates a Unix socket there.
+- **`ownedResources`.** Seven test files use it (`grep -rln ownedResources intake-server/tests`). Only the smoke world passes the new option.
+- **`launchOn` and `lifecycleSince`.** `launchOn` now takes a deadline or a number; its callers are the three smoke tests. `lifecycleSince` is read only by the greeting test.
+- **Guard in every mode.** The default-mode tests (`shared-vm.test.ts`, `session-worker.test.ts`) and the `controlled` test (`shared-vm-cancellation.test.ts`) make no `limactl` call of their own (`grep -n limactl`: no match). Their relays' VM calls pass the guard. Forwarding in the default mode only applies to a subscription relay, which only `controlled` and the scenario modes start.
+
+**Runs, round 3.** At `1235f3e3`, on `bench-agent-m1-local`, which was stopped and was started for these runs. Same images as before (lifecycle `6c76214aea00`, provider `85c100b908af`, greeting `d0f46faf09e4`), each mode its own `smoke.sh` run under `timeout -k 300 2700`:
+
+| Mode | Exit, wall time | Steps |
+| --- | --- | --- |
+| `greeting-cancel` | 0, 19 s | held turn 11.6 s |
+| `gate-cancel` | 0, 44 s | normal 24.0 s, bypass control 9.9 s |
+| `admission` | 0, 269 s | always slow 151.0 s, slow once 56.1 s, two turns 41.8 s, bypass control 11.0 s |
+| `capacity` | 0, 141 s | VM-bound 45.8 s, relay-bound 58.0 s, VM control 13.8 s, relay control 11.8 s |
+| default (`turn-controlled-provider`) | 0, 48 s | sealed Claude and Codex sessions, synthetic session worker |
+| `controlled` (`turn-controlled-lifecycle`, from the checkout) | 0, 18 s | VM cancellation with a live sibling |
+| default with `INTAKE_VM_STATUS_FORWARDING=1` | 2, 2 s | refused: the VM already runs the five personal services |
+
+**Signal probes** (`greeting-cancel`). `allocation`, `launch` and `step` each exited 143 in 1 to 5 s, with no process, host container, guest or pairing directory of the run left behind. In `cleanup` the signal was ignored and the mode passed.
+
+**Negative controls**, at `1235f3e3`, each restored from a copy, `cmp` clean:
+
+| Control | Mutation | Failed on |
+| --- | --- | --- |
+| n12 (new) | Egress stopped before the lifecycle check | "`…-egress` has not exited before cancellation" |
+| n11 | Only the report-driven gate release removed | "a lane started for the second turn before the gate hold ends within 115351 ms" |
+| n9 | `startupHoldMs: 35_000` in the normal run | "no lane started for the second turn while the first is admitted but has not reported its start" |
+| n3 | First gate-cancel turn not held at admission | "the first CLI reaches its held admission reply within 120000 ms" |
+| n4 | Startup gate's abort listener removed | "the second turn settles within 10000 ms" |
+| n5 | Greeting hold marker never set | "the peer reports it is held" |
+| n6 | `turnConnection` wait ignores cancellation | "the held turn's running peer, worker and egress are removed within 10000 ms" |
+| n7 | Both forwarding-off exports removed | `start_relay` refused: "would forward provider status into the personal services" |
+| n8 | Those and `start_relay`'s check removed | the guard refused the relay's `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run (its state directory kept, then removed by hand) |
+
+The capacity controls (n10, n1b) and n2 were not rerun: the capacity test and admission's slow-once path did not change this round.
+
+**Personal services.**
+
+- **Baseline.** Taken once the VM was up and the five services had run for over two minutes, and stable over a second snapshot 20 s later.
+- **Diff at the end.** The end snapshot differs from the baseline, and this round's runs did not cause it:
+  - Mitch started `pnpm dev` at 00:38:08 UTC.
+  - It recreated the five services at 00:39:42 (new `StartedAt`, restart count 0) and started its own relays at 00:39:48 (`/var/tmp/bench-personal-m1`, forwarding on).
+  - Those relays' status and catalogue pumps are the extra `node -e` processes in the management and catalogue containers.
+  - The engine's event buffer had already turned over, so it holds no record from before then.
+- **This round's runs, against that window.**
+  - The four modes, the default and `controlled` runs, the probes and n12 all finished before 00:38:08.
+  - The later controls ran with forwarding off, apart from n7 and n8. n7 refused before starting a relay. In n8, the guard refused every pump command before it reached the VM.
+- **Stray pairing directory.** `/tmp/bench-pair-1afe51084e15bc3e` was left by a run of this round that stopped part-way when the session stopped on 2026-12-08. It held only a pairing and synthetic session state, and it was removed by hand.
+- **Leaving the VM.** The VM was left running, because Mitch's `pnpm dev` now uses it.
+
+**Checks at `1235f3e3`.**
+
+- `pnpm test:intake`: 292/292, 114/114 and 1,040/1,040.
+- `pnpm test:dev`: 331/331, including `smoke-guard.test.cjs`.
+- Typecheck (`typecheck:intake`), `lint:tooling`, `lint:readability`, `lint:unused`, `lint:markdown` and `format:check`: clean.
+- `test:known-issues`: 38/38.
+- The four smoke tests without the smoke environment: 7 skipped.
+- The full PG and process tiers are left to CI.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
