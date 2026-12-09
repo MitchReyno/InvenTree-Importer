@@ -84,7 +84,7 @@ export INTAKE_VM_PORT=${INTAKE_VM_PORT:-14319} INTAKE_VM_BUILTIN_TOOLS=1
 node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" 2> >(tee -a "$launch_log" >&2) &
 relay=$!
 (cd "$root/intake-server" && node --import tsx --test tests/process/shared-vm-tools.test.ts)
-node "$root/tooling/deployment/tests/dispatch/check-launches.mjs" "$launch_log" supervisor worker
+node "$root/tooling/deployment/tests/dispatch/check-launches.mjs" "$launch_log"
 inspect_fixture python3 - "$INTAKE_TEST_TOOL_WEB" "$pdf_sha256" "$INTAKE_TEST_TOOL_PROVIDER" "$INTAKE_TEST_FETCH_TITLE" <<'PY'
 import hashlib
 import sys

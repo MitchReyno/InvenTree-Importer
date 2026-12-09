@@ -387,7 +387,8 @@ function watchGuestErrors(stream, onClaimed) {
       ? MAX_HELD_LAUNCH_CHARS
       : MAX_HELD_LINE_CHARS
     if (partial.length > limit) {
-      forward(partial)
+      // Ended as a line of its own, so no other lane's line can land inside it.
+      forward(partial + '\n')
       partial = ''
       midLine = true
     }

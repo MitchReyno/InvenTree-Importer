@@ -51,6 +51,15 @@ None yet.
     - The relay's larger hold applies only to lines that start as a launch record. The claim-marker check and the `midLine` handling for other lines are unchanged.
     - The resolution check's callers: only `main`. Its script no longer creates a `require`.
     - `live-tools.sh` runs the check before `inspect_fixture`; a failure exits through the same cleanup trap, which now also removes the log.
+- **2026-12-10T02:20+11:00, PR-1 review round 3 (GPT-6.2 Sol, f7da8c01).** Four findings, all fixed. Three repeat classes from round 2, so each fix applies the class's rule instead of the single case:
+  - **Blocking: the launch check pooled roles across runs.** A worker recorded for one run and a supervisor for another passed. *Rule: a record proves only what its writer launched, for its own run.* `check-launches.mjs` now groups records by `run_id`. Every run with a `dispatch` record must have `tool-turn.sh`'s records as a non-empty in-order prefix of egress, worker and supervisor (a cancelled or failed turn stops partway). A plain-route run is the relay's own `supervisor` record. At least one run must be complete. The harnesses no longer pass role lists.
+  - **Launch commands matched by suffix and a `tsx` scan.** *Rule: compare the exact command.* Each container's arguments after its recorded image must equal its role's command, egress included, and no option may set `NODE_OPTIONS`. An image tag containing `tsx` no longer fails.
+  - **An overlong diagnostic could still hide a launch record.** *Rule: every line the relay forwards ends with a newline, so no other lane's line can land inside it.* The relay now ends a flushed fragment with a newline. The rest of that line is forwarded as its own line(s), and `midLine` still keeps it from counting as a claim. Regression: the next lane starts once the first part of a diagnostic has been forwarded, and its launch must still start a line. The first draft started the lane too early and passed against the old relay; a mutation check caught that, and the fixed test fails against it. The overlong-marker test now expects the newline.
+  - **`require('node:fs')` passed the build.** *Rule: an ESM bundle runs no `require` at all.* The build checks for a `require` before skipping built-ins. Regression: an entry requiring `ajv` and `node:fs` names both.
+  - **Impact check (round 3).**
+    - Callers of `check-launches.mjs`: `smoke.sh` (three calls) and `live-tools.sh`, all now without arguments; extra arguments are refused.
+    - A dispatch with no records at all fails the check. This can happen only if a relay stops between writing the record and `tool-turn.sh` writing its first one, before any container starts. The harnesses stop relays only after their cases finish.
+    - Readers of the relay's forwarded output: `vm-smoke-world.ts` and the checker both read only lines that start a record, so the inserted newline can only help them. The pairing and smoke-guard tests in `test:dev` pass.
 
 ## Plan review
 

@@ -164,14 +164,15 @@ async function checkNodeResolution(metafile, outdir) {
   const required = []
   for (const [output, details] of Object.entries(metafile.outputs)) {
     for (const imported of details.imports) {
-      if (!imported.external || imported.path.startsWith('node:')) {
+      if (!imported.external) {
         continue
       }
-      // An ESM bundle has no require, so esbuild's shim throws when the call runs.
+      // An ESM bundle has no require, built-ins included, so esbuild's shim throws when it runs.
       if (imported.kind.startsWith('require')) {
         required.push(`${output} requires ${imported.path}`)
+      } else if (!imported.path.startsWith('node:')) {
+        externals.add(imported.path)
       }
-      externals.add(imported.path)
     }
   }
   if (required.length > 0) {

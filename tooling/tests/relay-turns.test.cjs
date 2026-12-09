@@ -80,6 +80,12 @@ process.stdin.on('data', (bytes) => {
     process.stderr.write(record.slice(0, 5000))
     setTimeout(() => process.stderr.write(record.slice(5000) + '\\n'), 1000)
   }
+  if (text.includes('diag\\n') && !claimed) {
+    claimed = true
+    // A claim, then an overlong diagnostic finished a second later.
+    process.stderr.write('${MARKER}\\n' + 'y'.repeat(5000))
+    setTimeout(() => process.stderr.write('tail\\n'), 1000)
+  }
   if (text.includes('exit\\n')) process.exit(0)
 })
 process.stdin.on('end', () => process.exit(0))
@@ -311,7 +317,7 @@ test('the marker text ending an overlong line is forwarded, not taken as a claim
   await until(() => relayed.stderr().includes(MARKER), 'forwarded marker text')
   // The marker is not taken out of the forwarded text.
   await delay(500)
-  assert.ok(relayed.stderr().includes('x'.repeat(100) + MARKER), 'one forwarded line')
+  assert.ok(relayed.stderr().includes('x'.repeat(100) + '\n' + MARKER + '\n'), 'forwarded lines')
 })
 
 test("a long launch record is forwarded whole while another lane's launch is logged", async (t) => {
@@ -329,6 +335,19 @@ test("a long launch record is forwarded whole while another lane's launch is log
   const runs = launches(relayed.stderr()).map((entry) => entry.run_id)
   assert.equal(runs.length, 3, relayed.stderr().slice(0, 300))
   assert.equal(runs[2], 'long')
+})
+
+test("another lane's launch logged during an overlong diagnostic starts its own line", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_RELAY_TURNS: '2' })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'diag\n')
+  await until(() => server.open().length === 2, 'second connection')
+  // The next lane starts once the diagnostic's first part has been forwarded.
+  await until(() => relayed.stderr().includes('y'.repeat(4097)), 'diagnostic fragment')
+  await server.start(server.open()[1])
+  await until(() => relayed.stderr().includes('tail\n'), 'diagnostic finished')
+  assert.equal(launches(relayed.stderr()).length, 2, relayed.stderr().slice(0, 300))
 })
 
 test('SIGTERM closes every connection and the relay exits', async (t) => {
