@@ -273,6 +273,12 @@ watched() {
   wait "$pid"
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
+
+# Fails unless every guest container the run's relays recorded ran its bundle, and each named
+# role was launched at least once.
+check_launches() {
+  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.mjs" "$state/relay.log" "$@"
+}
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
 # was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
 # mode or a control flag the step did not set otherwise passes, or passes the other assertion.
@@ -338,6 +344,7 @@ scenarios() {
       ;;
   esac
   stop_relay
+  check_launches supervisor worker
   # The tests remove their own guests; cleanup only confirms it.
   local guests left
   guests=$(run_guests)
@@ -439,19 +446,22 @@ run_body() {
     scenarios
     exit
   fi
-  "${relay_command[@]}" &
+  # Their error output, guest launches included, is kept for the launch check.
+  "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
   relay=$!
   cd "$root/intake-server"
   if [[ $lifecycle == controlled ]]; then
-    "${relay_command[@]}" &
+    "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
     sibling=$!
     "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
+    check_launches supervisor worker
     exit
   fi
   "${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
   "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
   count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
   test "$count" -eq 4
+  check_launches supervisor
 }
 
 begun=$SECONDS

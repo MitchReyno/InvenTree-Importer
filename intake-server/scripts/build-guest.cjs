@@ -37,19 +37,13 @@ const RESOLVE_CHECK = '.resolve-check.mjs'
 // Run from the output directory: resolves each external as Node will when a bundle loads it.
 // import.meta.resolve doesn't check the file exists, so the check stats what it returns.
 const RESOLVE_CHECK_SOURCE = `import { statSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-const require = createRequire(import.meta.url)
 const failed = []
-for (const [kind, specifier] of JSON.parse(process.argv[2])) {
+for (const specifier of JSON.parse(process.argv[2])) {
   try {
-    if (kind === 'require') {
-      require.resolve(specifier)
-    } else {
-      const found = new URL(import.meta.resolve(specifier))
-      if (found.protocol === 'file:' && !statSync(fileURLToPath(found)).isFile()) {
-        throw new Error('not a file')
-      }
+    const found = new URL(import.meta.resolve(specifier))
+    if (found.protocol === 'file:' && !statSync(fileURLToPath(found)).isFile()) {
+      throw new Error('not a file')
     }
   } catch {
     failed.push(specifier)
@@ -166,19 +160,27 @@ function refuseTypeScriptImports(metafile) {
  * is looser: it finds `ajv/dist/2020` as `2020.js`, which Node's ESM loader does not.
  */
 async function checkNodeResolution(metafile, outdir) {
-  const externals = new Map()
-  for (const details of Object.values(metafile.outputs)) {
+  const externals = new Set()
+  const required = []
+  for (const [output, details] of Object.entries(metafile.outputs)) {
     for (const imported of details.imports) {
-      if (imported.external && !imported.path.startsWith('node:')) {
-        const kind = imported.kind.startsWith('require') ? 'require' : 'import'
-        externals.set(`${kind} ${imported.path}`, [kind, imported.path])
+      if (!imported.external || imported.path.startsWith('node:')) {
+        continue
       }
+      // An ESM bundle has no require, so esbuild's shim throws when the call runs.
+      if (imported.kind.startsWith('require')) {
+        required.push(`${output} requires ${imported.path}`)
+      }
+      externals.add(imported.path)
     }
+  }
+  if (required.length > 0) {
+    throw new Error(`guest_bundle_external_require:\n${required.join('\n')}`)
   }
   const check = join(outdir, RESOLVE_CHECK)
   await writeFile(check, RESOLVE_CHECK_SOURCE)
   try {
-    await run(process.execPath, [check, JSON.stringify([...externals.values()])], {
+    await run(process.execPath, [check, JSON.stringify([...externals])], {
       timeout: RESOLVE_RUN_MS,
     })
   } catch (failure) {

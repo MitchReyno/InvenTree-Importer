@@ -20,6 +20,7 @@ guest install -d -m 0700 -o 1000 -g 1000 "$dir/tool-sessions"
 fixture=$(guest mktemp -d "$dir/tool-sessions/qualification.XXXXXXXX")
 db="bench-tool-test-$(openssl rand -hex 6)"
 relay=''
+launch_log=$(mktemp)
 # The relay's own teardown: a guest-exit timer of up to 60 s already armed, then 10 s for removal.
 RELAY_EXIT_S=90
 cleanup() {
@@ -38,6 +39,7 @@ cleanup() {
   fi
   docker rm -f "$db" >/dev/null 2>&1 || true
   guest rm -rf "$fixture"
+  rm -f "$launch_log"
   exit "$status"
 }
 trap cleanup EXIT
@@ -78,9 +80,11 @@ for i in {1..45}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev
 port=$(docker port "$db" 5432/tcp | cut -d: -f2)
 export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:$port/postgres" INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox
 export INTAKE_VM_PORT=${INTAKE_VM_PORT:-14319} INTAKE_VM_BUILTIN_TOOLS=1
-node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" &
+# Its error output, guest launches included, is kept for the launch check.
+node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" 2> >(tee -a "$launch_log" >&2) &
 relay=$!
 (cd "$root/intake-server" && node --import tsx --test tests/process/shared-vm-tools.test.ts)
+node "$root/tooling/deployment/tests/dispatch/check-launches.mjs" "$launch_log" supervisor worker
 inspect_fixture python3 - "$INTAKE_TEST_TOOL_WEB" "$pdf_sha256" "$INTAKE_TEST_TOOL_PROVIDER" "$INTAKE_TEST_FETCH_TITLE" <<'PY'
 import hashlib
 import sys

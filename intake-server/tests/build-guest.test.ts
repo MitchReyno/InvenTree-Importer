@@ -79,6 +79,16 @@ test('a package subpath only esbuild resolves fails the build', (t) => {
   assert.match(result.stderr, /guest_bundle_external_unresolved:\najv\/dist\/2020/)
 })
 
+test('a package an ESM bundle would require fails the build', (t) => {
+  const root = workspace(t)
+  writeFileSync(join(root, 'entry.ts'), 'const ajv = require("ajv")\nconsole.log(typeof ajv)\n')
+  const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-require-${process.pid}`)
+  t.after(() => rmSync(outdir, { recursive: true, force: true }))
+  const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /guest_bundle_external_require:\n.*entry\.mjs requires ajv/)
+})
+
 test('incomplete or unknown options are refused', () => {
   for (const args of [
     ['--entry', 'x.ts'],

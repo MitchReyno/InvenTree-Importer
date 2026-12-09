@@ -72,6 +72,14 @@ process.stdin.on('data', (bytes) => {
     process.stderr.write('x'.repeat(5000))
     setTimeout(() => process.stderr.write('${MARKER}\\n'), 200)
   }
+  if (text.includes('record\\n') && !claimed) {
+    claimed = true
+    // A claim, then a long launch record written in two parts, with a pause between.
+    process.stderr.write('${MARKER}\\n')
+    const record = JSON.stringify({ event: 'guest_launch', run_id: 'long', role: 'worker', args: ['x'.repeat(6000)] })
+    process.stderr.write(record.slice(0, 5000))
+    setTimeout(() => process.stderr.write(record.slice(5000) + '\\n'), 1000)
+  }
   if (text.includes('exit\\n')) process.exit(0)
 })
 process.stdin.on('end', () => process.exit(0))
@@ -304,6 +312,23 @@ test('the marker text ending an overlong line is forwarded, not taken as a claim
   // The marker is not taken out of the forwarded text.
   await delay(500)
   assert.ok(relayed.stderr().includes('x'.repeat(100) + MARKER), 'one forwarded line')
+})
+
+test("a long launch record is forwarded whole while another lane's launch is logged", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_RELAY_TURNS: '2' })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'record\n')
+  // The claim opens the next lane, whose launch the relay logs while the record is half written.
+  await until(() => server.open().length === 2, 'second connection')
+  await server.start(server.open()[1])
+  await until(
+    () => launches(relayed.stderr()).some((entry) => entry.run_id === 'long'),
+    'long record',
+  )
+  const runs = launches(relayed.stderr()).map((entry) => entry.run_id)
+  assert.equal(runs.length, 3, relayed.stderr().slice(0, 300))
+  assert.equal(runs[2], 'long')
 })
 
 test('SIGTERM closes every connection and the relay exits', async (t) => {
