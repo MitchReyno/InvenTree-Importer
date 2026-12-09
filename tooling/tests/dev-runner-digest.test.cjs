@@ -71,6 +71,19 @@ test('the digest covers every COPY source of the stages the runner build runs', 
   assert.ok(!covered('intake-server/tests/fixtures/session-agent.cjs'))
 })
 
+test("the runner's default command starts the guest from its bundle, and no later stage changes it", async () => {
+  const runner = await readFile(
+    join(REPOSITORY, 'tooling/deployment/images/runner.Dockerfile'),
+    'utf8',
+  )
+  const personal =
+    stageText(runner, 'runner', 'controlled-provider') + stageText(runner, 'personal')
+  const commands = personal.split('\n').filter((line) => /^(CMD|ENTRYPOINT)\s/.test(line))
+  assert.deepEqual(commands, [
+    'CMD ["node","--no-experimental-strip-types","--enable-source-maps","dist/guest/guest-main.mjs"]',
+  ])
+})
+
 test('the guest bundle build script is a runner input, so editing it refreshes the runner', async () => {
   const inputs = await digestInputs(REPOSITORY)
   assert.ok(inputs.includes('intake-server/scripts/build-guest.cjs'), inputs.join('\n'))
