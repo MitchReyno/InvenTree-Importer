@@ -230,6 +230,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **L3 image identity:** a tag-only launch line can't prove the build, so L3 inspects the running management and catalogue containers' `.Image` and command. Launch lines are supporting evidence. No other row reuses old launch lines (`grep -n "reuse" design.md tasks.md`).
   - **Minor:** repository rollback reverts PR-2 before PR-1, or restores the last matched release.
 
+- **2026-12-09, plan review round 24 (GPT-6.2 Sol, on 24eef62f): 1 blocker, 2 minor, all fixed.**
+  - **Blocker (source accuracy):** the proposal named `NativeAgentResult` and `SessionFailure` as guest validations; on the VM session paths the guest validates only the `ProcessingInputV6` manifest. Corrected, and the ~0.75 s is described as the first manifest validation including the contracts import. Impact check: `grep -n "NativeAgentResult\|SessionFailure\|Validator compile" *.md` found no other claim.
+  - **Minor:** L3's Codex poll now waits for `signed_in` with a newer `checked_at` and `refreshing` false (`intake-server/src/agents/provider-status.ts`), so a running service's previous result can't pass.
+  - **Minor:** the coordinator change is four timing events plus connection-scoped start attribution, dropped on close and never used for lane or gate decisions. Impact check: `grep -n "log lines" *.md` matched design (two places), the proposal (two) and the PR table in tasks; all updated.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.

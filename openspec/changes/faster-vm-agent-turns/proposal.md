@@ -35,7 +35,7 @@ Measured on 2026-12-08 in `bench-agent-m1-local` (Alpine, 4 CPUs, 4 GiB) with `b
 - **Launch commands.** Every guest entry point starts as `node --import tsx src/…`: `tooling/deployment/bridge/tool-turn.sh` (worker, supervisor), `relay.mjs` `guestArgs` (plain route), `personal-claude.sh` and `personal-codex.sh` (credential and catalogue services). The image default is in `runner.Dockerfile`.
 - **No cache.** Containers run with a read-only root and a tmpfs `/tmp`, so `tsx`'s transform cache never outlives a container. Every turn takes the cold figure.
 - **Database code in the guest.** The tool worker's graph has 165 source files, and 59 of them import `drizzle-orm` or `pg`. The shortest path is `tool-worker.ts` → `native-turn.ts` → `agents/session/session-runner.ts`. Bundling doesn't remove them, because the code it keeps still calls them.
-- **Validator compile.** The guest validates its turn input (`ProcessingInputV6`) and its provider results (`NativeAgentResult`, `SessionFailure` and a few others). `ProcessingCommandV5` is validated on the host, by the session executor, not by the guest. `@invimport/contracts` compiles each validator on its first use (`contracts/src/index.ts`). The ~0.75 s figure is the named probe's: its first validation, including the contracts import.
+- **First validation.** On the Claude and Codex VM session paths, the guest validates its turn manifest (`ProcessingInputV6`) and then hands over to the session adapters. `NativeAgentResult` is validated only on the separate native research path, `SessionFailure` in host-side diagnostics, and `ProcessingCommandV5` on the host by the session executor. `@invimport/contracts` compiles each validator on its first use (`contracts/src/index.ts`). The ~0.75 s figure is the named probe's: the first manifest validation including the contracts import, not compilation alone.
 - **Guests start on demand.** `relay.mjs` keeps one lane offer open and starts a guest only after the coordinator writes `go` on it (`awaitStart`, `carryTurn`). An idle relay holds no guest containers, and the main spec requires that (`shared-vm-execution`, "Relays start guests only on demand").
 - **What a guest reads at start, and when.**
   - The supervisor reads the pairing identity when it connects (`guest-main.ts`).
@@ -63,7 +63,7 @@ Non-goals:
 
 - **Turn isolation stays.** Running several turns in one container, a long-lived worker or a resident provider CLI would break the one-container-set-per-turn isolation, so they are out.
 - **No native agents.** Running agents directly in the VM without Docker is out.
-- **No change to the turn path.** The coordinator's startup gate, turn capacity, lane offer protocol, claim and probe rules stay as they are. The coordinator gains only timing log lines.
+- **No change to the turn path.** The coordinator's startup gate, turn capacity, lane offer protocol, claim and probe rules stay as they are. The coordinator gains only timing events and connection-scoped start attribution, which never affects lane or gate decisions.
 - **No prepared guests.** They are `prepared-vm-guests` (BI-036).
 - **No speed-up for the provider CLI.** The provider's own start-up (Claude CLI admission, about 0.6–0.9 s) is out of scope.
 - **Host processes keep `tsx`.** Host services (`main.ts`, workers, compose files) keep their current launch.
@@ -107,7 +107,7 @@ None. The prebuilt bundles change no spec-level behaviour, so they add no requir
 - **Applications.**
   - The runner image (`tooling/deployment/images/runner.Dockerfile`).
   - The bridge scripts' launch commands (`tool-turn.sh`, `relay.mjs`, `personal-claude.sh`, `personal-codex.sh`).
-  - The coordinator (`coordinator.ts`), for timing log lines.
+  - The coordinator (`coordinator.ts`), for timing events and start attribution.
   - The guest entry points (`guest-main.ts`, `tool-worker.ts`).
   - The session runner module split.
   - `tooling/dev/runner-digest.cjs` and `runner.Dockerfile.dockerignore` (the runner digest and build context).
