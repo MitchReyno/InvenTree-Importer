@@ -56,7 +56,13 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
   Impact check: `idempotent`'s result is read only by `mutate`; its callers already return `mutate`'s result. `payload_conflict` is the code the receipt read already used.
 
-## Task 1.1 confirmation
+## PR-B impact check before round 1
+
+- **2026-12-09T13:40+11:00, PR-B:** Search for request APIs in runtime source: `rg -n -g '*.ts' -g '*.tsx' --glob '!*.test.*' --glob '!src/test/**' '\bfetch\(|XMLHttpRequest|sendBeacon|new WebSocket|EventSource' frontend/src`. Matches: `lifecycle/write-gate.ts` (the two `fetch` calls in `sendToIntake`) and `components/operations/LiveUpdates.tsx` (`new WebSocket`). Both are the allowed sites in `request-targets.test.ts`.
+- Search for client construction: `rg -n 'intakeClient\(|agentsClient\(|createWriteGate\(' frontend/src` (runtime). `App.tsx` bootstrap and health wrappers and `context/IntakeConnection.tsx` send through `sendToIntake`; `debug/useReadiness.ts` through the gate or `sendToIntake`; `App.tsx`'s `agentsClient` through `scopedFetch` (the gate bound to its epoch); `createWriteGate` defaults to `sendToIntake`. Every site follows the rule.
+- Search for leftovers: `rg -n 'personal-runner|managementKey|management key|KEY_PAUSE' frontend/src frontend/tests frontend/scripts`. Only tests that assert the key is absent and a refused `/personal-runner` target remain; a stale comment in `useProviderStatus.ts` was removed.
+- Readers of the changed state: the Claude dialog's `revision` is read by Save and Remove only, set by each read and cleared on close; the Codex `deviceCode` is read by `shown` only and replaced in `adopt` when the login id changes. Neither enters the query cache. The module-scoped Codex queue is reset in tests by `resetCodexQueue`.
+- What moved: the Codex dialog's first read is now on mount, not after a key pause; a bootstrap refetch that rebuilds the client no longer remounts the dialog (the client is read from a ref). The Vite transform now runs only for client modules outside Vitest.
 
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
 
