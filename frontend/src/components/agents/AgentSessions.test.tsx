@@ -267,7 +267,7 @@ test('an archived batch shows only under All', async () => {
   expect(within(old).getByText('Archived')).toBeVisible()
   const row = rowOf(old, /^Open session:/)
   expect(within(row).getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
-    'The batch is archived. Resume it to start a fresh session.',
+    'The batch is archived. Press Resume archived batch to start a fresh session.',
   )
 })
 

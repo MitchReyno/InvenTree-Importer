@@ -21,8 +21,6 @@ type Context = {
   liveLotLabel: (subjectId: string | null) => string | undefined
   /** The asking session's stage name, as the operator sees it: "Examine". */
   stageName: (job: ProcessingJobDto) => string
-  /** The batch's agents are paused or the batch archived, so a stopped session waits for it. */
-  batch?: { paused: boolean; archived: boolean }
 }
 
 /** A question answered in the read, or by this tab, which folds into the Answered group. */
@@ -40,8 +38,7 @@ export function answeredItems(jobs: readonly ProcessingJobDto[], context: Contex
         const line = answeredLine({
           question,
           confirmed: context.confirmed(question.id),
-          sessionState: job.session_state,
-          ...(context.batch ? { batch: context.batch } : {}),
+          ...(job.continuation ? { continuation: job.continuation } : {}),
           stage,
         })
         const label = context.liveLotLabel(question.subject_id)

@@ -606,7 +606,7 @@ export function ProcessingWorkspace({
       return 'Start fresh is not available for this setup.'
     }
     if (batch.archived) {
-      return 'The batch is archived. Resume it to start a fresh session.'
+      return startFreshReason({ allowed: false, reason: 'batch_archived' })
     }
     const refusal = startFreshReason(job?.start_fresh)
     if (refusal) {
@@ -646,7 +646,6 @@ export function ProcessingWorkspace({
     liveLotLabel: (id: string | null) =>
       id !== null && activeLotIds.has(id) ? subjects.get(id) : undefined,
     stageName: (job: ProcessingJobDto) => STEP_LABEL[processingStepFor(job.stage)] ?? 'The agent',
-    batch: { paused: snapshot?.paused === true, archived: batch.archived },
   }
 
   /** The jobs' answered questions, folded under "Answered" below their open ones. */
@@ -1053,7 +1052,6 @@ export function ProcessingWorkspace({
       subjectLabel={subjectLabel}
       isLot={(id) => id !== null && activeLotIds.has(id)}
       paused={snapshot?.paused === true}
-      archived={batch.archived}
       answerForm={pageAnswerForm}
       answered={(attemptIds) =>
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
@@ -1585,8 +1583,6 @@ export function ProcessingWorkspace({
                       freshReason={freshUnavailable(sessionJob)}
                       attemptId={drawerAttempt}
                       live={liveSessionJob !== undefined}
-                      paused={snapshot?.paused === true}
-                      archived={batch.archived}
                     />
                   </Dialog>
                 )}

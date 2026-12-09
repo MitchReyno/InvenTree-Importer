@@ -1088,11 +1088,9 @@ test('after Start fresh, reopening the replaced session shows it as history with
   cleanup()
   mount(processing, undefined, H.attempt)
 
-  expect(
-    await screen.findByText(
-      'A newer session has taken over from this one. This one is kept as history.',
-    ),
-  ).toBeVisible()
+  // The pinned attempt's continuation says it is replaced; the failure's recovery agrees.
+  const tookOver = "A newer session took over from this one, so this one won't continue."
+  expect((await screen.findAllByText(tookOver)).some((node) => node.tagName === 'P')).toBe(true)
   expect(screen.getByText(/moved on from this session/)).toBeVisible()
   expect(screen.getByRole('region', { name: /^Research/ })).toHaveTextContent('Replaced')
   expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()

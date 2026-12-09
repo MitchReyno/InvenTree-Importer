@@ -10,6 +10,7 @@ import {
 import { WORK_STATE } from '#/components/ui'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
 import { lotStatus, retainedJobsSource } from '#/processing/source'
+import { serverContinuation } from '#/test/continuation'
 import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
@@ -19,6 +20,7 @@ import { SessionPageHeader } from './SessionPageHeader'
 // An attempt the runner settles `resume_unavailable` leaves its job `interrupted`
 // (`attemptStateFor` in the intake server), so every surface below gets that exact pair.
 const lotB = '20000000-0000-4000-8000-0000000000b2'
+const jobB = '30000000-0000-4000-8000-0000000000b3'
 
 /**
  * What each surface says for an interrupted job by its session, written out by hand: one a
@@ -41,6 +43,11 @@ const batch = {
   parts: [],
 } as unknown as CaptureSnapshotDto
 
+/** How each lot's job continues the group's session; both lots are active and unheld. */
+function continuation(sessionState: SessionStateDto) {
+  return serverContinuation({ sessionState, attemptState: 'interrupted' })
+}
+
 /** Two lots in one group session, as `selectedJobs` reads them: both on the group's attempt. */
 function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
   const job = (id: string, lot: string) => ({
@@ -50,6 +57,7 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     revision: '2',
     state: 'interrupted' as const,
     session_state: sessionState,
+    continuation: continuation(sessionState),
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
@@ -63,14 +71,22 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     capture_revision: '8',
     runner_status: 'native_unverified',
     cursor: { stream_id: 'f3000000-0000-4000-8000-00000000000f', sequence: '8' },
-    jobs: [job(H.job, H.lot), job('30000000-0000-4000-8000-0000000000b3', lotB)],
+    jobs: [job(H.job, H.lot), job(jobB, lotB)],
   }
   validate('ProcessingSnapshot', read)
   return read
 }
 
-function groupLot(lot: string): SessionGroupLotDto {
-  return { job_id: H.job, lot_id: lot, state: 'interrupted', membership: 'active', held: false }
+/** A group lot as the session reads give it, each with its own job. */
+function groupLot(lot: string, sessionState: SessionStateDto = 'interrupted'): SessionGroupLotDto {
+  return {
+    job_id: lot === lotB ? jobB : H.job,
+    lot_id: lot,
+    state: 'interrupted',
+    membership: 'active',
+    held: false,
+    continuation: continuation(sessionState),
+  }
 }
 
 function session(sessionState: SessionStateDto) {
@@ -80,7 +96,7 @@ function session(sessionState: SessionStateDto) {
         state: 'interrupted',
         session_state: sessionState,
         queued_at: at(1),
-        lots: [groupLot(H.lot), groupLot(lotB)],
+        lots: [groupLot(H.lot, sessionState), groupLot(lotB, sessionState)],
       }),
     ],
   })
@@ -135,7 +151,9 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
       new Map(batch.lots.map((lot) => [lot.id, lot.label])),
       new Set([H.lot, lotB]),
     ).sessions[0].lots!.map((lot) => lot.status)
-    const fromHistory = [groupLot(H.lot), groupLot(lotB)].map((lot) => lotStatus(lot, pair))
+    const fromHistory = [groupLot(H.lot, pair), groupLot(lotB, pair)].map((lot) =>
+      lotStatus(lot, pair),
+    )
     for (const status of [...fromSnapshot, ...fromHistory]) {
       const pill = render(<LotStatusPill status={status} paused={false} />)
       expect(pill.container).toHaveTextContent(expected.word)
@@ -160,4 +178,39 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     )
     expect(left.container).toHaveTextContent('Left this session')
   })
+})
+
+it('a lot Match holds reads Waiting on Match from the Processing read and the history alike', () => {
+  // Match holds the first lot; its continuation points to the second (`throughPeer`).
+  const read = snapshot('interrupted')
+  read.jobs[0] = {
+    ...read.jobs[0],
+    continuation: {
+      action: 'message',
+      needs: [],
+      lot: { standing: 'held', via: { job_id: jobB, lot_id: lotB } },
+    },
+  }
+  validate('ProcessingSnapshot', read)
+  const [fromSnapshot] = retainedJobsSource(
+    read,
+    new Map(batch.lots.map((lot) => [lot.id, lot.label])),
+    new Set([H.lot, lotB]),
+  ).sessions[0].lots!.map((lot) => lot.status)
+  const fromHistory = lotStatus({ ...groupLot(H.lot), held: true }, 'interrupted')
+  for (const status of [fromSnapshot, fromHistory]) {
+    const pill = render(<LotStatusPill status={status} paused={false} />)
+    expect(pill.container).toHaveTextContent('Waiting on Match')
+    pill.unmount()
+  }
+  render(
+    <ProcessingJobCard
+      job={read.jobs[0]}
+      batch={batch}
+      disabled={false}
+      cancel={vi.fn()}
+      chooseQuestion={vi.fn()}
+    />,
+  )
+  expect(screen.getByText(/Match holds this lot/)).toBeVisible()
 })

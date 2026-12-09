@@ -164,29 +164,56 @@ it('says a superseded attempt’s inputs changed, without claiming a newer attem
   expect(screen.queryByText(/newer attempt/)).toBeNull()
 })
 
+// The card words the read's continuation (the server's `decideContinuation`); without one, as from
+// an older server, it falls back to the job state's own reason.
 it.each([
   [
     'interrupted',
     'interrupted',
-    'Attempt 1 · Interrupted. Send the session a message to continue it, or start fresh.',
+    { action: 'message', needs: [] },
+    'Attempt 1 · Interrupted. Send the session a message to continue it.',
     'Interrupted',
   ],
   [
     'interrupted',
     'resume_unavailable',
-    "Attempt 1 · Interrupted and can't be resumed. Start fresh to continue.",
+    { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+    "Attempt 1 · This session can't be resumed. Start a fresh session.",
     'Failed',
+  ],
+  // The cancel commits the job before the worker settles the session row (`commands.ts`).
+  [
+    'cancelled',
+    'interrupted',
+    { action: 'fresh', needs: [], stopped: 'cancelled' },
+    "Attempt 1 · This session was cancelled, so it won't continue. Start a fresh session.",
+    'Not started',
+  ],
+  [
+    'interrupted',
+    'interrupted',
+    { action: 'message', needs: ['resume_agents'] },
+    "Attempt 1 · Interrupted. The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+    'Interrupted',
+  ],
+  [
+    'interrupted',
+    'interrupted',
+    { action: 'message', needs: ['resume_agents', 'unarchive'] },
+    "Attempt 1 · Interrupted. The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it.",
+    'Interrupted',
   ],
   [
     'interrupted',
     undefined,
+    undefined,
     'Attempt 1 · Interrupted. Start a new attempt to continue.',
     'Interrupted',
   ],
-  ['failed', 'failed', 'Attempt 1', 'Failed'],
+  ['failed', 'failed', undefined, 'Attempt 1', 'Failed'],
 ] as const)(
-  'a %s attempt whose session is %s says what continues it, and reads %s',
-  (state, sessionState, line, word) => {
+  'a %s attempt whose session is %s, continuing by %o, reads %s',
+  (state, sessionState, continuation, line, word) => {
     const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
     render(
       <ProcessingJobCard
@@ -195,6 +222,7 @@ it.each([
             ...job('l1'),
             state,
             ...(sessionState ? { session_state: sessionState } : {}),
+            ...(continuation ? { continuation } : {}),
           } as unknown as ProcessingJobDto
         }
         {...props}
@@ -202,35 +230,5 @@ it.each([
     )
     expect(screen.getByText(line)).toBeVisible()
     expect(screen.getByText(word, { selector: 'span' })).toBeVisible()
-  },
-)
-
-it.each([
-  [
-    { paused: true, archived: false },
-    "Attempt 1 · Interrupted. The batch's agents are paused: a message you send waits until you press Resume.",
-  ],
-  [{ paused: false, archived: true }, 'Attempt 1 · Interrupted. Resume the batch to continue.'],
-] as const)(
-  'an interrupted session in a batch that is %o says what it waits for',
-  ({ paused, archived }, line) => {
-    render(
-      <ProcessingJobCard
-        job={
-          {
-            ...job('l1'),
-            state: 'interrupted',
-            session_state: 'interrupted',
-          } as unknown as ProcessingJobDto
-        }
-        batch={{ ...batch, archived }}
-        paused={paused}
-        disabled={false}
-        cancel={vi.fn()}
-        chooseQuestion={vi.fn()}
-      />,
-    )
-    expect(screen.getByText(line)).toBeVisible()
-    expect(screen.queryByText(/Send the session a message/)).toBeNull()
   },
 )

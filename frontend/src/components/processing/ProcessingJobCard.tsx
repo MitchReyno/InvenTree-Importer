@@ -1,13 +1,8 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import {
-  questionView,
-  sessionContinuation,
-  type CaptureSnapshotDto,
-  type ProcessingJobDto,
-  type SessionStateDto,
-} from '@invimport/contracts'
+import { questionView, type CaptureSnapshotDto, type ProcessingJobDto } from '@invimport/contracts'
+import { continuationNeedsSaying, continuationNote } from '#/processing/continuation'
 import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
 import {
   Heading,
@@ -34,36 +29,19 @@ const STATE_REASON: Partial<Record<Job['state'], string>> = {
 }
 
 /**
- * A session job's reason by its session, since an interrupted attempt is either a session a
- * message resumes or one that can't resume.
+ * Why the job's session isn't moving and how it continues, from the read's continuation; an
+ * interrupted session says so first.
  */
-const SESSION_REASON: Partial<Record<SessionStateDto, string>> = {
-  interrupted: 'Interrupted. Send the session a message to continue it, or start fresh.',
-  resume_unavailable: "Interrupted and can't be resumed. Start fresh to continue.",
-}
-
-/** An interrupted session that a message would continue, while its batch holds it. */
-const HELD_REASON = {
-  paused:
-    "Interrupted. The batch's agents are paused: a message you send waits until you press Resume.",
-  archived: 'Interrupted. Resume the batch to continue.',
-} as const
-
-/** Why the job's session isn't moving, by what continues it now (`sessionContinuation`). */
-function sessionReason(job: Job, paused: boolean, archived: boolean) {
-  const state = job.session_state
-  if (!state || !SESSION_REASON[state]) {
+function sessionReason(job: Job) {
+  if (!continuationNeedsSaying(job.continuation, job.session_state)) {
     return undefined
   }
-  // The card shows the job's current attempt, so its session is never a replaced one.
-  const continuation = sessionContinuation({ state, current: true, paused, archived })
-  if (continuation === 'paused') {
-    return HELD_REASON.paused
+  const advice = continuationNote(job.continuation)
+  if (advice === null) {
+    return undefined
   }
-  // Only what a message would continue waits for the batch; the rest needs a fresh session.
-  return continuation === 'archived' && state === 'interrupted'
-    ? HELD_REASON.archived
-    : SESSION_REASON[state]
+  const interrupted = job.session_state === 'interrupted' && !job.continuation.stopped
+  return interrupted ? `Interrupted. ${advice}` : advice
 }
 
 /** Why a candidate stopped being current, in the operator's terms. */
@@ -127,7 +105,7 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
-  const reason = sessionReason(job, paused, batch.archived) ?? STATE_REASON[job.state]
+  const reason = sessionReason(job) ?? STATE_REASON[job.state]
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'

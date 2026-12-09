@@ -8,6 +8,7 @@ import type {
   ProcessingQuestionDto,
   ProcessingSnapshotDto,
   SessionHistoryEntryDto,
+  SessionStateDto,
 } from '@invimport/contracts'
 import { useState } from 'react'
 import { createAnswerOutcomes, sentAnswerValues } from '#/processing/answer-outcomes'
@@ -20,6 +21,7 @@ import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './questi
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { heyyySessions, HEYYY_LOT, HEYYY_NAMES } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
+import { serverContinuation } from '#/test/continuation'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { Main, PageContent } from '#/components/AppLayout'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
@@ -507,6 +509,11 @@ const shownFailure: SessionFailureDto = imagesCrash
   ? { ...failure, recovery: imagesCrash.recovery }
   : failure
 
+/** A failure as the list and history reads summarise it (`SessionFailureSummary`). */
+function failureSummary({ id, category, summary, recovery, details_available }: SessionFailureDto) {
+  return { id, category, summary, recovery, details_available }
+}
+
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
 
 /** What the batch header counts: the three agent questions, the failed Images job and two Review decisions. */
@@ -599,12 +606,16 @@ const fixtureSessions = (supported: boolean) => {
           session(4, 'images', lot(1), {
             state: imagesState,
             session_state: imagesState,
+            // The history read's host profile, which the list reads from the same attempt.
+            ...(imagesCrash?.host
+              ? { runs_on: imagesCrash.host.runs_on, web: imagesCrash.host.web }
+              : {}),
             occupies_lane: false,
             progress: 'settled',
             finished_at: failure.timestamp,
             state_since: failure.timestamp,
             failure: {
-              ...shownFailure,
+              ...failureSummary(shownFailure),
               failed_at: failure.timestamp,
               cause: imagesCrash
                 ? { code: 'agent_process_failed', provider: 'claude' }
@@ -619,13 +630,15 @@ const fixtureSessions = (supported: boolean) => {
             earlier_attempt_count: 2,
             earlier_attempts: [2, 1].map((number) => ({
               attempt_id: id(40 + number),
+              job_id: id(4),
               number,
+              occupies_slot: false,
               state: 'superseded' as const,
               session_state: 'failed' as const,
               queued_at: '2026-11-06T07:00:00.000Z',
               ended_at: `2026-11-06T07:${number}5:00.000Z`,
               failure: {
-                ...failure,
+                ...failureSummary(failure),
                 // Under a crash variant, the refused setups the history lists for these attempts
                 // (`session-history.ts`), not the newest attempt's crash.
                 ...(imagesCrash
@@ -658,7 +671,20 @@ const fixtureSessions = (supported: boolean) => {
           }),
         ]
       : []
-  ).map((item) => (paused.has(item.batch_id) ? { ...item, paused: true as const } : item))
+  )
+    .map((item) => (paused.has(item.batch_id) ? { ...item, paused: true as const } : item))
+    .map((item) => ({
+      ...item,
+      continuation: continuationOf(item.state, item.session_state),
+      ...(item.lots
+        ? {
+            lots: item.lots.map((lot) => ({
+              ...lot,
+              continuation: continuationOf(lot.state, item.session_state),
+            })),
+          }
+        : {}),
+    }))
   return sessionList({
     paused_batch_ids: [...paused],
     sessions: rows,
@@ -696,6 +722,47 @@ const pauseClient = {
   },
 }
 
+/**
+ * How a session continues as the server's reads give it (`decideContinuation`), with this
+ * fixture's pause: no fixture lot is held while its session takes messages, so none goes through
+ * a peer, and every job's own attempt is its current one.
+ */
+function continuationOf(
+  attemptState: ProcessingSnapshotDto['jobs'][number]['state'],
+  sessionState: SessionStateDto | null | undefined,
+  current = true,
+) {
+  return serverContinuation({
+    sessionState,
+    attemptState,
+    current,
+    paused: paused.has(batch.id),
+  })
+}
+
+/** Each history attempt's continuation, and its group lots', as the history read gives them. */
+function withContinuations(read: ReturnType<typeof fixtureHistory>) {
+  return async (batch: string, jobId: string, before?: string) => {
+    const page = await read(batch, jobId, before)
+    const attempts = page.session.attempts.map((attempt) => {
+      const current = attempt.id === page.session.current_attempt_id
+      return {
+        ...attempt,
+        continuation: continuationOf(attempt.state, attempt.session_state, current),
+        ...(attempt.lots
+          ? {
+              lots: attempt.lots.map((lot) => ({
+                ...lot,
+                continuation: continuationOf(lot.state, attempt.session_state, current),
+              })),
+            }
+          : {}),
+      }
+    })
+    return { ...page, session: { ...page.session, attempts } }
+  }
+}
+
 /** Under `?groups`, the Research session's attempts list the group's lots, as the history read does. */
 function withGroupLots(read: ReturnType<typeof fixtureHistory>) {
   if (!groups) {
@@ -718,6 +785,48 @@ function withGroupLots(read: ReturnType<typeof fixtureHistory>) {
   }
 }
 
+/** The history read the proof serves, with the variant's crash and the group's lots. */
+export function proofHistory() {
+  return withContinuations(
+    withGroupLots(
+      fixtureHistory({ batchId, id, lot }, examineAnswerEntry, {
+        state: imagesState,
+        session_state: imagesState,
+        ...(imagesCrash
+          ? {
+              failure: {
+                id: failure.id,
+                category: failure.category,
+                summary: failure.summary,
+                recovery: shownFailure.recovery,
+                details_available: true,
+                cause: { code: 'agent_process_failed', provider: 'claude' },
+              },
+              ...(imagesCrash.host ?? {}),
+            }
+          : {}),
+      }),
+    ),
+  )
+}
+
+/** The Processing read the proof serves, as the server gives it under the current pause. */
+export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
+  const read = snapshot(withSessions)
+  return {
+    ...read,
+    jobs: read.jobs.map((job) =>
+      job.session_state
+        ? { ...job, continuation: continuationOf(job.state, job.session_state) }
+        : job,
+    ),
+    ...(paused.has(batch.id) ? { paused: true } : {}),
+  }
+}
+
+/** The Agents list read the proof serves. */
+export const proofSessions = (supported: boolean) => fixtureSessions(supported)
+
 export function ProcessingProof() {
   const view = useHashRoute('overview')
   const sessions = !view.endsWith('-fixture')
@@ -736,32 +845,11 @@ export function ProcessingProof() {
   const page = processingLink?.step ?? view.replace('-fixture', '')
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
-  const history = withGroupLots(
-    fixtureHistory({ batchId, id, lot }, examineAnswerEntry, {
-      state: imagesState,
-      session_state: imagesState,
-      ...(imagesCrash
-        ? {
-            failure: {
-              id: failure.id,
-              category: failure.category,
-              summary: failure.summary,
-              recovery: shownFailure.recovery,
-              details_available: true,
-              cause: { code: 'agent_process_failed', provider: 'claude' },
-            },
-            ...(imagesCrash.host ?? {}),
-          }
-        : {}),
-    }),
-  )
+  const history = proofHistory()
   const client = {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
-      return {
-        ...snapshot(sessions),
-        ...(paused.has(batch.id) ? { paused: true } : {}),
-      }
+      return proofSnapshot(sessions)
     },
     failure: async () => shownFailure,
     start: async () => {

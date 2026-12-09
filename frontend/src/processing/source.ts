@@ -233,7 +233,7 @@ export function retainedJobsSource(
 
   const sessions: SourceSession[] = sessionJobs(snapshot.jobs).map((members) => {
     const [job] = members
-    // A group's lots share its attempt; the Processing read can't say whether Match holds one.
+    // A group's lots share its attempt; each lot's continuation says whether it reads it now.
     const lots =
       members.length > 1
         ? members.flatMap((member) =>
@@ -243,11 +243,7 @@ export function retainedJobsSource(
                   {
                     lotId: member.subject_id,
                     label: subject(member),
-                    status: {
-                      kind: 'job' as const,
-                      state: member.state,
-                      sessionState: job.session_state,
-                    },
+                    status: snapshotLotStatus(member, job.session_state),
                   },
                 ],
           )
@@ -356,6 +352,30 @@ export function groupLots(
     label: subjectLabel(lot.lot_id),
     status: lotStatus(lot, attempt.session_state ?? null),
   }))
+}
+
+/** How a lot that has left its session reads, from its own job's state now. */
+const LEFT_BY_JOB: Partial<
+  Record<Job['state'], Extract<SessionLotStatus, { kind: 'left' }>['how']>
+> = {
+  cancelled: 'cancelled',
+  failed: 'failed',
+  ready: 'finished',
+}
+
+/** Where a lot of the Processing read stands in its group's session, from its continuation. */
+function snapshotLotStatus(
+  member: Job,
+  sessionState: SessionStateDto | undefined,
+): SessionLotStatus {
+  const standing = member.continuation?.lot?.standing
+  if (standing === 'held') {
+    return { kind: 'held' }
+  }
+  if (standing === 'departed') {
+    return { kind: 'left', how: LEFT_BY_JOB[member.state] ?? 'released' }
+  }
+  return { kind: 'job', state: member.state, sessionState }
 }
 
 /** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */

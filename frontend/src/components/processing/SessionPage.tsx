@@ -18,6 +18,7 @@ import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
+import { continuationEnded } from '#/processing/continuation'
 import {
   newestInboxSeq,
   unreadPendingSends,
@@ -55,8 +56,6 @@ type Props = {
   isLot: (id: string | null) => boolean
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
   paused?: boolean
-  /** The batch is archived, so nothing continues until it is resumed. */
-  archived?: boolean
   answerForm: (questionId: string) => ReactNode
   /** The answered questions its sessions asked, from every lot, folded below the open ones. */
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
@@ -144,11 +143,9 @@ export function SessionPage(props: Props) {
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
-  // A page pinned to a session its lot has moved on from shows that session as history.
-  const replaced =
-    props.attemptId !== undefined &&
-    props.job !== undefined &&
-    props.attemptId !== props.job.attempt_id
+  // The shown session's continuation, pinned or not: one its lot moved on from is history.
+  const continuation = current?.continuation
+  const ended = continuationEnded(continuation)
   return (
     <Page>
       <SessionPageHeader
@@ -196,7 +193,7 @@ export function SessionPage(props: Props) {
             loadFailure={props.loadFailure}
             loadBrief={client.brief}
             startFresh={
-              replaced
+              ended
                 ? undefined
                 : {
                     attemptId: session.current_attempt_id,
@@ -214,9 +211,8 @@ export function SessionPage(props: Props) {
             jobId={jobId}
             attemptId={sendAttempt ?? 'unpinned'}
             state={sessionState}
-            replaced={replaced}
-            paused={props.paused === true}
-            archived={props.archived === true}
+            continuation={continuation}
+            lotLabel={(lotId) => props.subjectLabel(lotId)}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(entries)}
             send={(text, key) =>

@@ -1,6 +1,10 @@
 import { screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import type { ProcessingStateDto, SessionStateDto } from '@invimport/contracts'
+import type {
+  ProcessingStateDto,
+  SessionContinuationDto,
+  SessionStateDto,
+} from '@invimport/contracts'
 import { render } from '#/test/render'
 import { attemptHeader, history } from '#/test/session-history'
 import { SessionPageHeader } from './SessionPageHeader'
@@ -28,3 +32,17 @@ it.each([
     ).toHaveTextContent(word)
   },
 )
+
+it.each<[string, SessionContinuationDto, string]>([
+  ['replaced', { action: 'replaced', needs: [] }, 'Replaced'],
+  // A lot back in the queue: its last session won't continue, though its attempt kept its state.
+  ['history', { action: 'history', needs: [] }, 'Ended'],
+])('an interrupted attempt whose continuation is %s reads %s', (_, continuation, word) => {
+  const session = history([], {
+    attempts: [attemptHeader({ state: 'interrupted', session_state: 'interrupted', continuation })],
+  }).session
+  render(<SessionPageHeader title="Research · ATmega328P" session={session} />)
+  const title = screen.getByRole('heading', { name: 'Research · ATmega328P' }).parentElement
+  expect(title).toHaveTextContent(word)
+  expect(title).not.toHaveTextContent('Interrupted')
+})

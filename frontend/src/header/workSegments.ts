@@ -2,6 +2,7 @@ import type {
   BatchAttentionDto,
   HeaderWorkDto,
   ProcessingJobDto,
+  SessionContinuationDto,
   SessionStateDto,
 } from '@invimport/contracts'
 import { WORK_STATE, type ProgressStep, type WorkState } from '#/components/ui'
@@ -118,6 +119,12 @@ export function workPill(
     : { state: workState(own, context) }
 }
 
+/** A session that won't continue, in its headers' words. */
+const CONTINUATION_WORDS: Record<'replaced' | 'history', WorkPill> = {
+  replaced: { state: 'not_started', label: 'Replaced' },
+  history: { state: 'not_started', label: 'Ended' },
+}
+
 /** Words for states the shared work states would misname in a session's own header. */
 const OWN_WORDS: Partial<Record<string, string>> = {
   cancelled: 'Cancelled',
@@ -132,7 +139,13 @@ const OWN_WORDS: Partial<Record<string, string>> = {
 export function attemptPill(attempt: {
   state: ProcessingJobDto['state']
   session_state: SessionStateDto | null
+  continuation?: SessionContinuationDto
 }): WorkPill {
+  // A session kept as history reads so; a superseded attempt already says Replaced.
+  const action = attempt.continuation?.action
+  if (action === 'replaced' || (action === 'history' && attempt.state !== 'superseded')) {
+    return CONTINUATION_WORDS[action]
+  }
   const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
   const pill = workPill(own, attempt.session_state)
   return { state: pill.state, label: OWN_WORDS[own] ?? pill.label }

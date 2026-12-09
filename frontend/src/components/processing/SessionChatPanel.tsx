@@ -2,7 +2,7 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { space } from '#/theme/generated/tokens'
-import { sessionContinuation, type SessionStateDto } from '@invimport/contracts'
+import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import {
   HistoryChanged,
@@ -12,6 +12,11 @@ import {
 } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
 import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
+import {
+  continuationEnded,
+  continuationNeedsSaying,
+  continuationNote,
+} from '#/processing/continuation'
 import {
   dropPendingSend,
   hasPendingSend,
@@ -30,12 +35,10 @@ interface Props {
   batchId: string
   jobId: string
   state: SessionStateDto
-  /** A newer session of the lot has replaced this one, so it is kept as history. */
-  replaced?: boolean
-  /** The batch's agents are paused: a message waits for Resume before the session reads it. */
-  paused?: boolean
-  /** The batch is archived: nothing continues until it is resumed. */
-  archived?: boolean
+  /** How the session continues, from the latest read; the line above the box says it. */
+  continuation?: SessionContinuationDto
+  /** A lot's label, so advice to message another lot can name it. */
+  lotLabel?: (lotId: string) => string | undefined
   /** The session every send names; `send` must name the same one. */
   attemptId: string
   /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
@@ -124,79 +127,32 @@ async function deliver(
   }
 }
 
-const confirmation: Partial<Record<SessionStateDto, string>> = {
-  running: 'Queued. The agent receives it during this turn.',
-  failed: 'Queued. This session stopped with an error, so start a fresh session to continue.',
-  resume_unavailable:
-    'Queued. This session cannot be resumed, so start a fresh session to continue.',
-  waiting_for_login: 'Queued. Sign the agent in again, then start a fresh session to continue.',
-}
-
-const PAUSED_CONFIRMATION =
-  "Queued. The batch's agents are paused, so the session reads it once you press Resume."
-
 /**
- * What continues a stopped session. A message resumes an interrupted one, as it does a finished
- * one (the session runner's `RESUMABLE` states); the others need a fresh conversation.
+ * What a send confirms: only that it is queued. What happens next is the line above the box, from
+ * the latest read, so it changes when a pause or Resume lands.
  */
-const NEXT_STEP: Partial<Record<SessionStateDto, string>> = {
-  interrupted:
-    'This session was interrupted. Send a message to continue it, or start a fresh session.',
-  failed: "This session stopped with an error and can't continue. Start a fresh session to go on.",
-  resume_unavailable: "This session can't be resumed. Start a fresh session to go on.",
-  waiting_for_login: 'Sign the agent in again, then start a fresh session to go on.',
-}
-
-/** An interrupted session in a paused batch: the wake sweep leaves it until Resume. */
-const PAUSED_NEXT_STEP =
-  "This session was interrupted and the batch's agents are paused. A message you send waits until you press Resume, then continues it. Or start a fresh session."
-
-const REPLACED_NOTE = 'A newer session has taken over from this one. This one is kept as history.'
-const ARCHIVED_NOTE = 'The batch is archived. Resume the batch to continue this session.'
-
-type Facts = { state: SessionStateDto; replaced: boolean; paused: boolean; archived: boolean }
-
-const continuationOf = ({ state, replaced, paused, archived }: Facts) =>
-  sessionContinuation({ state, current: !replaced, paused, archived })
-
-/** What a queued message means for a session in this state, in its batch now. */
-export function chatConfirmation(
-  state: SessionStateDto,
-  { paused = false }: { paused?: boolean } = {},
-) {
-  if (continuationOf({ state, replaced: false, paused, archived: false }) === 'paused') {
-    return PAUSED_CONFIRMATION
-  }
-  return confirmation[state] ?? 'Queued. The session resumes to answer.'
-}
+export const CHAT_CONFIRMATION = 'Queued.'
 
 /**
- * The line above the message box: what continues this session now, and whether Start fresh goes
+ * The line above the message box: how the session continues now, and whether Start fresh goes
  * with it. Absent where nothing needs saying.
  */
-export function nextStep(facts: Facts): { text: string; fresh: boolean } | undefined {
-  const continuation = continuationOf(facts)
-  if (continuation === 'replaced') {
-    return { text: REPLACED_NOTE, fresh: false }
-  }
-  const own = NEXT_STEP[facts.state]
-  if (!own) {
+export function nextStep(
+  state: SessionStateDto,
+  continuation: SessionContinuationDto | undefined,
+  lotLabel?: (lotId: string) => string | undefined,
+): { text: string; fresh: boolean } | undefined {
+  if (!continuationNeedsSaying(continuation, state)) {
     return undefined
   }
-  // What a message would continue waits for the batch; a fresh session's button says why not.
-  const resumable = sessionContinuation({
-    state: facts.state,
-    current: true,
-    paused: false,
-    archived: false,
-  })
-  if (continuation === 'archived' && resumable === 'message') {
-    return { text: ARCHIVED_NOTE, fresh: false }
+  const text = continuationNote(continuation, lotLabel)
+  if (text === null) {
+    return undefined
   }
-  if (continuation === 'paused') {
-    return { text: PAUSED_NEXT_STEP, fresh: true }
-  }
-  return { text: own, fresh: true }
+  // Start fresh replaces a stopped session, and an interrupted one a message would also resume.
+  const interrupted = state === 'interrupted' && continuation.action === 'message'
+  const fresh = continuation.action === 'fresh' || (interrupted && !continuation.lot)
+  return { text: interrupted ? `This session was interrupted. ${text}` : text, fresh }
 }
 
 /**
@@ -209,9 +165,8 @@ export function SessionChatPanel({
   batchId,
   jobId,
   state,
-  replaced = false,
-  paused = false,
-  archived = false,
+  continuation,
+  lotLabel,
   send,
   refresh,
   newestInboxSeq = 0,
@@ -234,9 +189,10 @@ export function SessionChatPanel({
 
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
-  // A cancelled session takes no messages, and a replaced one is history: nothing sent is read.
-  const closed = state === 'cancelled' || replaced
-  const next = nextStep({ state, replaced, paused, archived })
+  // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
+  const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
+  const closed = cancelled || continuationEnded(continuation)
+  const next = nextStep(state, continuation, lotLabel)
   const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
 
   const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
@@ -246,7 +202,7 @@ export function SessionChatPanel({
   const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
     setRefused(outcome === 'refused' ? text : null)
     if (outcome === 'saved') {
-      setMessage(chatConfirmation(state, { paused }))
+      setMessage(CHAT_CONFIRMATION)
     }
   }
 
@@ -279,38 +235,24 @@ export function SessionChatPanel({
 
   return (
     <Panel>
-      {state === 'cancelled' && !replaced ? (
+      {next && (
         <Paragraph>
-          This session was cancelled.{' '}
-          <Button
-            type="button"
-            onClick={startFresh}
-            disabled={freshDisabled}
-            disabledReason={freshReason}
-          >
-            Start a fresh session
-          </Button>
+          {next.text}
+          {next.fresh && (
+            <>
+              {' '}
+              History and queued messages will be kept.{' '}
+              <Button
+                type="button"
+                onClick={startFresh}
+                disabled={freshDisabled || hasPendingSend(storeKey)}
+                disabledReason={freshReason}
+              >
+                Start a fresh session
+              </Button>
+            </>
+          )}
         </Paragraph>
-      ) : (
-        next && (
-          <Paragraph>
-            {next.text}
-            {next.fresh && (
-              <>
-                {' '}
-                History and queued messages will be kept.{' '}
-                <Button
-                  type="button"
-                  onClick={startFresh}
-                  disabled={freshDisabled || hasPendingSend(storeKey)}
-                  disabledReason={freshReason}
-                >
-                  Start a fresh session
-                </Button>
-              </>
-            )}
-          </Paragraph>
-        )
       )}
       {/* A retry repeats the saved request, so it recovers the receipt or learns the message
           wasn't sent even where a new one can't go: after the lot moved on, or a cancel. */}
@@ -365,7 +307,7 @@ export function SessionChatPanel({
       {!closed && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
-      {state !== 'cancelled' && sendUnavailable && <Small>{sendUnavailable}</Small>}
+      {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
       {!closed && message && <Small role="status">{message}</Small>}
     </Panel>
   )

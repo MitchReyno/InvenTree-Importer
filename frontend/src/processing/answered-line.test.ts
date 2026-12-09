@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionStateDto } from '@invimport/contracts'
+import type { SessionContinuationDto } from '@invimport/contracts'
 import {
   answered,
   choiceQuestion,
@@ -11,12 +11,13 @@ import { answeredLine, newestAnsweredFirst } from './answered-line'
 import { sentAnswerValues } from './answer-outcomes'
 
 const stage = 'Examine'
+const RUNNING: SessionContinuationDto = { action: 'running', needs: [] }
 
 describe('answeredLine', () => {
   it('says what was chosen and that it waits for the running session', () => {
     const line = answeredLine({
       question: answered(choiceQuestion(), fullAnswer('Contents verified')),
-      sessionState: 'running',
+      continuation: RUNNING,
       stage,
     })
     expect(line.icon).toBe('clock')
@@ -24,62 +25,60 @@ describe('answeredLine', () => {
     expect(line.status).toBe('waiting for Examine to read it')
   })
 
-  // Written out by hand, so a change to the wording shows here. A message resumes interrupted,
-  // waiting_input and finished sessions, and the queue a queued one; the stopped states never run
-  // again, and Start fresh keeps the inbox for the fresh session (`session-replacement.ts`).
-  const UNREAD_STATUS: Record<SessionStateDto, string> = {
-    running: 'waiting for Examine to read it',
-    cancelling: 'Examine reads it once a fresh session starts',
-    queued: 'Examine will read it when it resumes',
-    waiting_for_capacity: 'Examine will read it when it resumes',
-    waiting_input: 'Examine will read it when it resumes',
-    finished: 'Examine will read it when it resumes',
-    interrupted: 'Examine will read it when it resumes',
-    failed: 'Examine reads it once a fresh session starts',
-    resume_unavailable: 'Examine reads it once a fresh session starts',
-    waiting_for_login: 'Examine reads it once a fresh session starts',
-    cancelled: 'Examine reads it once a fresh session starts',
-  }
+  // Written out by hand, so a change to the wording shows here: the line renders the read's
+  // continuation, whatever the session's state, and works nothing out itself.
+  const UNREAD_STATUS: [string, SessionContinuationDto | undefined, string][] = [
+    ['running', RUNNING, 'waiting for Examine to read it'],
+    ['a message resumes', { action: 'message', needs: [] }, 'Examine will read it when it resumes'],
+    ['queued', { action: 'queued', needs: [] }, 'Examine will read it when it resumes'],
+    [
+      'stopped',
+      { action: 'fresh', needs: [], stopped: 'failed' },
+      'Examine reads it once a fresh session starts',
+    ],
+    [
+      'paused',
+      { action: 'message', needs: ['resume_agents'] },
+      "Examine reads it once you resume the batch's agents",
+    ],
+    [
+      'archived and paused',
+      { action: 'message', needs: ['resume_agents', 'unarchive'] },
+      "Examine reads it once you resume the batch's agents, then press Resume archived batch",
+    ],
+    [
+      'archived and stopped',
+      { action: 'fresh', needs: ['unarchive'], stopped: 'failed' },
+      'Examine reads it once you press Resume archived batch, then start a fresh session',
+    ],
+    [
+      'held by Match',
+      {
+        action: 'message',
+        needs: [],
+        lot: { standing: 'held', via: { job_id: 'j', lot_id: 'l' } },
+      },
+      'Examine reads it once Match clears this lot',
+    ],
+    [
+      'out of the session',
+      { action: 'none', needs: [], lot: { standing: 'departed', via: null } },
+      'Examine doesn’t read it while this lot is out of the session',
+    ],
+    [
+      'back in the queue',
+      { action: 'history', needs: [] },
+      'Examine reads it in the lot’s next session',
+    ],
+    ['from an older server', undefined, 'Examine will read it when it resumes'],
+  ]
 
-  it.each(Object.entries(UNREAD_STATUS) as [SessionStateDto, string][])(
-    'says when a %s session reads an unread answer',
-    (sessionState, status) => {
+  it.each(UNREAD_STATUS)(
+    'says when a session reads an unread answer: %s',
+    (_, continuation, status) => {
       const line = answeredLine({
         question: answered(choiceQuestion(), fullAnswer('Contents verified')),
-        sessionState,
-        stage,
-      })
-      expect(line.status).toBe(status)
-    },
-  )
-
-  // A paused or archived batch wakes nothing (`wakePendingSessions`), so what would resume waits.
-  const HELD_STATUS: Record<'paused' | 'archived', Partial<Record<SessionStateDto, string>>> = {
-    paused: {
-      queued: 'Examine reads it once you press Resume',
-      interrupted: 'Examine reads it once you press Resume',
-      finished: 'Examine reads it once you press Resume',
-      running: 'waiting for Examine to read it',
-      failed: 'Examine reads it once a fresh session starts',
-    },
-    archived: {
-      interrupted: 'Examine reads it once the batch is resumed',
-      waiting_input: 'Examine reads it once the batch is resumed',
-      resume_unavailable: 'Examine reads it once a fresh session starts',
-    },
-  }
-
-  it.each(
-    (['paused', 'archived'] as const).flatMap((held) =>
-      Object.entries(HELD_STATUS[held]).map(([state, status]) => [held, state, status] as const),
-    ),
-  )(
-    'in a %s batch, says when a %s session reads an unread answer',
-    (held, sessionState, status) => {
-      const line = answeredLine({
-        question: answered(choiceQuestion(), fullAnswer('Contents verified')),
-        sessionState: sessionState as SessionStateDto,
-        batch: { paused: held === 'paused', archived: held === 'archived' },
+        ...(continuation ? { continuation } : {}),
         stage,
       })
       expect(line.status).toBe(status)
@@ -121,7 +120,7 @@ describe('answeredLine', () => {
       steps: [{ step_id: 'labels', value: { kind: 'choice', option_id: 'verified' } }],
     })
     const confirmed = { questionId: question.id, answerId: Q.answer, values, savedAt: 'x' }
-    const saved = answeredLine({ question, confirmed, sessionState: 'running', stage })
+    const saved = answeredLine({ question, confirmed, continuation: RUNNING, stage })
     expect(saved.icon).toBe('saved')
     expect(saved.answer?.text).toBe('Contents verified')
     expect(saved.status).toBe('saved')
@@ -129,7 +128,7 @@ describe('answeredLine', () => {
     const read = answeredLine({
       question: answered(question, fullAnswer('Contents verified')),
       confirmed,
-      sessionState: 'running',
+      continuation: RUNNING,
       stage,
     })
     expect(read.icon).toBe('clock')

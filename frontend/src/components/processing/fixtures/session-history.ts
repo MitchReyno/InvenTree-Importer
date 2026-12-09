@@ -316,6 +316,8 @@ function researchPages(ids: Ids) {
       }),
     ],
     inbox_acked_seq: '3',
+    // A running session isn't replaced (`startFreshEligibility`).
+    start_fresh: { allowed: false, reason: 'session_not_replaceable' },
   }
   return {
     newest: {
@@ -385,7 +387,12 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
       attempts:
         jobId === ids.id(4)
           ? retriedAttempts(ids, images)
-          : [attempt(ids, 20 + Number(jobId.slice(-2)), 1, { state: 'waiting_for_user' })],
+          : [
+              attempt(ids, 20 + Number(jobId.slice(-2)), 1, {
+                state: 'waiting_for_user',
+                session_state: 'waiting_input',
+              }),
+            ],
       inbox_acked_seq: '0',
       start_fresh:
         jobId === ids.id(4)
