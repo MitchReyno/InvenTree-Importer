@@ -54,6 +54,27 @@ async function released(name) {
     await pause(100)
   }
 }
+/** A line longer than the default 256 KiB frame limit, which fails the reading child. */
+const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n'
+/** Logs the app's SIGTERM, which it sends once its child has recorded a failure, then exits. */
+function logSigterm() {
+  process.on('SIGTERM', () => {
+    log({ event: 'sigterm' })
+    process.exit(0)
+  })
+}
+/** Never resolves, and keeps the CLI running until the app stops it. */
+const forever = () => new Promise(() => setInterval(() => {}, 60_000))
+/**
+ * Closes the CLI's end of its input, so the app's next write fails with EPIPE. `destroy()` alone
+ * leaves descriptor 0 open, and writes still succeed.
+ */
+function closeInput() {
+  process.stdin.destroy()
+  fs.closeSync(0)
+  log({ event: 'stdin-closed' })
+}
+
 /**
  * The settings' `admission` option, independent of the mode: delays the reply to one control
  * request by `ms`, or holds it until the test creates `release`; with `once`, only the first
@@ -332,6 +353,120 @@ function threadReply(id) {
   }
 }
 
+/**
+ * Orderings of a turn's end against its delivery, for the adapter tests. Each waits on a file the
+ * test creates, so the test decides the order. Returns whether the mode took over the turn.
+ */
+async function codexOrderingMode(turnId) {
+  const completed = {
+    method: 'turn/completed',
+    params: { turn: { id: turnId, status: 'completed' } },
+  }
+  switch (mode) {
+    case 'open-turn':
+      // Neither result nor exit: the turn ends only by the app stopping it.
+      await forever()
+      return true
+    case 'no-result':
+      // Once the app's first inbox read is under way.
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'result-on-release':
+      await released('release-result')
+      send(completed)
+      log({ event: 'result-written' })
+      return true
+    case 'success-then-oversize':
+      logSigterm()
+      send(completed)
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      return true
+    case 'steer-refused':
+      logSigterm()
+      closeInput()
+      await forever()
+      return true
+    case 'steer-refused-in-teardown':
+      // Reads no more input, so a large steer stays in flight; the app's SIGTERM closes it.
+      process.stdin.pause()
+      process.on('SIGTERM', () => {
+        closeInput()
+        log({ event: 'sigterm' })
+        setTimeout(() => process.exit(0), 50)
+      })
+      await released('release-result')
+      send(completed)
+      // Paused input holds nothing open, so the CLI stays up only for the app's SIGTERM.
+      await forever()
+      return true
+    default:
+      return false
+  }
+}
+
+async function claudeOrderingMode(lines, sessionId) {
+  const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
+  // A tool the session doesn't allow, which the app refuses.
+  const refusal = {
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'advisor', input: {} }] },
+  }
+  switch (mode) {
+    case 'open-turn':
+      // Neither result nor exit: the turn ends only by the app stopping it.
+      await forever()
+      return true
+    case 'no-result':
+      // Once the app's first inbox read is under way.
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'result-on-release':
+      await released('release-result')
+      send(success)
+      log({ event: 'result-written' })
+      return true
+    case 'refuse-after-success':
+      send(success)
+      send(refusal)
+      return true
+    case 'success-then-oversize':
+      logSigterm()
+      send(success)
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      await forever()
+      return true
+    case 'oversize-on-release':
+      logSigterm()
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      await forever()
+      return true
+    case 'stop-wins':
+      // Reads no more input, so a large operator item stays in flight; then refuses it.
+      lines.pause()
+      await released('release-result')
+      send(success)
+      await released('release-refusal')
+      closeInput()
+      await forever()
+      return true
+    case 'refused-write-then-results':
+      closeInput()
+      await released('release-results')
+      // One chunk: the success and a later refusal together.
+      process.stdout.write(JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n')
+      log({ event: 'results-written' })
+      await forever()
+      return true
+    default:
+      return false
+  }
+}
+
 if (args[0] === 'app-server') {
   const deliveries = inbox()
   let threadId
@@ -403,8 +538,36 @@ if (args[0] === 'app-server') {
         send({ id: frame.id, error: { code: -32602, message: 'unsupported reasoning effort' } })
         return
       }
+      // The settings' `startReply` answers the start after an `early` notification: refused, or
+      // without a turn ID. The notification is buffered before the reply, as the CLI may.
+      if (settings.startReply) {
+        const early = {
+          completed: {
+            method: 'turn/completed',
+            params: { turn: { id: turnId, status: 'completed' } },
+          },
+          failed: {
+            method: 'turn/completed',
+            params: { turn: { id: turnId, status: 'failed', error: { codexErrorInfo: 'other' } } },
+          },
+          error: {
+            method: 'error',
+            params: { willRetry: false, error: { codexErrorInfo: 'other' } },
+          },
+        }[settings.early]
+        send(early)
+        if (settings.startReply === 'refused') {
+          send({ id: frame.id, error: { code: -32600, message: 'refused' } })
+        } else {
+          reply({ turn: {} })
+        }
+        return
+      }
       log({ event: 'opening', text: frame.params.input[0].text })
       reply({ turn: { id: turnId } })
+      if (await codexOrderingMode(turnId)) {
+        return
+      }
       if (mode === 'command-item' || mode === 'wrapped-call') {
         send({
           method: 'item/started',
@@ -618,6 +781,9 @@ if (args[0] === 'app-server') {
     if (settings.holdTurn) {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
+    }
+    if (await claudeOrderingMode(lines, sessionId)) {
+      return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })

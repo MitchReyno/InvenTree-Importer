@@ -17,7 +17,11 @@ import {
   interruptRunningSessions,
   queueSessionResume,
   runSessionTurn,
+  type SessionDriver,
 } from '#/agents/session/session-runner.ts'
+import { runClaudeSession } from '#/agents/session/session-adapters.ts'
+import { TurnEnding } from '#/agents/session/turn-error.ts'
+import { agentEnvironment } from '#/agents/environment.ts'
 
 type Provider = 'claude' | 'codex'
 
@@ -942,6 +946,74 @@ test(
       )
       const openings = (await h.events()).filter((event) => event.event === 'opening')
       assert.match(String(openings.at(-1)?.text), /1 new inbox item/)
+    } finally {
+      await h.dispose()
+    }
+  },
+)
+
+test(
+  'claude: a write refused after delivery stopped interrupts the session and keeps its item',
+  { timeout: 60000 },
+  async () => {
+    const h = await sessionHarness('claude')
+    try {
+      await h.chat('chat-1', 'Please check the back label.')
+      const ending = new (class extends TurnEnding {
+        release: (name: string) => void = () => {}
+        override succeed() {
+          super.succeed()
+          // The success has stopped delivery; only now does the CLI refuse the write.
+          this.release('release-refusal')
+        }
+      })()
+      const deps = h.deps('stop-wins')
+      const driver: SessionDriver = async (turn, context) => {
+        const release = (name: string) => writeFileSync(join(context.cwd, name), '')
+        ending.release = release
+        const next = turn.nextDelivery.bind(turn)
+        turn.nextDelivery = async () => {
+          const item = await next()
+          if (item === undefined) {
+            return undefined
+          }
+          // Larger than any pipe buffer, so the write stays in flight while the CLI reads nothing.
+          setImmediate(() => release('release-result'))
+          return { ...item, text: item.text + ' '.repeat(4 * 1024 * 1024) }
+        }
+        const selection = context.manifest.agent!
+        await runClaudeSession(
+          deps.host,
+          selection,
+          turn,
+          context.cwd,
+          agentEnvironment(deps.host, selection, context.cwd),
+          context.signal,
+          context.rawOutput,
+          ending,
+        )
+      }
+      const outcome = await runSessionTurn(
+        { ...deps, drivers: { 'native-agent/2': driver } },
+        h.session.attempt,
+        new AbortController().signal,
+      )
+      assert.equal(outcome, 'interrupted', JSON.stringify(await h.events()))
+      assert.equal(ending.succeeded, true)
+      assert.equal(ending.refusedWrite, true)
+      assert.equal(ending.lateDelivery, false)
+      const retained = await h.fixture.db.pool.query(
+        'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+        [h.session.attempt],
+      )
+      assert.equal(retained.rows[0].diagnostic.code, 'agent_delivery_failed')
+      assert.equal((await h.state()).session_state, 'interrupted')
+      const pending = await h.fixture.db.pool.query<{ count: string }>(
+        `SELECT count(*) FROM agent_session_inbox i
+         WHERE i.session_lineage_id=$1 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor c WHERE c.session_lineage_id=$1),0)`,
+        [h.session.job],
+      )
+      assert.equal(pending.rows[0].count, '1')
     } finally {
       await h.dispose()
     }

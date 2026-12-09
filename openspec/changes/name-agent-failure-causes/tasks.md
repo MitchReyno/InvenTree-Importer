@@ -88,10 +88,10 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Verification: `pnpm test:intake` (`session-effort`, the new `turn-error` test), typecheck, lint, format; `pnpm db:intake test:process`; rebuild the runner image and run `tooling/deployment/tests/dispatch/smoke.sh` in its default mode on a paired guest, output on the PR.
 - Risks and decisions: a host session whose provider decided first settles as the provider decided (`failed`, or a successful turn with its undelivered item still pending) rather than `interrupted`; a Claude write refused after stopping won settles `interrupted` with `agent_delivery_failed` rather than `failed` with `agent_input_closed`, deliberately (design, "A refused write, recorded at the write boundary"); the spec delta states both.
 
-- [ ] 3.1 Baseline: run `session-effort`, including the memory, inbox-read and delivery-loop tests.
-- [ ] 3.2 RED: add the `TurnEnding` and `turnError` table tests, the adapter ordering tests above and the process-tier stop-wins regression.
-- [ ] 3.3 GREEN: implement the record and `turnError`, add the child's failure accessor, record from both adapters, and split the Codex loop's abort check.
-- [ ] 3.4 Re-run the existing adapter tests unchanged, apart from the `memoryKillOr` unit test, which moves to `turnError`'s row 8 with the same cases; then the fast suite and the process tier.
+- [x] 3.1 Baseline: run `session-effort`, including the memory, inbox-read and delivery-loop tests.
+- [x] 3.2 RED: add the `TurnEnding` and `turnError` table tests, the adapter ordering tests above and the process-tier stop-wins regression.
+- [x] 3.3 GREEN: implement the record and `turnError`, add the child's failure accessor, record from both adapters, and split the Codex loop's abort check.
+- [x] 3.4 Re-run the existing adapter tests unchanged, apart from the `memoryKillOr` unit test, which moves to `turnError`'s row 8 with the same cases; then the fast suite and the process tier.
 - [ ] 3.5 Whichever of this PR and BI-031 PR-D merges second: on the Claude adapter, test a refused write followed by a success, by an earlier authentication failure, by a memory kill with no earlier result, and by the wait expiring; change the queued-refusal test from 3.2 to expect `agent_tool_refused`; keep the stop-wins adapter test on the path where a refused write fails the child (Codex, or the Claude default refusal mode passed explicitly), and switch the Claude deployed-route stop-wins adapter and process-tier assertions to a successful turn with the item still pending.
 - [ ] 3.6 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
 

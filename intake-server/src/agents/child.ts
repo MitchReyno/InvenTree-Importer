@@ -154,6 +154,11 @@ export class AgentChild {
     return this.lifecycle.process.kind === 'exited'
   }
 
+  /** The child's recorded failure now, which a read or send would report; read-only. */
+  get failure(): NativeSessionError | undefined {
+    return this.lifecycle.failure
+  }
+
   /**
    * Applies one event: the next state is stored before any of its effects runs. A follow-up, the
    * last effect of its result, is applied next in the same loop with a fresh clock reading, so a
