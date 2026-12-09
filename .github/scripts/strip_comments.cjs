@@ -1,7 +1,7 @@
 'use strict'
 
 // Reads [{ kind, module, before, after }] as JSON on stdin and prints one boolean per pair:
-// true when both versions parse cleanly and have the same tokens, spelled exactly, with the
+// true when both versions parse cleanly, have no compiler directives and have the same tokens, spelled exactly, with the
 // same line breaks before each. `--version` prints the loaded compiler's version instead.
 // CI_TYPESCRIPT is the path to the pinned typescript package; there is no fallback.
 
@@ -11,6 +11,20 @@ const LINE_BREAK = /[\n\r\u2028\u2029]/
 
 function isJsDoc(node) {
   return node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode
+}
+
+/** Comments the compiler acts on: pragmas, triple-slash references and `@ts-` directives. */
+function hasDirectives(sourceFile) {
+  const lists = [
+    sourceFile.referencedFiles,
+    sourceFile.typeReferenceDirectives,
+    sourceFile.libReferenceDirectives,
+    sourceFile.amdDependencies,
+    sourceFile.commentDirectives,
+  ]
+  const listed = lists.some((list) => list !== undefined && list.length > 0)
+  const pragmas = sourceFile.pragmas !== undefined && sourceFile.pragmas.size > 0
+  return listed || pragmas || sourceFile.checkJsDirective !== undefined
 }
 
 /** Each non-comment token's exact text, and whether a line break precedes it (for ASI). */
@@ -25,7 +39,7 @@ function tokens(text, kind, module) {
     true,
     kind === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS,
   )
-  if (sourceFile.parseDiagnostics.length > 0) {
+  if (sourceFile.parseDiagnostics.length > 0 || hasDirectives(sourceFile)) {
     return null
   }
   const found = []

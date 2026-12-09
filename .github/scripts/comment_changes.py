@@ -32,14 +32,16 @@ MAX_COMPARED_BYTES = 2 * 1024 * 1024
 NODE_TIMEOUT_SECONDS = 300
 STRIP_COMMENTS = Path(__file__).with_name("strip_comments.cjs")
 
-# Comments that tools act on. A file mentioning one anywhere gets no exemption.
+# Comments that tools act on, in any case. A file mentioning one anywhere gets no exemption.
+# Scripts are also refused for any directive the compiler itself parses.
 SCRIPT_PRAGMA = re.compile(
-    r"@(?:vitest|jest)-environment|__PURE__|__NO_SIDE_EFFECTS__|@vite-ignore|webpack[A-Z]"
+    r"@(?:vitest|jest)-environment|__PURE__|__NO_SIDE_EFFECTS__|@vite-ignore|webpack(?:Chunk|Mode|Prefetch|Preload|Ignore|Exports|Include|Exclude|FetchPriority)"
     r"|sourceMappingURL|sourceURL|istanbul|c8 ignore|v8 ignore|@ts-|eslint-(?:disable|enable|env)"
-    r"|/\*\s*globals?\s|<reference|prettier-ignore|@jsx"
+    r"|/\*\s*globals?\s|<reference|prettier-ignore|@jsx",
+    re.IGNORECASE,
 )
 PYTHON_PRAGMA = re.compile(
-    r"#\s*(?:type:|pragma|noqa|fmt:|ruff:|pyright:|mypy:|isort:|pylint:)"
+    r"#\s*(?:type:|pragma|noqa|fmt:|ruff:|pyright:|mypy:|isort:|pylint:)", re.IGNORECASE
 )
 PEP_263_CODING = re.compile(rb"^[ \t\f]*#.*?coding[:=]")
 

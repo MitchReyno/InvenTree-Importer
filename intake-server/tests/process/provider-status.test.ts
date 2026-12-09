@@ -13,6 +13,7 @@ import type { ProviderStatusDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
+import { declaredString } from '../support/declared-constant.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -454,9 +455,8 @@ test(
   },
   async (t) => {
     const image = process.env.INTAKE_MEDIA_DECODER_IMAGE!
-    const source = await readFile(relay, 'utf8')
-    const pump = /const statusPump = `([\s\S]*?)`/.exec(source)![1].replaceAll('\\\\', '\\')
-    const socketPath = /const statusSocket = '([^']+)'/.exec(source)![1]
+    const pump = await declaredString(relay, 'statusPump')
+    const socketPath = await declaredString(relay, 'statusSocket')
     const name = 'bench-status-isolation-' + randomUUID()
     const container = [
       '--network=none',

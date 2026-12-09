@@ -19,6 +19,7 @@ from ci_paths import (
     comment_only_paths,
     select_checks,
 )
+import comment_changes
 from comment_changes import is_comment_only_change
 
 
@@ -451,6 +452,43 @@ class CommentClassifierTests(unittest.TestCase):
             with self.subTest(before=before):
                 self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
 
+    @needs_typescript
+    def test_compiler_directives_are_code_in_any_case(self):
+        directives = (
+            "// @TS-NOCHECK\n",
+            "/// <REFERENCE path='./types.d.ts' />\n",
+            "/// <reference types='node' />\n",
+            "/// <reference lib='dom' />\n",
+            "// @ts-check\n",
+            "/** @jsx h */\n",
+        )
+        never = re.compile(r"(?!)")
+        for directive in directives:
+            for text_guard in (True, False):
+                with (
+                    self.subTest(directive=directive, text_guard=text_guard),
+                    unittest.mock.patch.object(
+                        comment_changes,
+                        "SCRIPT_PRAGMA",
+                        comment_changes.SCRIPT_PRAGMA if text_guard else never,
+                    ),
+                ):
+                    # Directives count only in the file's leading comments.
+                    self.assert_comment_only(
+                        "frontend/src/a.ts",
+                        "// Note.\nconst x: number = 1\n",
+                        directive + "const x: number = 1\n",
+                        False,
+                        header="// Header.\n",
+                    )
+        with unittest.mock.patch.object(comment_changes, "SCRIPT_PRAGMA", never):
+            self.assert_comment_only(
+                "frontend/src/a.ts",
+                "x()\n// Note.\ny()\n",
+                "x()\n// @ts-expect-error\ny()\n",
+                False,
+            )
+
     def test_first_line_bytes_and_terminator_must_match(self):
         for path, before, after in (
             (
@@ -520,6 +558,7 @@ class CommentClassifierTests(unittest.TestCase):
             ("# coding: utf-8\nx = 1\n", "# coding: latin-1\nx = 1\n"),
             ("x = (  # old\n", "x = (  # new\n"),
             ("x = f()  # noqa: E1\n", "x = f()  # noqa: E2\n"),
+            ("x = f()  # old\n", "x = f()  # NOQA: E1\n"),
             ("x = 1  # old\n", "x = 2  # new\n"),
             # The debug text is part of the output: `x=1` against `x = 1`.
             ('print(f"{x=}")  # old\n', 'print(f"{x = }")  # new\n'),
@@ -709,18 +748,29 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
     return inputs
 
 
+def caller_runs(caller: str) -> bool:
+    """A ci.yml caller job's own `if`; any form the evaluator does not know fails."""
+    guard = re.search(
+        r"^    if: (.*)$", workflow_jobs("ci.yml")[caller], flags=re.MULTILINE
+    )
+    return guard is None or evaluate(unwrap(guard.group(1)), {})
+
+
 def ci_commands(paths, comment_only=()) -> list[str]:
     selected = select_checks(paths, frozenset(comment_only))
-    return (
-        commands_run("test.yml", workflow_inputs("test", selected))
-        + commands_run("lint.yml", workflow_inputs("lint", selected))
-        + commands_run(
+    commands = []
+    if caller_runs("test"):
+        commands += commands_run("test.yml", workflow_inputs("test", selected))
+    if caller_runs("lint"):
+        commands += commands_run("lint.yml", workflow_inputs("lint", selected))
+    if caller_runs("intake-database"):
+        commands += commands_run(
             "intake-database.yml",
             workflow_inputs("intake-database", selected),
             ("intake-pg", "intake-process"),
             steps=False,
         )
-    )
+    return commands
 
 
 INTAKE_TYPECHECKS = [
@@ -828,6 +878,11 @@ class WorkflowRouteTests(unittest.TestCase):
                 self.assertRaises((ValueError, IndexError)),
             ):
                 evaluate(expression, {"a": True})
+
+    def test_caller_guards_are_resolved(self):
+        for caller in ("test", "lint", "intake-database"):
+            with self.subTest(caller=caller):
+                self.assertTrue(caller_runs(caller))
 
     def test_audit_files_exist(self):
         for name in SOURCE_AUDITS.split()[6:]:

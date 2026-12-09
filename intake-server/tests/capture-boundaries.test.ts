@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 
 const NON_LITERAL = '<non-literal>'
+// A loader made by createRequire can take any alias, so the boundary forbids the factory itself.
+const LOADER_FACTORY = '<createRequire>'
+const LOADER_MODULES = new Set(['module', 'node:module'])
 
 function moduleText(specifier: ts.Node | undefined): string {
   if (specifier && ts.isStringLiteralLike(specifier)) {
@@ -21,7 +24,7 @@ function isModuleCall(node: ts.Node): node is ts.CallExpression {
   return isImportCall || isRequireCall
 }
 
-/** Every module a file loads: imports, re-exports, `import x = require()`, `import()` and `require()`. */
+/** Every module a file loads: imports, re-exports, `import x = require()`, `import()`, `require()` and `createRequire`. */
 function importedModules(fileName: string, text: string): string[] {
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true)
   const modules: string[] = []
@@ -37,6 +40,8 @@ function importedModules(fileName: string, text: string): string[] {
       }
     } else if (isModuleCall(node)) {
       modules.push(moduleText(node.arguments[0]))
+    } else if (ts.isIdentifier(node) && node.text === 'createRequire') {
+      modules.push(LOADER_FACTORY)
     }
     ts.forEachChild(node, visit)
   }
@@ -47,7 +52,11 @@ function importedModules(fileName: string, text: string): string[] {
 
 function forbiddenModules(fileName: string, text: string): string[] {
   return importedModules(fileName, text).filter(
-    (specifier) => specifier === NON_LITERAL || specifier.includes('operator-review'),
+    (specifier) =>
+      specifier === NON_LITERAL ||
+      specifier === LOADER_FACTORY ||
+      LOADER_MODULES.has(specifier) ||
+      specifier.includes('operator-review'),
   )
 }
 
@@ -64,6 +73,14 @@ test('every import form that reaches operator review fails the audit', () => {
   for (const form of forms) {
     assert.equal(forbiddenModules('fixture.ts', `${form}\n`).length, 1, form)
   }
+  const aliased = [
+    "import { createRequire } from 'node:module'",
+    'const load = createRequire(import.meta.url)',
+    "load('#/operator-review/repository.ts')",
+  ].join('\n')
+  assert.ok(forbiddenModules('fixture.ts', aliased).length > 0, aliased)
+  const factory = "const load = (await import('node:module')).createRequire(import.meta.url)"
+  assert.ok(forbiddenModules('fixture.ts', factory).length > 0, factory)
   const comment = "// import { review } from '#/operator-review/repository.ts'\n"
   assert.deepEqual(forbiddenModules('fixture.ts', comment), [])
 })
