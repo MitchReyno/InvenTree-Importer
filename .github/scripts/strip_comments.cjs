@@ -27,17 +27,28 @@ function hasDirectives(sourceFile) {
   return listed || pragmas || sourceFile.checkJsDirective !== undefined
 }
 
+const SCRIPT_KINDS = {
+  ts: [ts.ScriptKind.TS, 'file.ts'],
+  tsx: [ts.ScriptKind.TSX, 'file.tsx'],
+  js: [ts.ScriptKind.JS, 'file.js'],
+}
+
 /** Each non-comment token's exact text, and whether a line break precedes it (for ASI). */
 function tokens(text, kind, module) {
+  const script = SCRIPT_KINDS[kind]
+  if (script === undefined) {
+    return null
+  }
+  const [scriptKind, fileName] = script
   const sourceFile = ts.createSourceFile(
-    kind === 'ts' ? 'file.ts' : 'file.js',
+    fileName,
     text,
     {
       languageVersion: ts.ScriptTarget.Latest,
       impliedNodeFormat: module ? ts.ModuleKind.ESNext : ts.ModuleKind.CommonJS,
     },
     true,
-    kind === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS,
+    scriptKind,
   )
   if (sourceFile.parseDiagnostics.length > 0 || hasDirectives(sourceFile)) {
     return null

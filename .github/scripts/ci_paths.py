@@ -26,7 +26,7 @@ CHECKS = (
     "frontend_static",
     "intake_static",
 )
-# A comment-only change keeps lint, typecheck, formatting and mirror checks but no tests.
+# A comment-only .ts, .tsx, .js, .mjs or .cjs change keeps lint, typecheck and formatting, and skips tests.
 STATIC_INSTEAD_OF_TESTS = {
     "frontend": "frontend_static",
     "intake": "intake_static",
@@ -96,9 +96,6 @@ def select_checks(
         checks = path_checks(path)
         if path in comment_only and may_be_comment_only(path):
             checks = static_checks(checks)
-            # Pytest stays off, but Ruff lints a comment edit in any Python file.
-            if PurePosixPath(path).suffix == ".py":
-                checks.add("backend_lint")
         for name in checks:
             selected[name] = True
     return selected

@@ -354,7 +354,6 @@ class SelectionTests(unittest.TestCase):
 TYPESCRIPT = os.environ.get("CI_TYPESCRIPT")
 # Changes keep line 1, which must match byte for byte.
 HEADER = "'use strict'\n"
-PY_HEADER = '"""Fixture."""\n'
 needs_typescript = unittest.skipUnless(
     TYPESCRIPT or os.environ.get("GITHUB_ACTIONS"),
     "set CI_TYPESCRIPT to the pinned typescript package",
@@ -529,9 +528,11 @@ class CommentClassifierTests(unittest.TestCase):
     @needs_typescript
     def test_only_understood_suffixes_and_roots_are_exempt(self):
         for path in (
-            "frontend/src/App.tsx",
             "frontend/src/legacy.jsx",
             "frontend/src/styles.css",
+            "backend/src/a.py",
+            "intake-server/src/a.mts",
+            "intake-server/src/a.cts",
             ".github/scripts/ci_paths.py",
             "intake-server/migrations/0001_foundation.ts",
             "contracts/src/index.ts",
@@ -539,34 +540,26 @@ class CommentClassifierTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_comment_only(path, "x; // old\n", "x; // new\n", False)
-        for suffix in (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"):
+        for suffix in (".js", ".mjs", ".cjs", ".ts", ".tsx"):
             with self.subTest(suffix=suffix):
                 self.assert_comment_only(
-                    f"intake-server/src/a{suffix}", "x; // old\n", "x; // new\n", True
+                    f"frontend/src/a{suffix}", "x; // old\n", "x; // new\n", True
                 )
 
-    def test_python_comments_are_exempt_and_code_is_not(self):
+    @needs_typescript
+    def test_tsx_comment_edits_are_exempt_and_jsx_text_is_not(self):
         self.assert_comment_only(
-            "backend/src/a.py",
-            "x = 1  # old\n\ndef f():\n    # old\n    return x\n",
-            "x = 1  # new\n# added\ndef f():\n    # new\n    return x\n",
+            "frontend/src/App.tsx",
+            "export function A() {\n  // old\n  return <b>keep</b>\n}\n",
+            "export function A() {\n  // new\n  return <b>keep</b>\n}\n",
             True,
-            header=PY_HEADER,
         )
-        for before, after in (
-            ('def f():\n    """Old."""\n', 'def f():\n    """New."""\n'),
-            ("# coding: utf-8\nx = 1\n", "# coding: latin-1\nx = 1\n"),
-            ("x = (  # old\n", "x = (  # new\n"),
-            ("x = f()  # noqa: E1\n", "x = f()  # noqa: E2\n"),
-            ("x = f()  # old\n", "x = f()  # NOQA: E1\n"),
-            ("x = 1  # old\n", "x = 2  # new\n"),
-            # The debug text is part of the output: `x=1` against `x = 1`.
-            ('print(f"{x=}")  # old\n', 'print(f"{x = }")  # new\n'),
-        ):
-            with self.subTest(before=before):
-                self.assert_comment_only(
-                    "backend/src/a.py", before, after, False, header=PY_HEADER
-                )
+        self.assert_comment_only(
+            "frontend/src/App.tsx",
+            "export function A() {\n  return <b>// old</b>\n}\n",
+            "export function A() {\n  return <b>// new</b>\n}\n",
+            False,
+        )
 
     def test_identical_or_binary_contents_are_not_comment_only(self):
         self.assert_comment_only("backend/src/a.py", "x = 1\n", "x = 1\n", False)
@@ -596,12 +589,16 @@ class CommentOnlySelectionTests(unittest.TestCase):
             {"frontend_static", "intake_static", "formatting"},
         )
 
-    def test_comment_only_python_keeps_lint_and_mirror_checks(self):
-        path = "backend/src/invimport/cli.py"
-        self.assertEqual(self.selected([path], [path]), {"backend_lint"})
-        path = ".claude/skills/company-logos/scripts/scan_logo.py"
+    def test_python_is_never_comment_only(self):
+        for path in (
+            "backend/src/invimport/cli.py",
+            ".claude/skills/company-logos/scripts/scan_logo.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path], [path]), self.selected([path]))
         self.assertEqual(
-            self.selected([path], [path]), {"backend_lint", "workflow_sync"}
+            self.selected(["backend/src/invimport/cli.py"]),
+            {"backend", "backend_lint"},
         )
 
     def test_a_code_change_elsewhere_still_runs_its_tests(self):
@@ -845,28 +842,18 @@ class WorkflowRouteTests(unittest.TestCase):
             [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
         )
 
-    def test_comment_only_python_runs_ruff_but_not_pytest(self):
+    def test_python_comments_run_the_same_checks_as_code(self):
         lint = "uv run --directory backend ruff check --config pyproject.toml .."
         for path in (
             "backend/src/invimport/cli.py",
             "tooling/deployment/bridge/guest-egress.py",
             "openspec/changes/example/check.py",
+            ".claude/skills/company-logos/scripts/scan_logo.py",
         ):
             with self.subTest(path=path):
-                self.assert_runs(
-                    ci_commands([path], [path]),
-                    [lint],
-                    [*TEST_COMMANDS, "pnpm test:deployment"],
-                )
-        skill = ".claude/skills/company-logos/scripts/scan_logo.py"
-        self.assert_runs(
-            ci_commands([skill], [skill]),
-            [
-                lint,
-                "uv run --directory backend pytest tests/test_project_workflow_sync.py",
-            ],
-            TEST_COMMANDS,
-        )
+                self.assertEqual(ci_commands([path], [path]), ci_commands([path]))
+        backend = "backend/src/invimport/cli.py"
+        self.assert_runs(ci_commands([backend], [backend]), [lint, "uv run pytest"])
 
     def test_the_evaluator_refuses_forms_it_does_not_know(self):
         self.assertTrue(
@@ -966,8 +953,8 @@ class GitComparisonTests(unittest.TestCase):
         self.assertEqual(
             self.selection(base, comments),
             (
-                frozenset({server, backend}),
-                {"intake_static", "formatting", "backend_lint"},
+                frozenset({server}),
+                {"intake_static", "formatting", "backend", "backend_lint"},
             ),
         )
         self.write(
@@ -980,7 +967,7 @@ class GitComparisonTests(unittest.TestCase):
         )
         self.assertEqual(
             self.selection(base, code),
-            (frozenset({backend}), {"intake", "formatting", "backend_lint"}),
+            (frozenset(), {"intake", "formatting", "backend", "backend_lint"}),
         )
 
     def test_mode_changes_additions_and_deletions_are_code(self):
