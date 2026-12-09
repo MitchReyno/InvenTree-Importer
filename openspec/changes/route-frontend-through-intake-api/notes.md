@@ -66,6 +66,10 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-08T17:06+11:00, PR-A:** `node:test` runs `t.after` hooks in the order they were registered, so a fixture disposed first waited forever for connections a later hook would have returned. The PG test runs its cleanups in reverse order before disposing the fixture.
 - **2026-12-08T17:06+11:00, PR-A:** The relay's new command pump made the process tier's fake `limactl` route that pump to the status socket. Each fake now routes or refuses `command.sock` on its own.
 
+- **2026-12-09T12:56+11:00, PR-B:** Removing Vite's development client also removed `define` values in development: Vite installs them through `/@vite/env`, which only the client imports, so the page stopped at `__APP_BUILD__ is not defined` with nothing rendered. The request-target check had passed, because a page that never runs sends nothing. The plugin now loads `/@vite/env` in the client's place, and the check also fails a development page its CSS modules did not style.
+- **2026-12-09T12:56+11:00, PR-B:** A served CSS module styles the page through `updateStyle` from `/@vite/client`, so dropping that import alone would leave the page unstyled. The plugin replaces it with a local style injector keyed the same way.
+- **2026-12-09T12:56+11:00, PR-B:** The contract client's request middleware is asynchronous, so a command's `POST` reaches the transport a tick after the click. Dialog tests that close the dialog or adopt a history "during a save" wait for the request to be sent first.
+
 ## Decisions made during implementation
 
 The review decisions are in `design.md`. These settle what it left open:
@@ -77,6 +81,13 @@ The review decisions are in `design.md`. These settle what it left open:
 - **2026-12-08T17:06+11:00, PR-A:** The guest keeps its own copy of the token pattern, since its image may not carry the contracts. A fast test checks it equals the contract's.
 - **2026-12-08T17:06+11:00, PR-A:** Task 1.4: the status listener's extra-channel handlers now receive the payload (`undefined` after a relisten), and `notifyBefore` is shared by the status and command replies. The status socket gained no action.
 - **2026-12-08T17:06+11:00, PR-A:** A Codex start that finds the account signed in is refused (`codex_already_signed_in`) and keeps no receipt, as the expired-attempt cleanup does (`codex_sign_in_expired`).
+- **2026-12-09T12:56+11:00, PR-B:** Task 2.1: the task 1 routes and `agentsClient` methods are as the design says. The contract's operation timeouts are already the browser abort the design asks for (25 s for Claude, 100 s for Codex: the API's wait, its 5 s socket margin and the 5 s client margin), so the dialogs drop their own timers. The old dialog tests stubbed global `fetch` and typed a key; the rewrites drive a real `agentsClient` over a mocked transport (`src/test/credential-api.ts`), so the contract validates every reply.
+- **2026-12-09T12:56+11:00, PR-B:** Which refusals changed nothing is one list in `credential-failure.ts`, shared by both dialogs. An unknown code counts as "may have applied", so a new server refusal is never taken for a clean no-op.
+- **2026-12-09T12:56+11:00, PR-B:** With no key to type, a failed read is retried with a Check again button in each dialog. The Codex dialog reads the status when it opens, as the key pause used to.
+- **2026-12-09T12:56+11:00, PR-B:** The Codex dialog calls through the newest client held in a ref and opens once per mount. A bootstrap refetch rebuilds the agents client; keying the dialog's lifetime on the client would have retired it and cancelled a pending sign-in.
+- **2026-12-09T12:56+11:00, PR-B:** `sendToIntake` in `write-gate.ts` is the page's only `fetch`. It refuses, before sending, a target outside the page origin's `/api/v1` (another origin, another path, credentials in the URL) and never follows a redirect. It is the gate's default transport, and bootstrap and health send through it directly, because they must still run during a history boundary. The gate also checks the target itself, so an injected transport cannot bypass the refusal.
+- **2026-12-09T12:56+11:00, PR-B:** The development server has no hot reload at all (`server.hmr: false`), so the `sourceHmrGuard` plugin that suppressed unchanged-source updates is gone. A frontend edit needs a page reload.
+- **2026-12-09T12:56+11:00, PR-B:** The browser check (`scripts/check-request-targets.cjs`) watches Chrome's network events rather than wrapping the request APIs in the page, so a request a bundler injects counts as well as one in `src`. It runs in CI after the build. With the plugin removed and the polyfill on, it reported Vite's client, its socket and the polyfill's asset fetches. The Chrome helpers it shares with the screenshot check moved to `scripts/chrome.cjs`.
 
 ## Open items
 

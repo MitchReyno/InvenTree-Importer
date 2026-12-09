@@ -72,7 +72,7 @@ Open <http://127.0.0.1:4330>. The first start builds the decoder image and creat
 
 ### VM agent runner
 
-Use this when a Processing session should run Claude or Codex inside the shared VM. `pnpm dev` runs the session coordinator from this checkout. The relay and the provider CLIs run in a Lima VM, from a private runner image. Subscription tokens and the operator key are entered in the app.
+Use this when a Processing session should run Claude or Codex inside the shared VM. `pnpm dev` runs the session coordinator from this checkout. The relay and the provider CLIs run in a Lima VM, from a private runner image. Subscription tokens are entered in the app.
 
 You need Lima (`limactl`) and Docker on an Apple-silicon Mac. Then run:
 
@@ -95,7 +95,7 @@ INTAKE_RUN_AGENTS_IN_VM=true
 
 `pnpm dev` boots the VM, opens the credential tunnels and starts the relays, and stops them with the app (the VM only if that run booted it); see [running the agent VM with the app](docs/development.md#running-the-agent-vm-with-the-app). Before the relays start it checks that the guest runner image matches the checkout, and rebuilds and reloads it, restarts the guest services and reinstalls the browser policy when they are out of date. It removes runner images that a newer one has replaced, so the VM's disk doesn't fill up over refreshes.
 
-Sign in once. On the Claude card in **Settings › Agents**, choose **Subscription token…**, enter the operator key from the key file, then paste a token from `claude setup-token` and save it; the dialog closes once the VM has stored it. The token stays out of `.env`. [Claude Code authentication](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) describes that command. On the Codex card, choose **Sign in to ChatGPT…**, enter the same key and choose **Sign in with ChatGPT**; the dialog closes once the VM confirms the account. Enable device-code sign-in in [ChatGPT security settings](https://chatgpt.com/#settings/Security) first. Choose **Claude** or **Codex**, **Subscription**, and a model, then start a new Processing session.
+Sign in once. On the Claude card in **Settings › Agents**, choose **Subscription token…**, paste a token from `claude setup-token` and save it; the dialog closes once the VM has stored it. The token stays out of `.env`. [Claude Code authentication](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) describes that command. On the Codex card, choose **Sign in to ChatGPT…** and then **Sign in with ChatGPT**; the dialog closes once the VM confirms the account. Enable device-code sign-in in [ChatGPT security settings](https://chatgpt.com/#settings/Security) first. Choose **Claude** or **Codex**, **Subscription**, and a model, then start a new Processing session.
 
 VM sessions can search the web through their provider and, while **Settings › Agents › Web research › Allow public web pages** is on (the default), read public pages through each turn's egress proxy. `INTAKE_VM_AGENT_TOOLS=false` selects `shared-vm-agent/1`, the same VM with one guest turn and no tools.
 

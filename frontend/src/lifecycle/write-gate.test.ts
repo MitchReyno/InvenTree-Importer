@@ -4,13 +4,15 @@ import { processingClient } from '@invimport/contracts/client'
 import { classifyFailure } from '#/operator/command-failure'
 import {
   createWriteGate,
+  ForeignTarget,
   HistoryChanged,
   readsOnly,
   UnqualifiedHistory,
+  sendToIntake,
   WritesBlocked,
 } from './write-gate'
 
-const url = (path: string) => new URL(path, 'http://intake.test')
+const url = (path: string) => new URL(path, location.origin)
 
 test('reads, and the Records lookup POST, stay allowed once writes are blocked', () => {
   expect(readsOnly('GET', url('/api/v1/batches/b/records'))).toBe(true)
@@ -52,7 +54,7 @@ test('a latched gate refuses mutating requests at dispatch, for the rest of the 
     WritesBlocked,
   )
   await expect(
-    gate.fetch(new Request('http://intake.test/personal-runner/codex', { method: 'POST' })),
+    gate.fetch(new Request(url('/api/v1/agents/credentials/codex'), { method: 'POST' })),
   ).rejects.toBeInstanceOf(WritesBlocked)
   expect(transport).toHaveBeenCalledOnce()
 
@@ -126,22 +128,20 @@ const named = (history: string, init: ResponseInit = {}) =>
 const sentHistory = (call: unknown[]) =>
   new Headers((call[1] as RequestInit | undefined)?.headers).get(HISTORY_HEADER)
 
-test('every Intake API request names the history the page holds; other origins are not told', async () => {
+test('every Intake API request names the history the page holds', async () => {
   const transport = vi.fn<typeof fetch>(async () => named(HISTORY_A))
   const gate = createWriteGate(transport)
   gate.observeHistory(HISTORY_A)
 
   await gate.fetch('/api/v1/agents/pause', { method: 'PUT', headers: { 'x-other': '1' } })
   await gate.fetch('/api/v1/header-work')
-  await gate.fetch('https://elsewhere.test/api/v1/header-work')
   expect(sentHistory(transport.mock.calls[0])).toBe(HISTORY_A)
   expect(new Headers(transport.mock.calls[0][1]?.headers).get('x-other')).toBe('1')
   expect(sentHistory(transport.mock.calls[1])).toBe(HISTORY_A)
-  expect(sentHistory(transport.mock.calls[2])).toBeNull()
 
   const request = new Request(new URL('/api/v1/agents/pause', location.origin), { method: 'PUT' })
   await gate.fetch(request)
-  expect((transport.mock.calls[3][0] as Request).headers.get(HISTORY_HEADER)).toBe(HISTORY_A)
+  expect((transport.mock.calls[2][0] as Request).headers.get(HISTORY_HEADER)).toBe(HISTORY_A)
 })
 
 test('a response from another history is a boundary: nothing sent before it, or until adoption, is used', async () => {
@@ -438,7 +438,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
           await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
           if (!expectedUpdateRequired && !expectedNoDatabase) {
             await expect(
-              gate.fetch('/personal-runner/claude', { method: 'POST' }),
+              gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
             ).rejects.toBeInstanceOf(HistoryChanged)
           }
           expect(transport).toHaveBeenCalledTimes(callsBefore)
@@ -472,7 +472,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
   }
 })
 
-test('a same-origin personal-runner body still arriving when a boundary begins never reaches its caller', async () => {
+test('a credential command body still arriving when a boundary begins never reaches its caller', async () => {
   let finish: () => void = () => undefined
 
   const body = new ReadableStream<Uint8Array>({
@@ -484,10 +484,12 @@ test('a same-origin personal-runner body still arriving when a boundary begins n
       }
     },
   })
-  const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(body))
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(new Response(body, { headers: { [HISTORY_HEADER]: HISTORY_A } }))
   const gate = createWriteGate(transport)
   gate.observeHistory(HISTORY_A)
-  const runnerCall = gate.fetch('/personal-runner/claude', { method: 'POST' })
+  const runnerCall = gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' })
   await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
   gate.markBoundary()
   finish()
@@ -527,7 +529,7 @@ test('a boundary arriving while a contract client decodes a buffered response th
   }
 })
 
-test('an ordinary Intake GET saying none after a configured history starts a boundary and blocks runner writes', async () => {
+test('an ordinary Intake GET saying none after a configured history starts a boundary and blocks credential commands', async () => {
   const transport = vi.fn<typeof fetch>(async () => named('none'))
   const gate = createWriteGate(transport)
   gate.observeHistory(HISTORY_A)
@@ -536,9 +538,9 @@ test('an ordinary Intake GET saying none after a configured history starts a bou
   expect(gate.boundary()).toBe(true)
   expect(gate.blocked()).toBe('history_changed')
 
-  await expect(gate.fetch('/personal-runner/claude', { method: 'POST' })).rejects.toBeInstanceOf(
-    HistoryChanged,
-  )
+  await expect(
+    gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
+  ).rejects.toBeInstanceOf(HistoryChanged)
   expect(transport).toHaveBeenCalledOnce()
 })
 
@@ -573,7 +575,7 @@ test('a post-dispatch transport rejection across a boundary throws HistoryChange
   )
   gate.observeHistory(HISTORY_A)
 
-  const sent = gate.fetch('/personal-runner/claude', { method: 'POST' })
+  const sent = gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' })
   gate.markBoundary()
   fail(new TypeError('network_failed'))
   await expect(sent).rejects.toMatchObject({
@@ -582,7 +584,9 @@ test('a post-dispatch transport rejection across a boundary throws HistoryChange
     dispatched: true,
   })
 
-  await expect(gate.fetch('/personal-runner/claude', { method: 'POST' })).rejects.toMatchObject({
+  await expect(
+    gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
+  ).rejects.toMatchObject({
     reason: 'history_changed',
     status: null,
     dispatched: false,
@@ -621,19 +625,6 @@ test('after a history is observed, unmarked Intake responses throw UnqualifiedHi
   await expect(gate.fetch('/api/v1/batches/b/processing/s/history')).rejects.toEqual(
     new WritesBlocked('update_required'),
   )
-  // Unmarked personal-runner responses still pass through when allowed.
-  await expect(
-    gate.fetch('/personal-runner/claude', {
-      method: 'POST',
-    }),
-  ).rejects.toEqual(new WritesBlocked('update_required'))
-
-  const openGate = createWriteGate(
-    vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ configured: true }))),
-  )
-  openGate.observeHistory(HISTORY_A)
-  const runnerRes = await openGate.fetch('/personal-runner/claude', { method: 'POST' })
-  expect(runnerRes.status).toBe(200)
 })
 
 test('latching update_required invalidates in-flight responses from before the latch', async () => {
@@ -653,4 +644,43 @@ test('latching update_required invalidates in-flight responses from before the l
     status: 200,
     dispatched: true,
   })
+})
+
+test.each([
+  ['another origin', 'http://elsewhere.test/api/v1/bootstrap'],
+  ['a path outside the API', '/personal-runner/claude'],
+  ['a path that only starts like the API', '/api/v10/bootstrap'],
+  ['credentials in the URL', `${location.protocol}//user:secret@${location.host}/api/v1/bootstrap`],
+])('the gate refuses %s before sending', async (_case, target) => {
+  const transport = vi.fn<typeof fetch>()
+  const gate = createWriteGate(transport)
+  await expect(gate.fetch(target)).rejects.toBeInstanceOf(ForeignTarget)
+  if (!target.includes('@')) {
+    await expect(gate.fetch(new Request(new URL(target, location.origin)))).rejects.toBeInstanceOf(
+      ForeignTarget,
+    )
+  }
+  await expect(gate.bound()(target, { method: 'POST' })).rejects.toBeInstanceOf(ForeignTarget)
+  expect(transport).not.toHaveBeenCalled()
+})
+
+test('the intake sender refuses a foreign target before calling fetch, and never follows a redirect', async () => {
+  const send = vi.fn<typeof fetch>(async () => new Response('{}'))
+  vi.stubGlobal('fetch', send)
+  try {
+    await expect(sendToIntake('http://elsewhere.test/api/v1/health')).rejects.toBeInstanceOf(
+      ForeignTarget,
+    )
+    await expect(
+      sendToIntake(new Request('http://elsewhere.test/api/v1/health')),
+    ).rejects.toBeInstanceOf(ForeignTarget)
+    expect(send).not.toHaveBeenCalled()
+
+    await sendToIntake('/api/v1/health', { redirect: 'follow' })
+    expect(send).toHaveBeenCalledWith(`${location.origin}/api/v1/health`, { redirect: 'error' })
+    await sendToIntake(new Request(`${location.origin}/api/v1/health`))
+    expect((send.mock.calls[1][0] as Request).redirect).toBe('error')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
