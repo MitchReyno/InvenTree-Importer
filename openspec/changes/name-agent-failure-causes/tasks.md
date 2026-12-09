@@ -169,7 +169,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 - [x] PR-A reviewed independently at its exact head, PG results attached, CI green, merged. Merged as `b9bf8ea8` ([#487](https://github.com/MitchReyno/InvenTree-Importer/pull/487)); the round-3 fixes and the merge of `main` were reviewed after the merge (see notes.md, PR-A post-merge review).
 - [x] PR-B reviewed independently at its exact head, smoke output attached, CI green, merged. Merged as `46f0afa9` ([#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)); the round-3 fixes were reviewed after the merge (see notes.md, PR-B post-merge review).
-- [ ] PR-C reviewed independently at its exact head, smoke output attached, CI green, merged.
+- [x] PR-C reviewed independently at its exact head, smoke output attached, CI green, merged. Merged as `fc48c0fa` ([#529](https://github.com/MitchReyno/InvenTree-Importer/pull/529)); the round-3 fixes and both merges of `main` were reviewed after the merge (see notes.md, PR-C post-merge review).
 - [ ] PR-D reviewed independently at its exact head, PG, process and smoke results attached, CI green, merged.
 - [x] PR-E reviewed independently at its exact head, CI green, merged. Merged as `0417e2dd` ([#486](https://github.com/MitchReyno/InvenTree-Importer/pull/486)); the round-3 fixes were reviewed after the merge (see notes.md, PR-E post-merge review).
 
