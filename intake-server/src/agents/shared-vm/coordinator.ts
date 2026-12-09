@@ -1046,7 +1046,7 @@ export async function startSessionBridge(
         // Stopped while the gate decided: the connection is closed and nothing went out.
         context.signal.throwIfAborted()
         if (socket.destroyed) {
-          throw new Error('paired_guest_unavailable')
+          throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
         await frames.send(command)
@@ -1113,6 +1113,7 @@ export async function startSessionBridge(
                 throw new Error('unexpected_evidence_release')
               }
               // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
+              // TODO(#507): a failed release write is dropped without a diagnostic.
               releaseCommit = context.releaseView(release.viewSeq).catch(() => undefined)
               return
             }

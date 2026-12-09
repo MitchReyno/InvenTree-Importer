@@ -886,6 +886,13 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - Priorities follow the new scale in `docs/KNOWN_ISSUES.md`. Four changed: #506 (fixture-only) is Low, #507 (a rare database failure) and #508 and #509 (development or CI only) are Medium.
 - **PR-G2a open items:** #498 (High), #499, #503, #504, #507, #508, #509 (Medium), #501, #506 (Low).
 
+### PR-G2a review round 8 (Codex gpt-6.2-sol, `559d714f`, draft #510, 2026-12-09)
+
+- **No blocking findings.** Round 7's archive check holds; nothing from the second `main` merge (turn-state and failure-cause changes) breaks the send gate, VM profile, delivery or decoder routing; every `TODO(#n)` names its open issue and the open items match.
+- **Fixed — a peer lost while the gate checked the database failed as `agent_unknown`.** The send's own socket check threw a plain error; it now throws `agent_vm_unavailable`, as the check before the gate does, so the operator gets the VM recovery guidance. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — the release-write catch had no `TODO(#507)`.** Added at the site.
+- **Fixed — design drift:** the release paragraph in `design.md` names task 14 and says what the release tests cover and what they bypass (#509, #499).
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)

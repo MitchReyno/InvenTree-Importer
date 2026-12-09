@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { connect } from 'node:tls'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
@@ -134,4 +135,29 @@ test('a turn stopped while its send waits at the Match gate sends nothing', asyn
   assert.equal(dispatched, false)
   // The guest never receives a command.
   await assert.rejects(frames.read())
+})
+
+test('a peer lost while the send waits at the gate fails the turn as the VM being unavailable', async (t) => {
+  const { bridge, socket } = await pairedBridge(t)
+  const turn = {
+    instructions: 'i',
+    text: 't',
+    tools: [],
+    toolUrl: 'http://127.0.0.1:1/mcp',
+    capability: 'c',
+  } as unknown as SessionTurn
+  const context = driverContext(AbortSignal.timeout(10_000))
+  let dispatched = false
+  context.sendGate = async (send) => {
+    // The guest disconnects while the gate checks the database.
+    socket.destroy()
+    await delay(200)
+    await send()
+    dispatched = true
+  }
+  await assert.rejects(
+    bridge.driver(turn, context),
+    (error: Error) => (error as { code?: string }).code === 'agent_vm_unavailable',
+  )
+  assert.equal(dispatched, false)
 })
