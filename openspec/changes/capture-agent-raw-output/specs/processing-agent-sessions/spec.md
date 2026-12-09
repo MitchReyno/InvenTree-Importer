@@ -174,7 +174,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in the transaction that settles that turn, with the session state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. A statement failure or timeout while storing the record SHALL NOT affect the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. Storing the record SHALL NOT delay or change the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
 #### Scenario: Each settled state stores its record
 
@@ -193,6 +193,12 @@ The runner SHALL store a turn's record in the transaction that settles that turn
 - **GIVEN** a turn whose record the database refuses
 - **WHEN** the turn settles
 - **THEN** the outcome, capability revocation and slot release commit, and the turn shows no saved output.
+
+#### Scenario: A later claim moves past the turn first
+
+- **GIVEN** a settled turn whose session a later claim has moved to its next turn before the record is stored
+- **WHEN** the runner stores the record
+- **THEN** no record is stored for the earlier turn.
 
 #### Scenario: A turn that timed out before admission or was cancelled
 
