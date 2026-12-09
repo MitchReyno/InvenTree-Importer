@@ -775,3 +775,103 @@ test('a message to an interrupted session says it resumes to answer', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(await screen.findByText('Queued. The session resumes to answer.')).toBeVisible()
 })
+
+/** What a paused batch's interrupted session says, by hand: the wake sweep skips a paused batch. */
+const PAUSED_INTERRUPTED =
+  "This session was interrupted and the batch's agents are paused. A message you send waits until you press Resume, then continues it. Or start a fresh session. History and queued messages will be kept."
+
+test('an interrupted session in a paused batch says a message waits for Resume', async () => {
+  const send = vi.fn().mockResolvedValue({ seq: '1' })
+  render(
+    <SessionChat
+      storeKey="batch:paused-interrupted"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="interrupted"
+      paused
+      send={send}
+      startFresh={vi.fn()}
+    />,
+  )
+  const fresh = screen.getByRole('button', { name: 'Start a fresh session' })
+  const paragraph = fresh.closest('p')!.textContent!
+  expect(paragraph.slice(0, paragraph.lastIndexOf(fresh.textContent!)).trim()).toBe(
+    PAUSED_INTERRUPTED,
+  )
+  fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Go on' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(
+    await screen.findByText(
+      "Queued. The batch's agents are paused, so the session reads it once you press Resume.",
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText('Queued. The session resumes to answer.')).toBeNull()
+})
+
+test.each(['waiting_input', 'finished', 'queued'] as const)(
+  'a message to a %s session in a paused batch waits for Resume',
+  async (state) => {
+    render(
+      <SessionChat
+        storeKey={`batch:paused-${state}`}
+        batchId="batch"
+        jobId="job"
+        attemptId="attempt"
+        state={state}
+        paused
+        send={vi.fn().mockResolvedValue({ seq: '1' })}
+        startFresh={vi.fn()}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Go on' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(/once you press Resume/)).toBeVisible()
+  },
+)
+
+test('an interrupted session in an archived batch says to resume the batch, without Start fresh', () => {
+  render(
+    <SessionChat
+      storeKey="batch:archived-interrupted"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="interrupted"
+      archived
+      send={vi.fn()}
+      startFresh={vi.fn()}
+    />,
+  )
+  expect(
+    screen.getByText('The batch is archived. Resume the batch to continue this session.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
+  expect(screen.queryByText(/send a message/i)).toBeNull()
+})
+
+test.each(SESSION_STATES)(
+  'a replaced %s session is history: no message advice, no Start fresh, no composer',
+  (state) => {
+    render(
+      <SessionChat
+        storeKey={`batch:replaced-${state}`}
+        batchId="batch"
+        jobId="job"
+        attemptId="attempt"
+        state={state}
+        replaced
+        send={vi.fn()}
+        startFresh={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByText(
+        'A newer session has taken over from this one. This one is kept as history.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
+    expect(screen.queryByText(/send a message|start a fresh/i)).toBeNull()
+    expect(screen.getByLabelText('Message this session')).toBeDisabled()
+  },
+)

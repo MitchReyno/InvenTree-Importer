@@ -390,8 +390,16 @@ describe('lot group sessions', () => {
     expect(source.sessions).toHaveLength(1)
     expect(source.sessions[0].subject).toBe('2 lots')
     expect(source.sessions[0].lots).toEqual([
-      { lotId: lot, label: 'Packet A', status: { kind: 'job', state: 'running' } },
-      { lotId: lotB, label: 'Packet B', status: { kind: 'job', state: 'queued' } },
+      {
+        lotId: lot,
+        label: 'Packet A',
+        status: { kind: 'job', state: 'running', sessionState: 'running' },
+      },
+      {
+        lotId: lotB,
+        label: 'Packet B',
+        status: { kind: 'job', state: 'queued', sessionState: 'running' },
+      },
     ])
     // The unclaimed lot is queued work on its step, with no session of its own.
     expect(source.steps.find((step) => step.step === 'research')?.queued).toBe(2)
@@ -434,7 +442,7 @@ describe('lot group sessions', () => {
     )
     expect(row.subject).toBe('3 lots')
     expect(row.lots?.map((item) => [item.label, item.status])).toEqual([
-      ['Crystal', { kind: 'job', state: 'running' }],
+      ['Crystal', { kind: 'job', state: 'running', sessionState: 'queued' }],
       ['LED reel', { kind: 'held' }],
       ['Unknown subject', { kind: 'left', how: 'released' }],
     ])

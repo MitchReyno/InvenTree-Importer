@@ -12,6 +12,9 @@ it.each([
   ['interrupted', 'resume_unavailable', 'Failed'],
   ['failed', 'failed', 'Failed'],
   ['waiting_for_login', 'waiting_for_login', 'Waiting for you'],
+  // A session Start fresh replaced, as a page pinned to it shows it; the drawer says the same.
+  ['superseded', 'interrupted', 'Replaced'],
+  ['cancelled', 'cancelled', 'Cancelled'],
 ] as const satisfies readonly [ProcessingStateDto, SessionStateDto, string][])(
   'a %s attempt whose session is %s reads %s',
   (state, sessionState, word) => {

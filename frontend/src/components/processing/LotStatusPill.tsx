@@ -20,7 +20,7 @@ export function LotStatusPill({ status, paused }: { status: SessionLotStatus; pa
       return status.state === 'unclaimed' ? (
         <StatePill state={workState(status.state, { paused })} label="Waiting for a session" />
       ) : (
-        <StatePill {...workPill(status.state, null, { paused })} />
+        <StatePill {...workPill(status.state, status.sessionState ?? null, { paused })} />
       )
     case 'held':
       return <StatePill state="queued" label="Waiting on Match" />

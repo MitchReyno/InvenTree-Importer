@@ -2,7 +2,7 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
 import { DebugDetails, EventTime, Link, StatePill } from '#/components/ui'
-import { workPill } from '#/header/workSegments'
+import { attemptPill } from '#/header/workSegments'
 import { attemptsOldestFirst } from '#/processing/session-history'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 
@@ -46,7 +46,7 @@ export function SessionPageHeader({
     session.attempts.find((attempt) => attempt.id === session.current_attempt_id) ??
     ordered[ordered.length - 1]
   const count = session.attempts.length
-  const pill = workPill(current.state, current.session_state)
+  const pill = attemptPill(current)
   return (
     <Header aria-labelledby={headingId}>
       <TitleRow>

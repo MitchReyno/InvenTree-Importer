@@ -420,9 +420,11 @@ function session(n: number, stage: string, subject: string | null, extra: object
 }
 
 /**
- * `?images=interrupted`: the Images session's host CLI stopped, so it settled `interrupted`;
- * `?images=vm-crash`: the same crash on a VM, which settles `failed`. The recovery is what the
- * server's failure summary read gives each state.
+ * `?images=interrupted`: the Images session's host CLI stopped, so it settled `interrupted`
+ * (`session-runner.ts` settles an unwrapped `agent_process_failed` so);
+ * `?images=vm-crash`: the same crash on a VM, which settles `failed`. `recovery` is what the
+ * server's reads give each state (`recoveryFor` in `agents/failure-model.ts`); the stored
+ * diagnostic keeps the writer's own text.
  */
 const imagesVariant = new URLSearchParams(location.search).get('images')
 const imagesCrash =
@@ -430,11 +432,14 @@ const imagesCrash =
     ? {
         state: 'interrupted' as const,
         recovery: 'Send the session a message to continue it, or start a fresh session.',
+        // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.ts` give these.
+        host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
       }
     : imagesVariant === 'vm-crash'
       ? {
           state: 'failed' as const,
           recovery: "This session can't continue. Start a fresh session.",
+          host: undefined,
         }
       : null
 const imagesState = imagesCrash?.state ?? 'failed'
@@ -490,10 +495,17 @@ const failure: SessionFailureDto = imagesCrash
         imagesCrash.state === 'interrupted'
           ? []
           : [{ code: 'agent_process_failed', summary: 'The Claude process stopped unexpectedly.' }],
-      recovery: imagesCrash.recovery,
+      // As `sessionFailure` stores a CLI crash; reads replace it with `imagesCrash.recovery`.
+      recovery:
+        'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
       provider_error: undefined,
     }
   : providerFailure
+
+/** The failure as the server's reads give it: the details read projects the advice too. */
+const shownFailure: SessionFailureDto = imagesCrash
+  ? { ...failure, recovery: imagesCrash.recovery }
+  : failure
 
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
 
@@ -592,7 +604,7 @@ const fixtureSessions = (supported: boolean) => {
             finished_at: failure.timestamp,
             state_since: failure.timestamp,
             failure: {
-              ...failure,
+              ...shownFailure,
               failed_at: failure.timestamp,
               cause: imagesCrash
                 ? { code: 'agent_process_failed', provider: 'claude' }
@@ -614,6 +626,15 @@ const fixtureSessions = (supported: boolean) => {
               ended_at: `2026-11-06T07:${number}5:00.000Z`,
               failure: {
                 ...failure,
+                // Under a crash variant, the refused setups the history lists for these attempts
+                // (`session-history.ts`), not the newest attempt's crash.
+                ...(imagesCrash
+                  ? {
+                      category: 'configuration' as const,
+                      summary: 'The native session configuration was not accepted.',
+                      recovery: 'Check the supported CLI version and configuration.',
+                    }
+                  : {}),
                 id: id(92 + number),
                 cause: {
                   code: 'agent_admission_unavailable' as const,
@@ -725,10 +746,11 @@ export function ProcessingProof() {
               id: failure.id,
               category: failure.category,
               summary: failure.summary,
-              recovery: failure.recovery,
+              recovery: shownFailure.recovery,
               details_available: true,
               cause: { code: 'agent_process_failed', provider: 'claude' },
             },
+            ...(imagesCrash.host ?? {}),
           }
         : {}),
     }),
@@ -741,7 +763,7 @@ export function ProcessingProof() {
         ...(paused.has(batch.id) ? { paused: true } : {}),
       }
     },
-    failure: async () => failure,
+    failure: async () => shownFailure,
     start: async () => {
       throw new Error('fixture commands are disabled')
     },
@@ -809,7 +831,7 @@ export function ProcessingProof() {
                 key={view}
                 client={{
                   sessions: async () => fixtureSessions(sessions),
-                  failure: async () => failure,
+                  failure: async () => shownFailure,
                   settings: async () => savedSettings,
                   ...pauseClient,
                 }}

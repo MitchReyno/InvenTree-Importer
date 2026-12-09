@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { clearPending } from '#/processing/pending-messages'
@@ -112,9 +112,13 @@ afterEach(() => {
   clearUnsavedDrafts()
 })
 
-function client(pages: SessionHistoryDto | ((before?: string) => Promise<SessionHistoryDto>)) {
+type HistoryPages = (before?: string, attemptId?: string) => Promise<SessionHistoryDto>
+
+function client(pages: SessionHistoryDto | HistoryPages) {
   const read = typeof pages === 'function' ? pages : () => Promise.resolve(pages)
-  const history = vi.fn((_batchId: string, _jobId: string, before?: string) => read(before))
+  const history = vi.fn((_batchId: string, _jobId: string, before?: string, attemptId?: string) =>
+    read(before, attemptId),
+  )
   return {
     read: vi.fn().mockResolvedValue(snapshot),
     start: vi.fn(),
@@ -1004,4 +1008,94 @@ test('a not-found read replaces history read earlier', async () => {
 
   expect(await screen.findByText('This session was not found.')).toBeInTheDocument()
   expect(screen.queryByText('Reading the slip')).toBeNull()
+})
+
+test('after Start fresh, reopening the replaced session shows it as history with no way to continue it', async () => {
+  const user = userEvent.setup()
+  const host = { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null }
+  const crashed = {
+    id: H.failure,
+    category: 'interrupted' as const,
+    summary: 'The provider CLI stopped before the turn finished.',
+    // As `latestSessionFailures` gives it while the session is interrupted and current.
+    recovery: 'Send the session a message to continue it, or start a fresh session.',
+    details_available: true,
+    failed_at: at(3),
+  }
+  const interrupted = attemptHeader({
+    ...host,
+    state: 'interrupted',
+    session_state: 'interrupted',
+    failure: crashed,
+  })
+  const before = structuredClone(snapshot)
+  Object.assign(before.jobs[0], {
+    state: 'interrupted',
+    session_state: 'interrupted',
+    questions: [],
+  })
+  validate('ProcessingSnapshot', before)
+
+  let pages: HistoryPages = async () =>
+    history([status(1, 1, 'Working')], { attempts: [interrupted] })
+
+  const processing = client((older, attemptId) => pages(older, attemptId))
+  processing.read.mockResolvedValue(before)
+  processing.replaceSession.mockResolvedValue({
+    batch_id: H.batch,
+    job_ids: [H.job],
+    attempt_ids: [H.attempt2],
+  })
+  const first = mount(processing)
+  await user.click(await screen.findByRole('button', { name: 'Start a fresh session' }))
+  await waitFor(() => expect(processing.replaceSession).toHaveBeenCalledTimes(1))
+  expect(processing.replaceSession.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt })
+
+  // Start fresh supersedes the old attempt and moves the job on (`session-replacement.ts`); the
+  // idle sweep leaves the old session interrupted, and the read projects its advice.
+  const after = structuredClone(before)
+  Object.assign(after.jobs[0], {
+    state: 'queued',
+    session_state: 'queued',
+    attempt_id: H.attempt2,
+    attempt_number: '2',
+    revision: '3',
+  })
+  validate('ProcessingSnapshot', after)
+  processing.read.mockResolvedValue(after)
+  const replaced = {
+    ...interrupted,
+    state: 'superseded' as const,
+    failure: {
+      ...crashed,
+      recovery: "A newer session took over from this one, so this one won't continue.",
+    },
+  }
+  const fresh = attemptHeader({
+    ...host,
+    id: H.attempt2,
+    number: 2,
+    queued_at: at(5),
+    state: 'queued',
+    session_state: 'queued',
+    started_because: 'after_failure',
+  })
+  const both = history([status(1, 1, 'Working')], { attempts: [replaced, fresh] })
+  // A pinned read names the pinned session as its current one (`agents/tools/history.ts`).
+  pages = async (_older, attemptId) =>
+    attemptId ? { ...both, session: { ...both.session, current_attempt_id: attemptId } } : both
+  first.cache.clear()
+  cleanup()
+  mount(processing, undefined, H.attempt)
+
+  expect(
+    await screen.findByText(
+      'A newer session has taken over from this one. This one is kept as history.',
+    ),
+  ).toBeVisible()
+  expect(screen.getByText(/moved on from this session/)).toBeVisible()
+  expect(screen.getByRole('region', { name: /^Research/ })).toHaveTextContent('Replaced')
+  expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
+  expect(screen.queryByText(/send a message to continue|send the session a message/i)).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
 })

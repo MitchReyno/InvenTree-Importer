@@ -13,8 +13,12 @@ import type {
 
 type Ids = { batchId: string; id: (n: number) => string; lot: (n: number) => string }
 type Entry = SessionHistoryEntryDto
-/** The Images session's newest attempt as the page shows it; failed unless a variant says otherwise. */
-type ImagesAttempt = Pick<SessionHistoryAttemptDto, 'state' | 'session_state' | 'failure'>
+/**
+ * The Images session's newest attempt as the page shows it; failed on the agent VM unless a
+ * variant says otherwise, as a host crash does.
+ */
+type ImagesAttempt = Pick<SessionHistoryAttemptDto, 'state' | 'session_state' | 'failure'> &
+  Partial<Pick<SessionHistoryAttemptDto, 'profile_id' | 'runs_on' | 'web'>>
 const FAILED_IMAGES: ImagesAttempt = { state: 'failed', session_state: 'failed' }
 
 const at = (minute: number) => `2026-11-06T08:${String(minute).padStart(2, '0')}:00.000Z`

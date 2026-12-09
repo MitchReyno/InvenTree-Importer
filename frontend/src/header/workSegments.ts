@@ -94,22 +94,48 @@ export function workState(
 export type WorkPill = { state: WorkState; label?: string }
 
 /**
- * An attempt's or session's pill. An interrupted one reads Interrupted, since a message or a fresh
- * session continues it; an interrupted attempt whose session can't resume has failed.
+ * A job's or attempt's state with its session's taken into account: an interrupted attempt whose
+ * session can't resume has failed, while one a message or a fresh session continues waits for the
+ * operator. Every surface that classifies a job by its state reads it through this.
  */
+export function sessionAwareState(
+  state: RetainedState,
+  sessionState: SessionStateDto | null | undefined,
+): RetainedState {
+  return state === 'interrupted' && sessionState === 'resume_unavailable' ? sessionState : state
+}
+
+/** An attempt's or session's pill; an interrupted one says so in its own word. */
 export function workPill(
   state: RetainedState,
   sessionState: SessionStateDto | null = null,
   context: { occupiesLane?: boolean; paused?: boolean } = {},
 ): WorkPill {
-  if (state !== 'interrupted') {
-    return { state: workState(state, context) }
-  }
-  if (sessionState === 'resume_unavailable') {
-    return { state: workState(sessionState, context) }
-  }
+  const own = sessionAwareState(state, sessionState)
 
-  return { state: workState(state, context), label: 'Interrupted' }
+  return own === 'interrupted'
+    ? { state: workState(own, context), label: 'Interrupted' }
+    : { state: workState(own, context) }
+}
+
+/** Words for states the shared work states would misname in a session's own header. */
+const OWN_WORDS: Partial<Record<string, string>> = {
+  cancelled: 'Cancelled',
+  cancelling: 'Cancelling',
+  superseded: 'Replaced',
+}
+
+/**
+ * The pill for one attempt in its session's headers, the page's and the drawer's: its work state,
+ * in the session's own words where they differ, so a replaced attempt reads Replaced.
+ */
+export function attemptPill(attempt: {
+  state: ProcessingJobDto['state']
+  session_state: SessionStateDto | null
+}): WorkPill {
+  const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
+  const pill = workPill(own, attempt.session_state)
+  return { state: pill.state, label: OWN_WORDS[own] ?? pill.label }
 }
 
 const PRESSING: WorkState[] = [

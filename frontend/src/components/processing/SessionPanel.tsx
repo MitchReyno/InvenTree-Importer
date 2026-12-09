@@ -35,6 +35,10 @@ interface Props {
   attemptId?: string
   /** Whether the job's live session is still the one shown; a kept drawer's may have moved on. */
   live?: boolean
+  /** The batch's agents are paused, so a message waits for Resume. */
+  paused?: boolean
+  /** The batch is archived, so nothing continues until it is resumed. */
+  archived?: boolean
 }
 
 const MOVED_ON =
@@ -56,6 +60,8 @@ export function SessionPanel({
   freshReason,
   attemptId,
   live = true,
+  paused = false,
+  archived = false,
 }: Props) {
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
   // TODO(#461): the key changes when the session pins, so an unpinned draft disappears.
@@ -123,6 +129,9 @@ export function SessionPanel({
         attemptId={attemptId ?? UNPINNED_SESSION}
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
+        replaced={!live}
+        paused={paused}
+        archived={archived}
         newestInboxSeq={newestInboxSeq(entries)}
         sendUnavailable={sendReason(attemptId, live, session)}
         // TODO(#466): also wait for the Processing read and refuse in an archived batch.

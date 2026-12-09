@@ -53,6 +53,39 @@ describe('answeredLine', () => {
     },
   )
 
+  // A paused or archived batch wakes nothing (`wakePendingSessions`), so what would resume waits.
+  const HELD_STATUS: Record<'paused' | 'archived', Partial<Record<SessionStateDto, string>>> = {
+    paused: {
+      queued: 'Examine reads it once you press Resume',
+      interrupted: 'Examine reads it once you press Resume',
+      finished: 'Examine reads it once you press Resume',
+      running: 'waiting for Examine to read it',
+      failed: 'Examine reads it once a fresh session starts',
+    },
+    archived: {
+      interrupted: 'Examine reads it once the batch is resumed',
+      waiting_input: 'Examine reads it once the batch is resumed',
+      resume_unavailable: 'Examine reads it once a fresh session starts',
+    },
+  }
+
+  it.each(
+    (['paused', 'archived'] as const).flatMap((held) =>
+      Object.entries(HELD_STATUS[held]).map(([state, status]) => [held, state, status] as const),
+    ),
+  )(
+    'in a %s batch, says when a %s session reads an unread answer',
+    (held, sessionState, status) => {
+      const line = answeredLine({
+        question: answered(choiceQuestion(), fullAnswer('Contents verified')),
+        sessionState: sessionState as SessionStateDto,
+        batch: { paused: held === 'paused', archived: held === 'archived' },
+        stage,
+      })
+      expect(line.status).toBe(status)
+    },
+  )
+
   it('turns the clock into a tick once read, with its time when one was kept', () => {
     const read = answeredLine({
       question: answered(

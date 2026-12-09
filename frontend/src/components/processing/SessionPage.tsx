@@ -55,6 +55,8 @@ type Props = {
   isLot: (id: string | null) => boolean
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
   paused?: boolean
+  /** The batch is archived, so nothing continues until it is resumed. */
+  archived?: boolean
   answerForm: (questionId: string) => ReactNode
   /** The answered questions its sessions asked, from every lot, folded below the open ones. */
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
@@ -142,6 +144,11 @@ export function SessionPage(props: Props) {
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
+  // A page pinned to a session its lot has moved on from shows that session as history.
+  const replaced =
+    props.attemptId !== undefined &&
+    props.job !== undefined &&
+    props.attemptId !== props.job.attempt_id
   return (
     <Page>
       <SessionPageHeader
@@ -188,12 +195,17 @@ export function SessionPage(props: Props) {
             answerForm={props.answerForm}
             loadFailure={props.loadFailure}
             loadBrief={client.brief}
-            startFresh={{
-              attemptId: session.current_attempt_id,
-              run: props.startFresh,
-              disabled: props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
-              reason: freshReason,
-            }}
+            startFresh={
+              replaced
+                ? undefined
+                : {
+                    attemptId: session.current_attempt_id,
+                    run: props.startFresh,
+                    disabled:
+                      props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
+                    reason: freshReason,
+                  }
+            }
           />
           {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
@@ -202,6 +214,9 @@ export function SessionPage(props: Props) {
             jobId={jobId}
             attemptId={sendAttempt ?? 'unpinned'}
             state={sessionState}
+            replaced={replaced}
+            paused={props.paused === true}
+            archived={props.archived === true}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(entries)}
             send={(text, key) =>

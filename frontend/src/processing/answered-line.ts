@@ -1,5 +1,6 @@
 import {
   oldestQuestionFirst,
+  sessionContinuation,
   questionView,
   type AnswerDeliveryDto,
   type AnswerEffectDto,
@@ -36,6 +37,8 @@ type LineInput = {
   confirmed?: ConfirmedAnswer
   /** The asking session's state, which says whether it reads its inbox soon. */
   sessionState?: SessionStateDto
+  /** The batch's agents are paused or the batch archived, so nothing resumes until then. */
+  batch?: { paused: boolean; archived: boolean }
   /** The asking session's stage name, as the operator sees it: "Examine". */
   stage: string
 }
@@ -61,7 +64,12 @@ const NEEDS_FRESH_SESSION: ReadonlySet<SessionStateDto> = new Set([
   'cancelled',
 ])
 
-function deliveryWords(delivery: AnswerDeliveryDto, stage: string, sessionState?: SessionStateDto) {
+function deliveryWords(
+  delivery: AnswerDeliveryDto,
+  stage: string,
+  sessionState: SessionStateDto | undefined,
+  batch: { paused: boolean; archived: boolean },
+) {
   if (delivery.state === 'read') {
     return `${stage} read it`
   }
@@ -71,6 +79,16 @@ function deliveryWords(delivery: AnswerDeliveryDto, stage: string, sessionState?
   }
   if (sessionState && NEEDS_FRESH_SESSION.has(sessionState)) {
     return `${stage} reads it once a fresh session starts`
+  }
+  // The job's session is its current one, which is never replaced.
+  const continuation = sessionState
+    ? sessionContinuation({ state: sessionState, current: true, ...batch })
+    : undefined
+  if (continuation === 'paused') {
+    return `${stage} reads it once you press Resume`
+  }
+  if (continuation === 'archived') {
+    return `${stage} reads it once the batch is resumed`
   }
 
   return `${stage} will read it when it resumes`
@@ -89,6 +107,7 @@ export function answeredLine({
   question,
   confirmed,
   sessionState,
+  batch = { paused: false, archived: false },
   stage,
 }: LineInput): AnsweredLine {
   const title = questionView(question).title
@@ -123,7 +142,7 @@ export function answeredLine({
     }
   }
   const delivery = summary.delivery ?? null
-  const status = delivery ? deliveryWords(delivery, stage, sessionState) : null
+  const status = delivery ? deliveryWords(delivery, stage, sessionState, batch) : null
   if ('values_omitted' in summary) {
     return {
       ...base,

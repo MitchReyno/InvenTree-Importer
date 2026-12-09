@@ -204,3 +204,33 @@ it.each([
     expect(screen.getByText(word, { selector: 'span' })).toBeVisible()
   },
 )
+
+it.each([
+  [
+    { paused: true, archived: false },
+    "Attempt 1 · Interrupted. The batch's agents are paused: a message you send waits until you press Resume.",
+  ],
+  [{ paused: false, archived: true }, 'Attempt 1 · Interrupted. Resume the batch to continue.'],
+] as const)(
+  'an interrupted session in a batch that is %o says what it waits for',
+  ({ paused, archived }, line) => {
+    render(
+      <ProcessingJobCard
+        job={
+          {
+            ...job('l1'),
+            state: 'interrupted',
+            session_state: 'interrupted',
+          } as unknown as ProcessingJobDto
+        }
+        batch={{ ...batch, archived }}
+        paused={paused}
+        disabled={false}
+        cancel={vi.fn()}
+        chooseQuestion={vi.fn()}
+      />,
+    )
+    expect(screen.getByText(line)).toBeVisible()
+    expect(screen.queryByText(/Send the session a message/)).toBeNull()
+  },
+)
