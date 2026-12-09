@@ -74,6 +74,8 @@ interface KeyEntry {
   verifiedData?: unknown
   /** The order of the latest hint relevant to this key's commands; revisionless gates wait on it. */
   commandStamp: number
+  /** The stamp at which a hint last overtook an in-flight read of the key, kept or cancelled. */
+  overtakenAt?: number
   /** The order of the latest hint relevant to what this key displays. */
   displayStamp: number
   /** The latest `ready`, reset or coverage loss: only a read started after it counts as current. */
@@ -487,13 +489,9 @@ export class FreshReadRegistry {
     this.#changed()
   }
 
-  /** Whether a read of the key a command-relevant hint overtook is still in flight. */
-  overtakenInFlight(queryKey: QueryKey) {
-    const entry = this.#entries.get(hashKey(queryKey))
-    return (
-      entry?.newest?.overtaken === true &&
-      this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
-    )
+  /** Whether a hint has overtaken (kept or cancelled) an in-flight read of the key since `order`. */
+  overtakenSince(queryKey: QueryKey, order: number) {
+    return (this.#entries.get(hashKey(queryKey))?.overtakenAt ?? 0) > order
   }
 
   /** Records that the live channel stopped covering the scope: a boundary for every read. */
@@ -571,6 +569,7 @@ export class FreshReadRegistry {
     // under a continuous stream; a read from before the key's first stamp is cancelled.
     const replacement = entry.firstCommandStamp > 0 && running.startOrder > entry.firstCommandStamp
     running.overtaken = true
+    entry.overtakenAt = this.#order
     if (!replacement) {
       // Reverting and silent, so an awaited reload rejects and waits for the replacement.
       void this.cancel({ queryKey: entry.queryKey, exact: true }, { revert: true, silent: true })
@@ -812,9 +811,9 @@ export async function readReplacingCancels<T>(
 
   const onTimeout = () => registry.noteUnavailable(options.queryKey)
 
-  // One deadline bounds every read once the reload is overtaken: from the moment a hint overtakes
-  // a read it waits on, else from its first overtaken result. A cancelled first read is bounded
-  // by its own replacement wait until then.
+  // One deadline bounds every read once the reload is overtaken: from the first hint since it
+  // began that overtakes a read of the key, kept or cancelled, else from its first overtaken result.
+  const begun = registry.nextOrder()
   let deadline: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -837,7 +836,7 @@ export async function readReplacingCancels<T>(
   }
 
   const armIfOvertaken = () => {
-    if (registry.overtakenInFlight(options.queryKey)) {
+    if (registry.overtakenSince(options.queryKey, begun)) {
       arm()
     }
   }
@@ -852,6 +851,10 @@ export async function readReplacingCancels<T>(
       const data = await Promise.race([wait, expired])
       if (!registry.tracked(options.queryKey)) {
         return data
+      }
+      if (deadline !== undefined && Date.now() >= deadline) {
+        onTimeout()
+        throw new ReadUnavailable('timeout')
       }
       const qualifying = registry.readSince(options.queryKey, after ?? 0)
       if (qualifying) {

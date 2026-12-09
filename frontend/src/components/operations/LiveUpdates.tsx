@@ -256,8 +256,9 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
               registry.adoptedAfterHint(queryKey) && registry.adoptedAfterCommand(queryKey)
 
             // A read that started after every hint so far (an owner's, or this pass's follow-up)
-            // already settled the hints queued during it.
-            if (tracked && current() && !fetching(hash)) {
+            // settled the hints queued during it, whether it succeeded or failed; a failure is
+            // its owner's to retry.
+            if (tracked && !fetching(hash) && (current() || registry.failedAfterHint(queryKey))) {
               continue
             }
             // `noteHint` fenced a tracked read already; an untracked one is cancelled here, so its

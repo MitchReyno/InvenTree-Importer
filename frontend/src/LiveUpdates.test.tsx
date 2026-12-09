@@ -1224,6 +1224,36 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test('a follow-up that fails inside the next hint’s debounce is not read again', async () => {
+    const { reads, held, view, socket } = twoBatches()
+    await live(socket)
+    const before = reads.a.mock.calls.length
+    const first = deferred<string>()
+    held.a = first
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    const followUp = deferred<string>()
+    held.a = followUp
+
+    act(() => socket.frame(changedFrame('3', { topics: ['capture'] })))
+    await act(async () => {
+      first.resolve('before the second hint')
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 2)
+    await act(async () => {
+      followUp.reject(new Error('offline'))
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 2)
+    view.unmount()
+  })
+
   test('a read its owner starts after the hint, landing in the debounce, is not read again', async () => {
     const { client, reads, keys, view, socket } = twoBatches()
     await live(socket)
