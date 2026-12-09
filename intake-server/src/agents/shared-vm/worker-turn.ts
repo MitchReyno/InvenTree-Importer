@@ -3,14 +3,14 @@ import { mkdir } from 'node:fs/promises'
 import type { Server } from 'node:net'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
-import type { ProcessingInputV6Dto } from '@invimport/contracts'
-import { validate } from '@invimport/contracts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
+import { vmToolProfile } from '#/processing/session-policy.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { Frames, guestEvidenceReplyLimit } from './frames.ts'
 import { nativeTurn } from './native-turn.ts'
+import { sessionManifest } from './session-manifest.ts'
 import type { EvidenceDelivery } from './stage-evidence.ts'
 import { workerFailure, workerFrame } from './turn-end.ts'
 
@@ -43,11 +43,10 @@ export async function runToolWorker(options: ToolWorkerOptions) {
 
 async function workerTurn(frames: Frames, options: ToolWorkerOptions, signal: AbortSignal) {
   const message = await frames.read()
-  validate('ProcessingInputV6', message.manifest)
-  const manifest = message.manifest as ProcessingInputV6Dto
+  const manifest = sessionManifest(message.manifest)
   const identity = message.identity as SessionDriverContext['identity']
   if (
-    manifest.profile_id !== 'shared-vm-agent/3' ||
+    !vmToolProfile(manifest.profile_id) ||
     manifest.agent?.provider !== options.provider ||
     manifest.agent.authentication !== 'subscription' ||
     !/^[0-9a-f-]{36}$/.test(identity.lineage)

@@ -108,7 +108,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - [x] 4.3 Implement the module and switch `AgentChild` onto it.
 - [x] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
 - [x] 4.5 Update the `AgentChild` paragraph in `intake-server/src/agents/ARCHITECTURE.md` (memory exhaustion section) to name the lifecycle module; run the markdown check.
-- [ ] 4.6 Run every check in the verification list and put the results on the PR.
+- [x] 4.6 Run every check in the verification list and put the results on the PR. CI's tiers on `26a49b9a` are in the [post-merge review](notes.md#pr-c-post-merge-review).
 
 ## 5. Keep a turn's output when the CLI refuses a message
 
@@ -201,7 +201,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 - [ ] PR-A reviewed independently at its exact head, CI green, merged.
 - [x] PR-B reviewed independently at its exact head, CI green, merged. Merged in [#378](https://github.com/MitchReyno/InvenTree-Importer/pull/378) (`48c0555c`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-b-post-merge-review).
-- [ ] PR-C reviewed independently at its exact head, Linux runs attached, CI green, merged.
+- [x] PR-C reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#385](https://github.com/MitchReyno/InvenTree-Importer/pull/385) (`aeda3e6c`) after four review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-c-post-merge-review).
 - [ ] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged.
 - [ ] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged.
 - [x] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged. Merged in [#381](https://github.com/MitchReyno/InvenTree-Importer/pull/381) (`87ba2111`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-f-post-merge-review).

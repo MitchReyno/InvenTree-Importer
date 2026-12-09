@@ -327,18 +327,21 @@ test('readiness is read-only, redacted and refuses incompatible schema or contex
     })
     assert.equal(response.statusCode, 200, response.body)
     assert.equal(response.json().web, 'unavailable')
-    // The VM tool profile is the one that gives sessions web access.
-    const vmApp = createServer(fixture.config)
-    registerReadiness(vmApp, fixture.api.pool, fixture.config, false, 'shared-vm-agent/3')
-    try {
-      const vm = await vmApp.inject({
-        method: 'GET',
-        url: '/api/v1/readiness',
-        headers: { host: new URL(fixture.config.origin).host },
-      })
-      assert.equal(vm.json().web, 'available')
-    } finally {
-      await vmApp.close()
+    // The VM tool profiles, `/3` and the stage profile `/4`, give sessions web access, so
+    // Settings › Agents enables the Web research switches.
+    for (const profile of ['shared-vm-agent/3', 'shared-vm-agent/4']) {
+      const vmApp = createServer(fixture.config)
+      registerReadiness(vmApp, fixture.api.pool, fixture.config, false, profile)
+      try {
+        const vm = await vmApp.inject({
+          method: 'GET',
+          url: '/api/v1/readiness',
+          headers: { host: new URL(fixture.config.origin).host },
+        })
+        assert.equal(vm.json().web, 'available', profile)
+      } finally {
+        await vmApp.close()
+      }
     }
     assert.equal(response.body.includes(fixture.config.apiKey), false)
     assert.equal(response.body.includes(fixture.db.url), false)

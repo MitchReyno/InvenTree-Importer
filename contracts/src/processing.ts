@@ -257,6 +257,7 @@ export const ProcessingCommandV5 = object({
     Type.Literal('shared-vm-agent/1'),
     Type.Literal('shared-vm-agent/2'),
     Type.Literal('shared-vm-agent/3'),
+    Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),
   ]),
   handler_version: Type.Literal('processing/5'),

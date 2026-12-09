@@ -6,41 +6,112 @@ The `known-issue` label is the fence. Anything without it is not part of this li
 
 ## Reading the list
 
-Open issues with the `known-issue` label are the ones still outstanding. Filter by a priority label to see one priority. A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
+Open issues with the `known-issue` label are the ones still outstanding. Filter by the Priority field to see one priority. A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
 
 ```sh
 gh issue list --label known-issue --state open --limit 200
-gh issue list --label known-issue --label "priority: High" --state open
 ```
 
 ## Fields
 
-The title is the defect in one line. The body holds the same fields the issue form asks for. Exactly one priority label is required; CI rejects a known issue with none or with more than one.
+The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list. The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
 | Field | Values |
 | --- | --- |
-| Priority | Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. |
+| Type | Required. Bug, Performance or Missing Functionality. The form sets Bug; change it when the defect is a performance problem or missing functionality. Task and Feature are not known issues. |
+| Priority | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
+| Effort | Optional. High, Medium or Low, and only when a rough estimate can be given. Leave it unset rather than guess. |
+| Start date | Optional. Set it only when work is scheduled to begin. Most issues leave it empty. |
+| Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty. |
 | Area | The code and, where one applies, the spec capability whose behaviour the issue falls short of. |
 | Reached by | The sequence of events that reaches it. |
 | Impact | What goes wrong, and how likely it is in normal use. |
-| Direction | The likely fix, when known. |
+| Direction | The likely fix, when known. Omit the heading when it is not. |
 | Found in | The change or pull request that found it. |
-
-The priority labels are `priority: Critical`, `priority: High`, `priority: Medium` and `priority: Low`.
 
 ## Filing an issue
 
 File one when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
 
-1. Search the open `known-issue` list so you do not file a second copy of one that already exists.
-2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the labels included:
+1. Search before filing. Look through open and closed issues, not only the open `known-issue` list, using the distinctive words of the defect. A closed issue still counts: comment on it, or reopen it when the defect is still present, instead of creating another number. File a new issue only when none of the matches is this defect.
 
    ```sh
-   gh issue create --label known-issue --label "priority: Medium" --title "..." --body-file issue.md
+   gh issue list --state all --search "reap deadline" --limit 20
+   gh issue list --label known-issue --state open --limit 200
    ```
 
-   The form records the priority in the body and applies `known-issue`. Add the matching `priority:` label as well. The form cannot set that label from the dropdown, and CI requires it.
-3. Mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
+2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included:
+
+   ```sh
+   gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
+   ```
+
+   The form sets the type to Bug and applies `known-issue`. Change the type to Performance or Missing Functionality when that is the defect. A body file uses a heading for each section:
+
+   ```markdown
+   ### Priority
+
+   Medium
+
+   ### Area
+
+   The code, and the spec capability where one applies.
+
+   ### Reached by
+
+   The sequence of events that reaches it.
+
+   ### Impact
+
+   What goes wrong, and how likely it is in normal use.
+
+   ### Found in
+
+   The change or pull request that found it.
+   ```
+
+   Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
+3. Set the Priority field to the same value as the Priority heading. Do not add a `priority:` label. Set Effort only when the estimate is High, Medium or Low. Leave Start date and Target date empty unless a real date applies.
+
+   ```sh
+   number=123
+   issue_id=$(gh issue view "$number" --json id --jq .id)
+   priority=Medium
+   ids=$(gh api graphql -f query='
+     query($owner: String!, $repo: String!) {
+       repository(owner: $owner, name: $repo) {
+         issueFields(first: 20) {
+           nodes {
+             ... on IssueFieldSingleSelect { name id options { name id } }
+           }
+         }
+       }
+     }' -f owner=MitchReyno -f repo=InvenTree-Importer)
+   field_id=$(printf '%s' "$ids" | jq -r --arg name Priority '.data.repository.issueFields.nodes[] | select(.name == $name) | .id')
+   option_id=$(printf '%s' "$ids" | jq -r --arg name Priority --arg option "$priority" '.data.repository.issueFields.nodes[] | select(.name == $name) | .options[] | select(.name == $option) | .id')
+   gh api graphql -f query='
+     mutation($issue: ID!, $field: ID!, $option: ID!) {
+       setIssueFieldValue(input: {
+         issueId: $issue
+         issueFields: [{ fieldId: $field, singleSelectOptionId: $option }]
+       }) { clientMutationId }
+     }' -f issue="$issue_id" -f field="$field_id" -f option="$option_id"
+   ```
+
+   Effort uses the same call with the Effort field. A date field takes `dateValue` (`YYYY-MM-DD`) instead of `singleSelectOptionId`.
+4. Link the issues that belong together. A relationship is for an overlap: neither issue is part of the other, and neither has to be finished first. A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a defect that has several, and not for a cross-reference. `--parent` and `--blocked-by` on `gh issue create` set those at filing. For issues that already exist, `issueId` on `addSubIssue` is the parent:
+
+   ```sh
+   parent=$(gh issue view 100 --json id --jq .id)
+   child=$(gh issue view 123 --json id --jq .id)
+   gh api graphql -f query='
+     mutation($parent: ID!, $child: ID!) {
+       addSubIssue(input: { issueId: $parent, subIssueId: $child }) { clientMutationId }
+     }' -f parent="$parent" -f child="$child"
+   ```
+
+   `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
+5. Mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same defect; the search in step 1 is what keeps the list to one issue each.
 
@@ -54,7 +125,7 @@ The check looks at the issues as they are now, not at a copy stored in the commi
 
 `pnpm test:known-issues` runs the check against a stand-in issue list, with no network. CI runs that and then the check against the live issues, on every change. It fails when:
 
-- a known issue has no `known-issue` label, or not exactly one of the four priority labels;
+- a known issue has no `known-issue` label, its Priority field is not Critical, High, Medium, or Low, or it still has a `priority:` label;
 - a `TODO(#n)` names an issue that is missing from that list, or is not open;
 - a `TODO(KI-…)` still uses the old file id.
 

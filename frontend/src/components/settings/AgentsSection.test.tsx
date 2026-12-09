@@ -19,8 +19,19 @@ import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import type { SettingsSectionId } from '#/navigation/app-route'
 import { Settings } from './Settings'
-import { resetRunnerQueue } from '#/components/agents/useChatGPTSignIn'
-import { KEY_PAUSE_MS } from '#/components/agents/usePersonalClaudeCredential'
+import { POLL_MS as CODEX_POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
+import {
+  claudeChanged,
+  claudeRead,
+  codexEnded,
+  codexPending,
+  codexStarted,
+  codexState,
+  credentialClient,
+  loginId,
+  revision,
+  sentCalls,
+} from '#/test/credential-api'
 import { POLL_LIMIT_MS, POLL_MS } from '#/components/agents/useProviderStatus'
 import { agentSettings, agentSettingsUpdate } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
@@ -63,6 +74,8 @@ const initial: AgentSettingsDto = agentSettings('7', {
 })
 
 function client() {
+  // The sign-in dialogs go through a real agents client, which checks each reply against the contract.
+  const credentials = credentialClient((...request) => send(...request))
   const api = {
     settings: vi.fn(async () => initial),
     saveSettings: vi.fn(
@@ -96,6 +109,10 @@ function client() {
         api.saveSettings.mock.results.at(-1)?.value ?? api.settings.getMockImplementation()?.()
       return builtinModelCatalog(await (saved ?? initial))
     }),
+    claudeCredential: credentials.claudeCredential,
+    changeClaudeCredential: credentials.changeClaudeCredential,
+    codexSignIn: credentials.codexSignIn,
+    codexSignInStatus: credentials.codexSignInStatus,
   }
   return api
 }
@@ -184,17 +201,21 @@ function expectCard(provider: 'Claude' | 'Codex', status: string) {
   expect(screen.getByRole('group', { name: provider })).toHaveAccessibleDescription(status)
 }
 
+/** The intake API's credential routes, as the sign-in dialogs' client reaches them. */
 let send: Mock<typeof fetch>
+/** Any request sent around the client; nothing on this page sends one. */
+let globalFetch: Mock<typeof fetch>
 
 beforeEach(() => {
   readiness.set('available')
   send = vi.fn<typeof fetch>()
+  globalFetch = vi.fn<typeof fetch>()
   vi.stubGlobal('isSecureContext', true)
-  vi.stubGlobal('fetch', send)
+  vi.stubGlobal('fetch', globalFetch)
 })
 
 afterEach(() => {
-  resetRunnerQueue()
+  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -461,9 +482,21 @@ describe('sign-in dialogs update the card', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
   })
 
-  async function enterKey(label: string, value = 'operator') {
-    fireEvent.change(screen.getByLabelText(label), { target: { value } })
-    await act(() => vi.advanceTimersByTimeAsync(KEY_PAUSE_MS))
+  afterEach(() => {
+    vi.restoreAllMocks()
+    // The dialogs reach the VM only through the intake API client, never a fetch of their own.
+    expect(globalFetch).not.toHaveBeenCalled()
+    for (const call of sentCalls(send)) {
+      expect(call.path).toMatch(/^\/api\/v1\/agents\/credentials\//)
+    }
+  })
+
+  /** The dialog shown, after checking it asks for no management key. */
+  function dialogWithoutKey() {
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByLabelText(/management key/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/management key/i)).not.toBeInTheDocument()
+    return dialog
   }
 
   test('removing the token in its dialog shows No token once the VM confirms, then asks the VM afresh', async () => {
@@ -471,31 +504,39 @@ describe('sign-in dialogs update the card', () => {
     await renderAgents(api)
     await waitFor(() => expectCard('Claude', 'Token saved'))
     send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-      .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+      .mockResolvedValueOnce(claudeRead(true, 1))
+      .mockResolvedValueOnce(claudeChanged('removed', 2))
     api.providerStatus.mockResolvedValue(providerStatus({ claude: notSaved }))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
+    dialogWithoutKey()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expectCard('Claude', 'No token')
+    expect(sentCalls(send)).toEqual([
+      { method: 'GET', path: '/api/v1/agents/credentials/claude', body: undefined },
+      {
+        method: 'POST',
+        path: '/api/v1/agents/credentials/claude',
+        body: { idempotency_key: expect.any(String), action: 'remove', revision: revision(1) },
+      },
+    ])
     // The change asks for a fresh read at once, which the server never answers from before it.
     await waitFor(() => expect(refreshes(api)).toEqual([false, true]))
     await act(() => vi.advanceTimersByTimeAsync(10))
     expectCard('Claude', 'No token')
   })
+
   test('a read asked for before the change’s fresh read never replaces what the VM confirmed', async () => {
     const api = client()
     const cache = createServerQueryClient()
     render(<Harness api={api} />, { cache })
     await waitFor(() => expectCard('Claude', 'Token saved'))
     send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-      .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+      .mockResolvedValueOnce(claudeRead(true, 1))
+      .mockResolvedValueOnce(claudeChanged('removed', 2))
     // The change's fresh read doesn't answer yet.
     api.providerStatus.mockImplementationOnce(() => new Promise<ProviderStatusDto>(() => {}))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const removedAt = Date.now()
@@ -509,16 +550,16 @@ describe('sign-in dialogs update the card', () => {
     await act(() => vi.advanceTimersByTimeAsync(10))
     expectCard('Claude', 'No token')
   })
+
   test('leaving before the change’s fresh read answers keeps the confirmed change until it does', async () => {
     const api = await renderAgents()
     await waitFor(() => expectCard('Claude', 'Token saved'))
     send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-      .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+      .mockResolvedValueOnce(claudeRead(true, 1))
+      .mockResolvedValueOnce(claudeChanged('removed', 2))
     const fresh = deferred<ProviderStatusDto>()
     api.providerStatus.mockImplementationOnce(() => fresh.promise)
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
@@ -531,6 +572,7 @@ describe('sign-in dialogs update the card', () => {
     expectCard('Claude', 'No token')
     expect(refreshes(api)).toContain(true)
   })
+
   test('a first read still running at a sign-in change is replaced by a fresh one', async () => {
     const api = client()
 
@@ -542,11 +584,13 @@ describe('sign-in dialogs update the card', () => {
     await renderAgents(api)
     expectCard('Codex', 'Checking…')
     send
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
+      .mockResolvedValueOnce(codexState('disconnected'))
+      .mockResolvedValueOnce(codexStarted(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexEnded(1))
     api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signing_in') }))
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
     // A start is a sign-in change, so the card asks the VM afresh.
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
     await act(() => vi.advanceTimersByTimeAsync(10))
@@ -555,22 +599,16 @@ describe('sign-in dialogs update the card', () => {
     await act(async () => answer(providerStatus()))
     await waitFor(() => expectCard('Codex', 'Signing in'))
   })
+
   test('a Codex sign-in the dialog confirmed stays Signed in while the VM’s check runs', async () => {
     const api = await renderAgents()
     await waitFor(() => expectCard('Codex', 'Not signed in'))
     send
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
-      .mockResolvedValueOnce(
-        Response.json({
-          state: 'pending',
-          loginId: 'device-1',
-          userCode: 'TEST-CODE',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+      .mockResolvedValueOnce(codexState('disconnected'))
+      .mockResolvedValueOnce(codexStarted(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexState('connected'))
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
     // After the sign-in the VM has no check yet, so it answers checking.
     api.providerStatus.mockResolvedValue(
       providerStatus({
@@ -590,16 +628,16 @@ describe('sign-in dialogs update the card', () => {
     await waitFor(() => expect(card.queryByText('Checking…')).not.toBeInTheDocument())
     expectCard('Codex', 'Signed in')
   })
+
   test('a settled change never comes back on a later Check again', async () => {
     const api = client()
     await renderAgents(api)
     await waitFor(() => expectCard('Claude', 'Token saved'))
     send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-      .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+      .mockResolvedValueOnce(claudeRead(true, 1))
+      .mockResolvedValueOnce(claudeChanged('removed', 2))
     api.providerStatus.mockResolvedValue(providerStatus({ claude: notSaved }))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(refreshes(api)).toEqual([false, true]))
@@ -621,30 +659,25 @@ describe('sign-in dialogs update the card', () => {
     const api = client()
     await renderAgents(api)
     await waitFor(() => expectCard('Claude', 'Token saved'))
-
-    let late: (value: Response) => void = () => undefined
-
-    send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => (late = resolve)))
+    const late = deferred<Response>()
+    // The reopened dialog's read can go before the first dialog's save, so replies go by method.
+    const changes = [late.promise, Promise.resolve(claudeChanged('removed', 3))]
+    send.mockImplementation(async (_input, init) =>
+      init?.method === 'POST' ? changes.shift()! : claudeRead(true, 1),
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
     await screen.findByText('A token is saved.')
     fireEvent.change(screen.getByLabelText('Subscription token'), {
       target: { value: 'sk-ant-oat01-abcdefghijklmnop' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Replace token' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    send
-      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'two' }))
-      .mockResolvedValueOnce(Response.json({ configured: false, revision: 'three' }))
     api.providerStatus.mockResolvedValue(providerStatus({ claude: notSaved }))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-    await enterKey('Personal runner management key')
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expectCard('Claude', 'No token')
-    await act(async () => late(Response.json({ configured: true, revision: 'two' })))
+    await act(async () => late.resolve(claudeChanged('saved', 2)))
     await act(() => vi.advanceTimersByTimeAsync(10))
     expectCard('Claude', 'No token')
   })
@@ -654,18 +687,12 @@ describe('sign-in dialogs update the card', () => {
     await waitFor(() => expectCard('Codex', 'Not signed in'))
     api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
     send
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
-      .mockResolvedValueOnce(
-        Response.json({
-          state: 'pending',
-          loginId: 'device-1',
-          userCode: 'TEST-CODE',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+      .mockResolvedValueOnce(codexState('disconnected'))
+      .mockResolvedValueOnce(codexStarted(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexState('connected'))
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
+    dialogWithoutKey()
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
     expect(await screen.findByText('TEST-CODE')).toBeVisible()
     await act(() => vi.advanceTimersByTimeAsync(3000))
@@ -678,55 +705,80 @@ describe('sign-in dialogs update the card', () => {
     await renderAgents(api)
     await waitFor(() => expectCard('Codex', 'Not signed in'))
     send
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
-      .mockResolvedValueOnce(
-        Response.json({
-          state: 'pending',
-          loginId: 'device-1',
-          userCode: 'TEST-CODE',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          state: 'pending',
-          loginId: 'device-1',
-          userCode: 'TEST-CODE',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
+      .mockResolvedValueOnce(codexState('disconnected'))
+      .mockResolvedValueOnce(codexStarted(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexPending(1))
+      .mockResolvedValueOnce(codexEnded(1))
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
     expect(await screen.findByText('TEST-CODE')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await act(() => vi.advanceTimersByTimeAsync(10))
-    expect(send.mock.calls.map(([, request]) => JSON.parse(String(request?.body)))).toEqual([
-      { action: 'status' },
-      { action: 'start' },
-      { action: 'status', loginId: 'device-1' },
-      { action: 'cancel', loginId: 'device-1' },
+    const key = expect.any(String)
+    expect(sentCalls(send)).toEqual([
+      { method: 'POST', path: CODEX_STATUS, body: { idempotency_key: key } },
+      { method: 'POST', path: CODEX, body: { idempotency_key: key, action: 'start' } },
+      { method: 'POST', path: CODEX_STATUS, body: { idempotency_key: key, login_id: loginId(1) } },
+      { method: 'POST', path: CODEX_STATUS, body: { idempotency_key: key, login_id: loginId(1) } },
+      {
+        method: 'POST',
+        path: CODEX,
+        body: { idempotency_key: key, action: 'cancel', login_id: loginId(1) },
+      },
     ])
+    // Every call, the final poll included, has its own idempotency key.
+    const keys = sentCalls(send).map(({ body }) => body?.idempotency_key)
+    expect(new Set(keys).size).toBe(keys.length)
     api.providerStatus.mockResolvedValue(providerStatus())
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
     await waitFor(() => expectCard('Codex', 'Not signed in'))
     expect(refreshes(api)).toContain(true)
   })
 
+  test('a Codex sign-in has no key to edit, keeps polling until closed, and the card reads the VM', async () => {
+    const api = client()
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    send.mockImplementation(pendingSignIn)
+    // The VM reports the sign-in under way; the card shows that, whatever the dialog last read.
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signing_in') }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+    expect(await screen.findByText('TEST-CODE')).toBeVisible()
+    dialogWithoutKey()
+
+    // The card sits behind the open dialog, so it is out of the accessibility tree until it closes.
+    const card = () => screen.getByRole('group', { name: 'Codex', hidden: true })
+
+    await waitFor(() => expect(card()).toHaveAccessibleDescription('Signing in'))
+    await act(() => vi.advanceTimersByTimeAsync(CODEX_POLL_MS * 3))
+
+    const polls = () =>
+      sentCalls(send).filter(
+        ({ path, body }) => path === CODEX_STATUS && body?.login_id === loginId(1),
+      ).length
+
+    // The first poll after the start, then one each interval.
+    expect(polls()).toBeGreaterThanOrEqual(4)
+    expect(screen.getByText('TEST-CODE')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    const sentAtClose = send.mock.calls.length
+    expect(sentCalls(send).at(-1)?.body).toEqual({
+      idempotency_key: expect.any(String),
+      action: 'cancel',
+      login_id: loginId(1),
+    })
+    await act(() => vi.advanceTimersByTimeAsync(CODEX_POLL_MS * 3))
+    expect(send).toHaveBeenCalledTimes(sentAtClose)
+    expectCard('Codex', 'Signing in')
+  })
+
   test('leaving the section while signing in finishes the sign-in once, and coming back polls nothing', async () => {
-    send.mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
-    send.mockImplementation(async () =>
-      Response.json({
-        state: 'pending',
-        loginId: 'device-1',
-        userCode: 'TEST-CODE',
-        verificationUrl: 'https://auth.openai.com/codex/device',
-      }),
-    )
+    send.mockImplementation(pendingSignIn)
     await renderAgents()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
     expect(await screen.findByText('TEST-CODE')).toBeVisible()
     // The page behind the dialog is inert; navigation still leaves the section.
@@ -735,57 +787,80 @@ describe('sign-in dialogs update the card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
     await screen.findByRole('group', { name: 'Claude' })
     await act(() => vi.advanceTimersByTimeAsync(9000))
-    const actions = send.mock.calls.map(([, request]) => JSON.parse(String(request?.body)).action)
-    expect(actions).toEqual(['status', 'start', 'status', 'cancel'])
-    for (const [, request] of send.mock.calls) {
-      expect(new Headers(request?.headers).get('authorization')).toBe('Bearer key')
-    }
+    const actions = sentCalls(send).map(({ path, body }) =>
+      path === CODEX_STATUS ? 'status' : body?.action,
+    )
+    // The opening read, the start, the poll that reads its code, then the final poll and cancel.
+    expect(actions).toEqual(['status', 'start', 'status', 'status', 'cancel'])
   })
 
-  test('after leaving and returning, a Codex command waits for the runner call still running', async () => {
-    let answer: (value: Response) => void = () => undefined
-
-    send
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)))
-      .mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
+  test('after leaving and returning, a Codex command waits for the call still running', async () => {
+    const first = deferred<Response>()
+    send.mockReturnValueOnce(first.promise).mockResolvedValueOnce(codexState('disconnected'))
     await renderAgents()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
+    await act(() => vi.advanceTimersByTimeAsync(10))
     expect(send).toHaveBeenCalledTimes(1)
     // The page behind the dialog is inert; navigation still leaves the section.
     fireEvent.click(screen.getByText('Leave Agents'))
     fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
     await screen.findByRole('group', { name: 'Claude' })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
+    await act(() => vi.advanceTimersByTimeAsync(10))
     expect(send).toHaveBeenCalledTimes(1)
-    await act(async () => answer(Response.json({ state: 'disconnected' })))
+    await act(async () => first.resolve(codexState('disconnected')))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
     await screen.findByRole('button', { name: 'Sign in with ChatGPT' })
   })
 
-  test('a Codex runner call outlasting the guest limits fails and frees the queue', async () => {
+  test('a Codex call outlasting its deadline fails and frees the queue', async () => {
+    // The client's deadline is an AbortSignal timeout, which the fake clock doesn't drive itself.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('Timed out.', 'TimeoutError')), ms)
+      return controller.signal
+    })
     send.mockImplementationOnce(
-      (_url, init) =>
+      (input, init) =>
         new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+          const signal = input instanceof Request ? input.signal : init?.signal
+          signal?.addEventListener('abort', () => reject(signal.reason))
         }),
     )
-    send.mockResolvedValueOnce(Response.json({ state: 'disconnected' }))
+    send.mockResolvedValueOnce(codexState('disconnected'))
     await renderAgents()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-    await enterKey('Codex runner management key', 'key')
+    await act(() => vi.advanceTimersByTimeAsync(10))
     expect(send).toHaveBeenCalledTimes(1)
-    // Still waiting well past one guest RPC limit, then failing once the full bound has passed.
-    await act(() => vi.advanceTimersByTimeAsync(85_000))
+    // Still waiting well past one guest RPC limit, then failing once the client's deadline passes.
+    await act(() => vi.advanceTimersByTimeAsync(95_000))
     expect(screen.queryByRole('alert')).toBeNull()
-    await act(() => vi.advanceTimersByTimeAsync(5_000))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm sign-in status')
-    await enterKey('Codex runner management key', 'key again')
+    await act(() => vi.advanceTimersByTimeAsync(6_000))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t confirm the sign-in status',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     await screen.findByRole('button', { name: 'Sign in with ChatGPT' })
     expect(send).toHaveBeenCalledTimes(2)
   })
 })
+
+const CODEX = '/api/v1/agents/credentials/codex'
+
+const CODEX_STATUS = '/api/v1/agents/credentials/codex/status'
+
+/** The Codex routes for a sign-in that stays pending: signed out until a start, then its login. */
+async function pendingSignIn(...[input, init]: Parameters<typeof fetch>) {
+  const [call] = sentCalls({ mock: { calls: [[input, init]] } })
+  const started = sentCalls(send).some(({ body }) => body?.action === 'start')
+  if (call.path === CODEX_STATUS) {
+    return started ? codexPending(1) : codexState('disconnected')
+  }
+  if (call.body?.action === 'start') {
+    return codexStarted(1)
+  }
+  return codexEnded(1)
+}
 
 /** A subsection's card, inside its region of the same name, to scope its own Save. */
 const card = (name: string) => screen.getAllByRole('region', { name }).at(-1)!
