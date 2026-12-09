@@ -45,7 +45,7 @@ If git reports an add/add conflict on your entry's file when you rebase or merge
 
 Claims are kept in `~/.agents/known-issue-claims.json`, one file for every checkout and agent on this machine, so two sessions never take the same ID. Set `KNOWN_ISSUE_CLAIMS_FILE` to use another file. A claim records the repository, the ID, its subject, and the branch, worktree, git directory, base ref, agent and time it was made for.
 
-`claim` fetches the base (`origin/interactive-app`, else `origin/main`; `--base <ref>` to choose, `--no-fetch` to skip), and under a lock beside the file takes one above the highest of: the highest ID this file has issued for the repository, the base's entries, this checkout's entries and the repository's claims. Pass `--agent <name>` to record who claimed it.
+`claim` fetches the base (`origin/main`; `--base <ref>` to choose, `--no-fetch` to skip), and under a lock beside the file takes one above the highest of: the highest ID this file has issued for the repository, the base's entries, this checkout's entries and the repository's claims. Pass `--agent <name>` to record who claimed it.
 
 IDs only go up. The file keeps the highest ID it has issued for each repository, so releasing or pruning a claim never frees its ID for `claim`, and a checkout with an older base cannot issue an ID that has already merged. An abandoned ID is left as a gap unless someone takes it over with `reclaim`.
 
