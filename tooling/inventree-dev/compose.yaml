@@ -56,7 +56,7 @@ services:
     command:
       - sh
       - -c
-      - invoke migrate && invoke static && python src/backend/InvenTree/manage.py shell < /opt/bench-intake/bootstrap.py
+      - rm -f /home/inventree/data/.bench-intake-ready && invoke migrate && invoke static && python src/backend/InvenTree/manage.py shell < /opt/bench-intake/bootstrap.py
     env_file:
       - path: ${BENCH_INVENTREE_DEV_STATE:?}/inventree.env
         required: false
