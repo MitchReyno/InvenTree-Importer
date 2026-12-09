@@ -272,7 +272,7 @@ Rejected:
 
 `stop-report.ts` gains `stopSummary(report)`, and `media-main.ts:48` prints it in place of the fixed line: `Development decoder stopped: <code, errcode or name>: <message>. Inspect retained commands.`, or `Development decoder stopped for an unknown reason. Inspect retained commands.` for a thrown non-error. It uses the same bounded fields as the JSON line before it (`stop-report.ts:29–49`) and never the stack, so it shows nothing new.
 
-`stopReport` bounds field lengths but keeps newlines and terminal control characters, which the JSON line escapes and a plain interpolation would not. So `stopSummary` escapes every C0 and C1 control character, newlines included, as `\uXXXX`, and the summary is always one line. The JSON line is unchanged.
+`stopReport` bounds field lengths but keeps newlines and terminal control characters. `JSON.stringify` escapes newlines and the other C0 controls in the JSON line, but leaves DEL and C1 characters raw; a plain interpolation would escape none. So `stopSummary` separately escapes every C0 control, DEL and every C1 control, newlines included, as `\uXXXX`, and the summary is always one line. The JSON line is unchanged.
 
 Rejected: advice per known cause. The cause of the crash under load is not known; naming it comes first.
 

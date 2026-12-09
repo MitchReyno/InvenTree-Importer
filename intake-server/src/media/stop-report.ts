@@ -48,9 +48,67 @@ export function stopReport(error: unknown): StopReport {
   return report
 }
 
-/** One JSON line. Stack newlines stay escaped, so the dev terminal keeps one event per line. */
-export function stopEventLine(event: string, error: unknown) {
-  return JSON.stringify({ event, ...stopReport(error) })
+/**
+ * One JSON line. Stack newlines stay escaped, so the dev terminal keeps one event per line. It
+ * takes a built report, so the summary after it describes the same snapshot of the error.
+ */
+export function stopEventLine(event: string, report: StopReport) {
+  return JSON.stringify({ event, ...report })
+}
+
+/** C0, DEL and C1 controls: a raw one could break the line or drive the terminal. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g
+
+function escapeControls(value: string) {
+  return value.replace(CONTROL_CHARACTER, (character) => {
+    const hex = character.charCodeAt(0).toString(16).padStart(4, '0')
+    return `\\u${hex}`
+  })
+}
+
+function isUnknownStop(report: StopReport) {
+  return (
+    report.name === 'unknown' &&
+    report.message === 'unknown' &&
+    report.code === undefined &&
+    report.errcode === undefined &&
+    report.stack === undefined
+  )
+}
+
+/**
+ * A summary field, escaped. `StopReport`'s types are not checked at runtime: an `Error` can carry
+ * a non-string `message` or `name`, which then gets a fixed fallback, and the JSON event keeps it.
+ */
+function summaryText(value: unknown, fallback: string) {
+  if (typeof value !== 'string') {
+    return fallback
+  }
+  return escapeControls(value)
+}
+
+/** The code if there is one, then the sqlite errcode, then the error's name. */
+function stopLabel(report: StopReport): unknown {
+  if (typeof report.code === 'string') {
+    return report.code
+  }
+  if (Number.isSafeInteger(report.errcode)) {
+    return String(report.errcode)
+  }
+  return report.name
+}
+
+/**
+ * The plain-text line after the JSON event. It uses the same bounded fields, never the stack,
+ * and escapes control characters so the summary is always one line.
+ */
+export function stopSummary(report: StopReport) {
+  if (isUnknownStop(report)) {
+    return 'Development decoder stopped for an unknown reason. Inspect retained commands.'
+  }
+  const label = summaryText(stopLabel(report), 'unreadable error name')
+  const message = summaryText(report.message, 'unreadable message')
+  return `Development decoder stopped: ${label}: ${message}. Inspect retained commands.`
 }
 
 export interface OwnerFailureMessage extends StopReport {
