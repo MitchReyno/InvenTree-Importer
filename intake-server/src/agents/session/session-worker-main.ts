@@ -1,4 +1,8 @@
-import { startRawOutputSweep } from '#/agents/raw-output-storage.ts'
+import {
+  RAW_OUTPUT_RETENTION,
+  rawOutputRetentionAllowed,
+  startRawOutputSweep,
+} from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -265,6 +269,8 @@ async function main() {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
+      // Records are stored only while the runner's connections can't log a bound value.
+      rawOutputRetention: RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(db.pool)),
     }
     DBOS.setConfig({
       name: processingApplication,

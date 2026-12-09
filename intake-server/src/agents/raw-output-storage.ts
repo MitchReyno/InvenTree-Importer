@@ -87,14 +87,13 @@ class StoreDeadline extends Error {
   }
 }
 
-const LOCK_NOT_AVAILABLE = '55P03'
 /** One sweep batch's limit, so a stalled delete never holds the worker. */
 const SWEEP_BATCH_DEADLINE_MS = 30_000
 /** A sweep never waits long behind another lock on the table; the next run tries again. */
 const SWEEP_LOCK_WAIT_MS = 5_000
 
 /** Points in a store between its statements, where a test can land other work. */
-export type RawOutputStoreStep = 'checked' | 'locked' | 'inserted'
+export type RawOutputStoreStep = 'checked' | 'inserted'
 
 /**
  * Bounds the next statement by the time left: the statement and its lock wait alike. A plan with
@@ -194,26 +193,36 @@ async function boundedClient<T>(
 }
 
 /** Whether this session could log a bound value: by its parameter limits, or a plan logger. */
-async function parametersLogged(client: PoolClient) {
-  const settings = await client.query<{
-    success: string
-    error: string
-    explain: string | null
-  }>(
-    `SELECT current_setting('log_parameter_max_length') AS success,
-            current_setting('log_parameter_max_length_on_error') AS error,
-            current_setting('auto_explain.log_min_duration', true) AS explain`,
+/** Where a session's setting may come from and still hold for the whole session. */
+const SESSION_FIXED_SOURCES = new Set(['user', 'database', 'database user'])
+
+/**
+ * Whether this session could log a bound value at any point while it lasts. Both parameter
+ * limits must be `0` and set for the role or database, which a configuration reload doesn't
+ * override in a running session; and no module that logs statements with their values
+ * (`auto_explain`, pgAudit) may be loaded in it, which a reload can't do to a running session.
+ */
+export async function parametersLogged(client: PoolClient | Pool) {
+  const settings = await client.query<{ name: string; setting: string; source: string }>(
+    `SELECT name, setting, source FROM pg_settings
+      WHERE name IN ('log_parameter_max_length', 'log_parameter_max_length_on_error')`,
   )
-  const row = settings.rows[0]
-  const explaining = row?.explain !== null && row?.explain !== undefined && row.explain !== '-1'
-  return row?.success !== '0' || row?.error !== '0' || explaining
+  const pinned =
+    settings.rows.length === 2 &&
+    settings.rows.every((row) => row.setting === '0' && SESSION_FIXED_SOURCES.has(row.source))
+  const modules = await client.query<{ explain: string | null; audit: string | null }>(
+    `SELECT current_setting('auto_explain.log_min_duration', true) AS explain,
+            current_setting('pgaudit.log', true) AS audit`,
+  )
+  const loaded = modules.rows[0]?.explain != null || modules.rows[0]?.audit != null
+  return !pinned || loaded
 }
 
 /**
- * Stores one settled turn's record in a transaction of its own, after its settlement committed.
- * The session's row is share-locked first, so a claim can't move the turn on before the insert
- * commits; a claim that holds it already wins, and the record is dropped. Never throws: a record
- * that can't be stored is lost, and the turn is unaffected.
+ * Stores one settled turn's record in a transaction of its own, after its settlement committed,
+ * if its session exists and has reached that turn. A claim that moves the session on meanwhile
+ * leaves the record under the turn that ran. Never throws: a record that can't be stored is lost,
+ * and the turn is unaffected.
  */
 export async function retainRawOutput(
   pool: Pool,
@@ -242,32 +251,13 @@ export async function retainRawOutput(
       }
       await options.between?.('checked')
       await boundNext(client, until)
-      let current: number
-      try {
-        const locked = await client.query(
-          `SELECT 1 FROM agent_session WHERE attempt_id = $1 AND turn_count = $2
-              FOR SHARE NOWAIT`,
-          key,
-        )
-        current = locked.rowCount ?? 0
-      } catch (error) {
-        // A claim holds the row: it is moving the turn on.
-        if ((error as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) {
-          throw error
-        }
-        current = 0
-      }
-      if (current === 0) {
-        await client.query('ROLLBACK')
-        return 'not_current' as const
-      }
-      await options.between?.('locked')
-      await boundNext(client, until)
+      // The session has reached the turn: a later claim moving it on leaves the record its own.
       const inserted = await client.query(
         `INSERT INTO agent_session_raw_output
            (attempt_id, turn_count, provider, settled_state, meta, capture)
          SELECT $1, $2, $3, $4, $5, $6
-          WHERE (SELECT count(*) FROM agent_session_raw_output) < $7
+          WHERE EXISTS (SELECT 1 FROM agent_session WHERE attempt_id = $1 AND turn_count >= $2)
+            AND (SELECT count(*) FROM agent_session_raw_output) < $7
          ON CONFLICT DO NOTHING
          RETURNING turn_count`,
         [
@@ -286,12 +276,18 @@ export async function retainRawOutput(
         return 'stored' as const
       }
       await boundNext(client, until)
-      const duplicate = await client.query(
-        `SELECT 1 FROM agent_session_raw_output WHERE attempt_id = $1 AND turn_count = $2`,
+      const why = await client.query<{ duplicate: boolean; reached: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM agent_session_raw_output
+                         WHERE attempt_id = $1 AND turn_count = $2) AS duplicate,
+                EXISTS (SELECT 1 FROM agent_session
+                         WHERE attempt_id = $1 AND turn_count >= $2) AS reached`,
         key,
       )
       await client.query('ROLLBACK')
-      return duplicate.rowCount ? ('duplicate' as const) : ('storage_full' as const)
+      if (why.rows[0]?.duplicate) {
+        return 'duplicate' as const
+      }
+      return why.rows[0]?.reached ? ('storage_full' as const) : ('not_current' as const)
     })
     if (result === 'parameter_logging') {
       report('raw_output_parameter_logging')
@@ -302,6 +298,23 @@ export async function retainRawOutput(
   } catch (error) {
     report('raw_output_store_failed', error)
     return 'unavailable'
+  }
+}
+
+/**
+ * The worker's check before it stores any record: whether its runner connections log no bound
+ * values for as long as they last. Refused, it logs a fixed event and stores nothing.
+ */
+export async function rawOutputRetentionAllowed(pool: Pool) {
+  try {
+    if (await parametersLogged(pool)) {
+      report('raw_output_logging_unsafe')
+      return false
+    }
+    return true
+  } catch (error) {
+    report('raw_output_logging_unsafe', error)
+    return false
   }
 }
 

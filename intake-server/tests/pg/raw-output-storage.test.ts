@@ -29,6 +29,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import {
+  rawOutputRetentionAllowed,
   retainRawOutput,
   startRawOutputSweep,
   sweepRawOutput,
@@ -323,7 +324,7 @@ test('a stale settlement, its slot released by a startup check, stores nothing',
   assert.deepEqual(await storedRows(fixture, attempt), [])
 })
 
-test('a turn a later claim has moved past is not stored', async (t) => {
+test('a turn a later claim has moved past keeps its record; one not yet reached does not', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const attempt = await session(fixture)
@@ -335,7 +336,7 @@ test('a turn a later claim has moved past is not stored', async (t) => {
     }),
     { retention: false },
   )
-  // A later claim has moved the session to turn 2, so turn 1's store comes too late.
+  // A later claim has moved the session to turn 2; turn 1 ran, so its record is still its own.
   await fixture.db.pool.query('UPDATE agent_session SET turn_count = 2 WHERE attempt_id=$1', [
     attempt,
   ])
@@ -346,8 +347,19 @@ test('a turn a later claim has moved past is not stored', async (t) => {
     state: 'failed',
     capture: capture('late'),
   })
-  assert.equal(late, 'not_current')
-  assert.deepEqual(await storedRows(fixture, attempt), [])
+  assert.equal(late, 'stored')
+  const ahead = await retainRawOutput(fixture.runner.pool, {
+    attemptId: attempt,
+    turn: 3n,
+    provider: 'claude',
+    state: 'failed',
+    capture: capture('ahead'),
+  })
+  assert.equal(ahead, 'not_current')
+  assert.deepEqual(
+    (await storedRows(fixture, attempt)).map((row) => row.turn_count),
+    ['1'],
+  )
 })
 
 // 3.2.4 A second store of the same turn, as a replayed settlement would make, keeps one row.
@@ -672,8 +684,25 @@ test('a store is skipped while a plan logger could show its values', async (t) =
   assert.deepEqual(await storedRows(fixture, attempt), [])
 })
 
+test('a loaded plan logger is refused even switched off, and the worker then stores nothing', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  assert.equal(await rawOutputRetentionAllowed(fixture.runner.pool), true)
+  // Switched off now, but a reload could switch it on in a running session.
+  await fixture.db.pool.query(
+    `ALTER ROLE ${fixture.runner.name} SET session_preload_libraries = 'auto_explain';
+     ALTER ROLE ${fixture.runner.name} SET auto_explain.log_min_duration = -1`,
+  )
+  const loaded = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  try {
+    assert.equal(await rawOutputRetentionAllowed(loaded), false)
+  } finally {
+    await loaded.end()
+  }
+})
+
 // Events that can land between the store's statements, from a fixed seed.
-const STORE_STEPS = ['checked', 'locked', 'inserted'] as const
+const STORE_STEPS = ['checked', 'inserted'] as const
 type StoreEvent = 'claim' | 'cancel' | 'sweep' | 'none'
 const STORE_EVENTS: StoreEvent[] = ['claim', 'cancel', 'sweep', 'none']
 
@@ -689,7 +718,7 @@ function seeded(seed: number) {
   }
 }
 
-test('events between the store statements never keep a row for a turn a claim moved past', async (t) => {
+test('events between the store statements leave the turn that ran with one record', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const seed = Number(process.env.RAW_OUTPUT_STORE_SEED ?? 20261209)
@@ -730,10 +759,8 @@ test('events between the store statements never keep a row for a turn a claim mo
                 [ids.attempt],
               )
               .then((updated) => ({ moved: updated.rowCount === 1, at: performance.now() }))
-            // Before the lock the claim commits at once; after it, it waits for the store.
-            if (at === 'checked') {
-              await claim
-            }
+            // The insert's key-share lock on the session doesn't block a turn-count update.
+            await claim
           } else if (event === 'cancel') {
             await fixture.db.pool.query(
               "UPDATE processing_attempt SET state='cancelled' WHERE id=$1",
@@ -747,18 +774,13 @@ test('events between the store statements never keep a row for a turn a claim mo
     )
     const claimed = await claim
     const rows = await storedRows(fixture, ids.attempt)
-    if (event === 'claim' && step === 'checked') {
-      assert.equal(result, 'not_current', context)
-      assert.deepEqual(rows, [], context)
-    } else {
-      // A claim after the lock waited for the store, so the row is for the turn that ran.
-      assert.equal(result, 'stored', context)
-      assert.deepEqual(
-        rows.map((row) => row.turn_count),
-        ['1'],
-        context,
-      )
-    }
+    // Whatever lands between the statements, the turn that ran keeps its one record.
+    assert.equal(result, 'stored', context)
+    assert.deepEqual(
+      rows.map((row) => row.turn_count),
+      ['1'],
+      context,
+    )
     if (claimed) {
       assert.ok(claimed.moved, context)
     }

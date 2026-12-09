@@ -198,7 +198,7 @@ The runner SHALL store a turn's record in a transaction of its own after that tu
 
 - **GIVEN** a settled turn whose session a later claim has moved to its next turn before the record is stored
 - **WHEN** the runner stores the record
-- **THEN** no record is stored for the earlier turn.
+- **THEN** the record is stored under the earlier turn, the one that ran, and the claim does not wait for it.
 
 #### Scenario: A turn that timed out before admission or was cancelled
 
