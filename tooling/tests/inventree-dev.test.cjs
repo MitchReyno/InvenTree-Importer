@@ -147,6 +147,9 @@ test('up starts the database first, then readies InvenTree with init run and rem
     const serverEnv = await readFile(join(h.stateDir, 'inventree.env'), 'utf8')
     assert(!serverEnv.includes(state.admin_password) && !serverEnv.includes(tokens.writer))
     assert.match(serverEnv, /INVENTREE_SECRET_KEY=/)
+    assert(!serverEnv.includes('BENCH_INTAKE_IMAGE'))
+    const initEnv = await readFile(join(h.stateDir, 'inventree-init.env'), 'utf8')
+    assert.match(initEnv, new RegExp(`BENCH_INTAKE_IMAGE=${lib.IMAGE}`))
     const argv = JSON.stringify(h.calls)
     for (const secret of [
       state.admin_password,
@@ -385,6 +388,10 @@ test('the CLI pins the same image digest as the Compose file', async () => {
     lib.IMAGE,
     /@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53$/,
   )
+  assert.match(
+    compose,
+    /rm -f \/home\/inventree\/data\/\.bench-intake-ready && invoke migrate && invoke static/,
+  )
 })
 
 test('a state written by an older image upgrades with the first-run init timeout', async () => {
@@ -573,7 +580,7 @@ test('a plain reset refuses while a live local-inventree app uses the instance',
   }
 })
 
-test('a later run on an existing, current database uses the shorter init timeout', async () => {
+test('a later run that still needs init uses the shorter init timeout', async () => {
   const h = await harness()
   try {
     await writeFile(
@@ -586,6 +593,126 @@ test('a later run on an existing, current database uses the shorter init timeout
     await lib.up(h.ctx)
     const init = h.seen.find(({ args }) => lib.composeSubcommand(args) === 'up-init')
     assert.equal(init.options.timeoutMs, 120_000)
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+// The rows mirror InvenTree 1.5.0 `users.models.ApiToken` (raw `key` on `users_apitoken`,
+// `revoked` false, `expiry` after today — the same filter as bootstrap.py) and Django's
+// `django_migrations` count. Static files are the image's `INVENTREE_STATIC_ROOT` on the data volume.
+async function readyInstance(h, overrides = {}) {
+  const digest = await lib.bootstrapSha256(COMPOSE_DIR)
+  const stamp = {
+    image: lib.IMAGE,
+    bootstrap_sha256: digest,
+    migrations: 40,
+    ...overrides.stamp,
+  }
+  const innerQuery = h.ctx.query
+  h.ctx.query = async (text, options) => {
+    if (text.includes('users_apitoken')) {
+      h.queries.push(text)
+      if (overrides.tokens === 'throw') throw new Error('relation "users_apitoken" does not exist')
+      const rows =
+        overrides.tokens === 'one'
+          ? [{ username: 'intake-reader' }]
+          : [{ username: 'intake-reader' }, { username: 'intake-writer' }]
+      return { rowCount: rows.length, rows }
+    }
+    if (text.includes('django_migrations')) {
+      h.queries.push(text)
+      return { rowCount: 1, rows: [{ applied: overrides.migrations ?? stamp.migrations }] }
+    }
+    return innerQuery(text, options)
+  }
+  const innerDocker = h.ctx.docker
+  h.ctx.docker = async (args, dockerOptions) => {
+    if (args[0] === 'run') {
+      h.calls.push(args)
+      h.seen.push({ args, options: dockerOptions })
+      if (overrides.stampStatus) return { status: overrides.stampStatus, stdout: '' }
+      return { status: 0, stdout: `${JSON.stringify(stamp)}\n` }
+    }
+    return innerDocker(args, dockerOptions)
+  }
+}
+
+async function currentState(h) {
+  await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify({ ...validState, tokens }), {
+    mode: 0o600,
+  })
+}
+
+function ranInit(h) {
+  return h.seen.some(({ args }) => lib.composeSubcommand(args) === 'up-init')
+}
+
+test('a current image with live tokens and a matching ready stamp skips init', async () => {
+  const h = await harness()
+  try {
+    await currentState(h)
+    await readyInstance(h)
+    await lib.up(h.ctx)
+    assert.equal(ranInit(h), false)
+    assert(h.log.some((line) => line.includes('skipped migrate, static files and bootstrap')))
+    const server = composeCalls(h.calls).some(
+      (call) => call.includes('inventree-server') && call.includes('inventree-worker'),
+    )
+    assert(server, 'the server and worker still start')
+    assert(h.calls.some((call) => call[0] === 'seed'))
+    const tokenSql = h.queries.find((sql) => sql.includes('users_apitoken'))
+    assert.match(tokenSql, /NOT token\.revoked/)
+    assert.match(tokenSql, /token\.expiry > CURRENT_DATE/)
+    assert.match(tokenSql, /intake-reader' AND token\.key = \$1/)
+    assert.match(tokenSql, /intake-writer' AND token\.key = \$2/)
+    const probe = h.calls.find((call) => call[0] === 'run')
+    assert(probe.some((arg) => arg.includes(lib.READY_STAMP)))
+    assert(probe.some((arg) => arg.includes('/data/static')))
+    assert(probe.some((arg) => arg === 'bench-inventree-dev-data:/data:ro'))
+    const argv = JSON.stringify(probe)
+    assert(!argv.includes(tokens.reader) && !argv.includes(tokens.writer))
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('init still runs when a token, the stamp, or the migration count does not match', async () => {
+  const cases = [
+    { tokens: 'one' },
+    { tokens: 'throw' },
+    { stampStatus: 1 },
+    { stamp: { bootstrap_sha256: 'ab'.repeat(32) } },
+    { migrations: 39 },
+  ]
+  for (const overrides of cases) {
+    const h = await harness()
+    try {
+      await currentState(h)
+      await readyInstance(h, overrides)
+      await lib.up(h.ctx)
+      assert.equal(ranInit(h), true, JSON.stringify(overrides))
+      assert(!h.log.some((line) => line.includes('does not exist')))
+      const init = h.seen.find(({ args }) => lib.composeSubcommand(args) === 'up-init')
+      assert.equal(init.options.timeoutMs, 120_000)
+      const counted = h.queries.some((sql) => sql.includes('django_migrations'))
+      assert.equal(counted, overrides.migrations !== undefined, JSON.stringify(overrides))
+    } finally {
+      await rm(h.root, { recursive: true })
+    }
+  }
+})
+
+test('a new database still initializes when a ready stamp is already present', async () => {
+  const h = await harness({ databaseExists: false })
+  try {
+    await currentState(h)
+    await readyInstance(h)
+    await lib.up(h.ctx)
+    assert.equal(ranInit(h), true)
+    const init = h.seen.find(({ args }) => lib.composeSubcommand(args) === 'up-init')
+    assert.equal(init.options.timeoutMs, 600_000)
+    assert(!h.calls.some((call) => call[0] === 'run'), 'the fresh database is reason enough')
   } finally {
     await rm(h.root, { recursive: true })
   }
