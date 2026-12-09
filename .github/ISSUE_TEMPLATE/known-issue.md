@@ -10,7 +10,7 @@ assignees: ''
 <!--
 Set these on the issue, not only in the text below:
 - Type: Bug, or change it to Performance or Missing Functionality. Required.
-- Priority: one of Critical, High, Medium, Low. Required. Set the Priority field and the matching priority label to the same value.
+- Priority: one of Critical, High, Medium, Low. Required. Set the Priority field to the same value. Do not add a priority label.
 - Effort: High, Medium, or Low. Set the Effort field only when a rough estimate can be given.
 - Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
 

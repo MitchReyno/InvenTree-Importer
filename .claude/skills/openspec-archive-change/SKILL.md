@@ -130,8 +130,8 @@ In both branches, never create the root as a side effect: do not run `openspec i
      limit whose behaviour this change built, has a known issue cited by its
      number. Search open and closed issues before adding one, and do not add
      a duplicate. Add any that are missing, each with an issue type, the
-     `known-issue` label, exactly one `priority:` label, and the Priority
-     field set to that same value, using the known-issue form or
+     `known-issue` label, and the Priority field set to Critical, High,
+     Medium, or Low. Do not add a `priority:` label. Use the known-issue form or
      `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort only
      when a rough estimate can be given, and leave Start date and Target date
      empty unless a real date applies. Link a related issue, and add a

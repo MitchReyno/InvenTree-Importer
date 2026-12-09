@@ -6,21 +6,20 @@ The `known-issue` label is the fence. Anything without it is not part of this li
 
 ## Reading the list
 
-Open issues with the `known-issue` label are the ones still outstanding. Filter by a priority label to see one priority. A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
+Open issues with the `known-issue` label are the ones still outstanding. Filter by the Priority field to see one priority. A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
 
 ```sh
 gh issue list --label known-issue --state open --limit 200
-gh issue list --label known-issue --label "priority: High" --state open
 ```
 
 ## Fields
 
-The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list. Exactly one priority label is required; CI rejects a known issue with none or with more than one. The Priority field is set to the same value as that label.
+The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list. The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
 | Field | Values |
 | --- | --- |
 | Type | Required. Bug, Performance or Missing Functionality. The form sets Bug; change it when the defect is a performance problem or missing functionality. Task and Feature are not known issues. |
-| Priority | Required, as both the `priority:` label and the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. |
+| Priority | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
 | Effort | Optional. High, Medium or Low, and only when a rough estimate can be given. Leave it unset rather than guess. |
 | Start date | Optional. Set it only when work is scheduled to begin. Most issues leave it empty. |
 | Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty. |
@@ -29,8 +28,6 @@ The title is the defect in one line. The body is one heading per section, the sa
 | Impact | What goes wrong, and how likely it is in normal use. |
 | Direction | The likely fix, when known. Omit the heading when it is not. |
 | Found in | The change or pull request that found it. |
-
-The priority labels are `priority: Critical`, `priority: High`, `priority: Medium` and `priority: Low`. The Priority field uses the same four names.
 
 ## Filing an issue
 
@@ -46,10 +43,10 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included:
 
    ```sh
-   gh issue create --type Bug --label known-issue --label "priority: Medium" --title "..." --body-file issue.md
+   gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
    ```
 
-   The form sets the type to Bug and applies `known-issue`. Change the type to Performance or Missing Functionality when that is the defect. Add the matching `priority:` label as well: the form cannot set that label from the dropdown, and CI requires it. A body file uses a heading for each section:
+   The form sets the type to Bug and applies `known-issue`. Change the type to Performance or Missing Functionality when that is the defect. A body file uses a heading for each section:
 
    ```markdown
    ### Priority
@@ -74,7 +71,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    ```
 
    Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
-3. Set the Priority field to the same value as the label. Set Effort only when the estimate is High, Medium or Low. Leave Start date and Target date empty unless a real date applies.
+3. Set the Priority field to the same value as the Priority heading. Do not add a `priority:` label. Set Effort only when the estimate is High, Medium or Low. Leave Start date and Target date empty unless a real date applies.
 
    ```sh
    number=123
@@ -128,7 +125,7 @@ The check looks at the issues as they are now, not at a copy stored in the commi
 
 `pnpm test:known-issues` runs the check against a stand-in issue list, with no network. CI runs that and then the check against the live issues, on every change. It fails when:
 
-- a known issue has no `known-issue` label, or not exactly one of the four priority labels;
+- a known issue has no `known-issue` label, its Priority field is not Critical, High, Medium, or Low, or it still has a `priority:` label;
 - a `TODO(#n)` names an issue that is missing from that list, or is not open;
 - a `TODO(KI-…)` still uses the old file id.
 
