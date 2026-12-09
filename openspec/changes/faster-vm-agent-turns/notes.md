@@ -284,7 +284,14 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** rounds 27 to 31 now carry the review files' completion times with offsets. The merge-of-main entry has no recorded time and keeps its date.
   - **Impact check:** `grep -n "stderr\|stdout" design.md tasks.md` matches the stream rule, the tests task and the plain relay (which already writes to stderr), consistent; `grep -n "STATUS_FORWARDING" design.md tasks.md` matches the reset list, O2, O3 and the README task.
 
+- **2026-12-09, plan review round 33 (GPT-6.2 Sol, on 3ee1d6c7): 1 blocker, 1 minor; minor fixed, blocker deferred by decision.**
+  - **Blocker:** two checkouts share the VM's runner tag, so a second checkout's refresh can replace the image under the first one's running bundle relays, and its next guest fails before greeting. The design claimed managed startup "always" matches. The supervisor lock covers one checkout only (`tooling/dev/supervisor-lock.cjs`).
+  - **Decision (Mitch): state the limit and defer enforcement.** The managed-VM claim is corrected, the README task adds the one-checkout rule, the design records it under "Risks and open decisions", and enforcement moves to `vm-checkout-ownership` (BI-039).
+  - **Minor:** the VM-side launchers serialize JSON with shell built-ins and `sed` only, since the VM has no Python, Node or `jq`; tests run with a stock VM's `PATH` and an argument with quotes, a backslash and a newline.
+  - **Impact check:** `grep -n "always match\|one checkout" design.md tasks.md` matches the corrected managed-VM bullet, the new risk and the README task, consistent.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
+- **Two checkouts on one VM:** deferred limit; enforcement owned by `vm-checkout-ownership` (BI-039).
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
