@@ -389,16 +389,18 @@ async function codexOrderingMode(turnId) {
       await forever()
       return true
     case 'steer-refused-in-teardown':
-      // Reads no more input, so a large steer stays in flight; the app's SIGTERM closes it.
-      process.stdin.pause()
-      process.on('SIGTERM', () => {
-        closeInput()
-        log({ event: 'sigterm' })
-        setTimeout(() => process.exit(0), 50)
-      })
+      // The test holds the steer in the app's write buffer and releases each step in turn.
+      logSigterm()
       await released('release-result')
       send(completed)
-      // Paused input holds nothing open, so the CLI stays up only for the app's SIGTERM.
+      await released('release-close')
+      closeInput()
+      await forever()
+      return true
+    case 'oversize-on-release':
+      logSigterm()
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
       await forever()
       return true
     default:
@@ -406,7 +408,7 @@ async function codexOrderingMode(turnId) {
   }
 }
 
-async function claudeOrderingMode(lines, sessionId) {
+async function claudeOrderingMode(sessionId) {
   const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
   // A tool the session doesn't allow, which the app refuses.
   const refusal = {
@@ -446,20 +448,26 @@ async function claudeOrderingMode(lines, sessionId) {
       await forever()
       return true
     case 'stop-wins':
-      // Reads no more input, so a large operator item stays in flight; then refuses it.
-      lines.pause()
+      // The test holds the operator item in the app's write buffer, then has the CLI refuse it.
       await released('release-result')
       send(success)
       await released('release-refusal')
       closeInput()
       await forever()
       return true
-    case 'refused-write-then-results':
+    case 'output-after-refused-write':
+      // The app's SIGTERM follows the failed write, so this output comes after the failure: a
+      // success and a later refusal in one chunk. Logged only once the pipe has taken them.
+      process.on('SIGTERM', () => {
+        process.stdout.write(
+          JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n',
+          (error) => {
+            log({ event: error ? 'results-write-failed' : 'results-written' })
+            process.exit(0)
+          },
+        )
+      })
       closeInput()
-      await released('release-results')
-      // One chunk: the success and a later refusal together.
-      process.stdout.write(JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n')
-      log({ event: 'results-written' })
       await forever()
       return true
     default:
@@ -782,7 +790,7 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
     }
-    if (await claudeOrderingMode(lines, sessionId)) {
+    if (await claudeOrderingMode(sessionId)) {
       return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)

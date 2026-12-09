@@ -7,7 +7,7 @@ import {
   deliveryFailureHandler,
   SessionResumeUnavailable,
   TurnEnding,
-  turnError,
+  turnError as turnResult,
   type TurnEndFacts,
   type TurnFailureSource,
 } from '#/agents/session/turn-error.ts'
@@ -24,6 +24,15 @@ function deferred<T>() {
 }
 
 const failure = (code: string) => new NativeSessionError(code)
+
+/** Stands for a successful turn, so no failure value can be mistaken for one. */
+const SUCCESS = Symbol('success')
+
+/** The turn's failure, or `SUCCESS`. */
+function turnError(ending: TurnEnding, facts: TurnEndFacts): unknown {
+  const result = turnResult(ending, facts)
+  return result.ok ? SUCCESS : result.error
+}
 const codeOf = (error: unknown) => (error instanceof NativeSessionError ? error.code : error)
 
 /** What each adapter passes once its child is reaped: Codex never has the resume or memory fact. */
@@ -73,9 +82,9 @@ for (const provider of ['claude', 'codex'] as const) {
   const facts = FACTS[provider]
 
   test(`${provider}: row 1, a success with nothing recorded has no failure, late delivery or refused write aside`, () => {
-    assert.equal(turnError(ending({ succeed: true }), facts), undefined)
-    assert.equal(turnError(ending({ succeed: true }, { lateDelivery: true }), facts), undefined)
-    assert.equal(turnError(ending({ succeed: true }, { refusedWrite: true }), facts), undefined)
+    assert.equal(turnError(ending({ succeed: true }), facts), SUCCESS)
+    assert.equal(turnError(ending({ succeed: true }, { lateDelivery: true }), facts), SUCCESS)
+    assert.equal(turnError(ending({ succeed: true }, { refusedWrite: true }), facts), SUCCESS)
   })
 
   test(`${provider}: row 2, the provider's failure keeps its provider error`, () => {
@@ -150,6 +159,17 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.equal(result, missing)
   })
 }
+
+test('a body that throws undefined still fails the turn, even after a success', () => {
+  for (const turn of [
+    ending({ record: ['body', undefined] }),
+    ending({ succeed: true }, { record: ['body', undefined] }),
+  ]) {
+    const result = turnResult(turn, FACTS.claude)
+    assert.equal(result.ok, false)
+    assert.equal(result.ok ? 'success' : result.error, undefined)
+  }
+})
 
 test('codex: rows 7 and 8 never apply, as it passes neither fact', () => {
   const closed = failure('agent_input_closed')
@@ -317,7 +337,7 @@ test('an inbox read that fails after the success is only a late delivery, and ab
   // The child isn't looked at: a failure only the delivery would have read isn't recorded.
   assert.equal(turn.first, undefined)
   assert.equal(turn.lateDelivery, true)
-  assert.equal(turnError(turn, FACTS.claude), undefined)
+  assert.equal(turnError(turn, FACTS.claude), SUCCESS)
 })
 
 /** A small seeded generator, so a failing sequence can be replayed from its seed. */
@@ -431,10 +451,10 @@ test('seeded event sequences keep the precedence rules', () => {
 
     // A success with nothing recorded is never a failure; a recorded failure is never a success.
     if (firstRecording === undefined && successAt >= 0) {
-      assert.equal(result, undefined, `${context}: a success failed`)
+      assert.equal(result, SUCCESS, `${context}: a success failed`)
     }
     if (firstRecording !== undefined) {
-      assert.notEqual(result, undefined, `${context}: a recorded failure succeeded`)
+      assert.notEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
     }
     // Only a provider, body or child failure reaches the result as itself, rows 4, 7 and 8 aside.
     if (firstRecording?.source === 'delivery') {

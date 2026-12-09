@@ -116,42 +116,48 @@ export interface TurnEndFacts {
   killedForMemory: boolean
 }
 
+/** A turn's result: tagged, so any thrown value, `undefined` included, stays a failure. */
+export type TurnResult = { ok: true } | { ok: false; error: unknown }
+
+const failed = (error: unknown): TurnResult => ({ ok: false, error })
+
 /**
- * The turn's error, or none for a successful turn, from what was recorded first (rows 1 to 6),
- * then the resume and memory mappings applied to that result (rows 7 and 8). Called once, after
- * teardown.
+ * The turn's result from what was recorded first (rows 1 to 6), then the resume and memory
+ * mappings applied to a failure (rows 7 and 8). Called once, after teardown.
  */
-export function turnError(ending: TurnEnding, facts: TurnEndFacts): unknown {
+export function turnError(ending: TurnEnding, facts: TurnEndFacts): TurnResult {
   const result = recordedResult(ending)
-  if (result === undefined) {
-    return undefined
+  if (result.ok) {
+    return result
   }
-  if (facts.resumeBeforeInit && !facts.killedForMemory && cliEndedBeforeInit(result)) {
-    return new SessionResumeUnavailable()
+  if (facts.resumeBeforeInit && !facts.killedForMemory && cliEndedBeforeInit(result.error)) {
+    return failed(new SessionResumeUnavailable())
   }
-  if (facts.killedForMemory && writeToDyingCli(result, ending.refusedWrite)) {
-    return new NativeSessionError('agent_memory_exhausted')
+  if (facts.killedForMemory && writeToDyingCli(result.error, ending.refusedWrite)) {
+    return failed(new NativeSessionError('agent_memory_exhausted'))
   }
   return result
 }
 
-/** Rows 1 to 6: the first recorded failure's result, or none after a success. */
-function recordedResult(ending: TurnEnding): unknown {
+/** Rows 1 to 6: the first recorded failure's result, or success when only a success was read. */
+function recordedResult(ending: TurnEnding): TurnResult {
   const first = ending.first
   if (first === undefined) {
     // The adapters always record what their body throws, so a body that read no success threw.
-    return ending.succeeded ? undefined : new NativeSessionError('agent_result_missing')
+    return ending.succeeded ? { ok: true } : failed(new NativeSessionError('agent_result_missing'))
   }
   switch (first.source) {
     case 'provider':
     case 'body':
-      return first.error
+      return failed(first.error)
     case 'delivery':
-      return new NativeSessionError('agent_delivery_failed')
+      return failed(new NativeSessionError('agent_delivery_failed'))
     case 'child':
-      return refusedWriteClosedInput(first.error, ending.refusedWrite)
-        ? new NativeSessionError('agent_delivery_failed')
-        : first.error
+      return failed(
+        refusedWriteClosedInput(first.error, ending.refusedWrite)
+          ? new NativeSessionError('agent_delivery_failed')
+          : first.error,
+      )
   }
 }
 

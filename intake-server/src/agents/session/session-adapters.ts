@@ -368,12 +368,12 @@ export async function runClaudeSession(
     rawOutput?.collect(recorder)
   }
   // Read once the child is reaped, so a memory kill keeps its own cause.
-  const error = turnError(ending, {
+  const ended = turnError(ending, {
     resumeBeforeInit: !initialized && Boolean(turn.resume),
     killedForMemory: child.killedForMemory,
   })
-  if (error !== undefined) {
-    throw error
+  if (!ended.ok) {
+    throw ended.error
   }
 }
 
@@ -721,12 +721,12 @@ export async function runCodexSession(
     }
   }
   // Codex maps its own unavailable resume in its body.
-  const error = turnError(ending, {
+  const ended = turnError(ending, {
     resumeBeforeInit: false,
     killedForMemory: child.killedForMemory,
   })
-  if (error !== undefined) {
-    throw error
+  if (!ended.ok) {
+    throw ended.error
   }
 }
 

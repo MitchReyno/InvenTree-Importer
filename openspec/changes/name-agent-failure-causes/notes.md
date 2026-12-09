@@ -302,8 +302,51 @@ Departures, surprises and decisions while building the precedence record and its
 - **Shared names stay where they were imported.** `SessionResumeUnavailable` and `cliEndedBeforeInit` move to `turn-error.ts`, and `session-adapters.ts` re-exports them, so the runner and the shared-VM code keep their imports and the parallel codec PR doesn't conflict on them.
 - **Codex `result()` doesn't record.** Recording the provider's refusal inside `result()` would have hidden the resume mapping (`thread/resume` refused becomes `SessionResumeUnavailable` in the body). Only the `turn/start` reply records `provider`; earlier refusals reach the latch as the body's error.
 - **The real child wakes its reader in the step that records its failure.** Through a real `AgentChild` nothing external can land between a child failure and the body reading it, so the plan's "child failure while the inbox read is in flight, read rejected before the body observes it" order is reachable only with a stub child. That order is the unit test of `deliveryLoop` with `deliveryFailureHandler` in `turn-error.test.ts` (RED: the module is absent on today's code). The fake-CLI version holds the read until the CLI has logged the app's SIGTERM, and passes on today's code too, so it is marked characterization.
-- **The plan's queued-refusal order is not reachable.** A stdin error fails the child, which discards its queue (`discardQueued`) and reports the failure to the next read, so a queued refusal can't be read after it. The test uses the nearest forced order: the CLI closes its input, the delivery write is refused, and only then does the CLI write the success and the refusal in one chunk, which the failed child never returns. It gives `agent_delivery_failed`; today's code gives `agent_input_closed`, so it is RED, not the plan's "as today". Task 3.5 still changes its expectation once BI-031 PR-D is in; #420 tracks the lost output.
-- **Three plan labels differ in the forced orders.** Besides the queued refusal, the Codex steer refused before the completion (today `agent_input_closed`, now `agent_delivery_failed` through `refusedWrite`) and the Claude held read rejected during the drain after the child failed (today `agent_delivery_failed`, now `agent_frame_capacity`) fail on today's code. The plan called them "as today"; the expected results are the plan's, only the labels change.
+- **The plan's refusal-still-queued order is not reachable.** A stdin error fails the child, which discards its queue (`discardQueued`) and reports the failure to the next read, so a queued refusal can't be read after it. The test (now "output after a refused write") uses the nearest forced order: the CLI closes its input, the delivery write is refused, and the CLI writes the success and the refusal in one chunk after that failure, which the failed child never returns. It gives `agent_delivery_failed`; today's code gives `agent_input_closed`, so it is RED, not the plan's "as today". Task 3.5 still changes its expectation once BI-031 PR-D is in; #420 tracks the lost output.
+- **Three plan labels differ in the forced orders.** Besides the output after a refused write, the Codex steer refused before the completion (today `agent_input_closed`, now `agent_delivery_failed` through `refusedWrite`) and the Claude held read rejected during the drain after the child failed (today `agent_delivery_failed`, now `agent_frame_capacity`) fail on today's code. The plan called them "as today"; the expected results are the plan's, only the labels change.
 - **A fake CLI's own `stdin.destroy()` doesn't refuse the app's writes.** Descriptor 0 stays open, so writes still succeed. The fixture's `closeInput()` also closes descriptor 0, which gives the app's write `EPIPE`. A CLI with paused input also needs a timer to stay up until the app's SIGTERM.
 - **How RED was shown.** The table tests fail to load without `turn-error.ts`. The adapter cases ran against origin/main's adapters with only the observation calls added (an uncommitted patch: `ending.succeed()` at the success, `noteRefusedWrite()` on a refused write, `noteLateDelivery()` in the delivery failure handler after a success, and a `record` in the catch whose source is classified by the error code). The six cases marked RED failed and every characterization case passed.
 - **Task 3.5 isn't done here.** BI-031 PR-D hasn't merged, so this PR leaves 3.5 unticked; whichever of the two merges second does it.
+
+## 2026-12-09T16:52+11:00 — PR-B review round 1 (at 02bbf5b7)
+
+Four blocking findings and one Low. All held against the code; none was rejected.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The output-after-failure test passed without the CLI writing its frames: the child's SIGTERM ended the fixture first | Renamed from "queued refusal" to "output after a refused write". The fixture writes the success and refusal from its SIGTERM handler and logs `results-written` only from the write's callback. The test asserts that log separately from the adapter's result |
+| 2 | The stop-wins tests built backpressure from a 4 MiB item, which the chat route (4,096 characters, one item a delivery) can't produce | The adapter and process tests use a valid short item. `tests/support/held-write.ts` corks the child's stdin for that one write, which keeps it in the app's write buffer as a CLI that isn't reading would, until the adapter ends the input. The success hook has the CLI close its input before stopping delivery wins. The Codex teardown test does the same with its steer. The state, diagnostic and pending-item assertions are kept |
+| 3 | The fresh read of the child's failure was tested only in the helper, not at either adapter's call site | New RED test for each adapter: the test holds what `AgentChild.next` reports once the child has failed, fails the child after the poll starts, rejects the poll, then releases the body |
+| 4 | tasks.md and design.md still claimed the queued-refusal order and the real-child in-flight order, and 3.4 claimed the process tier | Both now describe the output-after-failure order and the held body read. The stub-only order is kept apart from the real-child characterization, the RED labels are corrected, and 3.4 names `sessions.test.ts` locally with the full tier in CI |
+| Low | `undefined` meant success in `turnError`, so a body that threw `undefined` succeeded | `turnError` returns a tagged `TurnResult`. A table test records `undefined` from the body, and an adapter test has `onStarted` reject with `undefined`, on both adapters |
+
+### Mutation evidence
+
+Each mutated file was restored from a copy taken before the mutation and confirmed with `cmp`.
+
+- In `session-agent.cjs`, removing the frame write from `output-after-refused-write` fails the test with `fixture_never_logged_results-written`.
+- Passing `{ failure: child.failure }` at the Claude call site of `deliveryFailureHandler` fails the Claude fresh-read test. The Codex test still passes.
+- Passing `{ failure: child.failure }` at the Codex call site fails the Codex fresh-read test. The Claude test still passes.
+
+On origin/main's adapters with only the observation calls added, all eight cases labelled RED fail and every other case passes. The new cases are the fresh-read tests on both adapters and the reworked output-after-failure test. The process stop-wins test gives `failed`, not `interrupted`.
+
+### Pre-review impact check
+
+- **Readers of the changed state.**
+  - `turnError`'s result is read only by the adapters (`session-adapters.ts`, both call sites, which now throw `ended.error` when `!ended.ok`) and by `turn-error.test.ts` (through a wrapper that maps success to a symbol).
+  - The search `rg -n "turnError\(" intake-server` matches only those files and the definition.
+- **Sibling call sites.**
+  - `rg -n "deliveryFailureHandler\(" intake-server` matches the definition (`turn-error.ts`), the two adapter sites (`session-adapters.ts` Claude and Codex) and three uses in `turn-error.test.ts`.
+  - Both adapter sites pass the live `child`, and each now has a test that a snapshot breaks.
+- **Fixture modes.**
+  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/process/sessions.test.ts` (stop-wins only).
+  - No other test uses the changed or renamed modes.
+- **What moved.**
+  - `release-result` is now written when the held write starts, not when the poll hands the item out.
+  - The Codex teardown fixture closes its input on `release-close` from the success hook, no longer on SIGTERM, so the refused flush happens at `endInput` before `close()`.
+  - `stop-wins` no longer pauses its reader.
+- **Where the test state is set and cleared.**
+  - The prototype patches on `AgentChild.send` and `AgentChild.next` are set inside one test and restored in `t.after`.
+  - Tests in a file run one at a time, and each test file runs in its own process, so no other test sees them.
+  - `refusedWrite` is still set only by the adapters' write functions and lives for one turn's `TurnEnding`.
+- **Whether adapter runtime behaviour changed.** Only the result type of `turnError` changed in production code, and its mapping is the same, except that a thrown `undefined` now stays a failure. No adapter ordering, write or teardown step changed.

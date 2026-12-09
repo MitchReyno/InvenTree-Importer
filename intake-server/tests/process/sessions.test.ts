@@ -22,6 +22,7 @@ import {
 import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from '#/agents/session/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
+import { holdItemWrite, loggedBlocking } from '../support/held-write.ts'
 
 type Provider = 'claude' | 'codex'
 
@@ -116,6 +117,7 @@ async function sessionHarness(provider: Provider, { guestTools = false } = {}) {
     fixture,
     session,
     stateRoot,
+    logFile,
     deps,
     events,
     state,
@@ -955,32 +957,26 @@ test(
 test(
   'claude: a write refused after delivery stopped interrupts the session and keeps its item',
   { timeout: 60000 },
-  async () => {
+  async (t) => {
     const h = await sessionHarness('claude')
     try {
-      await h.chat('chat-1', 'Please check the back label.')
+      const text = 'Please check the back label.'
+      await h.chat('chat-1', text)
+      let cwd = ''
+      const release = (name: string) => writeFileSync(join(cwd, name), '')
+      // The item's write stays in the app's buffer until the adapter ends the CLI's input.
+      holdItemWrite(t, text, () => setImmediate(() => release('release-result')))
       const ending = new (class extends TurnEnding {
-        release: (name: string) => void = () => {}
         override succeed() {
           super.succeed()
-          // The success has stopped delivery; only now does the CLI refuse the write.
-          this.release('release-refusal')
+          // The CLI closes its input before stopping delivery wins, so the held write is refused.
+          release('release-refusal')
+          loggedBlocking(h.logFile, 'stdin-closed')
         }
       })()
       const deps = h.deps('stop-wins')
       const driver: SessionDriver = async (turn, context) => {
-        const release = (name: string) => writeFileSync(join(context.cwd, name), '')
-        ending.release = release
-        const next = turn.nextDelivery.bind(turn)
-        turn.nextDelivery = async () => {
-          const item = await next()
-          if (item === undefined) {
-            return undefined
-          }
-          // Larger than any pipe buffer, so the write stays in flight while the CLI reads nothing.
-          setImmediate(() => release('release-result'))
-          return { ...item, text: item.text + ' '.repeat(4 * 1024 * 1024) }
-        }
+        cwd = context.cwd
         const selection = context.manifest.agent!
         await runClaudeSession(
           deps.host,
