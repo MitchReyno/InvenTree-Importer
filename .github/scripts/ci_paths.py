@@ -7,7 +7,12 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
-from comment_changes import is_comment_only_change, may_be_comment_only
+from comment_changes import (
+    FileVersions,
+    comment_only_files,
+    may_be_comment_only,
+    package_is_module,
+)
 
 
 CHECKS = (
@@ -286,12 +291,16 @@ def comment_only_paths(changes: list[Change], cwd: Path) -> frozenset[str]:
     if blobs is None:
         print("::warning::Git blobs unavailable; treating every change as code")
         return frozenset()
-    return frozenset(
-        change.path
-        for change in candidates
-        if is_comment_only_change(
-            change.path, blobs[change.old_blob], blobs[change.new_blob]
-        )
+    return comment_only_files(
+        [
+            FileVersions(
+                change.path,
+                blobs[change.old_blob],
+                blobs[change.new_blob],
+                package_is_module(change.path, cwd),
+            )
+            for change in candidates
+        ]
     )
 
 

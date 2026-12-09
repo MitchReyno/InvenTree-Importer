@@ -32,6 +32,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      # Only the compiler the classifier parses scripts with; it matches intake-server's lockfile entry.
+      - name: Install the pinned TypeScript compiler
+        run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/ci-typescript" typescript@6.0.3
+          echo "CI_TYPESCRIPT=$RUNNER_TEMP/ci-typescript/node_modules/typescript" >> "$GITHUB_ENV"
       - name: Test path selection
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
       # Runs on every change, since a TODO can be added in any path.

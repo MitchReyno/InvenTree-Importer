@@ -5,9 +5,11 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+import unittest.mock
 
 from ci_paths import (
     CHECKS,
@@ -348,100 +350,140 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(None, *CHECKS)
 
 
+TYPESCRIPT = os.environ.get("CI_TYPESCRIPT")
+# Changes keep line 1, which must match byte for byte.
+HEADER = "'use strict'\n"
+PY_HEADER = '"""Fixture."""\n'
+needs_typescript = unittest.skipUnless(
+    TYPESCRIPT or os.environ.get("GITHUB_ACTIONS"),
+    "set CI_TYPESCRIPT to the pinned typescript package",
+)
+
+
 class CommentClassifierTests(unittest.TestCase):
-    def assert_comment_only(self, path, before, after, expected):
+    def assert_comment_only(self, path, before, after, expected, header=HEADER):
         self.assertEqual(
-            is_comment_only_change(path, before.encode(), after.encode()), expected
+            is_comment_only_change(
+                path, (header + before).encode(), (header + after).encode()
+            ),
+            expected,
         )
 
+    @needs_typescript
     def test_script_comment_edits_are_exempt(self):
         for before, after in (
-            ("const a = 1; // old\n", "const a = 1; // new\n"),
+            ("const a = 1.0; // old\n", "const a = 1.0; // new\n"),
             (
                 "/** Old. */\nexport function f() {}\n",
                 "/** New. */\nexport function f() {}\n",
             ),
             ("f();\n", "// Added.\nf();\n"),
             ("x = a / b; // old\n", "x = a / b; // new\n"),
-            ("x = items[0] / 2; // old\n", "x = items[0] / 2; // new\n"),
+            ("x = /a[/]b/; // old\n", "x = /a[/]b/; // new\n"),
             (
-                "#!/usr/bin/env node\nrun(); // old\n",
-                "#!/usr/bin/env node\nrun(); // new\n",
+                "t = `x ${ {a: 1}.a } // y`; /* old */\n",
+                "t = `x ${ {a: 1}.a } // y`; /* new */\n",
             ),
+            ("// One long\n// comment.\nf();\n", "// One long comment.\nf();\n"),
         ):
             with self.subTest(before=before):
                 self.assert_comment_only("tooling/script.cjs", before, after, True)
 
-    def test_comment_markers_inside_strings_and_templates_are_code(self):
+    @needs_typescript
+    def test_literal_and_code_edits_are_code(self):
         for before, after in (
             ("s = '// a';\n", "s = '// b';\n"),
-            ('s = "/* a */";\n', 's = "/* b */";\n'),
-            ("s = 'it\\'s // a';\n", "s = 'it\\'s // b';\n"),
             ("t = `x // a`;\n", "t = `x // b`;\n"),
-            (
-                "t = `${ {a: `// a`}.a } /* a */`;\n",
-                "t = `${ {a: `// a`}.a } /* b */`;\n",
-            ),
-        ):
-            with self.subTest(before=before):
-                self.assert_comment_only("frontend/src/text.ts", before, after, False)
-
-    def test_nested_template_expressions_keep_their_braces(self):
-        source = "t = `a ${ {b: `c ${ {d: 1}.d }`}.b } e`; // {}\n"
-        self.assert_comment_only(
-            "frontend/src/text.ts", source, source.replace("// {}", "// }{"), True
-        )
-
-    def test_a_slash_that_may_start_a_regex_gives_up(self):
-        for code in ("x = /a/;", "f(/a/);", "return /a/;", "if (x) /a/.test(y);"):
-            with self.subTest(code=code):
-                self.assert_comment_only(
-                    "frontend/src/regex.ts",
-                    code + " // old\n",
-                    code + " // new\n",
-                    False,
-                )
-
-    def test_comment_reflow_is_exempt_but_joining_lines_is_not(self):
-        self.assert_comment_only(
-            "intake-server/src/a.ts",
-            "// One long\n// comment.\nf();\n",
-            "// One long comment.\nf();\n",
-            True,
-        )
-        # The removed line break could change automatic semicolon insertion.
-        self.assert_comment_only(
-            "intake-server/src/a.ts",
-            "return /* old\n */ value;\n",
-            "return /* new */ value;\n",
-            False,
-        )
-        self.assert_comment_only(
-            "intake-server/src/a.ts", "a /**/ b\n", "a/**/b\n", True
-        )
-        self.assert_comment_only("intake-server/src/a.ts", "a /**/ b\n", "ab\n", False)
-
-    def test_comment_edit_beside_a_code_edit_is_code(self):
-        for before, after in (
+            ("t = `${ {a: `// a`}.a }`;\n", "t = `${ {a: `// b`}.a }`;\n"),
+            ("x = /a\\/\\/b/;\n", "x = /a\\/\\/c/;\n"),
+            ("x = 0x1F; // old\n", "x = 0x1f; // new\n"),
             ("x = 'a'; // old\n", "x = 'b'; // new\n"),
-            ("x = 1; // old\n", "x = 2; // new\n"),
             ("x = a + +b;\n", "x = a ++b;\n"),
-            ("#!/usr/bin/env node\nrun();\n", "#!/usr/bin/node\nrun();\n"),
+            # The removed line break changes automatic semicolon insertion.
+            ("return /* old\n */ value;\n", "return /* new */ value;\n"),
         ):
             with self.subTest(before=before):
                 self.assert_comment_only("tooling/script.mjs", before, after, False)
 
-    def test_unterminated_input_and_tool_pragmas_are_code(self):
+    @needs_typescript
+    def test_review_reproductions_are_code(self):
+        for path, before, after in (
+            # Node runs line 2 of the HTML-like comment; TypeScript refuses the syntax.
+            (
+                "tooling/script.cjs",
+                "<!-- /*\nconsole.log('old')\n// */\n",
+                "<!-- /*\nconsole.log('new')\n// */\n",
+            ),
+            (
+                "intake-server/src/a.ts",
+                "export type Alias = number\n/[//]/.test('/') && console.log('old')\n",
+                "export type Alias = number\n/[//]/.test('/') && console.log('new')\n",
+            ),
+            # Moving an unchanged pragma changes what the bundler may drop.
+            (
+                "frontend/src/a.ts",
+                "const a = /* @__PURE__ */ f()\nconst b = g()\n",
+                "const a = f()\nconst b = /* @__PURE__ */ g()\n",
+            ),
+        ):
+            with self.subTest(path=path):
+                self.assert_comment_only(path, before, after, False)
+
+    @needs_typescript
+    def test_parse_errors_and_tool_pragmas_are_code(self):
         for before, after in (
             ("x = 1; /* old\n", "x = 1; /* new\n"),
             ("x = 'a; // old\n", "x = 'a; // new\n"),
-            ("x = `a; // old\n", "x = `a; // new\n"),
-            ("// @vitest-environment node\nx;\n", "// @vitest-environment jsdom\nx;\n"),
-            ("x = /* @__PURE__ */ f();\n", "x = /* */ f();\n"),
+            (
+                "// @vitest-environment node\nx;\n",
+                "// @vitest-environment node\n// Added.\nx;\n",
+            ),
+            (
+                "// eslint-disable-next-line\nx;\n",
+                "// eslint-disable-next-line -- why\nx;\n",
+            ),
         ):
             with self.subTest(before=before):
                 self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
 
+    def test_first_line_bytes_and_terminator_must_match(self):
+        for path, before, after in (
+            (
+                "tooling/a.cjs",
+                "#!/usr/bin/env node\nrun()\n",
+                "#!/usr/bin/env node\r\nrun()\n",
+            ),
+            ("tooling/a.cjs", "run() // old\n", "run() // new\n"),
+            (
+                "backend/a.py",
+                "#!/usr/bin/env python3\nx = 1\n",
+                "#!/usr/bin/python3\nx = 1\n",
+            ),
+            ("backend/a.py", "x = 1  # old\n", "x = 1  # new\n"),
+        ):
+            with self.subTest(path=path, before=before):
+                self.assertFalse(
+                    is_comment_only_change(path, before.encode(), after.encode())
+                )
+
+    def test_scripts_are_code_without_the_pinned_compiler(self):
+        with unittest.mock.patch.dict(os.environ, {"CI_TYPESCRIPT": ""}):
+            self.assert_comment_only(
+                "tooling/a.cjs", "f() // old\n", "f() // new\n", False
+            )
+        missing = {
+            "CI_TYPESCRIPT": "/nonexistent/typescript",
+            "PATH": os.environ["PATH"],
+        }
+        with (
+            unittest.mock.patch.dict(os.environ, missing),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assert_comment_only(
+                "tooling/a.cjs", "f() // old\n", "f() // new\n", False
+            )
+
+    @needs_typescript
     def test_only_understood_suffixes_and_roots_are_exempt(self):
         for path in (
             "frontend/src/App.tsx",
@@ -466,23 +508,26 @@ class CommentClassifierTests(unittest.TestCase):
             "x = 1  # old\n\ndef f():\n    # old\n    return x\n",
             "x = 1  # new\n# added\ndef f():\n    # new\n    return x\n",
             True,
+            header=PY_HEADER,
         )
         for before, after in (
             ('def f():\n    """Old."""\n', 'def f():\n    """New."""\n'),
-            ("#!/usr/bin/env python3\nx = 1\n", "#!/usr/bin/python3\nx = 1\n"),
             ("# coding: utf-8\nx = 1\n", "# coding: latin-1\nx = 1\n"),
-            ("#\n# coding: utf-8\nx = 1\n", "#\n# coding=utf-8\nx = 1\n"),
             ("x = (  # old\n", "x = (  # new\n"),
             ("x = f()  # noqa: E1\n", "x = f()  # noqa: E2\n"),
             ("x = 1  # old\n", "x = 2  # new\n"),
+            # The debug text is part of the output: `x=1` against `x = 1`.
+            ('print(f"{x=}")  # old\n', 'print(f"{x = }")  # new\n'),
         ):
             with self.subTest(before=before):
-                self.assert_comment_only("backend/src/a.py", before, after, False)
+                self.assert_comment_only(
+                    "backend/src/a.py", before, after, False, header=PY_HEADER
+                )
 
     def test_identical_or_binary_contents_are_not_comment_only(self):
         self.assert_comment_only("backend/src/a.py", "x = 1\n", "x = 1\n", False)
         self.assertFalse(
-            is_comment_only_change("frontend/src/a.ts", b"x;\0// a", b"x;\0// b")
+            is_comment_only_change("frontend/src/a.ts", b"x;\n\0// a", b"x;\n\0// b")
         )
 
 
@@ -536,6 +581,108 @@ class CommentOnlySelectionTests(unittest.TestCase):
         self.assertEqual(self.selected([path], [path]), {"intake", "formatting"})
 
 
+WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
+ROOT = Path(__file__).resolve().parents[2]
+# Each static flag, the reusable workflow input it feeds, and the commands that input must run.
+STATIC_ROUTES = {
+    "intake_static": (
+        "lint.yml",
+        "intake-static",
+        {
+            "typecheck": [
+                "pnpm --filter @invimport/contracts check:generated",
+                "pnpm --filter @invimport/contracts typecheck",
+                "pnpm --filter @invimport/media-decoder typecheck",
+                "pnpm --filter @invimport/intake-server typecheck",
+                "tests/event-kinds.test.ts",
+                "tests/session-failures.test.ts",
+                "tests/capture-boundaries.test.ts",
+            ],
+            "frontend": ["pnpm lint:readability", "pnpm lint:tooling"],
+        },
+    ),
+    "frontend_static": (
+        "lint.yml",
+        "frontend-static",
+        {
+            "typecheck": ["pnpm --filter @invimport/frontend typecheck"],
+            "frontend": [
+                "pnpm lint:readability",
+                "pnpm --filter @invimport/frontend lint",
+            ],
+        },
+    ),
+    "formatting": ("lint.yml", "formatting", {"formatting": ["pnpm format:check"]}),
+    "backend_lint": ("lint.yml", "backend", {"backend": ["ruff check"]}),
+    "workflow_sync": (
+        "test.yml",
+        "workflow-sync",
+        {"workflow-sync": ["tests/test_project_workflow_sync.py"]},
+    ),
+}
+
+
+def workflow_jobs(name: str) -> dict[str, str]:
+    """Each job's text in a reusable workflow, keyed by job id."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    jobs = text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z][\w-]*):\n", jobs, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def step_guards(job: str, command: str) -> str:
+    """The job `if` plus the `if` of the step that runs the command."""
+    job_guard = re.search(r"^    if: (.*)$", job, flags=re.MULTILINE)
+    steps = job.split("\n      - ")
+    step = next(step for step in steps if command in step)
+    step_guard = re.search(r"^\s+if: (.*)$", step, flags=re.MULTILINE)
+    return " ".join(match.group(1) for match in (job_guard, step_guard) if match)
+
+
+class WorkflowRouteTests(unittest.TestCase):
+    def test_comment_only_routes_run_their_static_commands(self):
+        path = "intake-server/src/a.ts"
+        selected = select_checks([path], frozenset({path}))
+        self.assertTrue(selected["intake_static"] and not selected["intake"])
+        for flag, (workflow, input_name, jobs) in STATIC_ROUTES.items():
+            found = workflow_jobs(workflow)
+            for job, commands in jobs.items():
+                for command in commands:
+                    with self.subTest(flag=flag, job=job, command=command):
+                        self.assertIn(
+                            f"inputs.{input_name}", step_guards(found[job], command)
+                        )
+
+    def test_ci_passes_static_flags_to_lint_but_not_to_tests(self):
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        for output in ("frontend_static", "intake_static"):
+            self.assertIn(f"steps.paths.outputs.{output}", ci)
+        lint, test, database = (
+            ci.split(f"\n  {job}:\n", 1)[1].split("\n\n", 1)[0]
+            for job in ("lint", "test", "intake-database")
+        )
+        self.assertIn("frontend-static:", lint)
+        self.assertIn("intake-static:", lint)
+        self.assertNotIn("static", test + database)
+
+    def test_audit_files_exist(self):
+        for command in STATIC_ROUTES["intake_static"][2]["typecheck"]:
+            if command.startswith("tests/"):
+                with self.subTest(command=command):
+                    self.assertTrue((ROOT / "intake-server" / command).is_file())
+
+    def test_classifier_compiler_matches_the_server_lockfile_entry(self):
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        pinned = re.findall(r"typescript@(\S+)", ci)
+        lock = (ROOT / "pnpm-lock.yaml").read_text(encoding="utf-8")
+        server = lock.split("\n  intake-server:\n", 1)[1].split("\n\n", 1)[0]
+        locked = re.search(
+            r"\n      typescript:\n        specifier: \S+\n        version: (\S+)",
+            server,
+        )
+        self.assertEqual(pinned, [locked.group(1)])
+
+
 class GitComparisonTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
@@ -578,14 +725,17 @@ class GitComparisonTests(unittest.TestCase):
             if wanted
         }
 
+    @needs_typescript
     def test_comment_only_and_code_commits_select_different_checks(self):
         server = "intake-server/src/server.ts"
         backend = "backend/src/cli.py"
-        self.write(server, "export const port = 1; // Old.\n")
-        self.write(backend, "PORT = 1  # Old.\n")
+        self.write(server, "import 'node:fs'\nexport const port = 1; // Old.\n")
+        self.write(backend, '"""CLI."""\nPORT = 1  # Old.\n')
         base = self.commit()
-        self.write(server, "// Added.\nexport const port = 1; // New.\n")
-        self.write(backend, "PORT = 1  # New.\n")
+        self.write(
+            server, "import 'node:fs'\n// Added.\nexport const port = 1; // New.\n"
+        )
+        self.write(backend, '"""CLI."""\nPORT = 1  # New.\n')
         comments = self.commit()
         self.assertEqual(
             self.selection(base, comments),
@@ -594,7 +744,9 @@ class GitComparisonTests(unittest.TestCase):
                 {"intake_static", "formatting", "backend_lint"},
             ),
         )
-        self.write(server, "// Added.\nexport const port = 2; // New.\n")
+        self.write(
+            server, "import 'node:fs'\n// Added.\nexport const port = 2; // New.\n"
+        )
         code = self.commit()
         self.assertEqual(
             self.selection(comments, code),
@@ -607,13 +759,25 @@ class GitComparisonTests(unittest.TestCase):
 
     def test_mode_changes_additions_and_deletions_are_code(self):
         script = "tooling/dev.cjs"
-        self.write(script, "run(); // Old.\n")
+        self.write(script, "'use strict'\nrun(); // Old.\n")
         base = self.commit()
-        self.write(script, "run(); // New.\n")
+        self.write(script, "'use strict'\nrun(); // New.\n")
         (self.root / script).chmod(0o755)
         self.write("tooling/added.cjs", "// Only a comment.\n")
         head = self.commit()
         self.assertEqual(self.selection(base, head)[0], frozenset())
+
+    def test_shebang_line_ending_of_an_executable_fixture_is_code(self):
+        fixture = "intake-server/tests/fixtures/model-catalog-cli.cjs"
+        self.write(fixture, "#!/usr/bin/env node\nrun() // Old.\n")
+        (self.root / fixture).chmod(0o755)
+        base = self.commit()
+        (self.root / fixture).write_bytes(b"#!/usr/bin/env node\r\nrun() // Old.\n")
+        head = self.commit()
+        self.assertEqual(self.git("ls-tree", head, fixture).split()[0], "100755")
+        self.assertEqual(
+            self.selection(base, head), (frozenset(), {"intake", "formatting"})
+        )
 
     def test_pr_merge_base_excludes_new_base_only_files(self):
         self.git("checkout", "-qb", "fork-head")

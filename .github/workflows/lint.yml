@@ -68,7 +68,7 @@ jobs:
         if: ${{ inputs.frontend || inputs.frontend-static }}
         run: pnpm --filter @invimport/frontend lint
 
-  # The Test jobs typecheck before testing, so this runs only where they are skipped.
+  # The Test jobs typecheck and run the source audits, so this runs only where they are skipped.
   typecheck:
     name: Typecheck
     if: ${{ (inputs.frontend-static && !inputs.frontend) || (inputs.intake-static && !inputs.intake) }}
@@ -96,6 +96,10 @@ jobs:
       - name: Typecheck server
         if: ${{ inputs.intake-static && !inputs.intake }}
         run: pnpm --filter @invimport/intake-server typecheck
+      # Fast tests that read server source as text; the Test job runs them for code changes.
+      - name: Source audits
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts tests/session-failures.test.ts tests/capture-boundaries.test.ts
 
   markdown:
     name: Markdown
