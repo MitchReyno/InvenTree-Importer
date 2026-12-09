@@ -255,6 +255,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Cold-validation probe:** same manifest and a fresh process on both launch paths, contracts load and first validation reported separately.
   - **Impact check:** `grep -rn "BI-035" openspec/changes/{faster-vm-agent-turns,prepared-vm-guests,automatic-qualification-cleanup} docs/PLANNED_FUNCTIONALITY.md` leaves only main's entry and `route-frontend-through-intake-api`; `grep -n "FORWARDING" design.md tasks.md` matches O2, O3 and the README task, consistent.
 
+- **2026-12-09, plan review round 28 (GPT-6.2 Sol, on 9f3ce133): 1 blocker, 2 minor, all fixed.**
+  - **Blocker:** task 1.4 required provider services on the candidate image after any failed row, which a dedicated offline VM (O1–O3) can't satisfy. The provider-service check now applies only after a failed L3; offline rows check processes and containers only. The design's matrix preamble says the same.
+  - **Minor:** the BI-038 links in the proposal and task context now use `#bi-038--faster-vm-agent-turns`.
+  - **Minor:** `runner.Dockerfile.dockerignore` already admits `intake-server/scripts/build-guest.cjs` through `!intake-server/` (as it admits `held-guest-main.sh`), so the planned ignore exception is dropped; the digest regression stays.
+  - **Impact check:** `grep -n "dockerignore" design.md tasks.md` now matches only the design's two explanations and the fixture note, and the proposal's affected-file list drops the ignore file; `grep -n "bi-035" *.md` matches only notes history; `grep -n "candidate image" design.md tasks.md` matches L3 and the two cleanup statements, consistent.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.

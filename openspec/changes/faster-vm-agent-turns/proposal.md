@@ -14,7 +14,7 @@ The outcome is a shorter time from a turn asking for its guest to its provider b
 ## Change identity and linked items
 
 - Change: `faster-vm-agent-turns`, used in the change directory, every delivering branch and every commit/PR subject (`type(faster-vm-agent-turns): description`).
-- Item: [BI-038 — Faster VM agent turns](../../../docs/PLANNED_FUNCTIONALITY.md#bi-035--faster-vm-agent-turns). The index owns its status, priority, size and prerequisites.
+- Item: [BI-038 — Faster VM agent turns](../../../docs/PLANNED_FUNCTIONALITY.md#bi-038--faster-vm-agent-turns). The index owns its status, priority, size and prerequisites.
 
 ## Current behavior and evidence
 
@@ -110,7 +110,7 @@ None. The prebuilt bundles change no spec-level behaviour, so they add no requir
   - The coordinator (`coordinator.ts`), for timing events and start attribution.
   - The guest entry points (`guest-main.ts`, `tool-worker.ts`).
   - The session runner module split.
-  - `tooling/dev/runner-digest.cjs` and `runner.Dockerfile.dockerignore` (the runner digest and build context).
+  - `tooling/dev/runner-digest.cjs` (the runner digest; its existing stage walk picks up the new build stage).
   - Deployment tests (`test_tool_turn.py`, `test_operator_key.py` and the dispatch smoke matchers).
   - Docs: `intake-server/src/agents/ARCHITECTURE.md` and `tooling/deployment/README.md`.
 - **No change to the contract or database.**
