@@ -1028,7 +1028,7 @@ export async function startSessionBridge(
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
       if (socket.destroyed) {
-        throw new Error('paired_guest_unavailable')
+        throw new NativeSessionError('agent_vm_unavailable')
       }
       dispatched = true
       await frames.send(command)
@@ -1272,19 +1272,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
- * or none was open, so its relay isn't running.
+ * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
+ * for its relay to run; any other route has no VM connection.
  */
 function noConnection(route: GuestRoute, relaySeen: boolean) {
   if (relaySeen) {
     return new SessionCapacityUnavailable()
   }
-  if (route.toolWorker) {
-    return new NativeSessionError('agent_vm_unavailable')
-  }
-  if (route.subscription) {
+  if (route.subscription && !route.toolWorker) {
     return new NativeSessionError('agent_login_required')
   }
-  return new Error('paired_guest_unavailable')
+  return new NativeSessionError('agent_vm_unavailable')
 }
 
 type GuestRoute = ReturnType<typeof guestRoute>
