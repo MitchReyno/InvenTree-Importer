@@ -1463,9 +1463,17 @@ export async function runSessionTurn(
 
     // A Match question or new identity since the claim holds the turn before it is sent. A
     // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
-    // A fresh turn's opening, built at claim, is built again: a lot that has left or a photo
-    // removed since puts the turn back, and the next claim opens from what is current.
+    // A turn's first prompt, built at claim, is built again: a changed inbox count, or for a
+    // fresh turn a lot that has left or a photo removed since, puts the turn back, and the next
+    // claim builds it from what is current.
     const openingChanged = async (client: PoolClient) => {
+      // The count of new inbox items the first prompt gives, fresh or resumed.
+      const pending = current.group
+        ? await groupPendingInbox(client, current.group, true)
+        : await pendingSessionInbox(client, current.jobId)
+      if (pending !== current.pending) {
+        return true
+      }
       if (resumed) {
         return false
       }
@@ -1795,7 +1803,8 @@ async function workingLots(client: PoolClient, group: LotGroup) {
 }
 
 /**
- * Shares the Match rows of the turn's lots, which every Match change locks for update first.
+ * Shares the Match rows of the turn's lots, which every Match change locks for update first,
+ * and the inbox lanes its opening counts.
  * It never waits: a writer holding a row (in whatever order it locks its lots) puts the turn
  * back instead, so the gate can't deadlock with it. Returns whether it holds them.
  */
@@ -1815,6 +1824,18 @@ async function lockMatchRows(
       'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
       [lots],
     )
+    // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
+    // and its lots' jobs. A single lot's job is already held by the ownership check.
+    if (current.group) {
+      await client.query(
+        `SELECT 1 FROM public.agent_session_lineage WHERE id=$1 FOR SHARE NOWAIT`,
+        [current.group.lineageId],
+      )
+      await client.query(
+        'SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE NOWAIT',
+        [(await memberWork(client, attemptId)).map((member) => member.jobId)],
+      )
+    }
   } catch (error) {
     if ((error as { code?: string }).code === '55P03') {
       await client.query('ROLLBACK TO SAVEPOINT match_rows')

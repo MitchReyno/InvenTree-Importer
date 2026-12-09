@@ -847,6 +847,18 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Siblings:** the pre-gate `holds` transaction runs the same check; local drivers never call the gate, so local turns are unchanged.
 - **Image tool modes:** `INTAKE_MEDIA_LOCAL_DECODER_OWNER` is read only by `configuredImageOperations` (searched in `intake-server/src` and `tooling`); the media worker's own admission is unchanged.
 
+### PR-G2a review round 6 (Codex gpt-6.2-sol, `539bd9a1`, 2026-12-09)
+
+- **Fixed — the first prompt carried a claim-time inbox count.** A chat or instruction sent while a VM turn waited for a peer left the prompt saying `pending_inbox: 0` (or a stale count on resume). Under the gate, every turn now counts its new inbox items again and is put back if the count differs; the inbox lanes it counts (a group's lineage row and its lots' jobs, which appends lock for update; a single lot's job is already held) are taken `NOWAIT` with the Match rows, so an append either lands before the count or waits until the prompt has gone. Test: a chat sent between recording the child and the send puts the turn back, and its next prompt counts it (red without the recount). Same class and rule as round 5: the first prompt is built again at the send.
+- **Fixed — design drift:** `design.md` now describes the deployment socket and the shared local decoder owner instead of a local dispatcher.
+- **Registered:** KI-107 (Low: an image tool's wait for a local decoder slot can outlast its bound).
+
+### PR-G2a pre-review impact check (round 7)
+
+- **Readers of `pending`:** set at claim (`groupPendingInbox(..., true)` or `pendingSessionInbox`) and read by `openingText` (fresh and resume prompts) and now by `openingChanged`, which uses the same expressions (searched `pending` in `session-runner.ts`).
+- **Locks:** appends take the capture batch for share, then the lineage's job or group lineage row for update (`tools/inbox.ts`). The gate takes the capture batch for share, job and attempt for share, then slot, Match rows and inbox lanes `NOWAIT`; it never waits on a row an append holds, so no cycle.
+- **Put-back:** as for a Match hold; the next claim builds the prompt with the current count.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)

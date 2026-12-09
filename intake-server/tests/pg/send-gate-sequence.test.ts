@@ -13,6 +13,8 @@ import { cancelProcessing } from '#/processing/commands.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { setTimeout as delay } from 'node:timers/promises'
+import { transaction } from '#/db/database.ts'
+import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 
 /** What can land in a gap between the calls a VM turn makes before its command is sent. */
 type GateEvent = 'none' | 'cancel' | 'hold' | 'locked'
@@ -294,4 +296,44 @@ test('a fresh Examine turn whose photo is removed before the send is put back an
   await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
   assert.equal(sent, 1)
   assert.ok(!openings[1].includes(removed.evidence))
+})
+
+test('a chat sent while a VM turn waits to send puts it back, and its next prompt counts it', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture } = batch
+  const lot = await batch.lot('led 0603 red')
+  const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+  const prompts: number[] = []
+  let sent = 0
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': async (turn: { text: string }, context: SessionDriverContext) => {
+        prompts.push((JSON.parse(turn.text) as { pending_inbox: number }).pending_inbox)
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        // The operator sends a chat after the prompt was built and before it goes out.
+        if (prompts.length === 1) {
+          await transaction(fixture.api.pool, (client) =>
+            appendSessionInbox(client, {
+              binding: fixture.config,
+              lineageId: research.job_id,
+              actorId: fixture.config.actorId,
+              idempotencyKey: randomUUID(),
+              kind: 'chat',
+              payload: { text: 'Count the reels again.' },
+            }),
+          )
+        }
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  assert.equal(
+    await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000)),
+    'queued',
+  )
+  assert.equal(sent, 0)
+  await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
+  assert.equal(sent, 1)
+  assert.deepEqual(prompts, [0, 1])
 })
