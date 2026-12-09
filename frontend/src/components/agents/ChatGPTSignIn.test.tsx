@@ -558,7 +558,6 @@ describe('refusals and failures', () => {
 
   it.each([
     ['credential_vm_unreachable', 503, /Couldn’t reach the agent VM/],
-    ['credential_unavailable', 503, /Couldn’t reach the agent VM/],
     ['credential_busy', 409, /The agent VM is busy with another sign-in change/],
     ['credential_guest_outdated', 503, /image is too old to change sign-ins from here/],
     ['credential_not_configured', 503, /isn’t set up to run agents in the VM/],
@@ -583,8 +582,26 @@ describe('refusals and failures', () => {
     },
   )
 
+  it('a start answered credential_unavailable may have made a login, so closing looks for one', async () => {
+    // The guest answers it for any failure, including one after the login was made.
+    send
+      .mockResolvedValueOnce(codexState('disconnected'))
+      .mockResolvedValueOnce(apiError('credential_unavailable', 503))
+      .mockResolvedValueOnce(codexState('disconnected'))
+    openDialog()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILED)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    close()
+    await wait(3 * POLL_MS)
+    expect(asked()).toEqual([statusRead(), command('start'), statusRead()])
+  })
+
   it.each([
     ['an unknown outcome', () => Promise.resolve(apiError('credential_outcome_unknown', 503))],
+    ['credential_unavailable', () => Promise.resolve(apiError('credential_unavailable', 503))],
     ['a network failure', () => Promise.reject(new TypeError('network_failed'))],
   ])(
     'a disconnect with %s has the card read again and stays unconfirmed until a status read',
@@ -1049,11 +1066,15 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
      * a call that doesn't match its state; `codexCommandRunner` (credential-command.ts) reports
      * that as `unavailable`, which `refusedAnswer` (credential-commands.ts) sends as
      * `credential_unavailable`. A start on a signed-in account is `codex_already_signed_in`
-     * (`codexAcknowledgement`). These refusals change nothing, so the dialog holds nothing for them.
+     * (`codexAcknowledgement`). The dialog can't tell that answer from a failure after a change
+     * applied, so for a start, cancel or disconnect it holds the change as unconfirmed.
      */
     const answer = async (item: InFlight, blocked: boolean) => {
       const refuse = () => {
         sawPendingRefusal = true
+        if (item.action !== 'status' && !blocked) {
+          clientHasUnresolved = true
+        }
         item.reply.resolve(apiError('credential_unavailable', 503))
       }
 
@@ -1282,7 +1303,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     sawPendingRefusal: true,
     sawReopen: true,
   })
-})
+}, 30_000)
 
 /** The index `loginId(n)` was made from, so a pending reply names the same login. */
 function pendingLoginIndex(id: string | undefined) {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { agentsClient } from '@invimport/contracts/client'
+import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
 import { useDraftHandle } from '#/lifecycle/useDraftHandle'
@@ -64,6 +64,13 @@ class DroppedCall extends Error {
   }
 }
 
+/** A start, cancel or disconnect the guest may have acted on before failing. */
+class UnconfirmedChange extends Error {
+  constructor() {
+    super('codex_change_unconfirmed')
+  }
+}
+
 /** An answer naming a device page other than OpenAI's; it is not shown. */
 class UnexpectedAnswer extends Error {
   constructor() {
@@ -116,11 +123,17 @@ async function callCodex(
       userCode: status.user_code,
     }
   }
-  const result = await client.codexSignIn(
-    action === 'cancel'
-      ? { idempotency_key: idempotencyKey, action, login_id: loginId ?? '' }
-      : { idempotency_key: idempotencyKey, action },
-  )
+  const result = await client
+    .codexSignIn(
+      action === 'cancel'
+        ? { idempotency_key: idempotencyKey, action, login_id: loginId ?? '' }
+        : { idempotency_key: idempotencyKey, action },
+    )
+    .catch((error: unknown) => {
+      throw error instanceof IntakeRequestError && error.code === 'credential_unavailable'
+        ? new UnconfirmedChange()
+        : error
+    })
   if (result.state === 'pending') {
     return {
       account: {

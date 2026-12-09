@@ -34,14 +34,24 @@ const UNCHANGED = new Set([
   'codex_already_signed_in',
 ])
 
-export function classifyCredentialFailure(error: unknown): CredentialFailure {
+/**
+ * `change` marks a call that may change the sign-in. The guest answers `credential_unavailable`
+ * for any failure, including one after the change applied, so for a change it is not a refusal.
+ */
+export function classifyCredentialFailure(error: unknown, change = false): CredentialFailure {
   if (error instanceof HistoryChanged) {
     return error.dispatched ? { kind: 'boundary' } : { kind: 'not_sent', block: error.reason }
   }
   if (error instanceof WritesBlocked) {
     return { kind: 'not_sent', block: error.reason }
   }
-  if (error instanceof IntakeRequestError && UNCHANGED.has(error.code)) {
+  // TODO(KI-117): the guest can't yet say a change failed before any effect.
+  const unchanged = !(
+    change &&
+    error instanceof IntakeRequestError &&
+    error.code === 'credential_unavailable'
+  )
+  if (error instanceof IntakeRequestError && unchanged && UNCHANGED.has(error.code)) {
     return { kind: 'refused', code: error.code }
   }
   return { kind: 'unknown' }

@@ -29,7 +29,9 @@ const VITE = join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js')
 /** How long a page may keep loading modules and starting requests before it is judged. */
 const SETTLE_MS = 4000
 /** The routes loaded on each page, so lazily loaded route chunks are fetched as well. */
-const ROUTES = ['/', '/settings/agents', '/agents']
+// The app routes by hash; a distinct query makes each a fresh document load.
+const ROUTES = ['/', '/?load=settings#settings/agents', '/?load=agents#agents']
+const MOUNTED = `document.getElementById('root')?.childElementCount > 0`
 /** Request types the browser gives a load made from script rather than markup. */
 const SCRIPTED_TYPES = new Set(['Fetch', 'XHR', 'EventSource', 'Ping'])
 const VITE_CLIENT = '/@vite/client'
@@ -104,9 +106,10 @@ async function serve(args, port) {
   return { server, origin }
 }
 
-/** Loads each route on `origin` and returns the page's network events. */
+/** Loads each route on `origin` and returns the page's network events and the routes that never mounted. */
 async function recordLoads(cdp, origin, setup) {
   const events = []
+  const unmounted = []
   cdp.on('Network.requestWillBeSent', ({ request, type }) => {
     events.push({ kind: 'request', url: request.url, type })
   })
@@ -121,8 +124,11 @@ async function recordLoads(cdp, origin, setup) {
   for (const route of ROUTES) {
     await cdp.send('Page.navigate', { url: origin + route })
     await delay(SETTLE_MS)
+    if (!(await evaluate(cdp, MOUNTED))) {
+      unmounted.push(route)
+    }
   }
-  return events
+  return { events, unmounted }
 }
 
 async function checkPage(binary, origin, { setup, styledBy } = {}) {
@@ -131,8 +137,11 @@ async function checkPage(binary, origin, { setup, styledBy } = {}) {
   try {
     const cdp = await connect(await pageSocket(profile))
     try {
-      const events = await recordLoads(cdp, origin, setup)
+      const { events, unmounted } = await recordLoads(cdp, origin, setup)
       const offending = offendingRequests(events, origin)
+      for (const route of unmounted) {
+        offending.push(`the app did not mount at ${route}`)
+      }
       if (styledBy && !(await evaluate(cdp, styledBy))) {
         offending.push('the page’s CSS modules did not style it')
       }

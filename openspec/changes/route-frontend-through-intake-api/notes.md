@@ -64,6 +64,19 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - Readers of the changed state: the Claude dialog's `revision` is read by Save and Remove only, set by each read and cleared on close; the Codex `deviceCode` is read by `shown` only and replaced in `adopt` when the login id changes. Neither enters the query cache. The module-scoped Codex queue is reset in tests by `resetCodexQueue`.
 - What moved: the Codex dialog's first read is now on mount, not after a key pause; a bootstrap refetch that rebuilds the client no longer remounts the dialog (the client is read from a ref). The Vite transform now runs only for client modules outside Vitest.
 
+## PR-B review rounds
+
+- **2026-12-09T14:30+11:00, PR-B round 1** (GPT-6.2 Sol, read-only, on `b7ce34b1`): three Important and two Minor findings.
+  - Fixed, Important: `credential_unavailable` can follow a change that applied. The guest's runner and `serveCredentialCommands` answer `unavailable` for any exception, including one after `account/logout` or a store write. The dialogs now treat it as "may have applied" for every change (Claude save and remove; Codex start, cancel and disconnect) and as a refusal only for reads. The server-side split is KI-117 (Medium). New tests cover a Claude save, a Codex start and a Codex disconnect answered `credential_unavailable`; the seeded Codex model now holds a refused change as unresolved. Disabling the fix failed all four, the seeded test included.
+  - Fixed, Minor: the browser check loaded `/settings/agents` and `/agents`, but the app routes by hash. It now loads `#settings/agents` and `#agents`, each as a fresh document (a distinct query), and fails a route where the app did not mount. A route chunk can't be required: the check's standalone Vite server has no API, so the app stops at its bootstrap error.
+  - Fixed, Minor: `frontend/README.md` still said source-driven reload.
+  - Declined, Important: a Claude save with an unknown outcome keeps the token, so a second click sends it again. That is an explicit click against the revision just read, the documented way to replace a token, and the dialog already says the earlier change may have applied. The old dialog kept the token the same way. Nothing resends on its own.
+  - Declined, Important: closing after an unconfirmed Cancel sends a second Cancel when the final poll still reports the login pending. The guest runs one command at a time, status reads included (`running` in `serveCredentialCommands`, `busy` in `CodexAccount`), so a poll that overlaps the first Cancel is answered busy and ends cleanup. A poll that reports the login pending means the first Cancel had no effect, and a second one aims at the same end state.
+  - The seeded Codex test took 5.2 s once under parallel load (2.7 s alone, before and after this change); it now has a 30 s timeout like the App sequence tests.
+  - Impact check: the classifier's new `change` flag has three callers. Claude's `changeCredential` passes it; `readCredential` doesn't. In the Codex hook `callCodex` converts `credential_unavailable` on start, cancel and disconnect to `UnconfirmedChange`, so every reader of the error (`startedLogin`, `request`, `finishTrackedOp`, the close path) sees "unknown"; status reads are unchanged. Search: `rg -n "classifyCredentialFailure|refusedBeforeEffect|refusedBeforeSending" frontend/src`. All matches are in the two hooks and `credential-failure.ts`, and each now follows the rule.
+
+## Task 1.1 confirmation
+
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
 
 ## Unexpected challenges
@@ -100,6 +113,7 @@ The review decisions are in `design.md`. These settle what it left open:
 - A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. Accepted in the design.
 - KI-018 stays: closing a Codex dialog can still cancel another tab's sign-in. Not fixed here.
 - KI-099 (Low): a credential command's receipt write is not bounded by its route deadline.
+- KI-117 (Medium): the guest answers `unavailable`, so the API reports `credential_unavailable`, even after a change applied. The dialogs treat it as unconfirmed for a change.
 - KI-100 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
 - A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
 - No live Claude or ChatGPT sign-in is part of this change.

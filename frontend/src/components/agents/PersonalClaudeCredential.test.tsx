@@ -224,6 +224,8 @@ it.each([
 
 it.each<[string, () => Promise<Response>]>([
   ['credential_outcome_unknown', async () => apiError('credential_outcome_unknown', 503)],
+  // The guest answers it for any failure, including one after the token was stored.
+  ['credential_unavailable', async () => apiError('credential_unavailable', 503)],
   [
     'a network failure',
     async () => {

@@ -176,7 +176,7 @@ export function usePersonalClaudeCredential({ client, onChanged, onClose }: Opti
       )
       return { configured: result.outcome === 'saved', revision: result.revision }
     } catch (error) {
-      throw new CredentialRequestError(classifyCredentialFailure(error))
+      throw new CredentialRequestError(classifyCredentialFailure(error, true))
     }
   }
 
