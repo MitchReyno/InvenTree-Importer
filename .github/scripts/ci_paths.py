@@ -96,6 +96,9 @@ def select_checks(
         checks = path_checks(path)
         if path in comment_only and may_be_comment_only(path):
             checks = static_checks(checks)
+            # Pytest stays off, but Ruff lints a comment edit in any Python file.
+            if PurePosixPath(path).suffix == ".py":
+                checks.add("backend_lint")
         for name in checks:
             selected[name] = True
     return selected

@@ -1,12 +1,20 @@
 'use strict'
 
 // Reads [{ kind, module, before, after }] as JSON on stdin and prints one boolean per pair:
-// true when both versions parse cleanly and print the same with comments removed.
-// The TypeScript module is loaded from CI_TYPESCRIPT, a path to the pinned package.
+// true when both versions parse cleanly and have the same tokens, spelled exactly, with the
+// same line breaks before each. `--version` prints the loaded compiler's version instead.
+// CI_TYPESCRIPT is the path to the pinned typescript package; there is no fallback.
 
-const ts = require(process.env.CI_TYPESCRIPT || 'typescript')
+const ts = require(process.env.CI_TYPESCRIPT)
 
-function printed(text, kind, module) {
+const LINE_BREAK = /[\n\r\u2028\u2029]/
+
+function isJsDoc(node) {
+  return node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode
+}
+
+/** Each non-comment token's exact text, and whether a line break precedes it (for ASI). */
+function tokens(text, kind, module) {
   const sourceFile = ts.createSourceFile(
     kind === 'ts' ? 'file.ts' : 'file.js',
     text,
@@ -20,22 +28,44 @@ function printed(text, kind, module) {
   if (sourceFile.parseDiagnostics.length > 0) {
     return null
   }
-  return ts.createPrinter({ removeComments: true }).printFile(sourceFile)
+  const found = []
+
+  function visit(node) {
+    if (isJsDoc(node)) {
+      return
+    }
+    const children = node.getChildren(sourceFile)
+    if (children.length === 0) {
+      const lineBreak = LINE_BREAK.test(text.slice(node.getFullStart(), node.getStart(sourceFile)))
+      found.push([node.kind, node.getText(sourceFile), lineBreak])
+      return
+    }
+    for (const child of children) {
+      visit(child)
+    }
+  }
+
+  visit(sourceFile)
+  return JSON.stringify(found)
 }
 
 function commentOnly({ kind, module, before, after }) {
-  const old = printed(before, kind, module)
+  const old = tokens(before, kind, module)
   if (old === null) {
     return false
   }
-  return old === printed(after, kind, module)
+  return old === tokens(after, kind, module)
 }
 
-let input = ''
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', (chunk) => {
-  input += chunk
-})
-process.stdin.on('end', () => {
-  process.stdout.write(JSON.stringify(JSON.parse(input).map(commentOnly)))
-})
+if (process.argv.includes('--version')) {
+  process.stdout.write(ts.version)
+} else {
+  let input = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (chunk) => {
+    input += chunk
+  })
+  process.stdin.on('end', () => {
+    process.stdout.write(JSON.stringify(JSON.parse(input).map(commentOnly)))
+  })
+}

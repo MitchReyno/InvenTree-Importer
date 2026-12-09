@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const { chmod, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { createServer } = require('node:net')
+const { createRequire } = require('node:module')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -11,6 +12,31 @@ const { setTimeout: delay } = require('node:timers/promises')
 const RELAY = resolve(__dirname, '../deployment/bridge/relay.mjs')
 const MARKER = 'bench-turn-claimed'
 const OFFER = 'bench-lane/1 claude tools\n'
+const REPOSITORY = resolve(__dirname, '../..')
+// The intake server's compiler parses these sources, so comments cannot change what is read.
+const ts = createRequire(join(REPOSITORY, 'intake-server/package.json'))('typescript')
+
+/** The initializer of the top-level `const name` declared in a repository file. */
+async function declaredConstant(path, name) {
+  const text = await readFile(join(REPOSITORY, path), 'utf8')
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) {
+      continue
+    }
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === name) {
+        return declaration.initializer
+      }
+    }
+  }
+  assert.fail(`${path} declares ${name}`)
+}
+
+function numberValue(node) {
+  assert.ok(node && ts.isNumericLiteral(node), `a number literal, not ${node?.getText()}`)
+  return Number(node.text)
+}
 
 // Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
 // catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
@@ -290,26 +316,25 @@ test('an invalid status forwarding setting stops the relay before it connects', 
 })
 
 test('the default capacity is the most slots a session limit can set', async () => {
-  const slots = await readFile(
-    resolve(__dirname, '../../intake-server/src/agents/session/slots.ts'),
-    'utf8',
-  )
-  const relaySource = await readFile(RELAY, 'utf8')
-  const max = slots.match(/export const MAX_SESSION_SLOTS = (\d+)/)[1]
-  assert.match(relaySource, new RegExp(`const DEFAULT_RELAY_TURNS = ${max}\\b`))
+  const slots = 'intake-server/src/agents/session/slots.ts'
+  const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
+  const relay = 'tooling/deployment/bridge/relay.mjs'
+  assert.equal(numberValue(await declaredConstant(relay, 'DEFAULT_RELAY_TURNS')), max)
 })
 
 test("pnpm dev waits for the worker's startup check of every held VM turn", async () => {
-  const read = (path) => readFile(resolve(__dirname, '../..', path), 'utf8')
-  const slots = await read('intake-server/src/agents/session/slots.ts')
-  const held = await read('intake-server/src/agents/held-capacity.ts')
-  const dev = await read('tooling/dev.cjs')
-  const max = Number(slots.match(/export const MAX_SESSION_SLOTS = (\d+)/)[1])
-  const check = Number(
-    held.match(/export const STARTUP_REAP_CHECK_MS = ([\d_]+)/)[1].replace(/_/g, ''),
+  const slots = 'intake-server/src/agents/session/slots.ts'
+  const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
+  const held = 'intake-server/src/agents/held-capacity.ts'
+  const check = numberValue(await declaredConstant(held, 'STARTUP_REAP_CHECK_MS'))
+  // AGENTS_READY_MS = base + count * each
+  const ready = await declaredConstant('tooling/dev.cjs', 'AGENTS_READY_MS')
+  assert.ok(ts.isBinaryExpression(ready) && ready.operatorToken.kind === ts.SyntaxKind.PlusToken)
+  const perTurn = ready.right
+  assert.ok(
+    ts.isBinaryExpression(perTurn) && perTurn.operatorToken.kind === ts.SyntaxKind.AsteriskToken,
   )
-  const [, base, count, each] = dev.match(/const AGENTS_READY_MS = ([\d_]+) \+ (\d+) \* ([\d_]+)/)
-  assert.equal(Number(count), max)
-  assert.equal(Number(each.replace(/_/g, '')), check)
-  assert.ok(Number(base.replace(/_/g, '')) > 0)
+  assert.equal(numberValue(perTurn.left), max)
+  assert.equal(numberValue(perTurn.right), check)
+  assert.ok(numberValue(ready.left) > 0)
 })

@@ -39,8 +39,9 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - name: Install Python project
         run: uv sync --project backend --locked
-      - name: Lint Python and shared skill scripts
-        run: uv run --directory backend ruff check --config pyproject.toml . ../.agents/skills ../.claude/skills ../.github/scripts ../tooling/inventree-dev/scripts
+      # Every tracked Python file, so a comment-only edit anywhere is linted.
+      - name: Lint Python
+        run: uv run --directory backend ruff check --config pyproject.toml ..
 
   frontend:
     name: TypeScript

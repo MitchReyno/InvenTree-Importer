@@ -397,6 +397,11 @@ class CommentClassifierTests(unittest.TestCase):
             ("t = `${ {a: `// a`}.a }`;\n", "t = `${ {a: `// b`}.a }`;\n"),
             ("x = /a\\/\\/b/;\n", "x = /a\\/\\/c/;\n"),
             ("x = 0x1F; // old\n", "x = 0x1f; // new\n"),
+            # The printer writes both as 1000, but the function's source text differs.
+            (
+                "console.log((() => 1_000).toString())\n",
+                "console.log((() => 1000).toString())\n",
+            ),
             ("x = 'a'; // old\n", "x = 'b'; // new\n"),
             ("x = a + +b;\n", "x = a ++b;\n"),
             # The removed line break changes automatic semicolon insertion.
@@ -583,95 +588,254 @@ class CommentOnlySelectionTests(unittest.TestCase):
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 ROOT = Path(__file__).resolve().parents[2]
-# Each static flag, the reusable workflow input it feeds, and the commands that input must run.
-STATIC_ROUTES = {
-    "intake_static": (
-        "lint.yml",
-        "intake-static",
-        {
-            "typecheck": [
-                "pnpm --filter @invimport/contracts check:generated",
-                "pnpm --filter @invimport/contracts typecheck",
-                "pnpm --filter @invimport/media-decoder typecheck",
-                "pnpm --filter @invimport/intake-server typecheck",
-                "tests/event-kinds.test.ts",
-                "tests/session-failures.test.ts",
-                "tests/capture-boundaries.test.ts",
-            ],
-            "frontend": ["pnpm lint:readability", "pnpm lint:tooling"],
-        },
-    ),
-    "frontend_static": (
-        "lint.yml",
-        "frontend-static",
-        {
-            "typecheck": ["pnpm --filter @invimport/frontend typecheck"],
-            "frontend": [
-                "pnpm lint:readability",
-                "pnpm --filter @invimport/frontend lint",
-            ],
-        },
-    ),
-    "formatting": ("lint.yml", "formatting", {"formatting": ["pnpm format:check"]}),
-    "backend_lint": ("lint.yml", "backend", {"backend": ["ruff check"]}),
-    "workflow_sync": (
-        "test.yml",
-        "workflow-sync",
-        {"workflow-sync": ["tests/test_project_workflow_sync.py"]},
-    ),
-}
+CONDITION_TOKEN = re.compile(r"\s*(\(|\)|&&|\|\||!|true\b|false\b|inputs\.[a-z][\w-]*)")
+
+
+def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
+    """`inputs.x`, `!`, `&&`, `||`, parentheses and boolean literals; anything else fails."""
+    tokens = []
+    position = 0
+    expression = expression.strip()
+    while position < len(expression):
+        match = CONDITION_TOKEN.match(expression, position)
+        if not match:
+            raise ValueError(f"unsupported condition: {expression!r}")
+        tokens.append(match.group(1))
+        position = match.end()
+
+    def either(index):
+        value, index = both(index)
+        while index < len(tokens) and tokens[index] == "||":
+            right, index = both(index + 1)
+            value = value or right
+        return value, index
+
+    def both(index):
+        value, index = unary(index)
+        while index < len(tokens) and tokens[index] == "&&":
+            right, index = unary(index + 1)
+            value = value and right
+        return value, index
+
+    def unary(index):
+        token = tokens[index]
+        if token == "!":
+            value, index = unary(index + 1)
+            return not value, index
+        if token == "(":
+            value, index = either(index + 1)
+            if tokens[index] != ")":
+                raise ValueError(f"unbalanced condition: {expression!r}")
+            return value, index + 1
+        if token in ("true", "false"):
+            return token == "true", index + 1
+        if token.startswith("inputs."):
+            return inputs[token.removeprefix("inputs.")], index + 1
+        raise ValueError(f"unsupported condition: {expression!r}")
+
+    value, end = either(0)
+    if end != len(tokens):
+        raise ValueError(f"unsupported condition: {expression!r}")
+    return value
+
+
+def unwrap(condition: str) -> str:
+    match = re.fullmatch(r"\$\{\{(.*)\}\}", condition.strip())
+    return match.group(1) if match else condition
 
 
 def workflow_jobs(name: str) -> dict[str, str]:
-    """Each job's text in a reusable workflow, keyed by job id."""
+    """Each job's text in a workflow, keyed by job id."""
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
     jobs = text.split("\njobs:\n", 1)[1]
     parts = re.split(r"^  ([a-z][\w-]*):\n", jobs, flags=re.MULTILINE)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def step_guards(job: str, command: str) -> str:
-    """The job `if` plus the `if` of the step that runs the command."""
-    job_guard = re.search(r"^    if: (.*)$", job, flags=re.MULTILINE)
-    steps = job.split("\n      - ")
-    step = next(step for step in steps if command in step)
-    step_guard = re.search(r"^\s+if: (.*)$", step, flags=re.MULTILINE)
-    return " ".join(match.group(1) for match in (job_guard, step_guard) if match)
+def commands_run(
+    name: str, inputs: dict[str, bool], jobs: tuple[str, ...] = (), steps: bool = True
+) -> list[str]:
+    """The `run` commands of steps whose job and step conditions hold.
+
+    With `steps` false only job conditions are resolved, for shards whose step conditions
+    depend on earlier step outcomes.
+    """
+    commands = []
+    for job_id, job in workflow_jobs(name).items():
+        if jobs and job_id not in jobs:
+            continue
+        guard = re.search(r"^    if: (.*)$", job, flags=re.MULTILINE)
+        if guard and not evaluate(unwrap(guard.group(1)), inputs):
+            continue
+        for step in job.split("\n      - ")[1:]:
+            step_guard = re.search(r"^\s*if: (.*)$", step, flags=re.MULTILINE)
+            if (
+                steps
+                and step_guard
+                and not evaluate(unwrap(step_guard.group(1)), inputs)
+            ):
+                continue
+            run = re.search(r"^\s*run: (.*)$", step, flags=re.MULTILINE)
+            if run:
+                commands.append(run.group(1))
+    return commands
+
+
+def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
+    """What ci.yml passes the reusable workflow its `caller` job calls."""
+    ci = workflow_jobs("ci.yml")
+    outputs = dict(
+        re.findall(
+            r"^      ([\w-]+): \$\{\{ steps\.paths\.outputs\.(\w+) \}\}$",
+            ci["changes"],
+            flags=re.MULTILINE,
+        )
+    )
+    block = ci[caller].split("    with:\n", 1)[1]
+    inputs = {}
+    for line in block.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        name, value = line.strip().split(": ", 1)
+        flag = re.fullmatch(
+            r"\$\{\{ needs\.changes\.outputs\.([\w-]+) == 'true' \}\}", value
+        )
+        if flag:
+            inputs[name] = selected[outputs[flag.group(1)]]
+        elif value in ("true", "false", "${{ true }}", "${{ false }}"):
+            inputs[name] = "true" in value
+        else:
+            raise ValueError(f"unsupported input: {line!r}")
+    return inputs
+
+
+def ci_commands(paths, comment_only=()) -> list[str]:
+    selected = select_checks(paths, frozenset(comment_only))
+    return (
+        commands_run("test.yml", workflow_inputs("test", selected))
+        + commands_run("lint.yml", workflow_inputs("lint", selected))
+        + commands_run(
+            "intake-database.yml",
+            workflow_inputs("intake-database", selected),
+            ("intake-pg", "intake-process"),
+            steps=False,
+        )
+    )
+
+
+INTAKE_TYPECHECKS = [
+    "pnpm --filter @invimport/contracts check:generated",
+    "pnpm --filter @invimport/contracts typecheck",
+    "pnpm --filter @invimport/media-decoder typecheck",
+    "pnpm --filter @invimport/intake-server typecheck",
+]
+SOURCE_AUDITS = (
+    "pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts"
+    " tests/session-failures.test.ts tests/capture-boundaries.test.ts"
+)
+FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
+TEST_COMMANDS = (
+    "uv run pytest",
+    "pnpm --filter @invimport/frontend test",
+    "pnpm --filter @invimport/intake-server test",
+    'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
+)
 
 
 class WorkflowRouteTests(unittest.TestCase):
-    def test_comment_only_routes_run_their_static_commands(self):
-        path = "intake-server/src/a.ts"
-        selected = select_checks([path], frozenset({path}))
-        self.assertTrue(selected["intake_static"] and not selected["intake"])
-        for flag, (workflow, input_name, jobs) in STATIC_ROUTES.items():
-            found = workflow_jobs(workflow)
-            for job, commands in jobs.items():
-                for command in commands:
-                    with self.subTest(flag=flag, job=job, command=command):
-                        self.assertIn(
-                            f"inputs.{input_name}", step_guards(found[job], command)
-                        )
+    def assert_runs(self, commands, expected, absent=()):
+        for command in expected:
+            with self.subTest(command=command):
+                self.assertEqual(commands.count(command), 1, commands)
+        for command in absent:
+            with self.subTest(absent=command):
+                self.assertNotIn(command, commands)
 
-    def test_ci_passes_static_flags_to_lint_but_not_to_tests(self):
-        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        for output in ("frontend_static", "intake_static"):
-            self.assertIn(f"steps.paths.outputs.{output}", ci)
-        lint, test, database = (
-            ci.split(f"\n  {job}:\n", 1)[1].split("\n\n", 1)[0]
-            for job in ("lint", "test", "intake-database")
+    def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
+        path = "intake-server/src/agents/child.ts"
+        self.assert_runs(
+            ci_commands([path], [path]),
+            [
+                *INTAKE_TYPECHECKS,
+                SOURCE_AUDITS,
+                "pnpm lint:readability",
+                "pnpm format:check",
+            ],
+            [
+                *TEST_COMMANDS,
+                FRONTEND_TYPECHECK,
+                "pnpm --filter @invimport/frontend lint",
+            ],
         )
-        self.assertIn("frontend-static:", lint)
-        self.assertIn("intake-static:", lint)
-        self.assertNotIn("static", test + database)
+
+    def test_comment_only_frontend_runs_typecheck_and_lint(self):
+        path = "frontend/src/main.ts"
+        self.assert_runs(
+            ci_commands([path], [path]),
+            [
+                FRONTEND_TYPECHECK,
+                "pnpm --filter @invimport/frontend lint",
+                "pnpm format:check",
+            ],
+            [*TEST_COMMANDS, *INTAKE_TYPECHECKS, SOURCE_AUDITS],
+        )
+
+    def test_mixed_and_code_changes_typecheck_once_in_their_test_jobs(self):
+        comment = "intake-server/src/agents/child.ts"
+        code = "intake-server/src/config.ts"
+        for paths, comment_only in (([comment, code], [comment]), ([code], [])):
+            with self.subTest(paths=paths):
+                self.assert_runs(
+                    ci_commands(paths, comment_only),
+                    [*INTAKE_TYPECHECKS, "pnpm --filter @invimport/intake-server test"],
+                    [SOURCE_AUDITS],
+                )
+        self.assert_runs(
+            ci_commands(["frontend/src/main.ts"]),
+            [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
+        )
+
+    def test_comment_only_python_runs_ruff_but_not_pytest(self):
+        lint = "uv run --directory backend ruff check --config pyproject.toml .."
+        for path in (
+            "backend/src/invimport/cli.py",
+            "tooling/deployment/bridge/guest-egress.py",
+            "openspec/changes/example/check.py",
+        ):
+            with self.subTest(path=path):
+                self.assert_runs(
+                    ci_commands([path], [path]),
+                    [lint],
+                    [*TEST_COMMANDS, "pnpm test:deployment"],
+                )
+        skill = ".claude/skills/company-logos/scripts/scan_logo.py"
+        self.assert_runs(
+            ci_commands([skill], [skill]),
+            [
+                lint,
+                "uv run --directory backend pytest tests/test_project_workflow_sync.py",
+            ],
+            TEST_COMMANDS,
+        )
+
+    def test_the_evaluator_refuses_forms_it_does_not_know(self):
+        self.assertTrue(
+            evaluate("inputs.a && !(inputs.b || false)", {"a": True, "b": False})
+        )
+        for expression in ("inputs.a == 'true'", "always()", "inputs.a &&"):
+            with (
+                self.subTest(expression=expression),
+                self.assertRaises((ValueError, IndexError)),
+            ):
+                evaluate(expression, {"a": True})
 
     def test_audit_files_exist(self):
-        for command in STATIC_ROUTES["intake_static"][2]["typecheck"]:
-            if command.startswith("tests/"):
-                with self.subTest(command=command):
-                    self.assertTrue((ROOT / "intake-server" / command).is_file())
+        for name in SOURCE_AUDITS.split()[6:]:
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / "intake-server" / name).is_file())
 
-    def test_classifier_compiler_matches_the_server_lockfile_entry(self):
+    @needs_typescript
+    def test_classifier_loads_the_pinned_compiler(self):
         ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
         pinned = re.findall(r"typescript@(\S+)", ci)
         lock = (ROOT / "pnpm-lock.yaml").read_text(encoding="utf-8")
@@ -680,7 +844,14 @@ class WorkflowRouteTests(unittest.TestCase):
             r"\n      typescript:\n        specifier: \S+\n        version: (\S+)",
             server,
         )
+        loaded = subprocess.run(
+            ["node", str(Path(__file__).with_name("strip_comments.cjs")), "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
         self.assertEqual(pinned, [locked.group(1)])
+        self.assertEqual(loaded, locked.group(1))
 
 
 class GitComparisonTests(unittest.TestCase):
