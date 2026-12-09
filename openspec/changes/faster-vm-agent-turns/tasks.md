@@ -8,7 +8,7 @@
   - no Ajv standalone code.
 
   The [design](design.md) records the decisions and the checks. The change has no spec delta, because guest behaviour doesn't change.
-- **Change name and item.** The change is `faster-vm-agent-turns`; every branch and commit/PR subject includes it. It delivers [BI-035](../../../docs/PLANNED_FUNCTIONALITY.md#bi-035--faster-vm-agent-turns), and the index owns that item's metadata.
+- **Change name and item.** The change is `faster-vm-agent-turns`; every branch and commit/PR subject includes it. It delivers [BI-038](../../../docs/PLANNED_FUNCTIONALITY.md#bi-035--faster-vm-agent-turns), and the index owns that item's metadata.
 - **Scope.** This change delivers prebuilt guest code (option 1). Prepared guests (option 2) moved to `prepared-vm-guests` (BI-036), which is planned only when it is picked up, after this change's measurements.
 - **Before each implementation PR:**
   - Read the shared, intake-server and any touched application code guidelines.
@@ -33,7 +33,7 @@
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-0 | This plan and BI-035 | Planning | Review the plan before code | None | `main` ← `docs/faster-vm-agent-turns`; `docs(faster-vm-agent-turns): plan faster VM agent turns` | `openspec validate --strict`, Markdown lint, plan review rounds, CI |
+| PR-0 | This plan and BI-038 | Planning | Review the plan before code | None | `main` ← `docs/faster-vm-agent-turns`; `docs(faster-vm-agent-turns): plan faster VM agent turns` | `openspec validate --strict`, Markdown lint, plan review rounds, CI |
 | PR-1 | Guests run prebuilt bundles | 1 | One build-and-launch change. Its only BI-022 TypeScript is four timing events and connection-scoped start attribution in `coordinator.ts`, so the overlap check in 1.1 covers that file | PR-0 | `main` ← `feat/faster-vm-agent-turns-bundles`; `feat(faster-vm-agent-turns): run the guest from prebuilt bundles` | Deployment and dev tests, process tier on a rebuilt runner, VM timings on the PR, review, CI |
 | PR-2 | The guest stops loading the database layer | 2 | A pure move in BI-022's files, kept apart so a rebase on either side stays mechanical | PR-1 | `main` ← `refactor/faster-vm-agent-turns-guest-imports`; `refactor(faster-vm-agent-turns): keep the database layer out of the guest` | Intake unit tests, guard test, process tier, VM timings on the PR, review, CI |
 | PR-Z | Archive the change | 3 | Closes the change once its delivered work has merged | Every other bundle merged | `main` ← `docs/faster-vm-agent-turns-archive`; `docs(faster-vm-agent-turns): sync specs and archive` | Strict validation, no unchecked box in the archived `tasks.md`, review, CI |
@@ -83,7 +83,7 @@
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
 - [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1–O3, L1–L3) under its outer deadline. A failed or timed-out row stops qualification on that VM until the operator has checked by hand that its `pnpm vm:setup` and provisioning scripts have finished, its relays exited, no container it started remains and the provider services run on the candidate image, removed any leftover, and recorded it on the PR. Record each row's result, with its `guest_launch` lines, for the PR.
 - [ ] 1.5 Update the deployment README and agents architecture. In the README, cover the matched-version rules, the one version-switch order for every switch, in place or across checkouts (drain, stop the relays, refresh or restore the image and provider services, start the matching launchers, confirm one turn), and the "Verify a release or roll back the image pair" section's matching launcher checkout and provider reprovision.
-- [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, on the four subscription routes, in two matched `pnpm dev` configurations with `INTAKE_VM_AGENT_TOOLS` on and off. `none:plain` is not timed. Also time a cold first `ProcessingInputV6` validation, before and after, with a separately labelled probe. Attach the results to the PR, and record any departure from the design in `notes.md`.
+- [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, on the four subscription routes, in two matched `pnpm dev` configurations with `INTAKE_VM_AGENT_TOOLS` on and off. `none:plain` is not timed. Also run a separately labelled cold-validation probe, before and after: a fresh process on each launch path validating the same manifest, reporting the contracts load and the first `ProcessingInputV6` validation as two separate times. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 1.8 CI green and PR-1 merged.
 
@@ -122,7 +122,7 @@
 ## 3. Archive
 
 - **PR delivery:** PR-Z, the change's final PR.
-- **Outcome:** every `tasks.md` box is checked, the change is moved to `openspec/changes/archive/`, and BI-035 is updated.
+- **Outcome:** every `tasks.md` box is checked, the change is moved to `openspec/changes/archive/`, and BI-038 is updated.
 - **Prerequisites:** tasks 1 and 2 complete; PR-1 and PR-2 merged.
 - **Verification:**
   - `openspec validate --strict` on the change
@@ -130,7 +130,7 @@
 
 - [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 - [ ] 3.2 Record the final open items in `notes.md`. Link PR-1 and PR-2's timing evidence from `prepared-vm-guests` (BI-036), so its planning starts from it, and repoint the links to this change from `prepared-vm-guests` (BI-036) and `automatic-qualification-cleanup` (BI-037) at the archived path.
-- [ ] 3.3 Run `pnpm openspec:overlap --change faster-vm-agent-turns` and confirm no delta is pending. Archive the change, update BI-035's link and status in the index, and check that the index links resolve.
+- [ ] 3.3 Run `pnpm openspec:overlap --change faster-vm-agent-turns` and confirm no delta is pending. Archive the change, update BI-038's link and status in the index, and check that the index links resolve.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -144,5 +144,5 @@
   - Update the owning docs and `notes.md`.
   - Run review rounds at the exact head until none finds a blocking issue.
   - Run CI.
-- **BI-035 status.** BI-035 moves to In progress with PR-1, and to Done only after PR-2 has merged with its evidence accepted.
+- **BI-038 status.** BI-038 moves to In progress with PR-1, and to Done only after PR-2 has merged with its evidence accepted.
 - **Final PR.** The sync-and-archive PR closes the change once every other PR has merged.

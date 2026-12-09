@@ -249,7 +249,7 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 - Prerequisites: None. The earlier intake readability pass (#44) is already merged and is not a blocker. No BI item has to land first.
 - OpenSpec: [improve-markdown-readability](../openspec/changes/improve-markdown-readability/)
 
-#### BI-035 — Faster VM agent turns
+#### BI-038 — Faster VM agent turns
 
 Each VM guest starts its containers from cold, and most turns wait for that start-up; and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, aiming to roughly halve the guest's code load (a probe import went from about 1.2 s to 0.6 s); live timings land with PR-1 and PR-2. Keeping a guest ready ahead of demand is BI-036.
 
@@ -261,22 +261,22 @@ Each VM guest starts its containers from cold, and most turns wait for that star
 
 #### BI-036 — Prepared VM guests
 
-Even with prebuilt code, a VM turn still waits for its three containers and Node to start. Keep one guest per tool route started, connected and idle, so a turn takes it instead of starting one; every turn still gets containers of its own. A draft design (the coordinator owns the prepared guest as an idle connection) came out of BI-035's planning with four open review findings: probes at relay capacity 1, refresh races on the generation check, dead worker or egress containers while idle, and memory reused before removal is confirmed. Plan it when picked up, starting from BI-035's measured timings.
+Even with prebuilt code, a VM turn still waits for its three containers and Node to start. Keep one guest per tool route started, connected and idle, so a turn takes it instead of starting one; every turn still gets containers of its own. A draft design (the coordinator owns the prepared guest as an idle connection) came out of BI-038's planning with four open review findings: probes at relay capacity 1, refresh races on the generation check, dead worker or egress containers while idle, and memory reused before removal is confirmed. Plan it when picked up, starting from BI-038's measured timings.
 
 - Change: `prepared-vm-guests`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: M — coordinator state, a memory reserve and VM evidence, with the open findings resolved first.
-- Prerequisites: [BI-035](#bi-035--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
 - OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
 
 #### BI-037 — Automatic cleanup for VM qualification
 
-VM qualification is run by hand, and after a failed or timed-out row the operator checks the VM for leftover containers. Automatic confirmation would let qualification run unattended: every container a row starts carries a row label, and the row is clean once a label query in the VM returns nothing. A draft design came out of BI-035's plan review with two open findings: long-lived provider services, and the label not crossing the relay's hop into the VM. Plan it when unattended qualification is wanted.
+VM qualification is run by hand, and after a failed or timed-out row the operator checks the VM for leftover containers. Automatic confirmation would let qualification run unattended: every container a row starts carries a row label, and the row is clean once a label query in the VM returns nothing. A draft design came out of BI-038's plan review with two open findings: long-lived provider services, and the label not crossing the relay's hop into the VM. Plan it when unattended qualification is wanted.
 
 - Change: `automatic-qualification-cleanup`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
-- Prerequisites: [BI-035](#bi-035--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
 - OpenSpec: [automatic-qualification-cleanup](../openspec/changes/automatic-qualification-cleanup/)
 
 ### Unassessed

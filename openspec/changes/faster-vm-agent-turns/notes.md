@@ -100,7 +100,7 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
     Finding 4 is the same class as rounds 1–4 (removal treated as done before it is confirmed). The stopping rule applies: five plan rounds have run, and option 2's findings still block. Option 2 goes back to Mitch for a decision.
 
-- **2026-12-08T18:05+11:00, decision (Mitch): option 2 moves out.** This change delivers option 1 only. The option 2 design, spec draft, round 5 findings and tasks 3–4 moved unchanged to `prepared-vm-guests` (BI-036), which is not reviewed again until it is picked up. With no spec delta left, the `catch-version-skew-early` overlap moves with it. BI-035 is now size S.
+- **2026-12-08T18:05+11:00, decision (Mitch): option 2 moves out.** This change delivers option 1 only. The option 2 design, spec draft, round 5 findings and tasks 3–4 moved unchanged to `prepared-vm-guests` (BI-036), which is not reviewed again until it is picked up. With no spec delta left, the `catch-version-skew-early` overlap moves with it. BI-038 is now size S.
 
 - **2026-12-08T18:40+11:00, round 6 (GPT-6.2 Sol), option 1 only: 3 blocking findings, all fixed in the plan; 2 minors fixed.** `skip_specs` was confirmed as justified.
   1. **Timing samples.** Each `runTurn` invocation now gets its own sample ID. `vm_turn_admitted` is logged once from the first validated provider-session frame, with the route and peer. Go and greeting events say whether a turn or a probe asked for the guest. A regression covers retry and probe interleaving.
@@ -143,7 +143,7 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   4. Row O5 tests only `tool-turn.sh`'s retry, not the relay's or the personal launchers', or a change of label state.
   5. The relay's awaited image inspect opens a gap before `carryTurn` installs its close handler.
 
-  Findings 4 and 5 come from the mixed-version launcher fallback added in round 4. Findings 1–3 are the qualification class again. The fixed BI-035 wording was the one minor.
+  Findings 4 and 5 come from the mixed-version launcher fallback added in round 4. Findings 1–3 are the qualification class again. The fixed BI-038 wording was the one minor.
 
   Ten rounds in, the loop is not converging, so the choice goes to Mitch: drop mixed-version support, or keep patching.
 
@@ -217,7 +217,7 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   2. The row label doesn't cross the relay's `limactl shell` / `sudo sh -c` hop to `tool-turn.sh`, so tool containers would be unlabelled.
 
   Rounds 17, 19, 20 and 21 found the same class: automatic proof that a failed or timed-out row left nothing behind. Each fix added plumbing (labels, an environment variable in production launchers) that opened a new gap. The proposal to Mitch is to drop automatic cleanup confirmation in favour of a manual stop-and-inspect rule.
-  - **Minor, fixed.** BI-035 no longer says every turn starts from cold.
+  - **Minor, fixed.** BI-038 no longer says every turn starts from cold.
 
 - **2026-12-09T09:00+11:00, decision (Mitch): manual cleanup check; automatic cleanup deferred to BI-037.** A failed or timed-out row stops qualification on that VM until the operator checks it by hand. The row-label scheme, the `INTAKE_QUALIFICATION_ROW` setting and the dropped-log regression moved unbuilt to `automatic-qualification-cleanup` (BI-037), together with round 21's two open findings. The production launchers change only their launch command.
 
@@ -246,6 +246,14 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Loop paused for Mitch:** rounds 22 to 26 each found one blocker in the live qualification steps, not in the design. Asked whether to run another round or mark #373 ready.
 
 - **2026-12-09, merged `main` (46569808) into the plan branch.** Main moved under the plan: `relay.mjs` now writes a `guest_launch` line (`run_id`, `lane_port`); the runner image gained the `controlled-greeting` target, whose `held-guest-main.sh` matches the source path `src/agents/shared-vm/guest-main.ts`; `smoke.sh` gained four scenario modes (`capacity`, `admission`, `gate-cancel`, `greeting-cancel`); and `relay.mjs` gained `INTAKE_VM_STATUS_FORWARDING`. Updated the plan: PR-1 extends the existing launch line, retargets the greeting fixture at the bundle path (otherwise the hold would be skipped silently), the matrix gains O3 for the scenario modes, and rows clear the forwarding setting. Impact check: a script listing every backticked path in the plan against `git ls-files` found only files the plan creates (`build-guest.cjs`, the `.mjs` bundles, `turn-runtime.ts`, the guard test); `grep -n "O1, O2\|O1 and O2" *.md` matched the README task, 1.4 and the PR-1 checks, all updated except the deadline sentence, which keeps O1 and O2's 20 minutes. `synthetic-lead-state.ts`, split out of `synthetic-lead.ts`, imports only `node:fs` and contracts, so PR-2's database edges are unchanged.
+
+- **2026-12-09, plan review round 27 (GPT-6.2 Sol, on 0d7c470f): 3 blockers, 2 non-blocking, all fixed.**
+  - **ID collision:** the merge brought main's BI-035 (Route the app through the intake API). This change is renumbered BI-038, the next unused ID on any branch (`git log --remotes -S "BI-038"` found none); BI-036 and BI-037 keep their IDs, and their prerequisite links now name BI-038. Earlier entries in these notes are updated to BI-038 as well, so the notes name one item throughout.
+  - **O2 forwarding:** forwarding is on by default and the smoke guard refuses the status relays' calls (issue #477), so O2 sets `INTAKE_VM_STATUS_FORWARDING=0`. O3's modes turn it off themselves; L3 keeps it on.
+  - **O3 capacity:** `capacity` needs the README's 4 GiB VM (turn capacity 3); the row records the warm-up capacity and stops on any other value.
+  - **L3 Codex status:** forced reads can start a new check, so `refreshing` may never read false; after the verified restart the row accepts the first `signed_in`. The no-join claim is narrowed to Codex; Claude's forced read may join an in-flight coordinator read, acceptable because `saved` reflects the saved credential.
+  - **Cold-validation probe:** same manifest and a fresh process on both launch paths, contracts load and first validation reported separately.
+  - **Impact check:** `grep -rn "BI-035" openspec/changes/{faster-vm-agent-turns,prepared-vm-guests,automatic-qualification-cleanup} docs/PLANNED_FUNCTIONALITY.md` leaves only main's entry and `route-frontend-through-intake-api`; `grep -n "FORWARDING" design.md tasks.md` matches O2, O3 and the README task, consistent.
 
 ## Open items
 
