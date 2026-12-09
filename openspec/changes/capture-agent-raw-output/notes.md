@@ -198,3 +198,24 @@ Task 3.2/3.3 decisions and departures:
 - `pg_dump`'s arguments are shared with the PG tier's `ownedPgTools` (`dumpArguments`), so the dump/restore test runs the real exclusion.
 - `supervisorFenceName` and `SUPERVISOR_FENCE_SEED` are exported so 3.2.4 holds the real fence to force a refusal and replay.
 - Covered by construction rather than a test (3.2.3): the retired profile and `interruptSessionState` take no capture at all, since neither runs a driver with a sink. The "parameter check cancelled" case of 3.2.5 is the same code path as any other failed statement (`unavailable`, connection destroyed); the slow-check case is tested as a store that starts with 300 ms left and gives up within it.
+
+## PR-B review
+
+Scope: storing the record after settlement (`retainRawOutput`, the runner's `settle` result and store call), migration `0067`, the Drizzle table, grants and the runner role's log settings, the sweep and its wiring in the worker, the dump exclusion, the docs and the KI-108 to KI-110 entries. Non-goals: PR-A's capture internals (already registered), the VM hand-off (PR-C), the reads and UI (PR-D, PR-E). Bar for a blocking finding: retention is off, but the migration, grants, sweep, dump exclusion and the `settle` change run in production now, so any defect there a real worker or operator can reach is blocking; in the store itself, anything that would make turning retention on unsafe (a value reaching a log, a changed or delayed settlement, an unbounded wait) is blocking, and the rest is recorded.
+
+Pre-review impact check (before round 1, on `1e4731c2`):
+
+- Readers of changed state: `settle` now returns `{ state, stores }`; its only reader is the block after `retryFenceRefusal` in `runSessionTurn` (search `settle` and `retryFenceRefusal(` in `session-runner.ts`: one call each). `RawOutputSink.provider` is read only there. The table's rows are read by nothing yet but the sweep and tests.
+- Siblings: every settlement path searched by `rawOutput` in `src` (`session-runner.ts` 1417-1690 and the two adapters). The reap-pending path discards; the stale and unstarted paths now return `stores: false`; the retired profile and `interruptSessionState` have no sink. The capture's discard on a thrown settlement is unchanged.
+- What moved: the observer (`onRawOutput`, tests only) now runs after the store, so up to 2 s later; the store itself runs after `take()`, which already ran after settlement. Nothing moved before settlement.
+- Set and cleared: a row is set only by the store, once, after its turn's settlement committed, and cleared only by the sweep. A replayed settlement stores once, after the replay. A claim that moves the turn on before the insert leaves no row; one after the insert leaves the row for the turn that ran.
+
+Adversarial pass, the calls after settlement: `take` (up to 500 ms), connect, `BEGIN`, timeouts, parameter check, timeouts, insert, (reason query), end. Events between them: a new claim (the guard drops the record; accepted), worker shutdown (the store isn't abort-aware but is bounded at 2 s, inside the 30 s settle bound), the sweep deleting rows (no conflict), the table locked (tested: gives up by its deadline), a pool with no free connection (the connect is inside the deadline), a lost connection (the client is destroyed, not reused), parameter-logging limits changed for the session (tested: skipped).
+
+Checks run on `1e4731c2` (code identical to the tested tree; the last edits were a `@planned` tag and task ticks):
+
+- `tests/pg/raw-output-storage.test.ts` and `tests/pg/raw-output-runner.test.ts`: 29 passed.
+- `tests/pg/supervisor-fence.test.ts`, `tests/pg/startup-timeouts.test.ts`, `tests/pg/session-schema.test.ts`: 30 passed.
+- `tests/operations-tools.test.ts`, `tests/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
+- `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
+- Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
