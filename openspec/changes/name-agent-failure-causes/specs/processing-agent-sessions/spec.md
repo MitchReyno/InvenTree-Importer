@@ -30,7 +30,7 @@ When a VM guest reports a failed turn (`agent_turn_failed`) with a registered ca
 
 ### Requirement: Failure categories follow where the failure came from
 
-The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary and recovery naming the CLI stopping. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
+The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary and recovery naming the CLI stopping. Guidance that mentions resuming SHALL make it conditional on the session being resumable, because a VM failure settles `failed`, which can't resume; this changes the recovery the `interrupted` category shares, so worker interruption (`agent_worker_interrupted`), cancellation (`agent_cancelled`) and a pending reap (`agent_reap_pending`) get the conditional wording too. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
 
 #### Scenario: Output over the session's limit
 
@@ -43,6 +43,12 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **GIVEN** a host session whose CLI exits with a non-zero code, not for memory
 - **WHEN** the turn settles
 - **THEN** the session is `interrupted` as before, and its failure is stored as `agent_process_failed` in the `interrupted` category, with a summary saying the CLI stopped and a recovery about resuming or running the step again, not about provider availability
+
+#### Scenario: Resume advice on a session that can't resume
+
+- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_input_closed`, so the session settles `failed`
+- **WHEN** its failure is retained
+- **THEN** it is in the `interrupted` category, and its recovery offers resuming only if the session can be resumed, otherwise starting fresh
 
 #### Scenario: No relay for the route keeps its guidance
 

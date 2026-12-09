@@ -8,9 +8,11 @@ import { validate, type SessionFailureDto } from '@invimport/contracts'
 import {
   NativeSessionError,
   providerError,
+  retainedCause,
   retainedProviderError,
   sessionFailure,
 } from '#/agents/failure-model.ts'
+import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
 
 const context = {
   attemptId: randomUUID(),
@@ -175,7 +177,7 @@ test('a turn that failed because it ran out of memory is a resources failure abo
     assert.doesNotMatch(diagnostic.recovery, /provider availability/)
   }
   assert.deepEqual(sessionFailure(turn, context).causes, [
-    { code: 'agent_memory_exhausted', summary: sessionFailure(turn, context).summary },
+    { code: 'agent_memory_exhausted', summary: OWN_GUIDANCE.agent_memory_exhausted!.summary },
   ])
 })
 
@@ -295,8 +297,18 @@ const OWN_GUIDANCE: Partial<Record<string, Guidance>> = {
   },
 }
 
-function expectedGuidance(code: keyof typeof EXPECTED_CATEGORIES) {
-  return OWN_GUIDANCE[code] ?? CATEGORY_GUIDANCE[EXPECTED_CATEGORIES[code]]
+/** A typed code, or `agent_unknown`, the code a guest reports for an error without one. */
+type RowCode = keyof typeof EXPECTED_CATEGORIES | 'agent_unknown'
+
+function expectedCategory(code: RowCode): SessionFailureDto['category'] {
+  if (code === 'agent_unknown') {
+    return 'internal'
+  }
+  return EXPECTED_CATEGORIES[code]
+}
+
+function expectedGuidance(code: RowCode) {
+  return OWN_GUIDANCE[code] ?? CATEGORY_GUIDANCE[expectedCategory(code)]
 }
 
 function guidance(diagnostic: SessionFailureDto): Guidance {
@@ -319,6 +331,12 @@ test("each code has its category and its own or its category's written guidance"
       expectedGuidance(code as keyof typeof EXPECTED_CATEGORIES),
       code,
     )
+  }
+  for (const untyped of [new Error('raw text'), new NativeSessionError('agent_unknown')]) {
+    const diagnostic = sessionFailure(untyped, context)
+    assert.equal(diagnostic.code, 'agent_unknown')
+    assert.equal(diagnostic.category, 'internal')
+    assert.deepEqual(guidance(diagnostic), CATEGORY_GUIDANCE.internal)
   }
 })
 
@@ -344,14 +362,14 @@ const HOST_REMAPPED_SETTLES = {
 const SETTLEMENT_ROWS = [
   ...Object.entries(HOST_REMAPPED_SETTLES).map(([code, state]) => ({
     route: 'host',
-    code: code as keyof typeof EXPECTED_CATEGORIES,
+    code: code as RowCode,
     state: state as string,
   })),
-  ...Object.keys(EXPECTED_CATEGORIES)
+  ...[...Object.keys(EXPECTED_CATEGORIES), 'agent_unknown']
     .filter((code) => code !== 'agent_turn_failed')
     .map((code) => ({
       route: 'vm',
-      code: code as keyof typeof EXPECTED_CATEGORIES,
+      code: code as RowCode,
       state: 'failed',
     })),
 ]
@@ -367,7 +385,7 @@ test("each changed failure's guidance is its own category's and offers resuming 
         : new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError(row.code) })
     const diagnostic = sessionFailure(error, context)
     const label = `${row.route} ${row.code} (${row.state})`
-    const category = EXPECTED_CATEGORIES[row.code]
+    const category = expectedCategory(row.code)
     assert.equal(diagnostic.category, category, label)
     assert.deepEqual(guidance(diagnostic), expectedGuidance(row.code), label)
     for (const [other, text] of Object.entries(CATEGORY_GUIDANCE)) {
@@ -434,12 +452,15 @@ test('a VM failed turn takes its category and guidance from the cause the guest 
     assert.equal(vm.code, 'agent_turn_failed', code)
     assert.equal(vm.category, host.category, code)
     assert.deepEqual(guidance(vm), guidance(host), code)
-    assert.deepEqual(vm.causes, [{ code, summary: host.summary }], code)
+    assert.deepEqual(
+      vm.causes,
+      [{ code, summary: expectedGuidance(code as RowCode).summary }],
+      code,
+    )
   }
 })
 
 test('a VM failed turn with a provider error stays a provider failure; an untyped cause is internal', () => {
-  const failedTurn = sessionFailure(new NativeSessionError('agent_turn_failed'), context)
   const overloaded = sessionFailure(
     new NativeSessionError('agent_turn_failed', {
       providerError: providerError('claude', { kind: 'overloaded', httpStatus: 529 }),
@@ -447,7 +468,6 @@ test('a VM failed turn with a provider error stays a provider failure; an untype
     { ...context, provider: 'claude' },
   )
   assert.equal(overloaded.category, 'provider_network')
-  assert.deepEqual(guidance(overloaded), guidance(failedTurn))
   assert.deepEqual(guidance(overloaded), PROVIDER_GUIDANCE)
   assert.equal(overloaded.provider_error?.kind, 'overloaded')
 
@@ -474,15 +494,38 @@ test('a VM failed turn with a provider error stays a provider failure; an untype
   assert.equal(overloadedWithCause.category, 'provider_network')
   assert.deepEqual(guidance(overloadedWithCause), PROVIDER_GUIDANCE)
 
+})
+
+test('an untyped error in the guest is stored as an internal failure, without its text', async () => {
+  const sentinel = `guest-sentinel ${randomUUID()}`
+  let reportedCause: string | undefined
+  // The guest maps the turn's failure, here an ordinary Error from its policy setup.
+  const outcome = await nativeTurnOutcome({
+    publishPolicy: async () => {
+      throw new Error(sentinel)
+    },
+    run: async () => {},
+    onCause: (code) => {
+      reportedCause = code
+    },
+  })
+  assert.equal(outcome, 'agent_turn_failed')
+  assert.equal(reportedCause, 'agent_unknown')
+  // The coordinator rebuilds the failure from the final frame's fields as it does for any turn.
   const untyped = sessionFailure(
-    new NativeSessionError('agent_turn_failed', { cause: new NativeSessionError('agent_unknown') }),
+    new NativeSessionError(outcome, { cause: retainedCause(reportedCause) }),
     context,
   )
-  const unclassified = sessionFailure(new Error('raw text'), context)
+  validate('SessionFailure', untyped)
   assert.equal(untyped.code, 'agent_turn_failed')
   assert.equal(untyped.category, 'internal')
-  assert.deepEqual(guidance(untyped), guidance(unclassified))
-  assert.equal(JSON.stringify(untyped).includes('raw text'), false)
+  assert.deepEqual(guidance(untyped), CATEGORY_GUIDANCE.internal)
+  assert.deepEqual(
+    untyped.causes.map((cause) => cause.code),
+    ['agent_unknown'],
+  )
+  assert.equal(JSON.stringify(untyped).includes(sentinel), false)
+  assert.equal(JSON.stringify(untyped).includes('guest-sentinel'), false)
 })
 
 test('the VM connection and admission timeout failures keep their categories and guidance', () => {
