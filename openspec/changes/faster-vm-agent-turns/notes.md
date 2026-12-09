@@ -290,6 +290,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** the VM-side launchers serialize JSON with shell built-ins and `sed` only, since the VM has no Python, Node or `jq`; tests run with a stock VM's `PATH` and an argument with quotes, a backslash and a newline.
   - **Impact check:** `grep -n "always match\|one checkout" design.md tasks.md` matches the corrected managed-VM bullet, the new risk and the README task, consistent.
 
+- **2026-12-09, plan review round 34 (GPT-6.2 Sol, on 8a4ec064): 1 blocker, 2 minor, all fixed.**
+  - **Blocker:** `test_tool_turn.py`'s fake `docker` calls `python3` by name (lines 15–24) to record arguments and bind the worker socket, so a stock-VM `PATH` would break the fixture, not test the launcher. The harness passes the fake an absolute interpreter path; records are compared with the fake's independently captured argument list.
+  - **Minor:** a peer address and port is unique only while its connection is open, so the timing events carry a coordinator-local launch ID and joins use it; the peer stays for troubleshooting.
+  - **Minor:** the two-checkout failure is described precisely: a second checkout that passes the existing checks can retag the image, and the clear failure is bundle launchers left on a pre-bundle image. The operator rule and the BI-039 deferral are unchanged.
+  - **Impact check:** `grep -n "peer" design.md tasks.md` matches the latency row, coordinator-events bullet, timing task and PR-1 timing check, all now keyed by launch ID; `grep -n "PATH" design.md tasks.md` matches the serializer bullet and the launch-log task, consistent.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
