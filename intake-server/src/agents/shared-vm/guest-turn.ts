@@ -11,7 +11,7 @@ import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
 import { commandDigest, journalTurnEnd, recordedEnd } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
-import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
+import { finalFrame, journalEnvelope, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
@@ -133,7 +133,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
   // A recorded provider error is checked against the route the turn ran on.
-  const journal = { provider: manifest.agent?.provider }
+  const journal = { envelope: journalEnvelope(manifest.agent?.provider) }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
   if (probe) {

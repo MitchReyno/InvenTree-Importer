@@ -1,16 +1,27 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as fileSystem from 'node:fs/promises'
 import { dirname } from 'node:path'
-import {
-  journalDetail,
-  logDrop,
-  readJournalDetail,
-  TURN_OUTCOMES,
-  type FieldDrop,
-  type Provider,
-  type TurnEnd,
-  type TurnOutcome,
-} from './turn-end.ts'
+// Types only: the deployment scripts load this file with Node's type stripping, which the
+// codec's imports don't support, so the codec's journal envelope is passed in.
+import type { TurnEnd } from './turn-end.ts'
+
+/** Tool-policy refusals keep their own codes through the bridge, so the operator sees why. */
+export const REFUSAL_OUTCOMES = ['agent_tool_refused', 'agent_policy_refused'] as const
+
+export const TURN_OUTCOMES = [
+  'done',
+  'agent_login_required',
+  'agent_turn_failed',
+  'resume_unavailable',
+  ...REFUSAL_OUTCOMES,
+] as const
+
+export type TurnOutcome = (typeof TURN_OUTCOMES)[number]
+
+/** A refusal code the bridge carries as itself, or undefined for any other value. */
+export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number] | undefined {
+  return REFUSAL_OUTCOMES.find((outcome) => outcome === value)
+}
 
 /**
  * The largest detail record a guest writes or reads beside a journal entry. It holds a digest and
@@ -21,11 +32,27 @@ export const MAX_JOURNAL_DETAIL_BYTES = 4096
 /** The file operations a journal uses, injectable so a test can fail any step. */
 export type JournalFiles = Pick<typeof fileSystem, 'open' | 'rename' | 'unlink'>
 
+/**
+ * Why a detail record can't be used: too large, not a digest line and an object line, another
+ * command's, or unreadable.
+ */
+export type UnusableRecord = 'oversized' | 'malformed' | 'other_command' | 'unreadable'
+
+/** The turn-end codec's rules for a detail record's fields (`journalEnvelope` in `turn-end.ts`). */
+export interface JournalEnvelope {
+  /** The fields to record beside a turn's outcome, or undefined when it has none. */
+  detail: (end: TurnEnd) => Record<string, unknown> | undefined
+  /** The turn end an entry's outcome and its record's fields stand for. */
+  read: (outcome: TurnOutcome, fields: Record<string, unknown>) => TurnEnd
+  /** Reports a record that can't be used. */
+  dropRecord: (reason: UnusableRecord) => void
+}
+
 export interface JournalOptions {
   /** Checked once after the turn runs; an aborted turn's entry is left for reconciliation. */
   signal?: AbortSignal
-  /** The provider of the turn's route, which a recorded provider error is checked against. */
-  provider?: Provider
+  /** Without one, an entry is written and read with its outcome alone. */
+  envelope?: JournalEnvelope
   files?: JournalFiles
 }
 
@@ -83,75 +110,85 @@ async function recordedOutcome(
 export async function recordedEnd(
   path: string,
   command: Record<string, unknown>,
-  options: Pick<JournalOptions, 'provider' | 'files'> = {},
+  options: Pick<JournalOptions, 'envelope' | 'files'> = {},
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
   const outcome = await recordedOutcome(path, command, files)
-  if (outcome === 'done') {
+  if (outcome === 'done' || !options.envelope) {
     return { outcome }
   }
-  const fields = await recordedDetail(path, commandDigest(command), files)
+  const fields = await recordedDetail(path, commandDigest(command), files, options.envelope)
   if (!fields) {
     return { outcome }
   }
-  return readJournalDetail(outcome, fields, options.provider)
+  return options.envelope.read(outcome, fields)
 }
 
 /** The fields of an entry's detail record, or undefined when it has none it can use. */
-async function recordedDetail(path: string, digest: string, files: JournalFiles) {
+async function recordedDetail(
+  path: string,
+  digest: string,
+  files: JournalFiles,
+  envelope: JournalEnvelope,
+) {
   const record = await boundedRecord(files, detailPath(path))
-  if (record === undefined) {
+  if (record.kind === 'missing') {
     return undefined
   }
-  const [line, json, rest, ...extra] = record.split('\n')
+  if (record.kind === 'unusable') {
+    envelope.dropRecord(record.reason)
+    return undefined
+  }
+  const [line, json, rest, ...extra] = record.text.split('\n')
   if (rest !== '' || extra.length > 0) {
-    return droppedDetail('malformed')
+    envelope.dropRecord('malformed')
+    return undefined
   }
   if (line !== digest) {
-    return droppedDetail('other_command')
+    envelope.dropRecord('other_command')
+    return undefined
   }
   let fields: unknown
   try {
     fields = JSON.parse(json)
   } catch {
-    return droppedDetail('malformed')
+    envelope.dropRecord('malformed')
+    return undefined
   }
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
-    return droppedDetail('malformed')
+    envelope.dropRecord('malformed')
+    return undefined
   }
   return fields as Record<string, unknown>
 }
 
-/**
- * A detail record's text, or undefined when there is none or it can't be read within the bound;
- * only a missing record is not logged.
- */
-async function boundedRecord(files: JournalFiles, path: string): Promise<string | undefined> {
+type RecordRead =
+  | { kind: 'text'; text: string }
+  | { kind: 'missing' }
+  | { kind: 'unusable'; reason: UnusableRecord }
+
+/** A detail record's text within the bound, or that there is none, or why it can't be read. */
+async function boundedRecord(files: JournalFiles, path: string): Promise<RecordRead> {
   let handle: fileSystem.FileHandle
   try {
     handle = await files.open(path, 'r')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return undefined
+      return { kind: 'missing' }
     }
-    return droppedDetail('unreadable')
+    return { kind: 'unusable', reason: 'unreadable' }
   }
   try {
     const { size } = await handle.stat()
     if (size > MAX_JOURNAL_DETAIL_BYTES) {
-      return droppedDetail('oversized')
+      return { kind: 'unusable', reason: 'oversized' }
     }
-    return await handle.readFile('utf8')
+    return { kind: 'text', text: await handle.readFile('utf8') }
   } catch {
-    return droppedDetail('unreadable')
+    return { kind: 'unusable', reason: 'unreadable' }
   } finally {
     await handle.close()
   }
-}
-
-function droppedDetail(reason: FieldDrop['reason']) {
-  logDrop({ hop: 'journal', field: 'detail', reason })
-  return undefined
 }
 
 /**
@@ -216,7 +253,7 @@ async function journalEntry(
     const end = await execute()
     options.signal?.throwIfAborted()
     // The detail takes no signal, so a cancellation during it still completes the entry.
-    const detail = journalDetail(end)
+    const detail = options.envelope?.detail(end)
     if (detail) {
       await publishDetail(files, path, digest + '\n' + JSON.stringify(detail) + '\n')
     }

@@ -674,3 +674,12 @@ Mutation evidence (each applied to a copy-backed source, the named test run, the
 | The detail is published after the outcome line | journal tests, 3 of 16 |
 | The record's digest is not checked | journal tests, 1 of 16 (another command's record) |
 | The coordinator reads the probe answer without the route's provider | `shared-vm-turn-end`, 1 of 13 |
+
+## 2026-12-10T09:10+11:00 — PR-D: the journal must load without a loader
+
+The first VM run (at `815fd829`) found a regression this PR had introduced: `journal-recovery.sh` failed on the candidate image. The deployment scripts load `journal.ts` with plain Node, whose type stripping refuses TypeScript parameter properties, and `journal.ts` had come to import the codec, whose imports reach `failure-model.ts`'s `NativeSessionError` constructor. The smoke passed, since the guest runs under `tsx`.
+
+- **Fix.** `journal.ts` imports only types from the codec again, and keeps the outcome list as before PR-D. `journalTurnEnd` and `recordedEnd` take the codec's journal rules as an `envelope` option (`journalEnvelope(provider)` in `turn-end.ts`, which the guest passes); without one an entry is written and read with its outcome alone, which is what `journalTurn` uses. The earlier "outcome list moved into the codec" decision is withdrawn.
+- **Regression test.** `shared-vm-journal` runs `journalTurn` in a plain `node` child, as the scripts do, against an entry with a detail record. It fails at `815fd829` with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` and passes after the fix.
+- **A test support reader.** `tests/support/guest-turn.ts` took every session file starting with the attempt ID as the journal; with a detail record beside it, it found two and returned none, failing `process/shared-vm-synthetic-failure`. It now takes the name without an extension. Search for other readers of the session directory: `git grep -n readdir -- intake-server/src/agents tooling/deployment` finds only `codex-login.ts` (its own directory), and `tool-turn.sh` reads the exact entry name; neither applies.
+- **`guest-restart.sh`.** The candidate step needs the codec's envelope, so it registers `tsx` (which the runner image has for its guest) and loads `turn-end.ts` only in the candidate's branch; the previous image's read stays plain `journalTurn`.

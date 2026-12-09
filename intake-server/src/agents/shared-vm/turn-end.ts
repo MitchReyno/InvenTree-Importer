@@ -10,24 +10,13 @@ import {
   type ProviderErrorDto,
 } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-
-/** Tool-policy refusals keep their own codes through the bridge, so the operator sees why. */
-export const REFUSAL_OUTCOMES = ['agent_tool_refused', 'agent_policy_refused'] as const
-
-export const TURN_OUTCOMES = [
-  'done',
-  'agent_login_required',
-  'agent_turn_failed',
-  'resume_unavailable',
-  ...REFUSAL_OUTCOMES,
-] as const
-
-export type TurnOutcome = (typeof TURN_OUTCOMES)[number]
-
-/** A refusal code the bridge carries as itself, or undefined for any other value. */
-export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number] | undefined {
-  return REFUSAL_OUTCOMES.find((outcome) => outcome === value)
-}
+import {
+  refusalOutcome,
+  TURN_OUTCOMES,
+  type JournalEnvelope,
+  type TurnOutcome,
+  type UnusableRecord,
+} from './journal.ts'
 
 /** One turn's end, as a fact independent of any envelope. */
 export interface TurnEnd {
@@ -56,21 +45,13 @@ export interface FieldDrop {
    * an object; `unregistered`: the cause isn't a registered code. For a detail record:
    * `oversized`, `malformed`, `other_command` (its digest is another command's) or `unreadable`.
    */
-  reason:
-    | 'not_accepted'
-    | 'no_provider'
-    | 'not_an_object'
-    | 'unregistered'
-    | 'oversized'
-    | 'malformed'
-    | 'other_command'
-    | 'unreadable'
+  reason: 'not_accepted' | 'no_provider' | 'not_an_object' | 'unregistered' | UnusableRecord
 }
 
-export type DropReport = (drop: FieldDrop) => void
+type DropReport = (drop: FieldDrop) => void
 
 /** Logs a dropped field as a fixed event. The field's value is never logged. */
-export function logDrop(drop: FieldDrop) {
+function logDrop(drop: FieldDrop) {
   process.stderr.write(JSON.stringify({ event: 'turn_end_field_dropped', ...drop }) + '\n')
 }
 
@@ -283,6 +264,15 @@ export function readJournalDetail(
 ): TurnEnd {
   const accepted = guestCarriesDetail(outcome)
   return { outcome, ...receivedFields(fields, 'journal', accepted, provider, report) }
+}
+
+/** The journal's detail record rules, reading a provider error for the turn's own route. */
+export function journalEnvelope(provider: Provider, report: DropReport = logDrop): JournalEnvelope {
+  return {
+    detail: journalDetail,
+    read: (outcome, fields) => readJournalDetail(outcome, fields, provider, report),
+    dropRecord: (reason) => report({ hop: 'journal', field: 'detail', reason }),
+  }
 }
 
 /** The guest's answer to a probe of a turn its journal recorded, with the final frame's fields. */

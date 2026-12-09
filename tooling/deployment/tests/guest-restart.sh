@@ -26,10 +26,14 @@ run() {
         const recorded = await journal.journalTurn("/home/node/restart-detail",failed,replayed);
         if (recorded !== "agent_turn_failed") throw Error("unexpected rollback outcome");
       } else {
+        // The codec needs a loader; the runner image has tsx for its guest.
+        const { register } = await import("tsx/esm/api");
+        register();
+        const { journalEnvelope } = await import("./src/agents/shared-vm/turn-end.ts");
         const end = await journal.journalTurnEnd("/home/node/restart-detail",failed,async () => {
           if (phase !== "first") return replayed();
           return {outcome:"agent_turn_failed",cause:"agent_memory_exhausted"};
-        });
+        },{envelope:journalEnvelope("claude")});
         if (end.outcome !== "agent_turn_failed" || end.cause !== "agent_memory_exhausted") throw Error("unexpected recorded detail");
       }
     ' "$2"

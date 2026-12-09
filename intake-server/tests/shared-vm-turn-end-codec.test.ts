@@ -20,8 +20,8 @@ import {
   workerFrame,
   type FieldDrop,
   type TurnEnd,
-  type TurnOutcome,
 } from '#/agents/shared-vm/turn-end.ts'
+import type { TurnOutcome } from '#/agents/shared-vm/journal.ts'
 
 // Claude's failed result (session-adapters.ts:316–323).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
