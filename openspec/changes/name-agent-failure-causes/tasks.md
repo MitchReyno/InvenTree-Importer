@@ -93,7 +93,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 3.3 GREEN: implement the record and `turnError`, add the child's failure accessor, record from both adapters, and split the Codex loop's abort check.
 - [x] 3.4 Re-run the existing adapter tests unchanged, apart from the `memoryKillOr` unit test, which moves to `turnError`'s row 8 with the same cases; then the fast suite and `tests/process/sessions.test.ts` locally (the full process tier runs in CI).
 - [ ] 3.5 Whichever of this PR and BI-031 PR-D merges second: on the Claude adapter, test a refused write followed by a success, by an earlier authentication failure, by a memory kill with no earlier result, and by the wait expiring; change the output-after-refused-write test from 3.2 to expect `agent_tool_refused`. The fixtures release the CLI's frames (`output-after-refused-write`) or exit cleanly (`stop-wins`) once the test has confirmed the write refusal, independently of teardown; PR-B adds those triggers, and on the default path they leave today's results unchanged, so the current default-path tests keep their regressions; keep the stop-wins adapter test on the path where a refused write fails the child (Codex, or the Claude default refusal mode passed explicitly), and switch the Claude deployed-route stop-wins adapter and process-tier assertions to a successful turn with the item still pending.
-- [ ] 3.6 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
+- [x] 3.6 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
 
 ## 4. Characterize the VM turn-end frames
 
