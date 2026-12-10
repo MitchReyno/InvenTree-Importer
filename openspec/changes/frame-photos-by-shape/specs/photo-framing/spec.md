@@ -30,7 +30,7 @@ Every evidence image surface SHALL take its box size from the layout and the pag
 
 ### Requirement: The stage fits the whole photo over its own blurred copy
 
-A stage SHALL show the whole image, centred and as large as fits its box, and SHALL fill the area the image leaves with a blurred, dimmed copy of the same image rather than flat bars. The copy SHALL be decorative and load from the same source. Stages SHALL be used by the evidence viewer, Processing › Images cards, the region editor, the Capture file viewer, question pictures and session history crops.
+A stage SHALL show the whole image at Fit, centred and as large as fits its box, with its spare area showing a blurred, dimmed, decorative copy of the same image. Stages SHALL frame the evidence viewer (where a document fits the stage's width instead), Processing › Images cards, the region editor, the Capture file viewer, question pictures in cards and session history crops.
 
 #### Scenario: Blurred copy stays decorative
 
@@ -202,7 +202,7 @@ Review › Lots SHALL place the lot's observations beside the viewer's stage whe
 
 ### Requirement: Question pictures keep a bounded size
 
-A question picture shown in a card (the drawer, step page, session page and Answered line) SHALL fit within a height cap with its marks staying on the points they mark, and thumbnails in one strip SHALL share one height, their widths following each picture's ratio between 0.6 and 2.4 times the height. The larger dialog SHALL fit each picture in its stage.
+A question picture shown in a card (the drawer, step page, session page and Answered line) SHALL fit within a height cap with its marks staying on the points they mark, and thumbnails in one strip SHALL share one height, their widths following each picture's ratio between 0.6 and 2.4 times the height, and on compact screens tall enough that the narrowest stays a 44 px touch target. The larger dialog SHALL fit each picture in its stage.
 
 #### Scenario: Portrait figure in the drawer
 
