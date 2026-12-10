@@ -7,11 +7,24 @@ import { vi } from 'vitest'
 
 import PlacementRunner from '../../tooling/test-placement/vitest-runner.mjs'
 
+function restore() {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+}
+
 export default class FrontendRunner extends PlacementRunner {
   onAfterRunTask(test) {
     super.onAfterRunTask(test)
-    vi.unstubAllGlobals()
-    vi.unstubAllEnvs()
-    vi.restoreAllMocks()
+    restore()
+  }
+
+  // A test skipped while it runs (`context.skip()`) never reaches `onAfterRunTask`; this runs
+  // after its `afterEach`, fixtures and `onTestFinished`, before the end of `aroundEach`.
+  onAfterRetryTask(test, options) {
+    super.onAfterRetryTask?.(test, options)
+    if (test.result?.pending || test.result?.state === 'skip') {
+      restore()
+    }
   }
 }

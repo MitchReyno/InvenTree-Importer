@@ -17,7 +17,7 @@ The tests are still in their old layout. A later pull request of [`test-kinds-an
 | `tests/support/`, `tests/fixtures/` | Imported by the tests | Shared helpers, fixtures and browser fixtures |
 | `tests/qualification/` | Imported by qualification tests | Parity checks such as the host decoder's |
 
-`test:policy` runs the source audits: `tests/policy/` once it exists, plus the audit files it names in the fast tier. The placement guard loads with `test` and `test:policy` but acts only on files under `tests/unit/` and `tests/policy/`, so it guards nothing here until the move.
+`test:policy` runs the source audits: `tests/policy/` once it exists, plus the audit files it names in the fast tier. `test` also runs `tests/policy/`, so CI's fast job covers them. The placement guard loads with `test` and `test:policy` but acts only on files under `tests/unit/` and `tests/policy/`, so it guards nothing here until the move.
 
 ## Distinct test tiers
 

@@ -18,7 +18,11 @@ import { fileURLToPath } from 'node:url'
 import { allowedCapabilities } from '../test-placement/guard.mjs'
 
 const require = createRequire(import.meta.url)
-const { checkPackages, scriptRunnerArguments } = require('../test-placement/check.cjs')
+const {
+  CI_TEST_SCRIPTS,
+  checkPackages,
+  scriptRunnerArguments,
+} = require('../test-placement/check.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const intake = join(root, 'intake-server')
@@ -309,7 +313,54 @@ test('opens read-only with truncation', () => {
 `,
 })
 
+const DATABASE_TARGET = join(tmpdir(), `placement-database-${process.pid}.sqlite`)
+rmSync(DATABASE_TARGET, { force: true })
+
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/file-database.test.ts': `
+import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
+
+test('opens a database file and writes to it', () => {
+  try {
+    const database = new DatabaseSync(${JSON.stringify(DATABASE_TARGET)})
+    database.exec('CREATE TABLE t (x)')
+    database.close()
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+  'tests/unit/local/deferred-database.test.ts': `
+import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
+
+test('opens a database file later', () => {
+  try {
+    const database = new DatabaseSync(${JSON.stringify(DATABASE_TARGET)}, { open: false })
+    database.open()
+    database.exec('CREATE TABLE t (x)')
+    database.close()
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+  'tests/unit/local/memory-database.test.ts': `
+import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
+
+test('uses an in-memory database', () => {
+  const database = new DatabaseSync(':memory:')
+  database.exec('CREATE TABLE t (x)')
+  database.close()
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/file-database.test.ts': 'fs-write',
+  'tests/unit/local/deferred-database.test.ts': 'fs-write',
   'tests/unit/local/handle-metadata.test.ts': 'fs-write',
   'tests/unit/local/truncating-open.test.ts': 'fs-write',
   'tests/unit/local/read-with-write-flag.test.ts': 'fs-write',
@@ -342,6 +393,7 @@ test('opens a file to read with the callback overload', async () => {
 })
 
 const MUST_PASS = [
+  'tests/unit/local/memory-database.test.ts',
   'tests/unit/local/open-to-read.test.ts',
   'tests/unit/local/reads-and-logs.test.ts',
   'tests/unit/local/injected-transport.test.ts',
@@ -400,6 +452,16 @@ for (const file of MUST_PASS) {
     assert.ok(tests > 0 && passed === tests, `${file} did not run and pass:\n${output}`)
   })
 }
+
+test('a refused database open created no file', () => {
+  for (const file of [
+    'tests/unit/local/file-database.test.ts',
+    'tests/unit/local/deferred-database.test.ts',
+  ]) {
+    runControl(file)
+    assert.equal(existsSync(DATABASE_TARGET), false, file)
+  }
+})
 
 test('blocked writes left their target unchanged', () => {
   const mode = statSync(WRITE_TARGET).mode
@@ -512,6 +574,19 @@ test('a unit file importing process support fails before it runs', () => {
   ])
 })
 
+test('a type-only re-export carries no capability; a value re-export does', () => {
+  const result = checkFixture({
+    'pkg/tests/support/fake-pool.ts': `export { type Pool } from 'pg'\nexport function fakePool() { return {} }\n`,
+    'pkg/tests/support/real-pool.ts': `export { type Pool, Client } from 'pg'\n`,
+    'pkg/tests/unit/local/fake.test.ts': `import { fakePool } from '../../support/fake-pool.ts'\nfakePool\n`,
+    'pkg/tests/unit/local/real.test.ts': `import { Client } from '../../support/real-pool.ts'\nClient\n`,
+  })
+  assert.deepEqual(rules(result), [
+    'local-reaches-db tests/unit/local/real.test.ts',
+    'unit-imports-effectful-support tests/unit/local/real.test.ts',
+  ])
+})
+
 test('a type-only pg import keeps a unit file clean', () => {
   const result = checkFixture({
     'pkg/tests/unit/local/db/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../../../support/pure.ts'\nexport type P = Pool\nrows\n`,
@@ -595,8 +670,10 @@ test('a package test file no test script collects is reported', () => {
       scripts: {
         test: 'tsx --test tests/unit/local/*.test.ts',
         'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
+        'test:policy': "tsx --test 'tests/policy/**/*.test.ts'",
       },
     }),
+    'pkg/tests/policy/local/only-local.test.ts': 'export {}\n',
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
@@ -605,10 +682,24 @@ test('a package test file no test script collects is reported', () => {
       "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
   })
   assert.deepEqual(rules(result).sort(), [
+    'uncollected-test tests/policy/local/only-local.test.ts',
     'uncollected-test tests/unit/local/nested/deeper.test.ts',
     'uncollected-test tests/unit/local/renamed.spec.ts',
     'uncollected-test tests/unit/local/renamed.test.mts',
   ])
+})
+
+test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {
+  const workflows = ['test.yml', 'intake-database.yml']
+    .map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'))
+    .join('\n')
+  for (const script of CI_TEST_SCRIPTS) {
+    const named =
+      script === 'test'
+        ? /pnpm --filter @invimport\/[\w-]+ test$/m.test(workflows)
+        : workflows.includes(`script: '${script}'`)
+    assert.ok(named, script)
+  }
 })
 
 test('a worker-scoped fixture in a guarded frontend file is reported', () => {
@@ -962,6 +1053,34 @@ test('stubs a client', ({ client }) => {
 
 test('starts clean', () => {
   expect('placementProbeClient' in globalThis).toBe(false)
+})
+`)
+  assert.equal(status, 0, output)
+})
+
+test('Vitest: a test skipped while it runs has its stubs restored after its teardown', () => {
+  const { status, output } = runVitestProbe(`
+import { afterAll, test as base, vi } from 'vitest'
+
+const test = base.extend({
+  client: async ({}, use) => {
+    await use('fixture')
+    if (!('placementProbeSkipped' in globalThis)) {
+      throw new Error('the stub was gone before the fixture tore down')
+    }
+  },
+})
+
+test('stubs, then skips', ({ client, skip }) => {
+  void client
+  vi.stubGlobal('placementProbeSkipped', {})
+  skip('prerequisite missing')
+})
+
+afterAll(() => {
+  if ('placementProbeSkipped' in globalThis) {
+    throw new Error('the skipped test kept its stub')
+  }
 })
 `)
   assert.equal(status, 0, output)

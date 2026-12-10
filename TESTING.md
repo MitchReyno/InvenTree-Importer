@@ -35,7 +35,7 @@ Each package file says how the kind shows in a path or a file name.
 
 **A runtime guard** decides what a unit or policy test may do. `tooling/test-placement/guard.mjs` loads with each Node package's `test` and `test:policy` scripts and acts on files under `tests/unit/` and `tests/policy/`; until a package's tests move there, its guard loads but acts on nothing. In the frontend it runs in the Vitest `unit`, `unit-dom` and `policy` projects, so it covers every `*.test.ts` file now. In a guarded file it blocks every call that starts a process or a worker, opens a socket, or writes to the filesystem, whichever module makes the call. Reads stay allowed, so a test can read its fixtures and a policy test can read source.
 
-- What it covers is a table in `guard.mjs`: every function that `child_process`, `cluster`, `worker_threads`, `net`, `dgram`, `fs` and `fs/promises` export, each marked as blocked, blocked when its flags would write, or reviewed as read-only. A test fails when Node gains an export the table does not list. The guard places ordinary tests; it is not a sandbox, and Node's internal bindings are out of its reach.
+- What it covers is a table in `guard.mjs`: every function that `child_process`, `cluster`, `worker_threads`, `net`, `dgram`, `fs`, `fs/promises` and `sqlite` export, and the methods of a file handle, each marked as blocked, blocked when its flags would write, or reviewed as read-only. A SQLite database is allowed only in memory or read-only. A test fails when Node gains an export the table does not list. The guard places ordinary tests; it is not a sandbox, and Node's internal bindings are out of its reach.
 - A blocked call is recorded before it throws. The file fails at the end of its run even when the code under test catches the error: in Vitest the verdict comes from a runner hook after all of the file's teardown.
 - The message names the capability, the file and the call: `test_placement_guard: fs-write in tests/unit/local/x.test.ts (fs.writeFileSync)`.
 - The fix is to fake the seam, or to move the test to an integration tier.
@@ -44,6 +44,7 @@ Each package file says how the kind shows in a path or a file name.
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
 - A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
+- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported.
 - A `local` file reaches no database support. A `pg` file does.
 - A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early.
 - A frontend `*.test.ts` file contains no JSX.

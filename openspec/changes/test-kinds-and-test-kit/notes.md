@@ -433,3 +433,21 @@ Impact check of these fixes:
 - **The JUnit reader.** It is used by the intake job's report and the PostgreSQL and process rollups. Cases without `file` are still skipped, and the existing report tests pass.
 - **The inventory.** The CI frontend job and `pnpm lint:tests` read it. The current checkout gives the same 268 files.
 - **The runner.** `deactivate()` now also clears the file's records, so nothing after the verdict can read them. Guard state cannot pass between files: a probe showed each file running in a fresh process (`pool: forks`, isolation on), so a fully skipped file, which gets no `onAfterRunSuite`, leaves nothing behind. `onAfterRunTask` runs after `onAfterTryTask`, the guard's per-test check. Restoring there also covers files in `component` and `feature`, which did not use the guard before.
+
+### PR-A round 5 (2026-12-11, GPT-6.2 Sol, reviewed `cdb3ba6b`)
+
+Four blocking findings, all fixed:
+
+1. **File-backed SQLite writes got past the guard.** `node:sqlite` writes without calling the patched `fs` exports, and an existing helper (`credentialStore` in the intake server) opens a database file. This is an ordinary path under the narrowed bar. Fixed: `node:sqlite` is in the coverage table. `DatabaseSync` is refused at construction unless the database is in memory or opened read-only, so a database built with `open: false` and opened later is also refused. `backup` is blocked. Regressions check that a direct open and a deferred open both fail and create no file, and that an in-memory database passes.
+2. **A test skipped while it runs kept its stubs.** Vitest's skip path never calls `onAfterRunTask`. Fixed: the frontend runner also restores in `onAfterRetryTask` when the test ended skipped. That runs after its `afterEach`, fixtures and `onTestFinished`, though before the end of `aroundEach`, as `frontend/TESTING.md` now says. A regression checks that the fixture still sees the stub and `afterAll` does not.
+3. **A policy test that CI never runs passed the placement check.** The `uncollected-test` rule counted every `test*` script, but CI never runs `test:policy`. This is the fourth round to find a test file that nothing runs (`.spec` in round 2, other extensions in round 3, files outside `src` in round 4). The shared rule is "every file named like a test is run by a script CI runs", and the check now states it directly. It counts only `CI_TEST_SCRIPTS` (`test`, `test:pg`, `test:process:parallel`, `test:process:serial`). A test checks that each of those scripts is named in a workflow. Each package's `test` script now also collects `tests/policy/**`, so policy tests run in the fast job.
+4. **Type-only re-exports counted as runtime imports.** `export { type Pool } from 'pg'` gave a support file the `db` capability. Fixed: an export whose specifiers are all type-only is skipped, as imports already were. A mixed re-export still counts.
+
+Each new check failed against `cdb3ba6b`'s guard, static check and runner.
+
+Impact check of these fixes:
+
+- **The SQLite rule.** The guard now imports `node:sqlite` in every guarded process. It loads without a warning on Node 24. Guarded files in the repository use no SQLite today, and the intake helper's tests are still in the legacy layout, where the guard acts on nothing.
+- **`onAfterRetryTask`.** It runs once per attempt. Cleanup happens there only when the attempt ended skipped, so passing and failing tests are unchanged and still restore in `onAfterRunTask`.
+- **The scripts change.** The fast `test` of the intake server, contracts and media decoder adds a glob that matches nothing today. Node accepts a quoted glob with no matches, and the fast intake suite was run on the change. `test:policy` is unchanged.
+- **The re-export rule.** It touches only `export … from` declarations. `pnpm lint:tests` passes on the repository.

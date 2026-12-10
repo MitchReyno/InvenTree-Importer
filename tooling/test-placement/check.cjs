@@ -176,7 +176,13 @@ function scanModule(file) {
       node.moduleSpecifier &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      if (!node.isTypeOnly) {
+      const clause = node.exportClause
+      const onlyTypeSpecifiers =
+        clause &&
+        ts.isNamedExports(clause) &&
+        clause.elements.length > 0 &&
+        clause.elements.every((element) => element.isTypeOnly)
+      if (!node.isTypeOnly && !onlyTypeSpecifiers) {
         addRuntimeImport(node.moduleSpecifier.text, [], null)
       }
     } else if (
@@ -342,7 +348,11 @@ function globPattern(glob) {
   return new RegExp(`^${pattern}$`)
 }
 
-/** The test files a package's `test*` scripts select, as patterns over package-relative paths. */
+// The package scripts CI runs: `test` in the fast job, the rest in the Intake database jobs.
+// `tooling/tests/test-placement.test.mjs` checks each is named in a workflow.
+const CI_TEST_SCRIPTS = ['test', 'test:pg', 'test:process:parallel', 'test:process:serial']
+
+/** The test files the scripts CI runs select, as patterns over package-relative paths. */
 function collectedPatterns(directory) {
   const manifest = join(directory, 'package.json')
   if (!existsSync(manifest)) {
@@ -351,7 +361,7 @@ function collectedPatterns(directory) {
   const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
   const patterns = []
   for (const [name, script] of Object.entries(scripts)) {
-    if (!name.startsWith('test')) {
+    if (!CI_TEST_SCRIPTS.includes(name)) {
       continue
     }
     for (const token of script.split(/\s+/)) {
@@ -519,7 +529,7 @@ function main() {
   console.log('test placement: ok')
 }
 
-module.exports = { checkPackages, scriptRunnerArguments, scanModule }
+module.exports = { CI_TEST_SCRIPTS, checkPackages, scriptRunnerArguments, scanModule }
 
 if (require.main === module) {
   main()

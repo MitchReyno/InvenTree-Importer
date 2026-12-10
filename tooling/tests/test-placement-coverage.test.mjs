@@ -39,6 +39,7 @@ for (const [specifier, coverage] of Object.entries(g.COVERAGE)) {
     ...(coverage.blockedClasses ?? []),
     ...Object.keys(coverage.openFlags ?? {}),
     ...(coverage.descriptorWrite ?? []),
+    ...(coverage.fileDatabase ?? []),
   ]
   const listed = [...acted, ...Object.keys(coverage.viaPrototype ?? {}), ...(coverage.readOnly ?? [])]
   report[specifier] = {
@@ -67,7 +68,7 @@ function checkCoverage(env) {
   })
   assert.equal(run.status, 0, run.stderr)
   const report = JSON.parse(run.stdout)
-  assert.ok(Object.keys(report).length >= 8)
+  assert.ok(Object.keys(report).length >= 9)
   for (const [specifier, result] of Object.entries(report)) {
     assert.deepEqual(
       result,

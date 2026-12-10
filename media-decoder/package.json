@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} tests/*.test.ts",
+    "test": "tsx --test --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} tests/*.test.ts 'tests/policy/**/*.test.ts'",
     "test:policy": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/policy/**/*.test.ts'"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import path from 'node:path'
+import sqlite from 'node:sqlite'
 import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
@@ -31,6 +32,7 @@ const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
 // - blocked: always blocked.
 // - openFlags: blocked when its open flags would write (`flags` gives where they are).
 // - descriptorWrite: blocked unless it writes to standard output or standard error.
+// - fileDatabase: blocked unless it opens an in-memory or read-only database.
 // - viaPrototype: reaches its effect only through a guarded prototype method, named here.
 // - readOnly: reviewed as unable to start a process, open a socket or change a file.
 // - platformOnly: listed above but exported only on some platforms (`lchmod` needs O_SYMLINK,
@@ -252,6 +254,13 @@ export const COVERAGE = {
       'watch',
     ],
   },
+  'node:sqlite': {
+    capability: 'fs-write',
+    blocked: ['backup'],
+    fileDatabase: ['DatabaseSync'],
+    // Built only through a database, which the guard has already checked.
+    readOnly: ['Session', 'StatementSync'],
+  },
   // The prototype of the handles `fs/promises.open` returns; patched on the first open.
   FileHandle: {
     capability: 'fs-write',
@@ -288,6 +297,7 @@ const MODULES = {
   'node:fs': fs,
   'node:fs/promises': fs.promises,
   'node:net': net,
+  'node:sqlite': sqlite,
   'node:worker_threads': workerThreads,
 }
 
@@ -478,6 +488,13 @@ function installPatches() {
     }
     for (const name of coverage.descriptorWrite ?? []) {
       wrap(target, name, capability, label(name), (args) => !STANDARD_STREAMS.has(args[0]))
+    }
+    for (const name of coverage.fileDatabase ?? []) {
+      // Checked at construction, so a database built with `open: false` and opened later is too.
+      wrapClass(target, name, capability, label(name), ([location, options]) => {
+        const inMemory = location === ':memory:'
+        return !inMemory && options?.readOnly !== true
+      })
     }
   }
 
