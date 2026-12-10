@@ -61,3 +61,30 @@ test('a borrowed connection whose socket fails is closed, and the check waits fo
   client.emit('end')
   assert.equal(await checking, false)
 })
+
+test('a startup check whose answer arrives after its deadline, before the timer runs, finds no room', async (t) => {
+  t.after(rawOutputEvents.useWriter((_line, done) => done(true)))
+  const deadline = performance.now() + 2000
+  const room = {
+    role_limit: -1,
+    role_used: '1',
+    database_limit: -1,
+    database_used: '1',
+    server_spare: '50',
+  }
+  const client = Object.assign(new EventEmitter(), {
+    query: (text: string) => {
+      if (text === 'ROLLBACK') {
+        return Promise.resolve({ rows: [] })
+      }
+      // The answer comes only once the deadline has passed, with the timer not yet run.
+      while (performance.now() < deadline + 20) {
+        /* busy: an event-loop stall */
+      }
+      return Promise.resolve({ rows: [room] })
+    },
+    release: () => undefined,
+  })
+  const pool = { connect: async () => client as unknown as PoolClient, options: {} }
+  assert.equal(await rawOutputConnectionAvailable(pool), false)
+})

@@ -800,7 +800,9 @@ export async function rawOutputConnectionAvailable(pool: ConnectionSource, signa
       { confirmClose: true },
     )
     const row = room.rows[0]
-    if (row && connectionRoom(row)) {
+    // An answer that arrives after the deadline, ahead of an overdue timer, is still too late.
+    const inTime = performance.now() < until && !signal?.aborted
+    if (row && inTime && connectionRoom(row)) {
       return true
     }
     report('raw_output_connection_unavailable')

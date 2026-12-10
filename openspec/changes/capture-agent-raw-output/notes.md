@@ -837,3 +837,15 @@ PR-E code review round 19 (at `e4bb8e497`): one finding, fixed.
 Also: round 18's change to `design.md` hadn't applied (its anchor had moved); the design now says that a line not fitting the head, the first included, goes to the ring.
 
 Suites: unit 353; PG and process 108.
+
+PR-E code review round 20 (at `93d649b6a`): two findings, both fixed.
+
+1. **P2:** the startup check's answer was accepted if it beat the timer callback, even past its deadline. `rawOutputConnectionAvailable` now finds no room when the answer comes after the deadline or the abort. The check is there rather than in `boundedClient`, which a first version changed: that would have turned a store or sweep finishing just after its deadline into a broken connection, ending raw output for the process. Test with a query that answers after the deadline; it fails without the check.
+2. **P2:** `design.md`'s PR-E section still gave superseded rules. It now says:
+   - a unit is 1 ms plus one line;
+   - stderr's redaction input is up to 128 KiB;
+   - all the unit kinds are listed;
+   - the budget is counted before `DBOS.launch()`, with admission after;
+   - the pools are returned at startup, and only the idle timeout is restored after a later loss.
+
+Suites: unit 354; PG and process 108.
