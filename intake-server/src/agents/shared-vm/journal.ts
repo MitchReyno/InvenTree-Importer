@@ -269,8 +269,11 @@ async function endWithDetail(
   if (budget <= 0 || options.signal?.aborted) {
     return { outcome }
   }
+  const readEnds = performance.now() + budget
   const read = await settledWithin(boundedRecord(files, detailPath(path)), budget, options.signal)
-  if (!read.settled) {
+  // A read can finish after its deadline yet before the overdue timer runs, so a result is kept
+  // only while the deadline and the signal still allow it, as `awaitTrailer` does.
+  if (!read.settled || performance.now() >= readEnds || options.signal?.aborted) {
     envelope.dropRecord('late')
     return { outcome }
   }

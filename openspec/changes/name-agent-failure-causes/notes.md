@@ -1722,3 +1722,54 @@ The bundled `controlled-provider` runner was built from `b405778c`. `main`'s smo
 - `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
 - `journal-recovery.sh` against the candidate and `codec-controlled-fd99270a`: both pass.
 - The personal `bench-*` containers' names, states and start times were unchanged. The keeper reported no runs left afterwards. Both test images were removed.
+
+## 2026-12-11 — PR-D review round 8 (at f2bee992)
+
+Three blocking findings, all introduced by this change. CI at `f2bee992` passed every job.
+
+New rule from Mitch for VM runs: a smoke or `journal-recovery.sh` run goes through his shared turn keeper, so agents don't start one. They ask, with the exact commands, and he runs it when his `pnpm dev` is idle. Nobody installs, opens, closes, drains or restarts the keeper.
+
+### Findings and fixes
+
+1. **A late detail read could still be accepted.** `settledWithin` takes whichever callback runs first, and an I/O completion can run after the deadline yet before the overdue timer.
+   - **Fix.** `endWithDetail` now keeps a read only if, when it returns, its deadline (`readEnds`, on the monotonic clock) hasn't passed and the signal hasn't ended. Otherwise it drops the record as `late`. This is the check `awaitTrailer` makes (`raw-output-trailer.ts`).
+   - **Regression.** "a read that finishes after its deadline, before the overdue timer runs, is dropped as late". The clock is controlled and the timers are mocked, so they never run. With the read held, the clock moves to 121 ms of a 120 ms allowance, and then the I/O is released. The probe and the replay must give the outcome alone and log `late`. The mutation that drops the recheck fails it, returning the cause.
+2. **The publication tests depended on real disk timing.**
+   - The trace test and the opted-in bridge test now make the detail wait's own timer controllable (`detailTimers(t, { fire: false })`). Those timers never run, so the wait ends only when publication does. Every other timer, the bridge's included, keeps real time.
+   - The rename is held as an explicit barrier until the guest is waiting.
+   - Both trace events must exist before their order is compared.
+   - Before the old-host replay, the opted-in test now replays the same entry with the field and checks that the cause comes back. Only then does it replay without the field and check the outcome alone, with the record never opened.
+   - **Mutations.** If publication never reaches the record, both tests fail. If publication never completes, both fail.
+3. **The docs promised more than the code.**
+   - **Spec.**
+     - The recovery scenarios now require that the coordinator sent its time left and that the record read fits its budget.
+     - The unusable-record scenario applies only when the record is read.
+     - The teardown scenarios name the keeper's removal after the relay's stop request.
+     - The after-rename scenario adds that a VM crash before the directory sync can lose the name.
+     - The near-deadline scenario promises only that no wait is added. The requirement says the same.
+   - **README.**
+     - 45 s is a ceiling that the turn's deadline can shorten, and the 12 s entry wait is bounded by the coordinator's own time left.
+     - The relay's stop request, the keeper's confirmed removal (it lets any create in flight finish and records the removal phase before `docker rm -f`) and crash durability are told apart.
+     - Late reads, including I/O that returns past its deadline, are logged as `late`. A skipped read logs nothing.
+     - Field drops apply only when the record is read.
+   - **ARCHITECTURE and `design.md`** say the same. The rule now reads "never drops or changes the outcome, and adds no wait inside the reserve", in place of promising that the host receives both frames.
+
+### Impact check
+
+- **Readers of the changed acceptance check.** `endWithDetail` is the only reader. The probe (`awaitRecordedEnd`) and the replay (`recordedEnd` through `journalEntry`) both go through it.
+- **Sibling.** `awaitTrailer` already made the same check. The guest's write-side wait (`settledWithin` on publication) doesn't need it: whichever wins, the report goes out next, and a publication that finishes late is still on disk.
+- **Wire.** Unchanged. Only the reader's acceptance of a record it has already read changed, so no VM run is needed this round, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 117 of 117 |
+| `shared-vm-detail-budget` alone, three runs | 26 of 26 each time |
+| `shared-vm-journal` alone, three runs | 31 of 31 each time |
+| `pnpm test:intake` | 295, 114 and 1376, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| VM runs | none, as the wire is unchanged (above) |

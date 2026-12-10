@@ -93,9 +93,10 @@ function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
 
 /**
  * Records each timer `settledWithin` arms, with its delay, while the test runs; `armed` resolves
- * at the first.
+ * at the first. With `fire: false` those timers never run, so a detail wait or read ends only
+ * when its I/O does, while every other timer, the bridge's included, keeps real time.
  */
-function detailTimers(t: TestContext) {
+function detailTimers(t: TestContext, { fire = true } = {}) {
   const delays: number[] = []
   const first = deferred()
   const original = globalThis.setTimeout
@@ -107,6 +108,10 @@ function detailTimers(t: TestContext) {
     if (new Error().stack?.includes('settledWithin')) {
       delays.push(ms ?? 0)
       first.resolve()
+      if (!fire) {
+        // Cleared by `settledWithin` once its task settles.
+        return original(() => {}, 2 ** 31 - 1)
+      }
     }
     return original(callback, ms, ...rest)
   }) as typeof setTimeout)
@@ -306,9 +311,14 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
 }
 
 test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
-  const { files, trace } = tracedFiles(undefined, true)
+  // The detail wait can end only by publication finishing, and the rename is let through only
+  // once the guest is waiting: no real file operation races a live timer.
+  const delays = detailTimers(t, { fire: false })
+  const { files, trace, finish } = tracedFiles('rename', true)
+  void delays.armed.then(finish)
   const turn = await guestTurn(t, { files }, trace)
   await turn.serving
+  assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS])
   // The required order only: the outcome is synced before publication starts, publication starts
   // before the entry's close, and a record published within the budget is on disk before the
   // report, so a teardown after the report keeps it. The entry's close and the rename are
@@ -469,7 +479,8 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 
   // The real guest, opted in, gets a useful budget: its rename is let through only once it is
   // waiting for the record, so the record is on disk before the report only if it waited.
-  const delays = detailTimers(t)
+  // The detail wait can end only by publication finishing, so no real file operation races it.
+  const delays = detailTimers(t, { fire: false })
   const root = await guestRoot(t)
   const { files, trace, finish } = tracedFiles('rename')
   void delays.armed.then(finish)
@@ -487,7 +498,27 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   await serving
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS])
+  assert.ok(trace.includes('directory_synced'), trace.join(' '))
   assert.ok(trace.indexOf('directory_synced') < trace.indexOf('final_frame'), trace.join(' '))
+
+  const replayed = {
+    protocol,
+    ...real.identity,
+    manifest: real.manifest,
+    instructions: coordinatorTurn.instructions,
+    text: coordinatorTurn.text,
+    tools: coordinatorTurn.tools,
+  }
+  // The entry's record is recoverable: replayed with the field, the cause comes back.
+  const negotiated = await pairedGuestSocket(t, root)
+  const negotiating = serveGuestTurn(negotiated.socket, {
+    ...guestOptions(root),
+    runNative: async () => assert.fail('executed twice'),
+  })
+  await negotiated.coordinator.frame()
+  negotiated.coordinator.send({ ...replayed, ...HOST_BUDGET })
+  assert.deepEqual(await negotiated.coordinator.frame(), finalFrame)
+  await negotiating
 
   // The same entry replayed without the field, as an older coordinator sends it: the outcome
   // alone, with the record never opened.
@@ -500,14 +531,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     journalIo: { files: held.files },
   })
   await replay.coordinator.frame()
-  replay.coordinator.send({
-    protocol,
-    ...real.identity,
-    manifest: real.manifest,
-    instructions: coordinatorTurn.instructions,
-    text: coordinatorTurn.text,
-    tools: coordinatorTurn.tools,
-  })
+  replay.coordinator.send(replayed)
   assert.deepEqual(await replay.coordinator.frame(), { failure: 'agent_turn_failed' })
   await replaying
   assert.equal(held.opened(), false)
@@ -710,6 +734,43 @@ test('a read with less than the budget left before its deadline gives up exactly
   assert.deepEqual(answered, { value: outcomeAlone, events: [late] })
   held.release()
   await held.closed
+})
+
+test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = controlledClock(t)
+  // The timer never runs, so only the I/O can settle the read: it wins the race, but late.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const allowance = 120
+  for (const [name, read] of [
+    [
+      'probe',
+      (files: JournalFiles) =>
+        awaitRecordedEnd(path, journalCommand, {
+          envelope: claude,
+          files,
+          signal: new AbortController().signal,
+          readBy: clock.now + allowance,
+        }),
+    ],
+    [
+      'replay',
+      (files: JournalFiles) =>
+        journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
+          envelope: claude,
+          files,
+          readBy: clock.now + allowance,
+        }),
+    ],
+  ] as const) {
+    const held = heldRead('read')
+    const reading = drops(() => read(held.files))
+    await held.reached
+    clock.now += allowance + 1
+    held.release()
+    assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
+    await held.closed
+  }
 })
 
 function delayImmediate() {

@@ -280,24 +280,24 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is usable for that entry when the probe or a re-sent command reads it, the turn SHALL keep each field of the record the reader accepts, and SHALL settle as it would have from the final report. Otherwise it SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is usable for that entry when the probe or a re-sent command reads it within its read budget, the turn SHALL keep each field of the record the reader accepts, and SHALL settle as it would have from the final report. Otherwise it SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
 #### Scenario: Final report lost after a failure with a cause
 
-- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, whose connection drops before the coordinator reads its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
-- **WHEN** another paired peer answers the journal probe
+- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, whose connection drops before the coordinator reads its final report, whose guest's record of the cause is present and valid when the probe reads the entry, and whose coordinator sent its time left with room for the read
+- **WHEN** another paired peer answers the journal probe and its record read fits that budget
 - **THEN** the turn is stored as `agent_turn_failed` caused by `agent_frame_capacity`, with that cause's category and guidance
 
 #### Scenario: Final report lost after a provider error
 
-- **GIVEN** a VM turn that failed with the provider error kind `rate_limit`, whose connection drops before its final report, and whose guest's record of it is present and valid when the probe reads the entry
-- **WHEN** the journal probe answers
+- **GIVEN** a VM turn that failed with the provider error kind `rate_limit`, whose connection drops before its final report, whose guest's record of it is present and valid when the probe reads the entry, and whose coordinator sent its time left with room for the read
+- **WHEN** the journal probe answers and its record read fits that budget
 - **THEN** the turn is stored with that provider error kind, as it would have been from the final report
 
 #### Scenario: Final report lost after an admission timeout
 
-- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
-- **WHEN** the journal probe answers
+- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, whose guest's record of the cause is present and valid when the probe reads the entry, and whose coordinator sent its time left with room for the read
+- **WHEN** the journal probe answers and its record read fits that budget
 - **THEN** the turn goes back to the queue as a startup timeout, as it would have with the final report
 
 #### Scenario: A guest from before the change
@@ -339,7 +339,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 #### Scenario: A record that can't be used
 
 - **GIVEN** a complete journal entry whose record is malformed, oversized, for a different command, or can't be read or closed
-- **WHEN** the journal probe answers or a command is replayed
+- **WHEN** the journal probe answers or a command is replayed, with time to read the record
 - **THEN** the turn settles from its outcome alone, the dropped record is logged with a fixed event and reason, and no record text is logged
 
 #### Scenario: A field the reader rejects beside one it accepts
@@ -368,7 +368,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 ### Requirement: The journal keeps a turn's outcome first
 
-The guest SHALL complete a turn's journal entry with its outcome before it writes the turn's record, so losing the guest while it writes the record loses only the record. The record's I/O SHALL be bounded on both sides: losing the record never delays, drops or changes the outcome, the report or the trailer. A probe that finds the entry still being completed for the same command SHALL wait for it, within the probe's existing time budget, without running the turn.
+The guest SHALL complete a turn's journal entry with its outcome before writing the turn's record, so losing the guest during the record loses only the record. Record I/O SHALL be bounded on both sides: it never drops or changes the outcome, and adds no wait inside the reserve kept for the report and trailer. A probe that finds the entry still being completed for the same command SHALL wait for it within its time budget, without running the turn.
 
 #### Scenario: Interrupted before the outcome
 
@@ -378,21 +378,21 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 
 #### Scenario: Torn down before the record is renamed
 
-- **GIVEN** a guest that has written a failed turn's outcome line and is removed before it renames its record to the final name, as a relay removes a tool supervisor whose connection closed
+- **GIVEN** a guest that has written a failed turn's outcome line and is removed before it renames its record to the final name, as the turn keeper removes a tool supervisor after the relay asks it to stop the run
 - **WHEN** the journal probe or a re-sent command reads the entry
 - **THEN** the turn settles from its outcome alone, with its slot freed, rather than awaiting reconciliation
 
 #### Scenario: Torn down after the record is renamed
 
-- **GIVEN** a guest that has written a failed turn's outcome line, synced its record and renamed it to the final name, and is removed before its directory sync
-- **WHEN** the journal probe or a re-sent command reads the entry while the record is still at the final name
-- **THEN** the turn keeps the record's cause and provider error, since the record's bytes were synced before the rename
+- **GIVEN** a guest that has written a failed turn's outcome line, synced its record and renamed it to the final name, and is removed before its directory sync while the VM keeps running
+- **WHEN** the journal probe or a re-sent command reads the entry, with time to read the record
+- **THEN** the turn keeps the record's cause and provider error, since the record's bytes were synced before the rename; after a VM crash that lost the unsynced name, it settles from its outcome alone
 
 #### Scenario: A record that publishes in time
 
 - **GIVEN** a guest whose failed turn's outcome line is synced and whose record publishes within the write budget
-- **WHEN** the guest reports the turn and is then removed, as the relay removes a tool supervisor once the coordinator closes the connection
-- **THEN** the record is already at its final name, and a later probe or re-sent command recovers its fields
+- **WHEN** the guest reports the turn and is then removed, as the turn keeper removes a tool supervisor after the coordinator closes the connection
+- **THEN** the record is already at its final name, and a later probe or re-sent command with time to read it recovers its fields
 
 #### Scenario: A record that publishes slowly
 
@@ -404,7 +404,7 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 
 - **GIVEN** a failed turn whose outcome line is synced with less time left before the host's turn deadline, or the capture cutoff, than the report needs
 - **WHEN** the guest reports the turn
-- **THEN** it waits for no record and sends its final frame and trailer at once, and the host receives both
+- **THEN** it adds no wait for the record and sends its final frame and trailer at once
 
 #### Scenario: A late replacement peer
 
