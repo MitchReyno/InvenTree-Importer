@@ -1714,3 +1714,11 @@ These ran on the merged working tree that became the round's commit:
 | `pnpm test:intake` | 295, 114 and 1375, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+### VM runs at b405778c (bundled guest, merged with `main`)
+
+The bundled `controlled-provider` runner was built from `b405778c`. `main`'s smoke now launches every turn through the VM's turn keeper, and `bench-agent-m1-local`'s keeper was already installed and open for Mitch's own runner image. The keeper takes each run's image and guest directory from its request, and a qualification run is one it is built to admit, so nothing was installed, reopened or restarted. The run held the shared VM lock and used the smoke's own isolated pairing and synthetic credentials.
+
+- `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
+- `journal-recovery.sh` against the candidate and `codec-controlled-fd99270a`: both pass.
+- The personal `bench-*` containers' names, states and start times were unchanged. The keeper reported no runs left afterwards. Both test images were removed.
