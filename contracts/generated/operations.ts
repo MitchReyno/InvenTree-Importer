@@ -200,6 +200,22 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/agent-sessions/{attemptId}/raw-output",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "RawOutputTurnList"
+    }
+  ],
+  [
+    "GET /api/v1/agent-sessions/{attemptId}/raw-output/{turn}",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "RawOutputTurn"
+    }
+  ],
+  [
     "GET /api/v1/agent-sessions",
     {
       "timeoutMs": 10000,

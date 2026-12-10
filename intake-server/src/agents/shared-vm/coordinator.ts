@@ -1334,6 +1334,8 @@ export async function startSessionBridge(
             idle,
             command,
             AbortSignal.any([context.signal, closing.signal]),
+            false,
+            context.deadline,
           ).finally(probe.leave)
           const end = answer && readProbeAnswer(answer, context.manifest.agent?.provider)
           if (end?.outcome === 'done') {
@@ -1468,8 +1470,11 @@ async function probeTerminal(
   command: Record<string, unknown>,
   signal: AbortSignal,
   requireReap = false,
+  turnDeadline?: number,
 ) {
-  const endsAt = performance.now() + JOURNAL_PROBE_MS
+  // The turn's own deadline closes the probe too (`signal`), so the guest is told whichever
+  // comes first.
+  const endsAt = Math.min(performance.now() + JOURNAL_PROBE_MS, turnDeadline ?? Infinity)
   const deadline = requireReap
     ? signal
     : AbortSignal.any([signal, AbortSignal.timeout(JOURNAL_PROBE_MS)])

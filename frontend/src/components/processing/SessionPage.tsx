@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import {
@@ -49,6 +50,8 @@ type Props = {
   step: ProcessingStep
   client: Required<Pick<ProcessingClient, 'history' | 'chat'>> & Pick<ProcessingClient, 'brief'>
   loadFailure?: FailureLoader
+  /** The raw output reads, for the header's and each failed attempt's Raw output button. */
+  rawOutput?: RawOutputReader
   /** The job as the batch's Processing read has it; absent until read or once it has left. */
   job: ProcessingJobDto | undefined
   subjectLabel: (id: string | null) => string
@@ -151,6 +154,7 @@ export function SessionPage(props: Props) {
       <SessionPageHeader
         title={title}
         session={session}
+        rawOutput={props.rawOutput}
         lotHref={
           props.isLot(session.subject_id)
             ? batchHref(batchId, { tab: 'review', view: 'lots', lotId: session.subject_id! })
@@ -191,6 +195,7 @@ export function SessionPage(props: Props) {
             context={context}
             answerForm={props.answerForm}
             loadFailure={props.loadFailure}
+            rawOutput={props.rawOutput}
             loadBrief={client.brief}
             startFresh={
               ended

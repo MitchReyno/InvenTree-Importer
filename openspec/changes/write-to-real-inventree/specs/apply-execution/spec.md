@@ -1,0 +1,210 @@
+## MODIFIED Requirements
+
+### Requirement: Apply supported capability scope
+
+The executor SHALL apply only plans whose version, build and capability match a qualified capability:
+
+- the owned-fake capabilities `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`, `owned-fake-effects/2`, `owned-fake-effects/3` or `owned-fake-effects/4`;
+- the designated-server capability `inventree-effects/1`.
+
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`, and no earlier plan version SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation or any request.
+
+#### Scenario: Unsupported plan
+
+- **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
+- **WHEN** apply starts
+- **THEN** it refuses before any HTTP request.
+
+#### Scenario: Record drafts without the record-creation capability
+
+- **GIVEN** a batch with a new-location draft and a deployment with none of `owned-fake-effects/2`, `/3`, `/4` or `inventree-effects/1`
+- **WHEN** a lot using that location is prepared
+- **THEN** preparation reports `record_creation_unavailable` and nothing is created.
+
+#### Scenario: Switch waits for retained runs
+
+- **GIVEN** a retained `bench-effects-plan/2` run that is queued, or recovery-required or settled incomplete with a write-capable recovery action such as `resume_effect` or `repair_attachment` offered
+- **WHEN** the operator activates the `/3` deployment
+- **THEN** new earlier-version approvals are fenced under the target lock, and activation is refused until that run settles on its own runner, so one writer holds the target.
+
+#### Scenario: Writer still stopping
+
+- **GIVEN** a `bench-effects-plan/2` run whose authorized request is still open after cancellation was requested
+- **WHEN** the operator activates the `/3` deployment
+- **THEN** activation waits until the earlier writer's child exit is confirmed, whatever the run's projected state.
+
+#### Scenario: Irrecoverably uncertain run at the switch
+
+- **GIVEN** a `bench-effects-plan/2` run left recovery-required with no attributable remote record, whose child exit is confirmed
+- **WHEN** the operator activates the `/3` deployment
+- **THEN** the run is retired with its journal and contribution-history block kept and its write authority revoked, and activation proceeds.
+
+#### Scenario: Verification alone doesn't block the switch
+
+- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK), with its child exit confirmed
+- **WHEN** the operator activates the `/3` deployment
+- **THEN** activation proceeds, and the verification stays available through the verify-only runner.
+
+#### Scenario: Verifying an earlier run after the switch
+
+- **GIVEN** a completed `bench-effects-plan/2` run that offers `verify_effect`, on a target now served by the `/3` deployment
+- **WHEN** the operator asks to verify it
+- **THEN** a read-only verification entry point, keeping the run's original build and journal bindings and holding no writer claim, performs the check, and no earlier-version write can be dispatched.
+
+#### Scenario: Part image effects on an older capability
+
+- **GIVEN** a deployment with `owned-fake-effects/2` and a lot whose confirmed Part image targets an existing Part
+- **WHEN** the lot is prepared
+- **THEN** preparation reports that the Part image effect is unavailable, and retained `bench-effects-plan/2` plans still apply.
+
+#### Scenario: New location under the third effects version
+
+- **GIVEN** a runner with only `owned-fake-effects/3` and a batch with a new-location draft
+- **WHEN** a lot using that location is prepared and applied
+- **THEN** the location is created and the lot's stock uses it.
+
+#### Scenario: Add stock under the third effects version
+
+- **GIVEN** a `/3` runner deployment with `owned-fake-effects/3` and `owned-fake-media/1`, activated after every retained `/2` run settled, and a `bench-effects-plan/3` plan that sets an existing Part's image, creates stock and attaches its stock image
+- **WHEN** it applies
+- **THEN** all three effects run under the `/3` runner, which is the target's only writer.
+
+#### Scenario: Owned fake moves to the fourth version
+
+- **GIVEN** a target served by the `/3` deployment with no run holding write authority, and a `/4` deployment fenced for it
+- **WHEN** the operator switches the target to `/4`
+- **THEN** the same cutover rules as the `/3` switch apply, `/3` approvals are fenced, and verification of earlier runs stays available read-only.
+
+#### Scenario: Earlier plan against a designated server
+
+- **GIVEN** a `designated-inventree` deployment with `inventree-effects/1`
+- **WHEN** a `bench-effects-plan/3` plan is reserved for it
+- **THEN** reservation refuses with `unsupported_capability` and nothing is sent.
+
+### Requirement: Apply unknown outcomes block further creates
+
+An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode, except that a stock item MAY be attributed by scanning the run's own exact `bi1:` key as "Apply real stock attribution" describes. A key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
+
+#### Scenario: Unknown create in round A
+
+- **GIVEN** lot A's stock create is unknown
+- **WHEN** recovery of A's untouched operations or a round for lot B is requested
+- **THEN** both are refused and no request is sent.
+
+#### Scenario: Lost create is not adopted by its key
+
+- **GIVEN** a `/4` stock create whose response was lost before any primary key was retained
+- **WHEN** recovery is requested
+- **THEN** the create stays unknown and blocks as above, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
+
+### Requirement: Apply original-run recovery
+
+Recovery SHALL be a selected action under the original run and approval: resume operations proven not sent, verify a known output, verify or repair a selected attachment, assess an attributed effect, or resend a sent request whose plan version marks it resendable. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent only after its own read shows no effect, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
+
+#### Scenario: Resume proven-not-sent work
+
+- **GIVEN** a run interrupted after a known local refusal before dispatch
+- **WHEN** the operator selects recovery of that operation
+- **THEN** it runs under the original run and approval, creating exactly one stock record.
+
+#### Scenario: Verify consumed stock
+
+- **GIVEN** confirmed stock that was later consumed or deleted
+- **WHEN** it is verified
+- **THEN** a receipt records the finding, the original effect is unchanged, and no create is offered.
+
+#### Scenario: Overlapping repair
+
+- **GIVEN** a later round holding the source
+- **WHEN** repair of the earlier run is requested
+- **THEN** it is refused until the source is released.
+
+#### Scenario: Lost link commits late
+
+- **GIVEN** a link whose response was lost, a scan showing no owner, and the operator's `resend_link`
+- **WHEN** the first link commits before the resend arrives
+- **THEN** InvenTree refuses the resend as already linked, the confirming scan names the created item, and the link is confirmed with one key on one item.
+
+## ADDED Requirements
+
+### Requirement: Apply real stock attribution
+
+Under `bench-effects-plan/4`, each stock line SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when that scan names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`.
+
+#### Scenario: Attributed stock
+
+- **GIVEN** a `/4` stock line whose key scan answers "No match found for barcode data"
+- **WHEN** it applies
+- **THEN** one stock POST and one link POST are sent, the read-back scan names the created item, and the line is confirmed with that PK.
+
+#### Scenario: Key already owned before create
+
+- **GIVEN** a key scan that names an existing stock item
+- **WHEN** the line applies
+- **THEN** no stock POST is sent, the line settles as `attribution_key_taken` naming that item, and its dependent attachments are not sent.
+
+#### Scenario: Link response lost
+
+- **GIVEN** a confirmed stock create and a link request whose response is lost
+- **WHEN** the operator selects `verify_effect`
+- **THEN** a key scan that names the created item confirms the link. A scan that finds no owner offers `resend_link` for the link alone. A scan naming another item settles as `attribution_conflict` with no further write.
+
+#### Scenario: Scan answer that proves nothing
+
+- **GIVEN** a key scan answering anything other than a 200 from the built-in `InvenTreeBarcode` plugin naming one stock item, or a 400 "No match found for barcode data" with `plugin` "None" and no model key, such as a 5xx, a match by another plugin, or a body naming several model kinds
+- **WHEN** it is classified
+- **THEN** the read fails as `attribution_unreadable`, no create or link is sent, and the line waits for an explicit recovery.
+
+### Requirement: Apply links only to unkeyed items
+
+Every stock barcode link and resend SHALL first read the item. It SHALL send only when the item has no barcode, because InvenTree replaces an item's existing barcode on link. When the item already carries the run's own key, it SHALL send nothing and confirm by the read-back scan.
+
+#### Scenario: Item keyed before the link
+
+- **GIVEN** a confirmed stock create whose item now carries another barcode
+- **WHEN** the link step runs
+- **THEN** no link is sent, and the line settles as `attribution_conflict` naming the item.
+
+#### Scenario: Own key already on the item
+
+- **GIVEN** a lost link that committed after the scan showed no owner, so the item now carries the run's own key
+- **WHEN** the link step runs again
+- **THEN** no link is sent, and the read-back scan confirms the item.
+
+### Requirement: Apply real response shapes
+
+Under `bench-effects-plan/4`, the executor SHALL confirm a create only from InvenTree 1.5.0's real reply shape:
+
+- a stock create answered with a one-element list;
+- quantities compared as decimals rather than as strings;
+- fields the server adds or normalises ignored unless the plan sent them.
+
+A reply with no element, with several elements, or whose sent fields differ SHALL leave the effect unknown with every trustworthy primary key retained.
+
+#### Scenario: Stock create answered as a list
+
+- **GIVEN** a stock create for quantity `5` answered HTTP 201 with `[{"pk": 812, "part": 41, "quantity": 5.0, "location": 7, ...}]`
+- **WHEN** the response is decoded
+- **THEN** the create is confirmed with PK 812.
+
+#### Scenario: Several rows returned
+
+- **GIVEN** a stock create answered with two elements
+- **WHEN** the response is decoded
+- **THEN** the effect is unknown, both PKs are kept as attributed, and dependent steps are not sent.
+
+### Requirement: Apply real stock attachments
+
+Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the shared attachment endpoint with `model_type` `stockitem` and the confirmed stock PK. They SHALL be confirmed as Part attachments are: the retained remote PK, its metadata and downloaded bytes matching the approved version's digest. An upload whose response is lost before its PK is retained SHALL stay unknown, be shown for manual inspection, and never be uploaded again.
+
+#### Scenario: Stock photo attached
+
+- **GIVEN** a confirmed stock item and an approved stock image
+- **WHEN** its attachment applies
+- **THEN** one multipart POST to `/api/attachment/` names `stockitem` and the item's PK, and the effect is confirmed only after the downloaded bytes match the approved digest.
+
+#### Scenario: Upload response lost
+
+- **GIVEN** a stock attachment upload whose response is lost before a PK is retained
+- **WHEN** recovery is offered
+- **THEN** no upload is offered again, and the Added view names the stock item to inspect in InvenTree.

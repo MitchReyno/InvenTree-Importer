@@ -1649,3 +1649,68 @@ The bundled `controlled-provider` runner was built from `f9c8d6e4`; its `dist/gu
 - `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
 - `journal-recovery.sh` against the candidate and `codec-controlled-fd99270a`: both pass.
 - The personal `bench-*` containers' names, states and start times were unchanged. Both test images were removed.
+
+## 2026-12-11 — PR-D review round 7 (at b1a17edb), and a merge of `main`
+
+### Merge of `main` (at c0bff37b)
+
+#576 had become conflicting with `main`, so CI hadn't run. `main` brought the turn keeper (#571), raw-output display (#572), the known-issue CI rule (#580) and plans.
+
+- **`journal.ts`.** `main` added `writeNewDurably`, which the guest uses for the reap claim, and a path-based `syncDirectory`. The merge keeps this branch's `syncDirectory(files, directory)` and its write path, and adds `writeNewDurably` on top of it (`fileSystem.open`, then `syncDirectory(fileSystem, dirname(path))`): the same bytes, sync and directory sync as `main`'s.
+- **`guest-turn.ts`.** The merge takes this branch's journal imports plus `writeNewDurably`. `main`'s change to the reap claim, a durable write, merged on its own.
+- **The relay's teardown moved to the turn keeper.**
+  - `tool-turn.sh` is gone. When a tool turn's connection closes, `relay.mjs` `stopGuest` now asks the keeper to stop the run (`bench-turn stop`), and `keeper.mjs` `removeContainers` runs `docker rm -f` on the run's containers, the supervisor among them. The journal writer is still removed as soon as the connection closes, so the outcome-first and bounded-detail reasoning is unchanged.
+  - The keeper's later `turn_dir` removal deletes the run's `rpc`, `reap`, `egress` and `policy` directories, not the session journal, which lives under `sessions` or `tool-sessions` (`container-specs.mjs`).
+  - The current citations in `journal.ts`, `tests/fixtures/journal-writer.ts`, ARCHITECTURE and `design.md` now name the keeper. Earlier rounds' notes keep the citation they had.
+- **Re-checked against `main`.**
+  - The guest's greeting and packet handling: `main` changed neither.
+  - The coordinator's send and probe paths: `main`'s changes don't touch them.
+  - The journal: no other change.
+  - Main's `smoke.sh` now requires an open turn keeper on the VM. That is noted under the VM runs below.
+
+### Findings and fixes
+
+1. **The probe's deadline (High).** The probe now sends the time left before the earlier of its 45 s deadline and the turn's own deadline (`probeTerminal`'s new `turnDeadline`, passed from the turn path), since the turn's deadline closes the probe too.
+   - New bridge regression, "a probe after a late lost report is told the turn's time left, and reads no record". The turn's peer takes the command, and the clock moves to 100 ms before the turn deadline. The report is then lost, and a real replacement guest with its record's `open` held answers the coordinator from the outcome alone without opening the record.
+2. **The timing tests flaked under load.**
+   - The near-deadline tests now run on a controlled `performance.now()`. Every deadline in the guest, journal and coordinator reads it, and it stands still until the test sets it. The provider runner sets it to the failure's moment as an explicit barrier, and the real bridge framing is kept. They assert the guest armed no detail timer inside the reserve, and exactly the 80 ms the reserve leaves in a new case with time to spare.
+   - The trace test asserts only the required partial order: outcome synced before the record opens, the record opens before the entry's close, and a record published within the budget is synced before the report. It no longer orders the entry's close against the rename.
+3. **Negotiation blind spots.**
+   - New bridge test, "the coordinator sends an opted-in guest its turn's time left, and the record is kept":
+     - A fake opted-in guest sees `deadline_ms` equal to the turn's time left.
+     - A real opted-in guest's rename is released only once it arms its detail wait, so the record is on disk before the report only if the deadline reached it.
+     - The same entry, replayed without the field, gives the outcome alone, and the record is never opened.
+   - New held-read test: a 120 ms allowance, under 200, with no answer at 119 ms and an answer at exactly 120 ms.
+4. **Old-host replay docs.**
+   - The acceptance scenario is split into "A command replayed by a coordinator from before the change" (outcome alone) and "... by a coordinator that sends its time left" (cause kept when the read fits).
+   - The design's replay paragraph and compatibility table, ARCHITECTURE and task 6's outcome now say the same.
+
+### Mutations
+
+Each was applied to a backed-up source, `shared-vm-detail-budget` run with a 15 s per-test timeout, and the source restored and checked with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The coordinator sends no `deadline_ms` on turns | the opted-in test and the time-to-spare test |
+| The probe ignores the turn's deadline | the late lost report test |
+| The reader uses the full 200 ms whenever any time is left | the 120 ms allowance test |
+| The guest ignores the host's deadline | the reserve test, the time-to-spare test, and the no-deadline and spent-deadline tests |
+
+### Impact check
+
+- **Callers of `probeTerminal`.** `git grep -n "probeTerminal(" -- intake-server/src` finds the reap-proof probes (`requireReap`, no deadline, no record read) and the lost-report probe, which now passes `context.deadline`.
+- **What `performance.now()` mocking touches in the tests.** The guest's budget, the journal's read budget, the coordinator's `remainingMs`, the raw-output sink's cutoff and `awaitTrailer`'s limit. All are deadline arithmetic, and none spins on the clock advancing.
+- **Siblings.** A reap-proof probe still sends no deadline. Nothing else sends a probe.
+
+### Checks on the fixes
+
+These ran on the merged working tree that became the round's commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 116 of 116 |
+| `shared-vm-detail-budget` alone, three runs | 25 of 25 each time |
+| `shared-vm-journal` alone, three runs | 31 of 31 each time |
+| `pnpm test:intake` | 295, 114 and 1375, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

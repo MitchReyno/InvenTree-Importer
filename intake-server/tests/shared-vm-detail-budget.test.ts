@@ -91,9 +91,13 @@ function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
   }
 }
 
-/** Records each timer `settledWithin` arms, with its delay, while the test runs. */
+/**
+ * Records each timer `settledWithin` arms, with its delay, while the test runs; `armed` resolves
+ * at the first.
+ */
 function detailTimers(t: TestContext) {
   const delays: number[] = []
+  const first = deferred()
   const original = globalThis.setTimeout
   t.mock.method(globalThis, 'setTimeout', ((
     callback: () => void,
@@ -102,10 +106,23 @@ function detailTimers(t: TestContext) {
   ) => {
     if (new Error().stack?.includes('settledWithin')) {
       delays.push(ms ?? 0)
+      first.resolve()
     }
     return original(callback, ms, ...rest)
   }) as typeof setTimeout)
-  return delays
+  // Not enumerable, so the delays still compare as a plain array.
+  Object.defineProperty(delays, 'armed', { value: first.promise, enumerable: false })
+  return delays as number[] & { armed: Promise<void> }
+}
+
+/**
+ * A controlled `performance.now()`, which every deadline in the guest, the journal and the
+ * coordinator reads: it stands still until the test sets it.
+ */
+function controlledClock(t: TestContext, start = 1_000_000) {
+  const clock = { now: start }
+  t.mock.method(performance, 'now', () => clock.now)
+  return clock
 }
 
 test('the budget is what the reply can spare, capped, and none without a known deadline', () => {
@@ -292,17 +309,17 @@ test('publication starts before the entry is closed, and a record in time preced
   const { files, trace } = tracedFiles(undefined, true)
   const turn = await guestTurn(t, { files }, trace)
   await turn.serving
-  // Publication has opened the record before the entry's close starts, and the record is on disk
-  // before the report, so a teardown after the report keeps it.
-  assert.deepEqual(trace, [
-    'outcome_synced',
-    'record_open',
-    'entry_close',
-    'entry_closed',
-    'renamed',
-    'directory_synced',
-    'final_frame',
-  ])
+  // The required order only: the outcome is synced before publication starts, publication starts
+  // before the entry's close, and a record published within the budget is on disk before the
+  // report, so a teardown after the report keeps it. The entry's close and the rename are
+  // independent once publication has started, so their order isn't asserted.
+  const at = (event: string) => {
+    assert.ok(trace.includes(event), event + ' in ' + trace.join(' '))
+    return trace.indexOf(event)
+  }
+  assert.ok(at('outcome_synced') < at('record_open'), trace.join(' '))
+  assert.ok(at('record_open') < at('entry_close'), trace.join(' '))
+  assert.ok(at('directory_synced') < at('final_frame'), trace.join(' '))
   assert.deepEqual(turn.final, finalFrame)
   const probe = await pairedGuestSocket(t, turn.root)
   const probing = serveGuestTurn(probe.socket, guestOptions(turn.root))
@@ -367,29 +384,32 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
 })
 
 /**
- * A turn through the coordinator and the real plain guest whose failure lands `lead` ms before
- * the turn's deadline, with the record's rename held, so only a bounded wait lets the report in.
- * A real clock, since the bridge's TLS and turn deadline need one: a lead under the 200 ms an
- * unaware guest would wait makes it miss the deadline, and leaves a correct guest that long to
- * deliver a frame over loopback.
+ * A turn through the coordinator and the real plain guest, on a controlled clock: the guest's
+ * failure lands `lead` ms before the turn's deadline (and, with `capture`, its capture cutoff),
+ * with the record's rename held. Only the clock decides what the guest may spend, so a guest
+ * that waits at all arms a detail timer.
  */
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
+  const clock = controlledClock(t)
+  const delays = detailTimers(t)
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
   const { files, finish } = tracedFiles('rename')
-  const turnMs = 4000
-  const deadline = performance.now() + turnMs
+  const turnMs = 60_000
+  const deadline = clock.now + turnMs
   const sink = capture ? new RawOutputSink(deadline) : undefined
   const serving = serveGuestTurn(await fixture.connectGuest(), {
     ...guestOptions(root),
-    runNative: failsWithRecord(() => delayMs(deadline - lead - performance.now())),
+    runNative: failsWithRecord(async () => {
+      clock.now = deadline - lead
+    }),
     journalIo: { files },
   }).catch(() => undefined)
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: guestManifest('shared-vm-agent/1', 'claude'),
     cwd: '/unused',
-    signal: AbortSignal.timeout(turnMs),
+    signal: new AbortController().signal,
     deadline,
     recordChild: async () => {},
     ...(sink ? { rawOutput: sink } : {}),
@@ -400,21 +420,141 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   )
   await serving
   await finish()
-  return { settled, record: await sink?.take() }
+  return { settled, record: await sink?.take(), delays }
 }
 
-test('a failure just before the turn deadline still reaches the coordinator', async (t) => {
-  // Inside the report reserve, so the guest must not wait at all.
-  const { settled } = await nearDeadline(t, 150, false)
+test('a failure inside the report reserve before the turn deadline waits for no record', async (t) => {
+  const { settled, delays } = await nearDeadline(t, DETAIL_REPORT_RESERVE_MS - 1, false)
   assert.ok(settled instanceof NativeSessionError, String(settled))
   assert.equal(settled.code, 'agent_turn_failed')
   assert.equal((settled.cause as NativeSessionError | undefined)?.code, 'agent_frame_capacity')
+  assert.deepEqual(delays, [])
 })
 
-test('a failure just before the capture cutoff still delivers its trailer', async (t) => {
-  const { settled, record } = await nearDeadline(t, 150, true)
+test('a failure inside the report reserve before the capture cutoff still delivers its trailer', async (t) => {
+  const { settled, record, delays } = await nearDeadline(t, DETAIL_REPORT_RESERVE_MS - 1, true)
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(record, produced.record)
+  assert.deepEqual(delays, [])
+})
+
+test('a failure with time to spare waits only what the reserve leaves', async (t) => {
+  const { settled, delays } = await nearDeadline(t, DETAIL_REPORT_RESERVE_MS + 80, false)
+  assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
+  assert.deepEqual(delays, [80])
+})
+
+test("the coordinator sends an opted-in guest its turn's time left, and the record is kept", async (t) => {
+  const clock = controlledClock(t)
+  const fixture = await bridgeFixture(t)
+  // A fake opted-in guest on the API-key route shows the field on the wire.
+  const peer = await fixture.guest(false, 'claude', {
+    claudeSubscription: false,
+    deadline_ms: true,
+  })
+  const turnMs = 60_000
+  const context: SessionDriverContext = {
+    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+    manifest: guestManifest('shared-vm-agent/1', 'claude'),
+    cwd: '/unused',
+    signal: new AbortController().signal,
+    deadline: clock.now + turnMs,
+    recordChild: async () => {},
+  }
+  const running = fixture.bridge.driver(coordinatorTurn, context).catch(() => undefined)
+  const sent = await peer.frames.read()
+  assert.equal(sent.deadline_ms, turnMs)
+  await peer.frames.send({ failure: 'agent_turn_failed' })
+  await running
+
+  // The real guest, opted in, gets a useful budget: its rename is let through only once it is
+  // waiting for the record, so the record is on disk before the report only if it waited.
+  const delays = detailTimers(t)
+  const root = await guestRoot(t)
+  const { files, trace, finish } = tracedFiles('rename')
+  void delays.armed.then(finish)
+  const serving = serveGuestTurn(await fixture.connectGuest(), {
+    ...guestOptions(root),
+    runNative: failsWithRecord(),
+    journalIo: { files },
+  }).catch(() => undefined)
+  const real = { ...context, identity: { ...context.identity, attemptId: randomUUID() } }
+  const settled = await fixture.bridge.driver(coordinatorTurn, real).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  trace.push('final_frame')
+  await serving
+  assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
+  assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS])
+  assert.ok(trace.indexOf('directory_synced') < trace.indexOf('final_frame'), trace.join(' '))
+
+  // The same entry replayed without the field, as an older coordinator sends it: the outcome
+  // alone, with the record never opened.
+  const held = heldRead('open')
+  t.after(held.release)
+  const replay = await pairedGuestSocket(t, root)
+  const replaying = serveGuestTurn(replay.socket, {
+    ...guestOptions(root),
+    runNative: async () => assert.fail('executed twice'),
+    journalIo: { files: held.files },
+  })
+  await replay.coordinator.frame()
+  replay.coordinator.send({
+    protocol,
+    ...real.identity,
+    manifest: real.manifest,
+    instructions: coordinatorTurn.instructions,
+    text: coordinatorTurn.text,
+    tools: coordinatorTurn.tools,
+  })
+  assert.deepEqual(await replay.coordinator.frame(), { failure: 'agent_turn_failed' })
+  await replaying
+  assert.equal(held.opened(), false)
+})
+
+test("a probe after a late lost report is told the turn's time left, and reads no record", async (t) => {
+  const clock = controlledClock(t)
+  const fixture = await bridgeFixture(t)
+  const root = await guestRoot(t)
+  const turnMs = 60_000
+  const context: SessionDriverContext = {
+    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+    manifest: guestManifest('shared-vm-agent/1', 'claude'),
+    cwd: '/unused',
+    signal: new AbortController().signal,
+    deadline: clock.now + turnMs,
+    recordChild: async () => {},
+  }
+  // The turn's peer takes the command, then its report is lost late in the turn.
+  const peer = await fixture.guest(true, 'claude', { claudeSubscription: false })
+  const running = fixture.bridge.driver(coordinatorTurn, context).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  const command = await peer.frames.read()
+  const directory = join(root, 'sessions', context.identity.lineage)
+  await fs.mkdir(directory, { recursive: true })
+  const entry = join(directory, context.identity.attemptId + '-1')
+  await writeFile(entry, commandDigest(command) + '\nagent_turn_failed\n')
+  await writeFile(
+    entry + '.detail',
+    commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
+  )
+  clock.now = context.deadline! - 100
+  // A replacement peer whose record read would stall: only the turn's 100 ms left keeps it out.
+  const held = heldRead('open')
+  t.after(held.release)
+  const probing = serveGuestTurn(await fixture.connectGuest(), {
+    ...guestOptions(root),
+    journalIo: { files: held.files },
+  }).catch(() => undefined)
+  peer.socket.destroy()
+  const settled = await running
+  await probing
+  assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
+  assert.equal(settled.cause, undefined)
+  assert.equal(held.opened(), false)
 })
 
 type ReadStep = 'open' | 'read' | 'close'
@@ -546,6 +686,31 @@ for (const step of ['open', 'read', 'close'] as const) {
     }
   })
 }
+
+test('a read with less than the budget left before its deadline gives up exactly then', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = controlledClock(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const allowance = 120
+  const held = heldRead('read')
+  let answered: unknown
+  const reading = drops(() =>
+    journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
+      envelope: claude,
+      files: held.files,
+      readBy: clock.now + allowance,
+    }),
+  ).then((value) => (answered = value))
+  await held.reached
+  t.mock.timers.tick(allowance - 1)
+  await delayImmediate()
+  assert.equal(answered, undefined, 'still reading a tick before its allowance')
+  t.mock.timers.tick(1)
+  await reading
+  assert.deepEqual(answered, { value: outcomeAlone, events: [late] })
+  held.release()
+  await held.closed
+})
 
 function delayImmediate() {
   return new Promise((resolve) => setImmediate(resolve))

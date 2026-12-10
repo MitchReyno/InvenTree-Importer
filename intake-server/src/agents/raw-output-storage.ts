@@ -7,7 +7,7 @@ import {
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { DEFAULT_POOL_CONNECTIONS, cancelRunningStatement } from '#/db/database.ts'
 
-/** Whether settled turns' records are stored. Off until the records can be read (PR-D). */
+/** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
 export const RAW_OUTPUT_RETENTION = false
 /**
  * Connections the agent worker keeps for raw output alone, apart from its turns' pool: the store,
@@ -26,10 +26,23 @@ export const RAW_OUTPUT_STORE_DEADLINE_MS = 2000
 const LOCK_WAIT_MAX_MS = 1000
 /** Records older than this are deleted by the sweep and never read. */
 export const RAW_OUTPUT_RETENTION_DAYS = 14
+/** The same period as elapsed time: a day-based interval would stretch across a clock change. */
+export const RAW_OUTPUT_RETENTION_HOURS = RAW_OUTPUT_RETENTION_DAYS * 24
+
+/**
+ * SQL for the oldest `captured_at` still retained as of `clock`, given the period in hours as
+ * `hours`; the sweep and the reads both use it, so they agree on one elapsed-time cutoff.
+ */
+export function retainedSince(clock: string, hours: string) {
+  return `${clock} - make_interval(hours => ${hours})`
+}
+
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000
-const META_MAX_BYTES = 4 * 1024
+export const META_MAX_BYTES = 4 * 1024
+/** The `provider` and `settled_state` columns hold short fixed names; anything longer isn't one. */
+export const STORED_LABEL_MAX_BYTES = 32
 /** The serialized stdout and stderr: their 320 KiB of text, with room for JSON escaping. */
-const CAPTURE_MAX_BYTES = 768 * 1024
+export const CAPTURE_MAX_BYTES = 768 * 1024
 
 const STORED_STATES = new Set<SessionStateDto>([
   'finished',
@@ -69,6 +82,16 @@ function report(event: string, error?: unknown) {
   process.stderr.write(JSON.stringify(sqlstate ? { event, sqlstate } : { event }) + '\n')
 }
 
+const STORED_PROVIDERS = new Set<string>(['claude', 'codex'])
+
+/**
+ * Whether a row's provider and settled state are ones the writer stores. The reads apply the same
+ * check, so a row the writer would refuse never reads as available.
+ */
+export function storedKind(provider: string, state: string) {
+  return STORED_PROVIDERS.has(provider) && STORED_STATES.has(state as SessionStateDto)
+}
+
 /** The two text columns, or undefined for a record the table must not take. */
 function serialize(row: RawOutputRow) {
   try {
@@ -76,7 +99,7 @@ function serialize(row: RawOutputRow) {
   } catch {
     return undefined
   }
-  if (!STORED_STATES.has(row.state) || row.turn < 1n) {
+  if (!storedKind(row.provider, row.state) || row.turn < 1n) {
     return undefined
   }
   const { stdout, stderr, ...flags } = row.capture
@@ -384,10 +407,10 @@ export async function sweepRawOutput(
           `DELETE FROM agent_session_raw_output
             WHERE (attempt_id, turn_count) IN (
               SELECT attempt_id, turn_count FROM agent_session_raw_output
-               WHERE captured_at < now() - make_interval(days => $1)
+               WHERE captured_at < ${retainedSince('now()', '$1')}
                ORDER BY captured_at
                LIMIT $2)`,
-          [RAW_OUTPUT_RETENTION_DAYS, batchSize],
+          [RAW_OUTPUT_RETENTION_HOURS, batchSize],
         )
         await client.query('COMMIT')
         return result.rowCount ?? 0

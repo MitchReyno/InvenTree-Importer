@@ -312,11 +312,17 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** a lost final report is recovered
 - **THEN** the turn settles from its recorded outcome alone and its slot is freed, as before: an `agent_turn_failed` outcome is stored as a generic failed turn
 
-#### Scenario: A command replayed to a coordinator from before the change
+#### Scenario: A command replayed by a coordinator from before the change
 
-- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator from before this change that re-sends the same command
+- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator from before this change that re-sends the same command without the time it has left
 - **WHEN** the guest replays the recorded end in its final frame
-- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout while its retries remain, and fails with `agent_admission_timeout` once they are spent, not as a generic failed turn as before
+- **THEN** the guest doesn't read the record, the frame carries the recorded outcome alone, and the turn settles as before, as a generic failed turn
+
+#### Scenario: A command replayed by a coordinator that sends its time left
+
+- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator that re-sends the same command with the time its turn has left
+- **WHEN** the guest replays the recorded end in its final frame, and the record's read fits that time
+- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout while its retries remain, and fails with `agent_admission_timeout` once they are spent
 
 #### Scenario: A guest image rolled back
 
@@ -402,7 +408,7 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 
 #### Scenario: A late replacement peer
 
-- **GIVEN** a probe whose host has less time left than the answer needs, or a coordinator that sends no deadline
+- **GIVEN** a probe whose host has less time left than the answer needs, counting the earlier of the probe's deadline and the turn's own, or a coordinator that sends no deadline
 - **WHEN** the guest finds the entry complete
 - **THEN** it answers from the recorded outcome at once, without reading the record
 

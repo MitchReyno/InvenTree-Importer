@@ -36,8 +36,8 @@ const ENTRY_POLL_MS = 100
 /**
  * The greeting flag and packet field that carry the host's remaining budget to a guest: a guest
  * offers `deadline_ms: true`, and the coordinator then sends the milliseconds its turn has left
- * beside the command. A probe carries the milliseconds the probe has left, which an older guest
- * ignores. The guest counts from its greeting, so transit only shortens the budget.
+ * beside the command. A probe carries the milliseconds left before the earlier of its own deadline
+ * and the turn's, which an older guest ignores. The guest counts from its greeting, so transit only shortens the budget.
  */
 export const DEADLINE_FIELD = 'deadline_ms'
 
@@ -120,6 +120,18 @@ export interface JournalOptions {
 /** A step of publishing a detail record, named in `journal_detail_unavailable`. */
 type DetailStep =
   'setup' | 'oversized' | 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
+
+/** Creates `path` exclusively with `text`, synced with its directory before this resolves. */
+export async function writeNewDurably(path: string, text: string) {
+  const file = await fileSystem.open(path, 'wx', 0o600)
+  try {
+    await file.writeFile(text)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  await syncDirectory(fileSystem, dirname(path))
+}
 
 export function commandDigest(command: Record<string, unknown>) {
   return createHash('sha256').update(JSON.stringify(command)).digest('hex')
@@ -443,8 +455,8 @@ export async function journalTurn(
 /**
  * The journal's one write path. `execute`'s result is awaited directly and the abort checked
  * straight after, then the outcome line is submitted at once: a guest torn down after the check
- * (a relay removes a tool supervisor as soon as its connection closes, `relay.mjs`
- * `stopGuest`) has already started the write that completes the entry. The detail record's
+ * (once a tool turn's connection closes, the turn keeper force-removes its supervisor: `relay.mjs`
+ * `stopGuest`, `keeper.mjs` `removeContainers`) has already started the write that completes the entry. The detail record's
  * publication starts straight after the outcome line is synced, so losing the guest during it
  * loses the detail, never the outcome. It resolves without waiting for that publication, which it
  * returns with its failures already handled.

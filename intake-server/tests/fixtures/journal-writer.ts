@@ -1,7 +1,8 @@
 // A guest's journal commit in its own process, which stops at a named step and announces it, so
-// a test can kill it there as a relay's teardown does: on a tool route the relay force-removes
-// the turn's supervisor container as soon as its connection closes (relay.mjs, `stopGuest`,
-// `docker rm -f bench-tool-<run>-peer`), and the supervisor is the process writing the journal.
+// a test can kill it there as a tool turn's teardown does: once the connection closes, the relay
+// asks the turn keeper to stop the run (relay.mjs, `stopGuest`), which force-removes its
+// containers (keeper.mjs, `removeContainers`: `docker rm -f`), the supervisor writing the journal
+// among them.
 // Usage: journal-writer.ts <entry path> <command JSON> <outcome|detail|renamed>
 import * as fs from 'node:fs/promises'
 import { journalTurnEnd, type JournalFiles } from '#/agents/shared-vm/journal.ts'
