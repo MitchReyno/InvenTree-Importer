@@ -139,6 +139,8 @@ def path_checks(path: str) -> set[str]:
     # Shared readability, unused-code and test placement tooling serve both apps' jobs.
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
+        # The placement probes in `test:tooling` run Vitest through this runner and config.
+        or path in ("frontend/scripts/vitest-runner.mjs", "frontend/vite.config.ts")
         or path.startswith(
             (
                 "tooling/eslint/",

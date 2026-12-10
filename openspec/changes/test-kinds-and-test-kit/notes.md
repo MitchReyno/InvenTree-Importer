@@ -527,3 +527,11 @@ Three blocking findings:
 Findings 1 and 3 failed against `d1dbc3c5`.
 
 Impact check: Sharp is patched once per process, and only in a guarded file that resolves Sharp. The frontend has no Sharp. `runControl` now links the intake server's `node_modules` into each fixture. The other controls do not import packages, so they behave as before. The report change affects only references beyond U+10FFFF.
+
+### PR-A round 12 (2026-12-11, GPT-6.2 Sol, reviewed `0a7884a7`)
+
+Two blocking findings and one Low. No guard escape was found:
+
+1. **Changing only the frontend runner or Vitest config skipped the tests that probe them.** Those probes are in `pnpm test:tooling`, which runs in the Intake job, but `frontend/scripts/vitest-runner.mjs` and `frontend/vite.config.ts` selected only Frontend. Fixed: both now select the Intake job too, with a path-selection regression. The asymmetry test now uses `frontend/index.html` as its frontend-only example.
+2. **`contracts/TESTING.md` missed the `integration/local` target and overstated the deep move.** Fixed: the guide lists all four target locations and names the four listener suites. It names the one case that moves to a `*.deep.test.ts` file and says the required job still runs it.
+3. **Low, below the bar: `@napi-rs/canvas` `savePng` writes from native code.** The package does not declare it in its types. To be filed as a Low known issue after merge.
