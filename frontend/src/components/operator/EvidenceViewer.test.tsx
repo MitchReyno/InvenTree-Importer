@@ -484,7 +484,7 @@ function stubLayout(root: number, stage: { width: number; height: number }) {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
     configurable: true,
     get(this: HTMLElement) {
-      return this.matches('[data-stage-sizer]') ? stage.height : 0
+      return this.matches('[data-stage-sizer], [data-viewer-scroller]') ? stage.height : 0
     },
   })
   return () => {
@@ -637,7 +637,7 @@ test('opens another page at its top, not at the last page’s scroll position', 
 test('the image area’s focus ring is the stage’s photo ring, drawn inside the stage', () => {
   render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
   const scroller = screen.getByRole('group', {
-    name: 'Evidence image; scroll to inspect when zoomed',
+    name: 'Evidence image; scroll or pinch to zoom, drag to move',
   })
   const stage = scroller.closest<HTMLElement>('[data-viewer-stage]')!
   const rules = [...document.styleSheets]
@@ -660,4 +660,96 @@ test('the image area’s focus ring is the stage’s photo ring, drawn inside th
         rule.style.outline === 'none',
     ),
   ).toBe(true)
+})
+
+/** Wheel events far apart in time, so each starts its own gesture. */
+let wheelClock = 1_000_000
+
+function wheelOver(target: Element, deltaY: number) {
+  wheelClock += 1000
+  const event = new WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: true,
+    deltaY,
+    clientX: 450,
+    clientY: 200,
+  })
+  Object.defineProperty(event, 'timeStamp', { value: wheelClock })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+  return event
+}
+
+/** The wheel travel, in pixels, that multiplies the zoom by `factor`. */
+function travelFor(factor: number) {
+  return (-Math.log(factor) * 100) / Math.log(1.2)
+}
+
+function viewerScroller() {
+  return screen.getByRole('group', {
+    name: 'Evidence image; scroll or pinch to zoom, drag to move',
+  })
+}
+
+test('the wheel zooms the image, and keeps working after a page change', () => {
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
+    const fitted = parseFloat(screen.getByRole('img').style.width)
+    const event = wheelOver(screen.getByRole('img'), travelFor(1.5))
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByText('150%')).toBeVisible()
+    expect(parseFloat(screen.getByRole('img').style.width)).toBeCloseTo(fitted * 1.5, 3)
+
+    fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
+    expect(screen.getByText('100%')).toBeVisible()
+    wheelOver(screen.getByRole('img'), travelFor(1.2))
+    expect(screen.getByText('120%')).toBeVisible()
+  } finally {
+    restore()
+  }
+})
+
+test('the buttons step from a wheel zoom, and the image is requested at the stepped zoom', async () => {
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  try {
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(4032, 1008)]} />)
+    wheelOver(screen.getByRole('img'), travelFor(1.72))
+    expect(screen.getByText('172%')).toBeVisible()
+    // 900 px fitted, requested at 2× while shown at 1.72×.
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '1800px')
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByText('200%')).toBeVisible()
+    wheelOver(screen.getByRole('img'), travelFor(1.72 / 2))
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(screen.getByText('150%')).toBeVisible()
+  } finally {
+    restore()
+  }
+})
+
+test('a wheel zoom within half a percent of Fit settles at Fit', () => {
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(4032, 1008)]} />)
+    wheelOver(screen.getByRole('img'), travelFor(1.5))
+    wheelOver(screen.getByRole('img'), travelFor(1.003 / 1.5))
+    expect(screen.getByText('100%')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
+  } finally {
+    restore()
+  }
+})
+
+test('the image is never dragged as an image', () => {
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
+    expect(screen.getByRole('img')).toHaveAttribute('draggable', 'false')
+    expect(viewerScroller()).toBeInTheDocument()
+  } finally {
+    restore()
+  }
 })

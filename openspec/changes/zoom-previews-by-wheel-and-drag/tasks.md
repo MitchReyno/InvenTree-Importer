@@ -49,8 +49,8 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
   - jsdom lacks layout, `setPointerCapture` and `ResizeObserver`, so the tests stub them.
 - **Risks and decisions:** the browser check confirms real anchoring and wheel ownership.
 
-- [ ] 1.1 RED: add stub exports and `zoom.test.ts` with a table-driven test of `wheelOwner` over every combination of D2's inputs, wheel normalisation, the ceiling, `settle`, stepping from off-level values, anchoring with content smaller and larger than the stage, and request rounding; see it fail on behaviour.
-- [ ] 1.2 RED: add `usePanZoom.test.tsx` for the following, plus a seeded sequence test with the events and invariants in design; see them fail:
+- [x] 1.1 RED: add stub exports and `zoom.test.ts` with a table-driven test of `wheelOwner` over every combination of D2's inputs, wheel normalisation, the ceiling, `settle`, stepping from off-level values, anchoring with content smaller and larger than the stage, and request rounding; see it fail on behaviour.
+- [x] 1.2 RED: add `usePanZoom.test.tsx` for the following, plus a seeded sequence test with the events and invariants in design; see them fail:
   - zoom with `preventDefault`;
   - each pass-through case;
   - gesture continuation;
@@ -69,7 +69,7 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
   - Safari gesture events;
   - each wheel event applied once when both the scroller and the window owner listener see it;
   - composed refs running both cleanups.
-- [ ] 1.3 GREEN: implement the helper and the hook; run the tests.
+- [x] 1.3 GREEN: implement the helper and the hook; run the tests.
 
 ## 2. Evidence viewer
 
@@ -85,7 +85,7 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - **Acceptance:** the task map's viewer scenarios.
 - **TDD approach:** viewer tests that fail first:
   - a wheel zoom changing the image size;
-  - wheel and drag still working after a page change;
+  - the wheel still working after a page change (drag on a replaced scroller is covered by the hook test);
   - + from 1.72 giving 2;
   - a rounded percentage;
   - 100.3 % settling to Fit;
@@ -94,9 +94,9 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - **Verification:** viewer tests; a browser check on the evidence-viewer fixture with captures.
 - **Risks and decisions:** the existing density and 3× tests must still pass; the capture-media delta restates "Viewer zoom".
 
-- [ ] 2.1 RED: add the viewer regressions; see them fail.
-- [ ] 2.2 GREEN: wire the hook, the stepped buttons, settling, the stepped request, `draggable={false}` and the label; run the viewer and Images tests.
-- [ ] 2.3 Update the viewer's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom, drag pan, and `media/zoom.ts` and `media/usePanZoom.ts`).
+- [x] 2.1 RED: add the viewer regressions; see them fail.
+- [x] 2.2 GREEN: wire the hook, the stepped buttons, settling, the stepped request, `draggable={false}` and the label; run the viewer and Images tests.
+- [x] 2.3 Update the viewer's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom, drag pan, and `media/zoom.ts` and `media/usePanZoom.ts`).
 - [ ] 2.4 Check the viewer in the browser, and attach captures:
   - wheel zoom around a point on both axes;
   - drag pan with no ghost image;
@@ -126,9 +126,9 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - **Verification:** dialog tests; a browser check on a four-picture question with captures.
 - **Risks and decisions:** the stage stays focusable only when zoomed, as now.
 
-- [ ] 3.1 RED: add the dialog regressions; see them fail.
-- [ ] 3.2 GREEN: wire the hook, the stepped buttons, settling and the inline zoom variable; run the processing tests.
-- [ ] 3.3 Update the dialog's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom and drag pan).
+- [x] 3.1 RED: add the dialog regressions; see them fail.
+- [x] 3.2 GREEN: wire the hook, the stepped buttons, settling and the inline zoom variable; run the processing tests.
+- [x] 3.3 Update the dialog's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom and drag pan).
 - [ ] 3.4 Check the dialog in the browser, and attach captures:
   - wheel and ctrl-wheel;
   - switching to Whole photo while zoomed;

@@ -4,15 +4,44 @@ Planned; no implementation PR has merged yet.
 
 ## Changes to the plan
 
-None.
+The design (D1, D2, D4, D7 and the state table) was amended to match each of these.
+
+- **2026-12-11T07:59+11:00, the hook's interface is smaller than D1 first said.** It returns only a callback ref.
+  - **Cursor:** it lives in the scroller's `data-pan` attribute, recomputed from the scroll sizes, so no `dragging` or `overflows` state can go stale.
+  - **Buttons:** they call `stepZoom` directly.
+  - **Content:** the scroller's first child.
+  - **New options:** `contentKey` discards a pending anchor on new content at the same zoom, which settles round 6's Whole photo point. `alsoRef` composes the viewer's and dialog's own refs.
+- **2026-12-11T07:59+11:00, the gesture tracker is module state** in `media/wheel-gesture.ts`, which settles round 6's tracker point. It caches each event's "starts a gesture" answer, so listener order no longer matters.
+- **2026-12-11T07:59+11:00, the dialog's zoom state is a scale** (1–4), the same units as `zoom.ts`.
+- **2026-12-11T08:11+11:00, `disabled` keeps the listeners bound** and returns early, so the scroller never rebinds when an image fails or loads. The dialog passes no `disabled`: its pictures show their own fallback.
+- **2026-12-11T08:11+11:00, the zoom is announced once it settles** (`useSettledZoom`, 500 ms), in a visually hidden live region. The visible percentage is no longer live, so a pinch doesn't read out dozens of steps.
 
 ## Unexpected challenges
 
-None yet.
+- **2026-12-11T07:59+11:00, the seeded test found a stale drag.** A press that can't pan, such as at Fit, left an earlier pending drag in place. The next move then panned and swallowed the click. Every press now ends any earlier drag. There is a regression test.
+- **2026-12-11T07:59+11:00, the seed search found an over-strict invariant.** "An anchor never applies after another zoom change" failed when a button chose the very zoom the wheel had asked for. That anchor is correct, so the invariant now covers a different zoom only. Twenty seeds pass.
+- **2026-12-11T07:59+11:00, the browser check found a stale hand cursor.** It updated only on pointer moves, so after a wheel zoom or Fit it was wrong until the mouse moved. The zoom layout effect now applies the same cursor rule. There is a regression test.
+- **jsdom limit:** `toHaveStyle` doesn't read custom properties, so the dialog test reads `--zoom` directly.
 
 ## Decisions made during implementation
 
-None yet.
+- **2026-12-11T07:59+11:00, the drag row (round 6 wording point):** a drag is set only by a pannable press. That means a primary mouse button, on an overflowing scroller, inside the stage and off any scrollbar band.
+- **2026-12-11T07:59+11:00, browser check (headless Chrome, fixture pages):**
+  - **Viewer:**
+    - six forward notches over a mark reached 299% and were prevented. The mark stayed under the pointer vertically (0.699 for 0.70). Horizontally it settled at 0.709, since the picture stays centred until it overflows sideways;
+    - a drag panned by (+60, +40), with no dragstart and no selection;
+    - a backward wheel at Fit scrolled the page;
+    - a ctrl-wheel at Fit was prevented both ways;
+    - a document read down and up inside the stage, then zoomed at its top;
+    - a page scroll passing over the viewer kept scrolling at 100%;
+    - + from 173% went to 200%.
+  - **Dialog:**
+    - the wheel went to 173% with a rounded label;
+    - a pinch went to 200%;
+    - a drag panned;
+    - a still click focused the stage, and ArrowLeft panned;
+    - Whole photo kept the zoom;
+    - Fit then ArrowRight showed picture 2.
 
 ## Review loop
 
@@ -127,6 +156,79 @@ None yet.
   - D4 was read top to bottom after the edit;
   - "Pending anchor" in the state table, "anchor" in D3 and the sequence invariants now all agree on the Whole photo discard;
   - the acceptance scenario names were checked against the deltas, by script.
+
+- **2026-12-11T08:02+11:00, PR-A review scope and bar.**
+  - **Scope:** `media/zoom.ts`, `media/wheel-gesture.ts`, `media/usePanZoom.ts` and their tests; the evidence viewer and question picture dialog wiring; `components/ui/pan-cursor.ts`; `frontend/ARCHITECTURE.md`; this change's notes and tasks; BI-047's status. The behaviour must meet the photo-framing and capture-media deltas.
+  - **Event combinations it must handle:**
+    - every D2 input;
+    - gesture continuation and a ctrl change;
+    - a non-cancelable first event;
+    - pointer leaving mid-gesture;
+    - two wheels between renders;
+    - a button or Fit between a wheel and its render;
+    - page, picture or Whole photo changes;
+    - a replaced scroller mid-drag;
+    - a still press;
+    - touch, pen and other buttons;
+    - scrollbar presses, classic and overlay;
+    - Safari gesture events;
+    - failed images.
+  - **Non-goals:** touch pinch, touch pan and pen drag.
+  - **Bar for a blocking finding:** a defect an operator reaches in normal use of either preview, a broken guideline rule, or a doc or spec claim the code doesn't meet.
+- **2026-12-11T08:02+11:00, pre-review adversarial pass (round 1).** Within one wheel event, the hook calls these in order:
+  1. `startsGesture`;
+  2. `choosesPreview` (it reads the scroll sizes);
+  3. `claimGesture`, then adding the window listener;
+  4. `applyWheel`, which marks the event, prevents it, then `zoomAround` sets the anchor, the target and `onZoom`.
+
+  Then React renders, and the layout effect applies or discards the anchor and refreshes the cursor. Events that can land between those calls:
+  - **another wheel before the render:** covered by "two wheels before a render";
+  - **a button or Fit:** covered by "button after a wheel";
+  - **a page or picture change:** covered by "page change at Fit" and the contentKey test;
+  - **a scroller replacement:** covered by "scroller replaced";
+  - **the pointer leaving:** covered by the window-continuation test;
+  - **a press, move or release:** covered by the pointer events in the generator.
+
+  Twenty seeds pass.
+
+- **2026-12-11T08:11+11:00, PR-A review round 1 (037487a0):** three blocking findings, fixed.
+  - **Departures not recorded:** "Changes to the plan" said None, because an earlier edit to notes.md silently missed its target. The departures are now recorded, and D1, D2, D4, D7 and the state table match the code. Two places where the design was the better rule now follow it in the code: the owner window listener is removed 200 ms after its last event, and a drag ends on a move while disabled. This is the same class as plan rounds 2 and 5, a change not carried into the documents beside it. From now on, every scripted edit asserts that it matched.
+  - **Zero-delta events:** they opened a native gesture. They now neither start nor extend one, with a test.
+  - **Lost releases:** a release the page never saw (a ctrl-click context menu, another window) left a drag that panned with no button held. A move with no button held, `contextmenu` and window `blur` now end it, with tests.
+  - **Non-blocking, fixed:**
+    - a replaced scroller shows its hand at once, and the seeded step now expects it;
+    - an owned gesture stops applying while disabled;
+    - the zoom is announced once it settles;
+    - the viewer reads its limits from `ZOOM_RANGE`;
+    - a test name no longer claims a hand check;
+    - task 2.1 is reworded;
+    - a composed ref without a cleanup is tested;
+    - ARCHITECTURE.md names `wheel-gesture.ts` and "starts over the stage";
+    - the D7 label now matches the code.
+  - **Non-blocking, recorded and not changed:**
+    - the seeded test doesn't yet generate Safari gestures, `disabled` toggles or overlay-band presses (each has a scenario test);
+    - the fake layout keeps a classic scrollbar on both axes and a fixed client width, while the dialog's stage loses width when a scrollbar appears. The browser check covers the dialog's anchoring;
+    - `ratioStyle` keeps its name.
+- **2026-12-11T08:11+11:00, pre-review impact check for round 2.**
+  - **State the fixes touched:** `drag` (set by a press, read by moves, cleared by release, cancel, lost capture, a buttonless move, `contextmenu`, `blur`, the next press, a disabled move and unbind), the owner window listener (added in `holdGesture` and removed by its timer, a lost gesture or unbind), and `lastTime` and `lastCtrl` (now skipped for still events).
+  - **Readers of `drag`:** the move, release, select and click handlers, and the cursor. Searched `drag` in `usePanZoom.ts`; each reader checks for null.
+  - **Readers of the window listener:** `handleWindowWheel`, with `releaseTimer` cleared on unbind. Searched `handleWindowWheel` and `releaseTimer`; all are inside `bindWheel`.
+  - **Sibling rules:** searched `showPanCursor` (bind, zoom effect, moves, `endDrag`) and `disabled` (`applyWheel`, `handleWheel`, the gesture start, the press, the move, the cursor).
+  - **Live region:** both surfaces use `useSettledZoom`; searched `aria-live` in both files.
+  - **Seed search:** twenty seeds were rerun after the fixes.
+
+- **2026-12-11T08:19+11:00, PR-A review round 2 (e7c1f1a1):** one blocking finding, fixed.
+  - **F1, still events after a gesture:** still events after a gesture ended were still applied by the old owner, which re-bound the non-passive window listener. This is the same class as round 1's B2. The shared rule: a still event touches no gesture state except to end an expired gesture's ownership. My round 2 impact check listed the timing state but missed `owner`. Now a still event 200 ms or more after the last moving event clears the owner, and a still event never holds the window listener. There is a regression test, and the seeded generator now sends still events at varied gaps; twenty seeds pass.
+  - **F2, non-blocking, fixed:** a Safari pinch stops once the preview is disabled, with a test. It is the same sibling search miss as F1: the `disabled` search must cover every handler.
+  - **F3, non-blocking, accepted:** the gesture gap is measured on two clocks. It is recorded under the design's risks.
+  - **F4, non-blocking, fixed:** the cursor attribute is written only when it changes.
+- **2026-12-11T08:19+11:00, pre-review impact check for round 3.**
+  - **`owner`:** searched `owner` and `ownsGesture`. It is set by `claimGesture`, cleared by a new moving gesture or an expired still event, and read by `handleWheel` and `handleWindowWheel`. Both now see no owner after an expired still event.
+  - **Every handler for `disabled`:** searched `options.current.disabled` and `disabled` in `usePanZoom.ts`. It is checked by `handleWheel`, `applyWheel` (so also the window listener), `handleGestureStart`, `handleGestureChange`, `handlePointerDown`, `handlePointerMove` and the cursor. `handleGestureEnd` only clears.
+  - **`holdGesture`:** reached only from `applyWheel`, now only for moving events.
+  - **`showPanCursor` callers:** bind, the zoom effect, moves and `endDrag`. All get the write-on-change behaviour.
+
+- **2026-12-11T08:31+11:00, PR-A review round 3 (2f432bb4):** nothing blocking. The reviewer checked F1's fix by mutation: putting back e7c1f1a1's `wheel-gesture.ts` failed both the new regression test and the seeded test. Its adversarial pass between `startsGesture`, the cache, `applyWheel` and the release timer found nothing beyond the accepted F3. The one minor point was D2's prose lagging the state table on still events; it now says "last moving event" and that a late still event ends ownership.
 
 ## Open items
 
