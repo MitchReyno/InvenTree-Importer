@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { chmod, mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const {
@@ -22,7 +22,6 @@ const REPOSITORY = resolve(__dirname, '../..')
 const DIGEST = sourceDigest(REPOSITORY)
 const digestOf = () => DIGEST
 const GUEST_DIR = '/home/dev/bench-intake-guest'
-const ORIGIN = 'http://127.0.0.1:4330'
 const SERVICES = {
   claude: ['bench-claude-egress', 'bench-claude-management', 'bench-claude-catalog'],
   codex: ['bench-codex-egress', 'bench-codex-management'],
@@ -30,13 +29,32 @@ const SERVICES = {
 const MANAGEMENT = new Set(['bench-claude-management', 'bench-codex-management'])
 const MOUNTS = {
   'bench-claude-egress': ['egress'],
-  'bench-claude-management': ['claude-store', 'guest', 'operator'],
+  'bench-claude-management': ['claude-store', 'guest'],
   'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest', 'operator'],
+  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
 }
 
 const sha256 = (content) => createHash('sha256').update(content).digest('hex')
+
+/** A host key file's bytes and modification time, or null when it is absent. */
+async function keyFileSnapshot(path) {
+  try {
+    const { mtimeMs } = await stat(path)
+    return { bytes: await readFile(path, 'utf8'), mtimeMs }
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+}
+
+/** Puts an operator key file left by an earlier setup on the host, as that setup made it. */
+async function hostKey(fake, content) {
+  await mkdir(join(fake.root, 'state'), { recursive: true })
+  await writeFile(fake.keyFile, content)
+}
 
 /** A stable fake container ID for a name, as Docker's short IDs look. */
 const containerId = (name) => sha256(`container ${name}`).slice(0, 12)
@@ -54,13 +72,17 @@ const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
  * temporary directory; the guest's state is held here. Mutating commands are recorded in `actions`.
- * `guestKey` is null when absent, '' when empty, or the key's SHA-256.
+ * `guestKey` is a key an earlier setup left in the guest: null when absent, '' when empty, or the
+ * key's SHA-256.
  */
 async function world(t, initial = {}) {
   const root = await mkdtemp(join(tmpdir(), 'vm-setup-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const policy = sha256(
     await readFile(join(REPOSITORY, 'tooling/deployment/guest/browser-seccomp.json')),
+  )
+  const memoryScript = sha256(
+    await readFile(join(REPOSITORY, 'tooling/deployment/guest/memory.sh')),
   )
   const state = {
     missingTools: [],
@@ -89,6 +111,8 @@ async function world(t, initial = {}) {
     guestCa: null,
     guestKey: null,
     policyHash: null,
+    // The guest memory script's installed copy, written only after it ran.
+    memoryHash: null,
     containers: {},
     reader: false,
     fail: new Set(),
@@ -104,16 +128,16 @@ async function world(t, initial = {}) {
     tools: true,
     keepRunning: false,
   }
+  // Where an earlier setup kept the operator key; nothing reads or writes it any more.
   const keyFile = join(root, 'state', 'vm-operator-key')
 
-  const provision = (provider, origin) => {
+  const provision = (provider) => {
     for (const name of SERVICES[provider]) {
       state.containers[name] = {
         image: state.guestImageId,
         running: !state.fail.has(`dies ${name}`),
         status: state.fail.has(`restarts ${name}`) ? 'restarting' : undefined,
         mounts: MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
-        origin: MANAGEMENT.has(name) ? origin : null,
       }
     }
   }
@@ -168,6 +192,9 @@ async function world(t, initial = {}) {
       }
       if (path.endsWith('/guest/ca.pem')) {
         return fileProbe(state.guestCa)
+      }
+      if (path === '/usr/local/sbin/bench-guest-memory') {
+        return fileProbe(state.memoryHash)
       }
       return fileProbe(state.policyHash)
     }
@@ -245,12 +272,11 @@ async function world(t, initial = {}) {
         if (!container) {
           throw new Error('command_failed')
         }
+        // Only the fields `containerState` asks for.
+        assert.equal(rest[2], '{{.Image}}|{{.State.Status}}|{{range .Mounts}}{{.Source}};{{end}}')
         const mounts = container.mounts.map((mount) => `${mount};`).join('')
-        const env = container.origin
-          ? `INTAKE_OPERATOR_ORIGIN=${container.origin};PATH=/bin;`
-          : 'PATH=/bin;'
         const status = container.status ?? (container.running ? 'running' : 'exited')
-        return `${container.image}|${status}|${mounts}|${env}`
+        return `${container.image}|${status}|${mounts}`
       }
       if (rest[0] === 'rm') {
         actions.push(`remove ${rest.at(-1)}`)
@@ -436,16 +462,15 @@ async function world(t, initial = {}) {
         state.guestPairing = true
         state.sessions = true
         state.guestCa = sha256('ca.pem from this pairing')
-      } else if (script === 'operator-key.sh') {
-        // The script makes the key on both sides when neither has one.
-        await writeFile(args[3], 'a'.repeat(64) + '\n', { flag: 'wx' })
-        state.guestKey = sha256(await readFile(args[3]))
       } else if (script === 'browser-policy.sh') {
         state.policyHash = policy
-      } else if (script === 'personal-claude.sh') {
-        provision('claude', args[5])
-      } else if (script === 'personal-codex.sh') {
-        provision('codex', args[4])
+      } else if (script === 'guest-memory.sh') {
+        assert.deepEqual(args.slice(1), [plan.name])
+        state.memoryHash = memoryScript
+      } else if (script === 'personal-claude.sh' || script === 'personal-codex.sh') {
+        // Neither script takes an operator key file or a browser origin.
+        assert.deepEqual(args.slice(1), [plan.name, GUEST_DIR, plan.image])
+        provision(script === 'personal-claude.sh' ? 'claude' : 'codex')
       }
       return ''
     }
@@ -460,9 +485,8 @@ async function world(t, initial = {}) {
     runVmSetup({
       plan: { ...plan, ...overrides.plan },
       repository: REPOSITORY,
-      origin: overrides.origin ?? ORIGIN,
-      keyFile,
       exec: viaFake,
+      env: overrides.env,
       write,
       signal: overrides.signal,
       settleMs: 0,
@@ -473,9 +497,8 @@ async function world(t, initial = {}) {
       plan: { ...plan, ...overrides.plan },
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
-      origin: overrides.origin ?? ORIGIN,
-      keyFile,
       exec: viaFake,
+      env: overrides.env,
       write,
       settleMs: 0,
       freshBoot: overrides.freshBoot,
@@ -494,8 +517,8 @@ const FRESH_ORDER = [
   'build runner',
   'load runner',
   'pair.sh',
-  'operator-key.sh',
   'browser-policy.sh',
+  'guest-memory.sh',
   'personal-claude.sh',
   'personal-codex.sh',
   'stop vm',
@@ -505,7 +528,9 @@ test('a fresh setup runs every step in order and stops the VM it started', async
   const fake = await world(t)
   await fake.setup()
   assert.deepEqual(fake.actions, FRESH_ORDER)
-  assert.equal(fake.state.guestKey, sha256(await readFile(fake.keyFile)))
+  // No operator key is made on either side.
+  assert.equal(await keyFileSnapshot(fake.keyFile), null)
+  assert.equal(fake.state.guestKey, null)
   const text = fake.output.join('')
   assert.match(text, /INTAKE_USE_MOCK_AI_AGENTS=false/)
   assert.match(text, /INTAKE_RUN_AGENTS_IN_VM=true/)
@@ -514,7 +539,6 @@ test('a fresh setup runs every step in order and stops the VM it started', async
 test('a rerun on a prepared VM reports every step done and changes nothing', async (t) => {
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })
-  const key = await readFile(fake.keyFile, 'utf8')
   fake.actions.length = 0
   fake.output.length = 0
   await fake.setup({ plan: { keepRunning: true } })
@@ -523,17 +547,16 @@ test('a rerun on a prepared VM reports every step done and changes nothing', asy
   for (const name of [
     'VM size',
     'VM',
-    'Pairing and operator key checks',
+    'Pairing checks',
     'Images',
     'Runner image in the VM',
     'Pairing',
-    'Operator key',
     'Browser policy',
     'Guest services',
   ]) {
     assert.ok(lines.includes(`${name}: already done`), name)
   }
-  assert.equal(await readFile(fake.keyFile, 'utf8'), key)
+  assert.ok(!lines.some((line) => line.startsWith('Operator key')))
 })
 
 test('a stopped VM smaller than the template is resized before it boots', async (t) => {
@@ -658,21 +681,24 @@ test('a pairing sharing a CA but with a certificate or key from elsewhere is ref
   }
 })
 
-test('with no VM yet, a host pairing or key file alone is refused before a VM is created', async (t) => {
+test('with no VM yet, a host pairing alone is refused before a VM is created', async (t) => {
   const pairing = await world(t)
   await hostPairing(pairing)
   await assert.rejects(pairing.setup(), { code: 'vm_pairing_mismatch' })
   assert.deepEqual(pairing.actions, [])
-
-  const key = await world(t)
-  await mkdir(join(key.root, 'state'), { recursive: true })
-  await writeFile(key.keyFile, 'kept\n')
-  await assert.rejects(key.setup(), { code: 'vm_operator_key_mismatch' })
-  assert.deepEqual(key.actions, [])
-  assert.equal(await readFile(key.keyFile, 'utf8'), 'kept\n')
 })
 
-test('an operator key on one side only, empty, or different stops before anything is written', async (t) => {
+test('with no VM yet, a host operator key file left by an earlier setup is kept and does not stop setup', async (t) => {
+  const fake = await world(t)
+  await hostKey(fake, 'kept\n')
+  const before = await keyFileSnapshot(fake.keyFile)
+  await fake.setup()
+  assert.deepEqual(fake.actions, FRESH_ORDER)
+  assert.deepEqual(await keyFileSnapshot(fake.keyFile), before)
+  assert.equal(fake.state.guestKey, null)
+})
+
+test('an operator key on one side only, empty, or different does not stop setup, and no key file changes', async (t) => {
   const cases = {
     'guest only': { host: null, guest: sha256('guest\n') },
     'host only': { host: 'host\n', guest: null },
@@ -693,14 +719,13 @@ test('an operator key on one side only, empty, or different stops before anythin
       if (keys.host !== null) {
         await writeFile(fake.keyFile, keys.host)
       }
-      await assert.rejects(fake.setup(), { code: 'vm_operator_key_mismatch' })
-      assert.deepEqual(fake.actions, ['boot vm', 'stop vm'])
+      const before = await keyFileSnapshot(fake.keyFile)
+      await fake.setup()
+      assert.ok(fake.actions.includes('personal-claude.sh'))
+      assert.ok(fake.actions.includes('personal-codex.sh'))
+      assert.ok(!fake.actions.includes('operator-key.sh'))
       assert.equal(fake.state.guestKey, keys.guest)
-      if (keys.host === null) {
-        await assert.rejects(readFile(fake.keyFile), { code: 'ENOENT' })
-      } else {
-        assert.equal(await readFile(fake.keyFile, 'utf8'), keys.host)
-      }
+      assert.deepEqual(await keyFileSnapshot(fake.keyFile), before)
     })
   }
 })
@@ -708,7 +733,7 @@ test('an operator key on one side only, empty, or different stops before anythin
 test('a failed guest check stops the run rather than reading as absent', async (t) => {
   const fake = await world(t, { fail: new Set(['guest probe']) })
   await assert.rejects(fake.setup(), (error) => {
-    assert.equal(failureLine(error), 'vm_setup_step_failed: Pairing and operator key checks')
+    assert.equal(failureLine(error), 'vm_setup_step_failed: Pairing checks')
     return true
   })
   assert.deepEqual(fake.actions, ['create vm', 'stop vm'])
@@ -907,13 +932,10 @@ test('a container of the same name from another installation is neither reused n
   await fake.setup({ plan: { keepRunning: true } })
   fake.state.containers['bench-claude-egress'].mounts = ['/home/dev/other-install/egress']
   fake.actions.length = 0
-  await assert.rejects(
-    fake.setup({ plan: { keepRunning: true }, origin: 'https://new.example' }),
-    (error) => {
-      assert.equal(failureLine(error), 'vm_guest_service_conflict: bench-claude-egress')
-      return true
-    },
-  )
+  await assert.rejects(fake.setup({ plan: { keepRunning: true } }), (error) => {
+    assert.equal(failureLine(error), 'vm_guest_service_conflict: bench-claude-egress')
+    return true
+  })
   assert.deepEqual(fake.actions, [])
 })
 
@@ -958,18 +980,19 @@ test('a cancelled run stops before the next step and still stops the VM it start
   assert.equal(fake.actions.at(-1), 'stop vm')
 })
 
-test('a new origin reprovisions both providers and keeps the pairing and key', async (t) => {
+test('another app port or the tailnet does not by itself reprovision the guest services', async (t) => {
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })
-  const key = await readFile(fake.keyFile, 'utf8')
+  await hostKey(fake, 'kept\n')
+  const key = await keyFileSnapshot(fake.keyFile)
   fake.actions.length = 0
-  await fake.setup({ plan: { keepRunning: true }, origin: 'https://bench.example.ts.net' })
-  assert.deepEqual(fake.actions, ['personal-claude.sh', 'personal-codex.sh'])
-  assert.equal(
-    fake.state.containers['bench-claude-management'].origin,
-    'https://bench.example.ts.net',
-  )
-  assert.equal(await readFile(fake.keyFile, 'utf8'), key)
+  // What used to set the management services' origin.
+  const env = { ...process.env, INTAKE_DEV_PORT: '4400', INTAKE_DEV_TAILSCALE: '1' }
+  await fake.setup({ plan: { keepRunning: true }, env })
+  assert.deepEqual(fake.actions, [])
+  assert.equal(await fake.refresh({ env }), false)
+  assert.deepEqual(fake.actions, [])
+  assert.deepEqual(await keyFileSnapshot(fake.keyFile), key)
 })
 
 test('a stopped guest service is started and confirmed; a failed start names the service', async (t) => {
@@ -995,7 +1018,6 @@ test("the retired document reader is removed only when it is this installation's
     image: 'sha256:reader',
     running: true,
     mounts: [mount],
-    origin: null,
   })
   fake.state.containers['bench-public-reader'] = reader('/home/dev/other-install/web')
   fake.actions.length = 0
@@ -1098,8 +1120,6 @@ test('a start cancelled while listing leftover turns removes nothing and is not 
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
-      origin: ORIGIN,
-      keyFile: fake.keyFile,
       exec: execAndCancel,
       write: { out: () => {}, err: () => {} },
       settleMs: 0,
@@ -1139,8 +1159,6 @@ test('a refresh cancelled while it installs the browser policy changes no servic
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
-      origin: ORIGIN,
-      keyFile: fake.keyFile,
       exec: execAndCancel,
       write: { out: () => {}, err: () => {} },
       settleMs: 0,
@@ -1170,8 +1188,6 @@ test('a refresh cancelled during its build loads and reprovisions nothing', asyn
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
-      origin: ORIGIN,
-      keyFile: fake.keyFile,
       exec: execAndCancel,
       write: { out: () => {}, err: () => {} },
       settleMs: 0,
@@ -1220,8 +1236,6 @@ test('a failed image reclaim is reported and the refresh goes on', async (t) => 
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
-      origin: ORIGIN,
-      keyFile: fake.keyFile,
       exec: fake.exec,
       write: { out: () => {}, err: (text) => errors.push(text) },
       settleMs: 0,
@@ -1279,33 +1293,30 @@ test('a failed rebuild or load is vm_runner_image_refresh_failed, with no servic
   }
 })
 
-test('a stale image with a missing or different host key stops before any build or provisioning', async (t) => {
-  for (const host of [null, 'different\n']) {
-    await t.test(host ?? 'missing', async (t) => {
+test('a stale image is refreshed with a missing or mismatched operator key, and no key file changes', async (t) => {
+  const cases = {
+    'host missing': { host: null, guest: sha256('guest\n') },
+    'host different': { host: 'different\n', guest: sha256('guest\n') },
+    'both missing': { host: null, guest: null },
+  }
+  for (const [name, keys] of Object.entries(cases)) {
+    await t.test(name, async (t) => {
       const fake = await prepared(t)
-      const guestKey = fake.state.guestKey
-      if (host) {
-        await writeFile(fake.keyFile, host)
-      } else {
-        await rm(fake.keyFile)
+      fake.state.guestKey = keys.guest
+      if (keys.host !== null) {
+        await hostKey(fake, keys.host)
       }
+      const before = await keyFileSnapshot(fake.keyFile)
       fake.state.guestLabel = 'old'
-      await assert.rejects(fake.refresh(), { code: 'vm_operator_key_mismatch' })
-      assert.deepEqual(fake.actions, [])
-      assert.equal(fake.state.guestKey, guestKey)
+      assert.equal(await fake.refresh(), true)
+      assert.ok(fake.actions.includes('load runner'))
+      assert.ok(fake.actions.includes('personal-claude.sh'))
+      assert.ok(fake.actions.includes('personal-codex.sh'))
+      assert.ok(!fake.actions.includes('operator-key.sh'))
+      assert.equal(fake.state.guestKey, keys.guest)
+      assert.deepEqual(await keyFileSnapshot(fake.keyFile), before)
     })
   }
-})
-
-test('a refresh with both operator keys missing refuses rather than making a new one', async (t) => {
-  const fake = await prepared(t)
-  await rm(fake.keyFile)
-  fake.state.guestKey = null
-  fake.state.guestLabel = 'old'
-  await assert.rejects(fake.refresh(), { code: 'vm_operator_key_mismatch' })
-  assert.deepEqual(fake.actions, [])
-  await assert.rejects(readFile(fake.keyFile), { code: 'ENOENT' })
-  assert.equal(fake.state.guestKey, null)
 })
 
 test('a refresh refuses a pairing that does not match its guest', async (t) => {
@@ -1334,6 +1345,23 @@ test('a missing or changed browser policy is reinstalled when tools are on, and 
     )
     return true
   })
+})
+
+test('a missing or older guest memory setup is reapplied by the refresh, and a failure is named', async (t) => {
+  const fake = await prepared(t)
+  fake.state.memoryHash = 'older script'
+  assert.equal(await fake.refresh(), true)
+  assert.deepEqual(fake.actions, ['guest-memory.sh'])
+
+  fake.actions.length = 0
+  fake.state.memoryHash = null
+  fake.state.fail.add('guest-memory.sh')
+  await assert.rejects(fake.refresh(), (error) => {
+    assert.equal(failureLine(error), 'vm_setup_step_failed: guest memory in bench-agent-test')
+    return true
+  })
+  // A failed run leaves the setup unrecorded, so the next refresh tries again.
+  assert.equal(fake.state.memoryHash, null)
 })
 
 test('a stopped guest service is started by the refresh', async (t) => {
@@ -1424,7 +1452,6 @@ test('pnpm dev refreshes the runner before starting any relay', async () => {
     steps,
     onBoot: () => {},
     onRefreshed: () => (refreshed = true),
-    origin: ORIGIN,
   })
   await vm.confirmed
   assert.deepEqual(order, [
@@ -1557,6 +1584,21 @@ test('management containers from before the status endpoint are reprovisioned', 
   assert.deepEqual(fake.actions, ['personal-claude.sh', 'personal-codex.sh'])
 })
 
+test('management containers that mount the operator key directory are reprovisioned without it', async (t) => {
+  const fake = await world(t, { guestKey: sha256('guest\n') })
+  await fake.setup({ plan: { keepRunning: true } })
+  for (const name of MANAGEMENT) {
+    fake.state.containers[name].mounts.push(`${GUEST_DIR}/operator`)
+  }
+  fake.actions.length = 0
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.deepEqual(fake.actions, ['personal-claude.sh', 'personal-codex.sh'])
+  for (const name of MANAGEMENT) {
+    assert.ok(!fake.state.containers[name].mounts.includes(`${GUEST_DIR}/operator`))
+  }
+  assert.equal(fake.state.guestKey, sha256('guest\n'))
+})
+
 test("a service container with no mounts is not taken as this installation's", async (t) => {
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })
@@ -1567,24 +1609,6 @@ test("a service container with no mounts is not taken as this installation's", a
     return true
   })
   assert.deepEqual(fake.actions, [])
-})
-
-test('a refresh never makes a key, even when both disappear after its first check', async (t) => {
-  const fake = await prepared(t)
-  fake.state.guestLabel = 'old'
-  const record = fake.actions.push.bind(fake.actions)
-  fake.actions.push = (action) => {
-    const length = record(action)
-    if (action === 'load runner') {
-      // Removed while the image loads, after the refresh's own key check.
-      void rm(fake.keyFile)
-      fake.state.guestKey = null
-    }
-    return length
-  }
-  await assert.rejects(fake.refresh(), { code: 'vm_operator_key_mismatch' })
-  assert.ok(!fake.actions.some((action) => action.startsWith('personal-')))
-  assert.equal(fake.state.guestKey, null)
 })
 
 test('a failed first VM lookup is reported as the VM step', async (t) => {

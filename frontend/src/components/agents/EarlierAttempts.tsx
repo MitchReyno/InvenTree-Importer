@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { EventTime, Small, WORK_STATE } from '#/components/ui'
+import { EventTime, Link, Small, WORK_STATE } from '#/components/ui'
 import { workState } from '#/header/workSegments'
 import {
   earlierAttemptsLabel,
@@ -18,8 +18,12 @@ type Props = {
   status?: 'loading' | 'failed'
   /** Called when the list first opens, so a reader can load it then. */
   onOpen?: () => void
+  /** Called when the fold opens or closes, so a reader can pause polling while collapsed. */
+  onToggle?: (open: boolean) => void
   /** "2 earlier failed", after a line that already names the current attempt. */
   brief?: boolean
+  /** The session serves a lot group, whose earlier attempts are on its lots' session pages. */
+  group?: boolean
 }
 
 /** Whether an attempt failed rather than ending some other way, such as a cancel. */
@@ -39,8 +43,21 @@ function attemptText(attempt: EarlierAttempt) {
   return WORK_STATE[workState(own)].word
 }
 
+function olderText(older: number, group: boolean) {
+  const noun = older === 1 ? 'attempt is' : 'attempts are'
+  return `${older} older ${noun} on ${group ? 'the session pages of its lots' : 'the session page'}.`
+}
+
 /** "2 earlier attempts failed ▸", folding each earlier attempt's time and cause under a session. */
-export function EarlierAttempts({ count, attempts, status, onOpen, brief = false }: Props) {
+export function EarlierAttempts({
+  count,
+  attempts,
+  status,
+  onOpen,
+  onToggle,
+  brief = false,
+  group = false,
+}: Props) {
   if (count === 0) {
     return null
   }
@@ -58,7 +75,9 @@ export function EarlierAttempts({ count, attempts, status, onOpen, brief = false
   return (
     <Fold
       onToggle={(event) => {
-        if (event.currentTarget.open) {
+        const isOpen = event.currentTarget.open
+        onToggle?.(isOpen)
+        if (isOpen) {
           onOpen?.()
         }
       }}
@@ -67,21 +86,25 @@ export function EarlierAttempts({ count, attempts, status, onOpen, brief = false
       {status === 'loading' && <Small role="status">Loading earlier attempts…</Small>}
       {status === 'failed' && <Small role="alert">Earlier attempts couldn’t be loaded.</Small>}
       {attempts && attempts.length > 0 && (
-        <Attempts>
+        <Attempts aria-label="Earlier attempts">
           {attempts.map((attempt) => (
             <li key={attempt.id}>
-              <span>Attempt {attempt.number}</span>
+              {attempt.pageHref ? (
+                <Link href={attempt.pageHref}>Attempt {attempt.number}</Link>
+              ) : (
+                <span>Attempt {attempt.number}</span>
+              )}
               <EventTime at={attempt.at} />
-              <span>{attemptText(attempt)}</span>
+              <span>
+                {attemptText(attempt)}
+                {attempt.occupiesSlot && ' · still holds its slot'}
+              </span>
             </li>
           ))}
         </Attempts>
       )}
       {attempts && attempts.length < count && (
-        <Small>
-          {count - attempts.length} older attempt{count - attempts.length === 1 ? '' : 's'} are on
-          the session page.
-        </Small>
+        <Small>{olderText(count - attempts.length, group)}</Small>
       )}
     </Fold>
   )

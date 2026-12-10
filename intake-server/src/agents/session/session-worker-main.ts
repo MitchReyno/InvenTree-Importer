@@ -21,6 +21,7 @@ import {
   isSessionProfile,
   sessionCommandQueue,
   sessionHandlerVersion,
+  vmAgentProfile,
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
@@ -37,7 +38,7 @@ import {
 import { evidenceImageMode } from '#/agents/tools/handlers.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { isolatedImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
@@ -53,6 +54,12 @@ import {
 import { deliverMissingInstructions } from '#/agents/instructions.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import {
+  COMMAND_REQUEST_CHANNEL,
+  credentialCommandServer,
+  type WorkerCommandAnswer,
+} from '#/agents/credential-command-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
@@ -93,12 +100,17 @@ async function statusNotConfigured(): Promise<BridgeProviderStatuses> {
   }
 }
 
+/** A worker with no VM bridge has no guest to send a credential command to. */
+async function commandNotConfigured(command: CredentialCommand): Promise<WorkerCommandAnswer> {
+  return { provider: command.provider, outcome: 'not_configured' }
+}
+
 /**
  * The paired VM bridge this worker starts, or undefined without one. Checked before any
  * effect, so a misconfigured worker refuses before it recovers or touches retained sessions.
  */
 function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
-  const vmProfile = profileId === 'shared-vm-agent/1' || profileId === 'shared-vm-agent/3'
+  const vmProfile = vmAgentProfile(profileId)
   if (!env.INTAKE_VM_PAIR) {
     if (vmProfile) {
       throw new Error('session_agent_configuration_required')
@@ -126,8 +138,9 @@ async function main() {
     throw new Error('session_agent_configuration_required')
   }
   const vmBridge = vmBridgeConfiguration(process.env, config.profileId)
-  // The paired bridge's guest runs `/6` inputs only, so its route keeps today's pipeline.
-  if (vmBridge && config.stageInputs) {
+  // The synthetic profile's paired guest runs `/6` inputs only, so its route keeps today's
+  // pipeline; the stage profile runs `/7` in the VM.
+  if (vmBridge && config.stageInputs && config.profileId === 'synthetic-session/1') {
     throw new Error('session_agent_configuration_required')
   }
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
@@ -149,6 +162,7 @@ async function main() {
   let tools: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   let bridge: Awaited<ReturnType<typeof startSessionBridge>> | undefined
   let statusRequests: ReturnType<typeof serveProviderStatusRequests> | undefined
+  let credentialCommands: ReturnType<typeof credentialCommandServer> | undefined
   let catalog: ModelCatalogWorker | undefined
   let launched = false
   const shutdown = new AbortController()
@@ -171,6 +185,7 @@ async function main() {
     // Pairing files and the listener are checked before recovery changes any retained session.
     if (vmBridge) {
       bridge = await startSessionBridge(vmBridge.pair, vmBridge.port, {
+        evidenceImage,
         protectedHosts: vmBridge.protectedHosts,
         confirmEvidence: (job, version, delivered) => {
           if (!tools) {
@@ -219,11 +234,20 @@ async function main() {
 
     // From the worker's own pool: its role's connection limit leaves no room for another, so the
     // catalogue's refresh notifications share the status listener's connection.
+    // Credential commands arrive on that same connection, sealed; replies are short pool queries.
+    credentialCommands = credentialCommandServer(
+      db.pool,
+      config,
+      bridge?.credentialCommand ?? commandNotConfigured,
+    )
     statusRequests = serveProviderStatusRequests(
       db.pool,
       config,
       bridge?.providerStatus ?? statusNotConfigured,
-      { [MODEL_CATALOG_CHANNEL]: catalogPass },
+      {
+        [MODEL_CATALOG_CHANNEL]: catalogPass,
+        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
+      },
     )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
@@ -243,10 +267,7 @@ async function main() {
       cropCacheDir: join(host.stateRoot, 'region-crops'),
       config,
       store,
-      // The image tools run in the pinned decoder image; without one they are refused.
-      imageOperations: process.env.INTAKE_MEDIA_DECODER_IMAGE
-        ? isolatedImageOperations(process.env.INTAKE_MEDIA_DECODER_IMAGE)
-        : undefined,
+      imageOperations: configuredImageOperations(process.env),
     })
     const deps: SessionRunnerDeps = {
       pool: db.pool,
@@ -266,6 +287,7 @@ async function main() {
             : syntheticSessionDriver,
         'shared-vm-agent/1': bridge?.driver,
         'shared-vm-agent/3': bridge?.driver,
+        'shared-vm-agent/4': bridge?.driver,
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
@@ -408,6 +430,7 @@ async function main() {
     await rawOutputSweep?.close()
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
+    await credentialCommands?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.
     await catalog?.close()
     await scheduler?.destroy()

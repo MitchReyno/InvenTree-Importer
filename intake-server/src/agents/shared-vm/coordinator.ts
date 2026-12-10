@@ -1,5 +1,6 @@
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'
@@ -7,15 +8,11 @@ import { once } from 'node:events'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { evidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
-import {
-  SessionCapacityUnavailable,
-  SessionResumeUnavailable,
-  type SessionTurn,
-} from '#/agents/session/session-adapters.ts'
+import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
+import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
-import { NativeSessionError, retainedCause, retainedProviderError } from '#/agents/failure-model.ts'
-import { refusalOutcome } from './journal.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
 import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
@@ -29,6 +26,13 @@ import {
   type GuestProviderStatus,
   type StatusProvider,
 } from './provider-status.ts'
+import {
+  COMMAND_FRAME_LIMIT,
+  COMMAND_PROTOCOL,
+  guestCommandAnswer,
+  type CredentialCommand,
+  type GuestCommandAnswer,
+} from './credential-command.ts'
 import {
   CATALOG_FRAME_BYTES,
   CATALOG_GENERATION_MS,
@@ -46,7 +50,11 @@ export interface SessionBridgeOptions {
     version: string,
     delivered?: { attemptId: string; page: number },
   ) => void
+  /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
+  evidenceImage?: 'original' | 'preview'
   protectedHosts: readonly string[]
+  /** How long a turn's next tool request waits for a `/7` photo release to commit. */
+  releaseHoldMs?: number
 }
 
 /** How long a provider status read may take, and how much of that may go to finding its peer. */
@@ -83,9 +91,30 @@ const MAX_STATUS_PEERS = 2 * MAX_STATUS_PEERS_PER_PROVIDER
 /** Catalogue connections per provider, apart from turns and status, on the same terms. */
 const MAX_CATALOG_PEERS_PER_PROVIDER = 2
 const MAX_CATALOG_PEERS = 2 * MAX_CATALOG_PEERS_PER_PROVIDER
+/** Credential command connections per provider, apart from the rest, on the same terms. */
+const MAX_COMMAND_PEERS_PER_PROVIDER = 2
+const MAX_COMMAND_PEERS = 2 * MAX_COMMAND_PEERS_PER_PROVIDER
+/** How long a credential command waits for its relay's connection when none is idle. */
+const COMMAND_PEER_WAIT_MS = 500
+/** Every connection the bridge admits apart from lane offers. */
+const MAX_PEERS = MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS + MAX_COMMAND_PEERS
+
+/** Why a credential command got no guest answer, or the guest's own answer. */
+export type BridgeCommandAnswer =
+  | GuestCommandAnswer
+  | {
+      provider: StatusProvider
+      // `timeout` and `lost` come after the command was sent, so the guest may have acted.
+      outcome: 'vm_unreachable' | 'guest_outdated' | 'service_unavailable' | 'timeout' | 'lost'
+    }
 
 /** Time a guest's answer needs to arrive once its read has ended. */
 const GUEST_ANSWER_MARGIN_MS = 100
+/**
+ * Bounds the wait for a released photo view's commit before the turn's next tool request goes
+ * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
+ */
+const RELEASE_HOLD_MS = 5_000
 
 /** Under the API's 2 s request, leaving it time to answer. */
 const STATUS_TIMING: StatusTiming = { deadlineMs: 1800, peerWaitMs: 500 }
@@ -162,14 +191,6 @@ export interface BridgeProviderStatuses {
   codex: CodexBridgeStatus
 }
 
-/** The failure code a settled guest turn reports, or undefined for anything else. */
-function settledFailure(value: unknown) {
-  if (value === 'agent_login_required' || value === 'agent_turn_failed') {
-    return value
-  }
-  return refusalOutcome(value)
-}
-
 /**
  * A guest connection accepts exactly one session turn. The capability stays on the host. Without
  * `options` the bridge refuses tool turns, whose egress needs the deployment's protected hosts.
@@ -185,6 +206,7 @@ export async function startSessionBridge(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('invalid_bridge_port')
   }
+  const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
   const idle = new Map<TLSSocket, Frames>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
@@ -205,6 +227,10 @@ export async function startSessionBridge(
   const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
   // Whether each provider's latest turn guest greeted with the model catalogue capability.
   const catalogCapable = new Map<StatusProvider, boolean>()
+  const commandSockets = new Set<TLSSocket>()
+  const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
+  // Whether each provider's latest turn guest greeted with the credential command capability.
+  const commandCapable = new Map<StatusProvider, boolean>()
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
   const startupGate = new StartupGate(turnTiming.startupHoldMs)
   // The VM's memory as the latest turn greeting reported it; an older guest reports none.
@@ -217,7 +243,7 @@ export async function startSessionBridge(
         if (
           !socket.authorized ||
           checkServerIdentity('bench-guest', socket.getPeerCertificate()) ||
-          connected.size >= MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS
+          connected.size >= MAX_PEERS
         ) {
           socket.destroy()
           return
@@ -234,6 +260,9 @@ export async function startSessionBridge(
           catalogSockets.delete(socket)
           catalogPeers.claude.delete(socket)
           catalogPeers.codex.delete(socket)
+          commandSockets.delete(socket)
+          commandPeers.claude.delete(socket)
+          commandPeers.codex.delete(socket)
         })
         socket.on('error', () => socket.destroy())
         socket.setTimeout(60_000, () => socket.destroy())
@@ -249,6 +278,10 @@ export async function startSessionBridge(
           }
           if (greeting.ready === CATALOG_PROTOCOL) {
             admitCatalogPeer(socket, frames, greeting)
+            return
+          }
+          if (greeting.ready === COMMAND_PROTOCOL) {
+            admitCommandPeer(socket, frames, greeting)
             return
           }
           // Status connections have their own allowance, so they never take a turn's place.
@@ -270,11 +303,13 @@ export async function startSessionBridge(
             subscriptions.set(socket, 'claude')
             statusCapable.set('claude', greeting.providerStatus === true)
             catalogCapable.set('claude', greeting.modelCatalog === true)
+            commandCapable.set('claude', greeting.credentialCommands === true)
           }
           if (greeting.codexSubscription === true) {
             subscriptions.set(socket, 'codex')
             statusCapable.set('codex', greeting.providerStatus === true)
             catalogCapable.set('codex', greeting.modelCatalog === true)
+            commandCapable.set('codex', greeting.credentialCommands === true)
           }
           if (greeting.builtinTools === true) {
             // An older tool-worker supervisor would ignore protected_hosts and the sealed web
@@ -364,6 +399,113 @@ export async function startSessionBridge(
     catalogSockets.add(socket)
     socket.setTimeout(0)
     catalogPeers[provider].set(socket, frames)
+  }
+
+  /** A command connection carries credential commands only, under its own allowance. */
+  function admitCommandPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
+    const provider = greeting.provider
+    if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
+      throw new Error('runner_protocol_mismatch')
+    }
+    const admitted = commandPeers[provider].size + (commandBorrowed[provider] ? 1 : 0)
+    if (admitted >= MAX_COMMAND_PEERS_PER_PROVIDER) {
+      throw new Error('runner_capacity')
+    }
+    commandSockets.add(socket)
+    socket.setTimeout(0)
+    commandPeers[provider].set(socket, frames)
+  }
+
+  // Whether a credential command is running for each provider; a second is refused as busy.
+  const commandBorrowed = { claude: false, codex: false }
+
+  // TODO(#476): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
+  function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
+    if (connected.size === 0) {
+      return { provider, outcome: 'vm_unreachable' }
+    }
+    if (commandCapable.get(provider) === false) {
+      return { provider, outcome: 'guest_outdated' }
+    }
+    return { provider, outcome: 'service_unavailable' }
+  }
+
+  /** An idle command connection, waited for briefly when there is none. */
+  async function commandPeer(provider: StatusProvider, signal: AbortSignal) {
+    const waitUntil = Date.now() + COMMAND_PEER_WAIT_MS
+    for (;;) {
+      const peer = commandPeers[provider].entries().next()
+      if (!peer.done) {
+        commandPeers[provider].delete(peer.value[0])
+        return peer.value
+      }
+      if (Date.now() >= waitUntil || signal.aborted) {
+        return undefined
+      }
+      await delay(25, undefined, { signal }).catch(() => {})
+    }
+  }
+
+  /**
+   * Sends one credential command to the provider's guest and waits at most `budgetMs` for its
+   * answer. One runs at a time per provider; another is refused as busy and is not queued. A
+   * command that runs out closes its connection and is reported as `timeout`: the guest's work is
+   * not cancelled, and a change it commits stays.
+   */
+  async function credentialCommand(
+    command: CredentialCommand,
+    budgetMs: number,
+  ): Promise<BridgeCommandAnswer> {
+    const provider = command.provider
+    if (commandBorrowed[provider]) {
+      return { provider, outcome: 'busy' }
+    }
+    commandBorrowed[provider] = true
+    const deadline = AbortSignal.any([AbortSignal.timeout(Math.max(0, budgetMs)), closing.signal])
+    try {
+      const peer = await commandPeer(provider, deadline)
+      if (!peer) {
+        return deadline.aborted ? { provider, outcome: 'timeout' } : absentCommand(provider)
+      }
+      return await exchangeCommand(provider, peer, command, deadline)
+    } finally {
+      commandBorrowed[provider] = false
+    }
+  }
+
+  async function exchangeCommand(
+    provider: StatusProvider,
+    [socket, frames]: [TLSSocket, Frames],
+    command: CredentialCommand,
+    deadline: AbortSignal,
+  ): Promise<BridgeCommandAnswer> {
+    // A late answer is dropped with its connection.
+    const abandon = () => socket.destroy()
+
+    deadline.addEventListener('abort', abandon, { once: true })
+    let sent = false
+    try {
+      deadline.throwIfAborted()
+      await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
+      sent = true
+      const frame = await frames.read(COMMAND_FRAME_LIMIT)
+      deadline.throwIfAborted()
+      if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
+        throw new Error('invalid_credential_answer')
+      }
+      const answer = guestCommandAnswer(provider, frame.credential_answer)
+      commandPeers[provider].set(socket, frames)
+      return answer
+    } catch {
+      socket.destroy()
+      if (deadline.aborted) {
+        return { provider, outcome: 'timeout' }
+      }
+      // Once sent, the guest may have committed the command before its answer was lost.
+      return { provider, outcome: sent ? 'lost' : 'service_unavailable' }
+    } finally {
+      deadline.removeEventListener('abort', abandon)
+    }
   }
 
   // Catalogue connections a request has taken and not yet returned or destroyed, per provider.
@@ -656,7 +798,7 @@ export async function startSessionBridge(
     socket.on('error', () => socket.destroy())
     sniff(socket)
   })
-  front.maxConnections = MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS + MAX_LANE_OFFERS
+  front.maxConnections = MAX_PEERS + MAX_LANE_OFFERS
   front.listen(port, '127.0.0.1')
   await once(front, 'listening')
 
@@ -741,7 +883,7 @@ export async function startSessionBridge(
         AbortSignal.any([signal, closing.signal]),
         true,
       )
-      return proof === 'worker_removed'
+      return proof?.terminalOutcome === 'worker_removed'
     } finally {
       probe.leave()
     }
@@ -857,6 +999,8 @@ export async function startSessionBridge(
     context.signal.addEventListener('abort', stop, { once: true })
     const deliveredItems = new Set<string>()
     const releases = new TurnEvidenceReleases()
+    // A `/7` release recording in the background, which the turn's next tool request waits for.
+    let releaseCommit: Promise<void> | undefined
     const command = {
       protocol,
       ...context.identity,
@@ -878,32 +1022,32 @@ export async function startSessionBridge(
       }
       context.signal.throwIfAborted()
       // Committed before the guest can start anything, so a restart can ask about this command.
+      // TODO(#498): a crash before the send leaves a child the guest can give no receipt for.
       await context.recordChild({ kind: 'vm', command: JSON.stringify(command) })
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
       if (socket.destroyed) {
-        throw new Error('paired_guest_unavailable')
+        throw new NativeSessionError('agent_vm_unavailable')
       }
-      dispatched = true
-      await frames.send(command)
+
+      const send = async () => {
+        // Stopped while the gate decided: the connection is closed and nothing went out.
+        context.signal.throwIfAborted()
+        if (socket.destroyed) {
+          throw new NativeSessionError('agent_vm_unavailable')
+        }
+        dispatched = true
+        await frames.send(command)
+      }
+
+      await (context.sendGate ? context.sendGate(send) : send())
       for (;;) {
         const msg = await frames.read()
         context.signal.throwIfAborted()
-        if (msg.failure === 'resume_unavailable') {
+        const end = readFinalFrame(msg, context.manifest.agent?.provider)
+        if (end && end.outcome !== 'done') {
           dispatched = false
-          throw new SessionResumeUnavailable()
-        }
-        const failure = settledFailure(msg.failure)
-        if (failure) {
-          dispatched = false
-          // Only a listed kind survives; anything else from the guest becomes `unknown`.
-          throw new NativeSessionError(failure, {
-            providerError: retainedProviderError(
-              context.manifest.agent?.provider,
-              msg.provider_error,
-            ),
-            cause: retainedCause(msg.cause),
-          })
+          throw turnEndError(end)
         }
         if (
           msg.provider &&
@@ -937,18 +1081,30 @@ export async function startSessionBridge(
           continue
         }
         if ('releaseId' in msg) {
-          if (!toolWorker || !options?.confirmEvidence) {
+          if (!toolWorker) {
             throw new Error('unexpected_evidence_release')
           }
-          releases.confirm(msg.releaseId, (release) =>
-            options.confirmEvidence!(
+          releases.confirm(msg.releaseId, (release) => {
+            if (release.viewSeq !== undefined) {
+              if (!context.releaseView) {
+                throw new Error('unexpected_evidence_release')
+              }
+              // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
+              // TODO(#507): a failed release write is dropped without a diagnostic.
+              releaseCommit = context.releaseView(release.viewSeq).catch(() => undefined)
+              return
+            }
+            if (!options?.confirmEvidence) {
+              throw new Error('unexpected_evidence_release')
+            }
+            options.confirmEvidence(
               context.identity.lineage,
               release.version,
               release.page === undefined
                 ? undefined
                 : { attemptId: context.identity.attemptId, page: release.page },
-            ),
-          )
+            )
+          })
           await frames.send({ ok: true })
           continue
         }
@@ -961,8 +1117,17 @@ export async function startSessionBridge(
           continue
         }
         if (msg.progress === true) {
-          if (typeof msg.delivered === 'string' && deliveredItems.has(msg.delivered)) {
-            turn.onDelivered(BigInt(msg.delivered))
+          // Every item the provider accepted; an older guest reports only its last.
+          const reported =
+            typeof msg.delivered === 'string'
+              ? [msg.delivered]
+              : Array.isArray(msg.delivered)
+                ? msg.delivered
+                : []
+          for (const seq of reported) {
+            if (typeof seq === 'string' && deliveredItems.has(seq)) {
+              turn.onDelivered(BigInt(seq))
+            }
           }
           if (typeof msg.version === 'string' && /^[0-9.]{1,32}$/.test(msg.version)) {
             turn.onCliVersion?.(msg.version)
@@ -970,11 +1135,16 @@ export async function startSessionBridge(
           await frames.send({ ok: true })
           continue
         }
-        if (
-          typeof msg.mcp === 'string' &&
-          (context.manifest.profile_id === 'shared-vm-agent/1' ||
-            context.manifest.profile_id === 'shared-vm-agent/3')
-        ) {
+        if (typeof msg.mcp === 'string' && vmAgentProfile(context.manifest.profile_id)) {
+          if (releaseCommit) {
+            // So a citation right after a fetch finds the view released, unless the commit is slow.
+            const held = releaseCommit
+            releaseCommit = undefined
+            await Promise.race([
+              held,
+              delay(options?.releaseHoldMs ?? RELEASE_HOLD_MS, undefined, { ref: false }),
+            ])
+          }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
             redirect: 'error',
@@ -986,7 +1156,8 @@ export async function startSessionBridge(
             },
             body: msg.mcp,
           })
-          const maxBytes = toolWorker && evidenceRequest(msg.mcp) ? evidenceReplyLimit : undefined
+          const maxBytes =
+            toolWorker && evidenceRequest(msg.mcp) ? evidenceReplyMaxBytes : undefined
           const body = response.body
             ? await readBounded(response.body as unknown as AsyncIterable<Uint8Array>, maxBytes)
             : ''
@@ -1000,7 +1171,7 @@ export async function startSessionBridge(
           await frames.send({ status: response.status, body, ...envelope }, maxBytes)
           continue
         }
-        if (msg.done === true) {
+        if (end?.outcome === 'done') {
           return
         }
         if (msg.started === true && context.manifest.profile_id === 'synthetic-session/1') {
@@ -1044,7 +1215,7 @@ export async function startSessionBridge(
             AbortSignal.any([AbortSignal.timeout(45_000), closing.signal]),
             true,
           ).finally(probe.leave)
-          if (proof === 'worker_removed') {
+          if (proof?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
         } else if (!cancelled && probePeers.has(socket)) {
@@ -1052,23 +1223,21 @@ export async function startSessionBridge(
           // record leaves the original interruption path in control.
           admitted()
           const probe = probeConnections(context.manifest, false)
-          const outcome = await probeTerminal(
+          const answer = await probeTerminal(
             probe.available,
             idle,
             command,
             AbortSignal.any([context.signal, closing.signal]),
           ).finally(probe.leave)
-          if (outcome === 'done') {
+          const end = answer && readProbeAnswer(answer)
+          if (end?.outcome === 'done') {
             return
           }
-          if (outcome === 'resume_unavailable') {
-            throw new SessionResumeUnavailable()
-          }
-          const failure = settledFailure(outcome)
-          if (failure) {
-            throw new NativeSessionError(failure)
+          if (end) {
+            throw turnEndError(end)
           }
         }
+        // TODO(#441): the caught error is dropped, so the turn is recorded as an interruption without its cause.
         throw new ResearchReapPendingError()
       }
       throw error
@@ -1088,6 +1257,7 @@ export async function startSessionBridge(
     },
     providerStatus,
     modelCatalog,
+    credentialCommand,
     /** How many VM turns the agent VM holds, from the latest guest's memory report. */
     turnCapacity() {
       return vmTurnCapacity(vmMemory)
@@ -1123,19 +1293,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
- * or none was open, so its relay isn't running.
+ * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
+ * for its relay to run; any other route has no VM connection.
  */
 function noConnection(route: GuestRoute, relaySeen: boolean) {
   if (relaySeen) {
     return new SessionCapacityUnavailable()
   }
-  if (route.toolWorker) {
-    return new NativeSessionError('agent_vm_unavailable')
-  }
-  if (route.subscription) {
+  if (route.subscription && !route.toolWorker) {
     return new NativeSessionError('agent_login_required')
   }
-  return new Error('paired_guest_unavailable')
+  return new NativeSessionError('agent_vm_unavailable')
 }
 
 type GuestRoute = ReturnType<typeof guestRoute>
@@ -1144,14 +1312,13 @@ function routeKey(route: { subscription: unknown; toolWorker: boolean }) {
   return `${String(route.subscription ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
 }
 
-/** The guest route a manifest needs: a tool worker for `/3`, and its subscription relay if any. */
+/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its subscription relay if any. */
 function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  const vmProfile = profile === 'shared-vm-agent/1' || profile === 'shared-vm-agent/3'
   const subscription =
-    vmProfile && agent?.authentication === 'subscription' ? agent.provider : undefined
-  return { toolWorker: profile === 'shared-vm-agent/3', subscription }
+    vmAgentProfile(profile) && agent?.authentication === 'subscription' ? agent.provider : undefined
+  return { toolWorker: vmToolProfile(profile), subscription }
 }
 
 /** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */
@@ -1217,11 +1384,11 @@ async function probeTerminal(
           inspectTerminal: command,
           ...(requireReap ? { requireReap: true } : {}),
         })
-        const outcome = (await frames.read()).terminalOutcome
+        const answer = await frames.read()
         // A removal receipt can land after one relay has already given up. Ask the next one
         // until the budget ends; any other probe still takes the first answer it gets.
-        if (!requireReap || outcome === 'worker_removed') {
-          return outcome
+        if (!requireReap || answer.terminalOutcome === 'worker_removed') {
+          return answer
         }
       } catch {
         // A dropped relay, or a guest that has not seen the receipt yet.

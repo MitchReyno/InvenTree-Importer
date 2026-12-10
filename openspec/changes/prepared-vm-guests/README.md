@@ -1,0 +1,28 @@
+# prepared-vm-guests
+
+Keep one prepared VM guest per tool route, so a turn takes a guest that is already started, connected and idle instead of waiting for its containers and Node to start. Every turn still gets containers of its own. This is BI-036. It was option 2 of [`faster-vm-agent-turns`](../faster-vm-agent-turns/), and was moved out on 2026-12-08 so prebuilt guest code could ship first.
+
+Not planned yet. Plan it in full when it is picked up, starting from the timings `faster-vm-agent-turns` measures after its bundles and import split.
+
+## Starting point
+
+- [draft-design.md](draft-design.md): the design as it stood after five plan review rounds, with its state table, failure table, verification rows and draft tasks. Mitch chose its owner (option A): the coordinator owns the prepared guest as an idle connection. The idle guest holds its pairing session for up to 10 minutes, but no credential or turn policy.
+- [draft-spec.md](draft-spec.md): the draft delta for `shared-vm-execution` ("Relays carry concurrent turns", "Relays start guests only on demand").
+- `faster-vm-agent-turns/notes.md`: the findings and fixes of plan review rounds 1–5.
+
+## Open findings the plan must resolve
+
+From plan review round 5 (GPT-6.2 Sol). None has been reviewed again since.
+
+1. **Probes at relay capacity 1.** The prepared guest holds the only lane, and a recovery probe skips it, so the probe can't get a guest. Give recovery probes priority, or reserve a lane for them.
+2. **Refresh races on the generation check.**
+   - A claim can land between `vm:setup` replacing the image or profile and writing the new stamp.
+   - A refresh can also land after the claim-time check, before the command is dispatched.
+   - Eligibility isn't capped at the pairing certificate's expiry.
+3. **Dead containers while idle.** `tool-turn.sh` checks the worker socket once and doesn't watch the worker or egress. If either dies while the supervisor waits, the next turn is dispatched to a broken set.
+4. **Removal not confirmed.** The draining wait bounds the relay's removal attempt, not confirmed removal, and a coordinator restart forgets it. This is the same class every review round found. Use positive removal confirmation, such as the existing removal-receipt path, before reusing the reserve, or prepare nothing while cleanup is uncertain.
+
+Also still to settle:
+
+- **Sync order.** `catch-version-skew-early` modifies "Relays start guests only on demand" too, so the two changes' sync order must be agreed.
+- **Validator compile.** Whether to compile validators while idle or to generate Ajv standalone code.

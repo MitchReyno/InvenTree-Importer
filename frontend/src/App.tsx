@@ -9,7 +9,9 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -31,8 +33,25 @@ import {
   processingClient,
 } from '@invimport/contracts/client'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { IntakeConnectionProvider, WriteGateContext } from '#/context'
-import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
+import { BoundaryHandoffContext, IntakeConnectionProvider, WriteGateContext } from '#/context'
+import {
+  createWriteGate,
+  HistoryChanged,
+  isValidHistoryUuid,
+  NO_DATABASE_HEADER,
+  sendToIntake,
+} from './lifecycle/write-gate'
+import {
+  clearUnsavedDrafts,
+  hasUnsavedDrafts,
+  subscribeUnsavedDrafts,
+} from './lifecycle/unsaved-drafts'
+import { clearPending, hasPendingMessages } from './processing/pending-messages'
+import {
+  clearPendingSends,
+  hasAnyPendingSend,
+  subscribePendingSends,
+} from './processing/pending-sends'
 import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { PageDebugPanel } from './components/operations/PageDebugPanel'
@@ -79,6 +98,35 @@ function createRouteChunks() {
 
 const initialRouteChunks = createRouteChunks()
 
+type BootstrapRead = Awaited<ReturnType<ReturnType<typeof intakeClient>['bootstrap']>>
+
+type PreparedBootstrap =
+  | {
+      generation: number
+      state: 'read'
+      value: BootstrapRead
+      historyId: string | undefined
+      noDatabase: boolean
+    }
+  | { generation: number; state: 'failed' }
+
+async function hasInvalidConfiguredHistory(response: Response | undefined) {
+  if (!response) {
+    return false
+  }
+  const body: unknown = await response.json().catch(() => undefined)
+  if (typeof body !== 'object' || body === null) {
+    return false
+  }
+  const record = body as Record<string, unknown>
+  return (
+    record.status === 'configured' &&
+    'history_id' in record &&
+    record.history_id !== undefined &&
+    !isValidHistoryUuid(record.history_id)
+  )
+}
+
 export default function App() {
   const {
     route,
@@ -86,34 +134,294 @@ export default function App() {
     settingsReturn,
     navigationBlocked,
     onDirtyChange,
+    hasUnsavedInput,
     replaceSubsection,
     reopenSubsection,
   } = useNavigationGuard()
   const { enabled: debug } = useDebugMode()
   // One latch for the page's lifetime, above every scope, so batch navigation never resets it.
-  const [writeGate] = useState(() => createWriteGate())
+  const refetchBootstrapRef = useRef<() => void>(() => {})
+  const [writeGate] = useState(() =>
+    createWriteGate(undefined, () => refetchBootstrapRef.current()),
+  )
   const writesBlocked = useSyncExternalStore(writeGate.subscribe, writeGate.blocked)
+  const history = useSyncExternalStore(writeGate.subscribe, writeGate.history)
+  const historyEpoch = useSyncExternalStore(writeGate.subscribe, writeGate.epoch)
+  const historyBoundary = useSyncExternalStore(writeGate.subscribe, writeGate.boundary)
+  const historyGeneration = useSyncExternalStore(writeGate.subscribe, writeGate.boundaryGeneration)
+  const pendingSendActive = useSyncExternalStore(subscribePendingSends, hasAnyPendingSend)
+  const unsavedDraftActive = useSyncExternalStore(subscribeUnsavedDrafts, hasUnsavedDrafts)
+  const bootstrapSeq = useRef(0)
+  const [prepared, setPrepared] = useState<PreparedBootstrap | null>(null)
   const bootstrapQuery = useQuery({
-    queryKey: ['bootstrap', location.origin],
-    queryFn: () =>
-      intakeClient(location.origin, async (input, init) => {
-        const response = await fetch(input, init)
-        if (response.headers.get(NO_DATABASE_HEADER) === 'none') {
-          writeGate.latch('no_database')
+    queryKey: ['bootstrap', location.origin, historyGeneration],
+    enabled: writesBlocked !== 'update_required',
+    queryFn: async ({ signal }) => {
+      bootstrapSeq.current += 1
+      const seq = bootstrapSeq.current
+      const startGen = writeGate.generation()
+      const startEpoch = writeGate.epoch()
+      const wasBoundary = writeGate.boundary()
+
+      const canCommit = () =>
+        !signal.aborted &&
+        seq === bootstrapSeq.current &&
+        writeGate.epoch() === startEpoch &&
+        writeGate.generation() === startGen
+
+      type HeaderHistory = { kind: 'none' } | { kind: 'history'; id: string } | { kind: 'invalid' }
+      let headerHistory: HeaderHistory | undefined
+      let rawOkResponse: Response | undefined
+      let value: BootstrapRead
+      try {
+        value = await intakeClient(location.origin, async (input, init) => {
+          const response = await sendToIntake(input, {
+            ...init,
+            signal: init?.signal ?? signal,
+          })
+          const rawHeader = response.headers.get(NO_DATABASE_HEADER)
+          if (rawHeader === 'none') {
+            headerHistory = { kind: 'none' }
+          } else if (rawHeader !== null) {
+            headerHistory = isValidHistoryUuid(rawHeader)
+              ? { kind: 'history', id: rawHeader }
+              : { kind: 'invalid' }
+          }
+          if (response.ok && typeof response.clone === 'function') {
+            rawOkResponse = response.clone()
+          }
+          return response
+        }).bootstrap()
+      } catch (error) {
+        const malformed =
+          headerHistory?.kind === 'invalid' || (await hasInvalidConfiguredHistory(rawOkResponse))
+        if (canCommit()) {
+          if (malformed) {
+            writeGate.latch('update_required')
+          } else if (wasBoundary) {
+            setPrepared({ generation: startGen, state: 'failed' })
+          }
         }
-        return response
-      }).bootstrap(),
+        throw error
+      }
+
+      if (!canCommit()) {
+        throw new HistoryChanged()
+      }
+      if (
+        headerHistory?.kind === 'invalid' ||
+        (headerHistory?.kind === 'history' &&
+          value.history_id !== undefined &&
+          headerHistory.id !== value.history_id)
+      ) {
+        writeGate.latch('update_required')
+        return value
+      }
+      if (headerHistory?.kind === 'none') {
+        writeGate.observeNoDatabase()
+        if (wasBoundary && writeGate.generation() === startGen) {
+          setPrepared({
+            generation: startGen,
+            state: 'read',
+            value,
+            historyId: undefined,
+            noDatabase: true,
+          })
+        }
+        return value
+      }
+      const resolvedHistory =
+        value.history_id ?? (headerHistory?.kind === 'history' ? headerHistory.id : undefined)
+      if (!resolvedHistory) {
+        if (value.status === 'configured' || wasBoundary || writeGate.hasObserved()) {
+          // A configured server (or any refresh once a history or no-database was observed) names
+          // its history; one that doesn't is from another build and must not replace state.
+          writeGate.latch('update_required')
+        }
+        return value
+      }
+      writeGate.observeHistory(resolvedHistory)
+      if (wasBoundary && writeGate.generation() === startGen) {
+        setPrepared({
+          generation: startGen,
+          state: 'read',
+          value,
+          historyId: resolvedHistory,
+          noDatabase: false,
+        })
+      }
+      return value
+    },
     staleTime: Infinity,
     refetchOnMount: false,
   })
   const refetchBootstrap = bootstrapQuery.refetch
+  useLayoutEffect(() => {
+    refetchBootstrapRef.current = () => {
+      if (writeGate.blocked() !== 'update_required') {
+        void refetchBootstrap({ cancelRefetch: false })
+      }
+    }
+  }, [refetchBootstrap, writeGate])
 
-  const refreshBootstrap = useCallback(() => {
+  // The bootstrap the page's server state is built on. During a boundary (or once update-required
+  // latches) it stays the earlier one, so a refetched token, scope or history replaces nothing
+  // until the page adopts it; no-database keeps refreshing tokens on the same history.
+  const [adopted, setAdopted] = useState<BootstrapRead>()
+  useEffect(() => {
+    if (
+      bootstrapQuery.data &&
+      !historyBoundary &&
+      (!adopted || writesBlocked !== 'update_required')
+    ) {
+      // TODO(#455): same-ID rewind can accept a queued edit if bootstrap installs a new CSRF token before replacement ready arrives.
+      setAdopted(bootstrapQuery.data)
+    }
+  }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])
+
+  // Clear prepared replacement whenever no boundary is active; changing `historyGeneration` in the
+  // queryKey starts an independent bootstrap fetch automatically without coalescing.
+  useEffect(() => {
+    if (!historyBoundary) {
+      setPrepared(null)
+    }
+  }, [historyBoundary])
+  const readRestored = useCallback(() => {
     void refetchBootstrap()
   }, [refetchBootstrap])
+  const restored = useMemo<
+    | { state: 'reading' }
+    | { state: 'failed' }
+    | {
+        generation: number
+        state: 'read'
+        value: BootstrapRead
+        historyId: string | undefined
+        noDatabase: boolean
+      }
+  >(
+    () =>
+      !historyBoundary ||
+      bootstrapQuery.isFetching ||
+      !prepared ||
+      prepared.generation !== historyGeneration
+        ? { state: 'reading' }
+        : prepared,
+    [historyBoundary, bootstrapQuery.isFetching, prepared, historyGeneration],
+  )
+  const adoptRestored = useCallback(
+    (
+      expectedGeneration: number,
+      value: BootstrapRead,
+      historyId: string | undefined,
+      noDatabase: boolean,
+    ) => {
+      if (writeGate.generation() !== expectedGeneration) {
+        return
+      }
+      setAdopted(value)
+      if (noDatabase) {
+        writeGate.latch('no_database')
+      }
+      writeGate.adoptHistory(noDatabase ? undefined : historyId)
+    },
+    [writeGate],
+  )
+  const loadRestored = useCallback(() => {
+    if (restored.state === 'read' && restored.generation === writeGate.generation()) {
+      // The remount discards the unsaved input the operator chose to leave, kept drafts and sends included.
+      onDirtyChange(false)
+      clearUnsavedDrafts()
+      clearPending('')
+      clearPendingSends()
+      adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
+    }
+  }, [restored, writeGate, onDirtyChange, adoptRestored])
+  const boundaryHandoff = useMemo(
+    () =>
+      historyBoundary && writesBlocked !== 'update_required'
+        ? { state: restored.state, onRetry: readRestored, onLoad: loadRestored }
+        : null,
+    [historyBoundary, writesBlocked, restored.state, readRestored, loadRestored],
+  )
+  useEffect(() => {
+    if (
+      historyBoundary &&
+      restored.state === 'read' &&
+      writesBlocked !== 'update_required' &&
+      !hasUnsavedInput() &&
+      !unsavedDraftActive &&
+      !hasPendingMessages() &&
+      !pendingSendActive
+    ) {
+      adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
+    }
+  }, [
+    historyBoundary,
+    restored,
+    writesBlocked,
+    hasUnsavedInput,
+    unsavedDraftActive,
+    pendingSendActive,
+    adoptRestored,
+  ])
+
+  // Recovery probes aren't blocked by a boundary, but one that sees another history (or is
+  // superseded at any point before its body settles) reports nothing to IntakeConnection.
+  const readHealth = useCallback(async () => {
+    const dispatchedGen = writeGate.generation()
+    const dispatchedEpoch = writeGate.epoch()
+
+    const superseded = () =>
+      writeGate.generation() !== dispatchedGen || writeGate.epoch() !== dispatchedEpoch
+
+    try {
+      const health = await intakeClient(location.origin, async (input, init) => {
+        const response = await sendToIntake(input, init)
+        if (superseded()) {
+          throw new HistoryChanged(response.status)
+        }
+        const named = response.headers.get(NO_DATABASE_HEADER)
+        if (named === 'none') {
+          writeGate.observeNoDatabase()
+        } else if (named !== null) {
+          if (isValidHistoryUuid(named)) {
+            writeGate.observeHistory(named)
+          } else {
+            writeGate.latch('update_required')
+          }
+        } else if (
+          response.ok &&
+          writeGate.hasObserved() &&
+          writeGate.blocked() !== 'update_required'
+        ) {
+          refetchBootstrapRef.current()
+        }
+        return response
+      }).health()
+      if (superseded()) {
+        throw new HistoryChanged(200)
+      }
+      return health
+    } catch (error) {
+      if (error instanceof HistoryChanged) {
+        throw error
+      }
+      if (superseded()) {
+        throw new HistoryChanged(null, true)
+      }
+      throw error
+    }
+  }, [writeGate])
+
+  const refreshBootstrap = useCallback(() => {
+    if (writeGate.blocked() !== 'update_required') {
+      void refetchBootstrap({ cancelRefetch: false })
+    }
+  }, [refetchBootstrap, writeGate])
 
   const bootstrapUnavailable = bootstrapQuery.isError || bootstrapQuery.fetchStatus === 'paused'
-  const bootstrap = bootstrapQuery.data
+  const bootstrap = adopted ?? (historyBoundary ? undefined : bootstrapQuery.data)
   const actorId = bootstrap?.actor_id
   const targetId = bootstrap?.target_id
   const targetContextId = bootstrap?.target_context_id
@@ -125,89 +433,92 @@ export default function App() {
             actorId,
             targetId,
             targetContextId,
+            historyId: history,
           }
         : undefined,
-    [actorId, targetId, targetContextId],
+    [actorId, targetId, targetContextId, history],
   )
+  // Clients send through a fetch bound to this server-state mount, so none outlives a restore.
+  const scopedFetch = useMemo(() => writeGate.bound(historyEpoch), [writeGate, historyEpoch])
   const client = useMemo(
     () =>
       bootstrap?.csrf_token
         ? {
-            ...captureClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
-            ...inboxClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
+            ...captureClient(location.origin, bootstrap.csrf_token, scopedFetch),
+            ...inboxClient(location.origin, bootstrap.csrf_token, scopedFetch),
           }
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const agents = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? agentsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? agentsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const manual = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? manualClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? manualClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const processing = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? processingClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? processingClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const operator = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? operatorReviewClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? operatorReviewClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const catalogue = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? catalogueClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? catalogueClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const batchDefaults = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? batchDefaultsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? batchDefaultsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const media = useMemo(
     () =>
       bootstrap?.csrf_token && bootstrap.media_enabled === true
-        ? mediaClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? mediaClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const attention = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? attentionClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? attentionClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const records = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? recordsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? recordsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const header = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? headerClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? headerClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const apiClients = useMemo<ApiClients>(
     () => ({
@@ -330,97 +641,102 @@ export default function App() {
       <GlobalStyle />
       <MastheadBackdrop width={width} />
       <WriteGateContext.Provider value={writeGate}>
-        <ServerStateProvider key={scope ? serverScopeIdentity(scope) : 'setup'} scope={scope}>
-          <ConfirmationProvider>
-            <ApiClientsProvider value={apiClients}>
-              <LiveUpdates
-                csrfToken={bootstrap?.csrf_token ?? null}
-                batchId={currentBatch ?? null}
-                showStatus={false}
-                refreshBootstrap={refreshBootstrap}
-              >
-                <IntakeConnectionProvider
-                  bootstrapFailed={bootstrapUnavailable}
+        <BoundaryHandoffContext.Provider value={boundaryHandoff}>
+          <ServerStateProvider
+            key={scope ? `${serverScopeIdentity(scope)}:${history ?? ''}:${historyEpoch}` : 'setup'}
+            scope={scope}
+          >
+            <ConfirmationProvider>
+              <ApiClientsProvider value={apiClients}>
+                <LiveUpdates
+                  csrfToken={bootstrap?.csrf_token ?? null}
+                  showStatus={false}
                   refreshBootstrap={refreshBootstrap}
                 >
-                  <HeaderObservationsProvider
-                    client={header && scope ? header : null}
-                    batchId={currentBatch}
+                  <IntakeConnectionProvider
+                    read={readHealth}
+                    bootstrapFailed={bootstrapUnavailable}
+                    refreshBootstrap={refreshBootstrap}
                   >
-                    <AppMasthead
-                      route={route}
-                      status={
-                        header && scope ? (
-                          <HeaderStatus
-                            client={header}
-                            batchId={currentBatch}
-                            bootstrapUnavailable={bootstrapUnavailable}
-                          />
-                        ) : (
-                          <SetupStatus>
-                            {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
-                          </SetupStatus>
-                        )
-                      }
-                    />
-                    <CompactStatusContext.Provider
-                      value={
-                        header && scope ? (
-                          <HeaderStatus
-                            client={header}
-                            batchId={currentBatch}
-                            bootstrapUnavailable={bootstrapUnavailable}
-                            variant="condensed"
-                          />
-                        ) : null
-                      }
+                    <HeaderObservationsProvider
+                      client={header && scope ? header : null}
+                      batchId={currentBatch}
                     >
-                      <Main>
-                        <RefreshSignal>
-                          {((bootstrapUnavailable && bootstrap) ||
-                            navigationBlocked ||
-                            writesBlocked) && (
-                            <PageContent $width={width}>
-                              <WritesBlockedNotice />
-                              {bootstrapUnavailable && bootstrap && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    Application connection unavailable. Showing the last development
-                                    context; retained views report their own freshness. Unsaved
-                                    input is preserved.
-                                  </Banner>
-                                </div>
-                              )}
-                              {navigationBlocked && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    Your unsaved input is preserved. Save this form or discard its
-                                    unsaved input before navigating, then choose the destination
-                                    again.
-                                  </Banner>
-                                </div>
-                              )}
-                            </PageContent>
-                          )}
-                          {batchPage ? (
-                            content
+                      <AppMasthead
+                        route={route}
+                        status={
+                          header && scope ? (
+                            <HeaderStatus
+                              client={header}
+                              batchId={currentBatch}
+                              bootstrapUnavailable={bootstrapUnavailable}
+                            />
                           ) : (
-                            <PageContent $width={width}>{content}</PageContent>
-                          )}
-                          {manual && debug && (
-                            <PageContent $width={width}>
-                              <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
-                            </PageContent>
-                          )}
-                        </RefreshSignal>
-                      </Main>
-                    </CompactStatusContext.Provider>
-                  </HeaderObservationsProvider>
-                </IntakeConnectionProvider>
-              </LiveUpdates>
-            </ApiClientsProvider>
-          </ConfirmationProvider>
-        </ServerStateProvider>
+                            <SetupStatus>
+                              {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
+                            </SetupStatus>
+                          )
+                        }
+                      />
+                      <CompactStatusContext.Provider
+                        value={
+                          header && scope ? (
+                            <HeaderStatus
+                              client={header}
+                              batchId={currentBatch}
+                              bootstrapUnavailable={bootstrapUnavailable}
+                              variant="condensed"
+                            />
+                          ) : null
+                        }
+                      >
+                        <Main>
+                          <RefreshSignal>
+                            {((bootstrapUnavailable && bootstrap) ||
+                              navigationBlocked ||
+                              writesBlocked) && (
+                              <PageContent $width={width}>
+                                <WritesBlockedNotice />
+                                {bootstrapUnavailable && bootstrap && (
+                                  <div role="alert">
+                                    <Banner tone="warn">
+                                      Application connection unavailable. Showing the last
+                                      development context; retained views report their own
+                                      freshness. Unsaved input is preserved.
+                                    </Banner>
+                                  </div>
+                                )}
+                                {navigationBlocked && (
+                                  <div role="alert">
+                                    <Banner tone="warn">
+                                      Your unsaved input is preserved. Save this form or discard its
+                                      unsaved input before navigating, then choose the destination
+                                      again.
+                                    </Banner>
+                                  </div>
+                                )}
+                              </PageContent>
+                            )}
+                            {batchPage ? (
+                              content
+                            ) : (
+                              <PageContent $width={width}>{content}</PageContent>
+                            )}
+                            {manual && debug && (
+                              <PageContent $width={width}>
+                                <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
+                              </PageContent>
+                            )}
+                          </RefreshSignal>
+                        </Main>
+                      </CompactStatusContext.Provider>
+                    </HeaderObservationsProvider>
+                  </IntakeConnectionProvider>
+                </LiveUpdates>
+              </ApiClientsProvider>
+            </ConfirmationProvider>
+          </ServerStateProvider>
+        </BoundaryHandoffContext.Provider>
       </WriteGateContext.Provider>
     </>
   )

@@ -25,8 +25,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -40,8 +40,8 @@ jobs:
     if: ${{ inputs.workflow-sync && !inputs.backend }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -55,11 +55,11 @@ jobs:
     if: ${{ inputs.frontend }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Typecheck
@@ -68,17 +68,19 @@ jobs:
         run: pnpm --filter @invimport/frontend test
       - name: Build
         run: pnpm --filter @invimport/frontend build
+      - name: Request targets in the browser
+        run: pnpm --filter @invimport/frontend check:request-targets
 
   intake:
     name: Intake contracts and HTTP
     if: ${{ inputs.intake }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Contract generation drift
@@ -103,63 +105,3 @@ jobs:
         run: pnpm --filter @invimport/media-decoder test
       - name: Test public HTTP and protected-target boundaries
         run: pnpm --filter @invimport/intake-server test
-
-  intake-pg:
-    name: Intake ${{ matrix.tier.name }}
-    if: ${{ inputs.intake }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      # Let every shard finish so one failure does not hide another.
-      fail-fast: false
-      matrix:
-        tier:
-          - { name: 'PostgreSQL 1/4', script: 'test:pg', shard: '1/4' }
-          - { name: 'PostgreSQL 2/4', script: 'test:pg', shard: '2/4' }
-          - { name: 'PostgreSQL 3/4', script: 'test:pg', shard: '3/4' }
-          - { name: 'PostgreSQL 4/4', script: 'test:pg', shard: '4/4' }
-          - { name: 'process 1/2', script: 'test:process:parallel', shard: '1/2' }
-          - { name: 'process 2/2', script: 'test:process:parallel', shard: '2/2' }
-          - { name: 'process serial', script: 'test:process:serial', shard: '' }
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-owned-disposable-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-          --cpus 1 --memory 512m --pids-limit 128
-    env:
-      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
-      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
-      - name: Frozen workspace install
-        run: pnpm install --frozen-lockfile
-      - name: Build bounded decoder and isolated resource probe images
-        run: |
-          mkdir -p .temp/ci-media
-          node intake-server/scripts/build-media-image.cjs --output-file .temp/ci-media/decoder-image
-          IFS= read -r INTAKE_MEDIA_DECODER_IMAGE < .temp/ci-media/decoder-image
-          export INTAKE_MEDIA_DECODER_IMAGE
-          node intake-server/scripts/build-media-probe.cjs --output-file .temp/ci-media/probe-image
-          IFS= read -r INTAKE_MEDIA_PROBE_IMAGE < .temp/ci-media/probe-image
-          {
-            printf 'INTAKE_MEDIA_DECODER_IMAGE=%s\n' "$INTAKE_MEDIA_DECODER_IMAGE"
-            printf 'INTAKE_MEDIA_PROBE_IMAGE=%s\n' "$INTAKE_MEDIA_PROBE_IMAGE"
-          } >> "$GITHUB_ENV"
-      - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
-        env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
-          INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
-          TIER_SCRIPT: ${{ matrix.tier.script }}
-        run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"

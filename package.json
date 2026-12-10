@@ -35,6 +35,7 @@
     "test:intake:pg": "pnpm --filter @invimport/intake-server test:pg",
     "test:intake:process": "pnpm --filter @invimport/intake-server test:process",
     "test:frontend": "pnpm --filter @invimport/frontend test",
+    "check:request-targets": "pnpm --filter @invimport/frontend check:request-targets",
     "screenshots:frontend": "pnpm --filter @invimport/frontend screenshots",
     "test:backend": "uv run --directory backend pytest -m \"not tui\"",
     "backend": "uv run --project backend invimport",
@@ -47,15 +48,13 @@
     "lint:unused": "node tooling/unused-code/check.mjs",
     "test:readability": "node --test tooling/tests/readability.test.mjs",
     "test:unused": "node --test tooling/tests/unused-code.test.mjs",
-    "test:known-issues": "node --test tooling/tests/known-issues.test.cjs tooling/tests/known-issue-claims.test.cjs",
-    "known-issues": "node tooling/known-issues/list.cjs",
-    "known-issues:claim": "node tooling/known-issues/claim.cjs",
+    "test:known-issues": "node --test tooling/tests/known-issues.test.cjs",
     "format:readability": "eslint --config eslint.config.mjs frontend/src intake-server/src media-decoder/src contracts/src --fix --max-warnings 0",
     "dev:ui": "pnpm --filter @invimport/frontend dev",
     "test:openspec": "node --test tooling/tests/openspec-overlap.test.mjs",
     "test:deployment": "python3 -I -m unittest discover -s tooling/deployment/tests -p 'test_*.py'",
     "openspec:overlap": "node tooling/openspec/overlap.mjs",
-    "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-profile.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs"
+    "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-docker.test.cjs tooling/tests/dev-log-format.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-profile.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/smoke-guard.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "5.10.0",

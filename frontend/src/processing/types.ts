@@ -56,8 +56,16 @@ export interface ProcessingClient {
   ): Promise<ProcessingCommandReceiptDto>
   /** Session profiles only: the newest recorded actions across the batch's sessions. */
   batchActivity?(batchId: string, limit?: number): Promise<BatchActivityDto>
-  /** Session profiles only: the newest page of a session's history, or the page before `before`. */
-  history?(batchId: string, jobId: string, before?: string): Promise<SessionHistoryDto>
+  /**
+   * Session profiles only: the newest page of a job's history, or the page before `before`; of one
+   * session (`attemptId`) or of all the job's.
+   */
+  history?(
+    batchId: string,
+    jobId: string,
+    before?: string,
+    attemptId?: string,
+  ): Promise<SessionHistoryDto>
   /** Session profiles only: the brief a `/7` attempt of a session started from. */
   brief?(batchId: string, jobId: string, attemptId: string): Promise<SessionHistoryBriefDto>
   /** The Images step's review: each lot's Images proposals and its confirmed images. */

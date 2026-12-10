@@ -20,6 +20,7 @@ import { NEEDS_RECOVERY } from '#/agents/session-list'
 import { workState } from '#/header/workSegments'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { STEP_LABEL } from './ProcessingParts'
+import { SessionLots } from './SessionLots'
 
 /** What a failed session's row offers to recover it. */
 export type RowRecovery = {
@@ -30,10 +31,13 @@ export type RowRecovery = {
   loadFailure?: FailureLoader
 }
 
+/** Opens a job's session; a row also names its attempt and its page, for when it has no drawer. */
+export type OpenSession = (jobId: string, row?: { attemptId?: string; href?: string }) => void
+
 type Props = {
   session: SourceSession
   paused: boolean
-  onOpen: (jobId: string) => void
+  onOpen: OpenSession
   pageHref?: string
   recovery?: RowRecovery
 }
@@ -59,7 +63,7 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
         aria-describedby={`session-${session.jobId}-state${
           line ? ` session-${session.jobId}-status` : ''
         }`}
-        onClick={() => onOpen(session.jobId)}
+        onClick={() => onOpen(session.jobId, { attemptId: session.attemptId, href: pageHref })}
       >
         <SessionLabel>
           <Pill tone="neutral" glyph="">
@@ -72,6 +76,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
         </span>
         {line && <SessionStatus id={`session-${session.jobId}-status`}>{line}</SessionStatus>}
       </SessionRow>
+      {session.lots && (
+        <Below>
+          <SessionLots lots={session.lots} paused={paused} label={`Lots in ${title}`} />
+        </Below>
+      )}
       {pageHref && (
         <PageLink href={pageHref} aria-label={`Open full session: ${title}`}>
           Full session
@@ -113,7 +122,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
             </Button>
           )}
           {recovery.lotHref && (
-            <Link href={recovery.lotHref} aria-label={`Open lot in Review: ${session.subject}`}>
+            <Link
+              href={recovery.lotHref}
+              // The link opens the row's own lot, which a group's subject doesn't name.
+              aria-label={`Open lot in Review: ${session.lots?.find((lot) => lot.lotId === session.lotId)?.label ?? session.subject}`}
+            >
               Open lot in Review
             </Link>
           )}
@@ -121,7 +134,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
       )}
       {session.earlier && (
         <Below>
-          <EarlierAttempts count={session.earlier.count} attempts={session.earlier.attempts} />
+          <EarlierAttempts
+            count={session.earlier.count}
+            attempts={session.earlier.attempts}
+            group={session.lots !== undefined}
+          />
         </Below>
       )}
     </li>

@@ -8,6 +8,7 @@ const { lstat: fsLstat, mkdir, readFile } = require('node:fs/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const { dirname, join } = require('node:path')
 const { APP_TARGET, DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
+const { commandLogger } = require('./log-format.cjs')
 const { runCommand } = require('./vm.cjs')
 
 /**
@@ -58,18 +59,19 @@ const GUEST_SERVICES = {
 const SERVICE_MOUNTS = {
   'bench-claude-egress': ['egress'],
   // `guest`: the pairing identity that authenticates the status-only endpoint.
-  'bench-claude-management': ['claude-store', 'guest', 'operator'],
+  'bench-claude-management': ['claude-store', 'guest'],
   // The model catalogue: the store it reads, the Anthropic-only egress and the pairing identity.
   'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest', 'operator'],
+  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
 }
-/** Management services serve the operator's browser, so they are bound to its origin. */
-const MANAGEMENT_CONTAINERS = new Set(['bench-claude-management', 'bench-codex-management'])
 /** The document reader the guest ran before web access moved to the turn's egress. */
 const RETIRED_CONTAINER = 'bench-public-reader'
 
 const BROWSER_POLICY = 'tooling/deployment/guest/browser-seccomp.json'
+const GUEST_MEMORY_SCRIPT = 'tooling/deployment/guest/memory.sh'
+/** Where `guest-memory.sh` keeps the copy of the script it last ran successfully. */
+const GUEST_MEMORY_INSTALLED = '/usr/local/sbin/bench-guest-memory'
 
 /** A setup failure with its code and what it concerns: a step, a tool, a service or paths. */
 class VmSetupError extends Error {
@@ -560,9 +562,9 @@ async function vmStatus(context) {
   return entry?.[1] ?? ''
 }
 
-/** A command's own messages, prefixed, so a failed step shows its cause. */
+/** A command's own messages, in the standard log line, so a failed step shows its cause. */
 function messages(write, prefix) {
-  return write ? (line) => write.err(`[${prefix}] ${line}\n`) : undefined
+  return commandLogger(write, prefix)
 }
 
 const GIB = 1024 ** 3
@@ -865,63 +867,14 @@ async function ensurePairing(context, { lstat = fsLstat, read = readFile } = {})
 }
 
 /**
- * Before a VM is created: with no VM there is no guest side, so a host pairing or key file already
- * in place is one-sided and refused before anything, the VM's disk included, is made.
+ * Before a VM is created: with no VM there is no guest side, so a host pairing already in place is
+ * one-sided and refused before anything, the VM's disk included, is made.
  */
-async function checkHostIdentityAlone(context, { lstat = fsLstat } = {}) {
+async function checkHostPairingAlone(context, { lstat = fsLstat } = {}) {
   if ((await hostPath(context.plan.pair, lstat)).exists) {
     throw pairingMismatch(context)
   }
-  if ((await hostPath(context.keyFile, lstat)).exists) {
-    throw new VmSetupError('vm_operator_key_mismatch', [
-      context.keyFile,
-      `${context.plan.name}:${context.guestDir}/operator/key`,
-    ])
-  }
   return 'done'
-}
-
-/**
- * Compares the host key file with the guest's key: `match`, or `none` when neither side has one.
- * A key on one side only, an empty key or two different keys is refused and neither is touched.
- */
-async function checkOperatorKey(
-  context,
-  { lstat = fsLstat, read = readFile, allowNone = true } = {},
-) {
-  const { keyFile, guestDir, plan } = context
-  const mismatch = new VmSetupError('vm_operator_key_mismatch', [
-    keyFile,
-    `${plan.name}:${guestDir}/operator/key`,
-  ])
-  const host = await hostPath(keyFile, lstat)
-  const guest = await guestFile(context, `${guestDir}/operator/key`)
-  // Only setup may create a key; a refresh needs the existing one on both sides.
-  if (!host.exists && guest.state === 'absent' && allowNone) {
-    return 'none'
-  }
-  if (!host.file || guest.state !== 'present') {
-    throw mismatch
-  }
-  if (sha256(await read(keyFile)) !== guest.hash) {
-    throw mismatch
-  }
-  return 'match'
-}
-
-/** Makes the operator key on both sides only when neither has one; `operator-key.sh` does it. */
-async function ensureOperatorKey(context, { lstat = fsLstat, read = readFile } = {}) {
-  const { exec = runCommand, env, plan, guestDir, keyFile, repository } = context
-  if ((await checkOperatorKey(context, { lstat, read })) === 'match') {
-    return 'done'
-  }
-  await mkdir(dirname(keyFile), { recursive: true, mode: 0o700 })
-  await exec(
-    'bash',
-    [join(repository, 'tooling/deployment/bridge/operator-key.sh'), plan.name, guestDir, keyFile],
-    { timeout: PROVISION_TIMEOUT_MS, stderr: messages(context.write, 'setup'), env },
-  )
-  return 'changed'
 }
 
 /** Whether the guest's browser policy is the checkout's. */
@@ -947,10 +900,26 @@ async function ensureBrowserPolicy(context, { read = readFile } = {}) {
   return 'changed'
 }
 
-/**
- * A guest container's image ID, running state, bind-mount sources and origin, or null when it
- * doesn't exist.
- */
+/** Whether the guest last ran the checkout's memory setup: zram swap, swappiness and sampling. */
+async function guestMemoryCurrent(context, { read = readFile } = {}) {
+  const local = sha256(await read(join(context.repository, GUEST_MEMORY_SCRIPT)))
+  return (await guestFileHash(context, GUEST_MEMORY_INSTALLED)) === local
+}
+
+async function ensureGuestMemory(context, { read = readFile } = {}) {
+  const { exec = runCommand, env, plan, repository } = context
+  if (await guestMemoryCurrent(context, { read })) {
+    return 'done'
+  }
+  await exec('bash', [join(repository, 'tooling/deployment/bridge/guest-memory.sh'), plan.name], {
+    timeout: PROVISION_TIMEOUT_MS,
+    stderr: messages(context.write, 'setup'),
+    env,
+  })
+  return 'changed'
+}
+
+/** A guest container's image ID, running state and bind-mount sources, or null when it doesn't exist. */
 async function containerState(context, name) {
   let output
   try {
@@ -959,24 +928,18 @@ async function containerState(context, name) {
       'docker',
       'inspect',
       '--format',
-      '{{.Image}}|{{.State.Status}}|{{range .Mounts}}{{.Source}};{{end}}|{{range .Config.Env}}{{.}};{{end}}',
+      '{{.Image}}|{{.State.Status}}|{{range .Mounts}}{{.Source}};{{end}}',
       name,
     ])
   } catch {
     return null
   }
-  const [image, status, mounts, ...rest] = output.trim().split('|')
-  const origin = rest
-    .join('|')
-    .split(';')
-    .find((entry) => entry.startsWith('INTAKE_OPERATOR_ORIGIN='))
-    ?.slice('INTAKE_OPERATOR_ORIGIN='.length)
+  const [image, status, mounts] = output.trim().split('|')
   return {
     image,
     // Only `running`: a container in restart backoff reports Running=true with no process.
     running: status === 'running',
     mounts: mounts.split(';').filter(Boolean),
-    origin: origin ?? null,
   }
 }
 
@@ -997,15 +960,14 @@ async function guestImageId(context) {
   }
 }
 
-/** Whether a container runs this installation's runner image, for the current origin if it has one. */
+/** Whether a container runs this installation's runner image with the mounts its script makes. */
 function serviceMatches(context, name, state, imageId) {
   const expected = SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`).sort()
   return (
     state !== null &&
     imageId !== null &&
     state.image === imageId &&
-    JSON.stringify([...state.mounts].sort()) === JSON.stringify(expected) &&
-    (!MANAGEMENT_CONTAINERS.has(name) || state.origin === context.origin)
+    JSON.stringify([...state.mounts].sort()) === JSON.stringify(expected)
   )
 }
 
@@ -1022,8 +984,8 @@ function checkOwnership(context, name, state) {
 }
 
 /**
- * Each provider's services: `current` when every container runs the guest's runner image (for the
- * current origin, where it has one), `stopped` when they match but one isn't running, else `stale`.
+ * Each provider's services: `current` when every container runs the guest's runner image with its
+ * mounts, `stopped` when they match but one isn't running, else `stale`.
  */
 async function servicesState(context) {
   const imageId = await guestImageId(context)
@@ -1057,17 +1019,12 @@ async function startStoppedService(context, name) {
 }
 
 async function provisionProvider(context, provider) {
-  const { exec = runCommand, env, plan, guestDir, keyFile, origin, repository } = context
+  const { exec = runCommand, env, plan, guestDir, repository } = context
   const { script, containers } = GUEST_SERVICES[provider]
-  const args =
-    provider === 'claude'
-      ? [plan.name, guestDir, plan.image, keyFile, origin]
-      : [plan.name, guestDir, plan.image, origin, keyFile]
   try {
-    await exec('bash', [join(repository, script), ...args], {
+    await exec('bash', [join(repository, script), plan.name, guestDir, plan.image], {
       timeout: PROVISION_TIMEOUT_MS,
-      // A refresh never makes a key, even if both disappeared after its first check.
-      env: context.keyVerifyOnly ? { ...env, INTAKE_OPERATOR_KEY_VERIFY_ONLY: '1' } : env,
+      env,
       stderr: messages(context.write, provider),
     })
   } catch {
@@ -1097,16 +1054,12 @@ async function removeRetiredReader(context) {
 }
 
 /**
- * Brings each provider's services to the current image and origin: stale ones are reprovisioned
- * (which checks the operator key first), stopped ones started and confirmed running.
+ * Brings each provider's services to the current image: stale ones are reprovisioned, stopped ones
+ * started and confirmed running.
  */
-async function ensureGuestServices(context, { lstat = fsLstat, read = readFile } = {}) {
+async function ensureGuestServices(context) {
   let changed = await removeRetiredReader(context)
   const providers = await servicesState(context)
-  const stale = Object.keys(providers).filter((provider) => providers[provider].state === 'stale')
-  if (stale.length > 0) {
-    await checkOperatorKey(context, { lstat, read, allowNone: !context.keyVerifyOnly })
-  }
   for (const [provider, { state, stopped }] of Object.entries(providers)) {
     if (state === 'stale') {
       await provisionProvider(context, provider)
@@ -1126,19 +1079,19 @@ module.exports = {
   VmSetupError,
   browserPolicyCurrent,
   buildImages,
-  checkHostIdentityAlone,
-  checkOperatorKey,
+  checkHostPairingAlone,
   checkPairing,
   checkPrerequisites,
   checkRunnerTag,
   ensureBrowserPolicy,
+  ensureGuestMemory,
   ensureGuestServices,
-  ensureOperatorKey,
   ensurePairing,
   ensureVm,
   ensureVmSize,
   guestCertificateValid,
   guestImageDigest,
+  guestMemoryCurrent,
   hostPairingValid,
   loadRunner,
   releaseRunner,

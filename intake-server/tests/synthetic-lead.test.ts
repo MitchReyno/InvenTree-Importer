@@ -701,8 +701,25 @@ async function saved(cwd: string) {
   }
 }
 
-/** A `stale` propose_lot reply, as the server gives it. */
-const STALE: Reply = { ok: false, error: 'stale', revision: '5' }
+/**
+ * A `stale` propose_lot reply, as the server gives it: with the row that changed since the base
+ * revision (`capture/evidence-observations.ts` `proposeLot`, `conflictsFor`).
+ */
+const STALE: Reply = {
+  ok: false,
+  error: 'stale',
+  revision: '5',
+  conflicts: [
+    {
+      kind: 'observation',
+      id: '00000000-0000-4000-8000-0000000000c5',
+      reason: 'changed',
+      revision: '5',
+      lot_id: null,
+      operator_edited: false,
+    },
+  ],
+}
 
 /** A brief page at `revision` listing `entries`. */
 const page = (revision: string, entries: Record<string, unknown>[] = []): Reply => ({
@@ -4661,7 +4678,7 @@ interface WorldProposal {
   notes: string[]
   value?: string
   stale: boolean
-  // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (KI-008).
+  // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (#393).
   raced?: string
 }
 
@@ -4680,7 +4697,7 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
       text: string
       count?: string
       edited: boolean
-      // A batch read has listed the edit; one on a photo removed first is not seen (KI-009).
+      // A batch read has listed the edit; one on a photo removed first is not seen (#394).
       editSeen?: boolean
       revision: string
     }
@@ -4961,7 +4978,7 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
         return { ok: true, id, revision: String(revision) }
       }
       case 'propose_lot': {
-        // TODO(KI-016): always forms the lot as asked; the server can refuse as stale or suggest.
+        // TODO(#401): always forms the lot as asked; the server can refuse as stale or suggest.
         const existing = args.lot_id ? String(args.lot_id) : lotOfKey.get(String(args.label))
         const id = existing ?? (lots.size ? randomUUID() : lotId)
         lotOfKey.set(String(args.label ?? ''), id)
@@ -4986,7 +5003,7 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
     [...photos.values()].some(
       (photo) => photo.sealed !== undefined && !photo.removed && photo.text === photo.sealed,
     )
-  // Photos whose note was edited back to the text sealed after it had changed (KI-012).
+  // Photos whose note was edited back to the text sealed after it had changed (#397).
   const reverted = new Set<string>()
   const revertedIn = (members: string[]) =>
     members.some((id) => reverted.has(readings.get(id)!.versionId)) ||
@@ -5167,7 +5184,7 @@ function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = f
         .map(([id]) => id)
       if (event === 'remove') {
         const [versionId] = from.pick(present)
-        // A removal mid-turn is one `/6` cannot see if Undo comes before the next turn (KI-008).
+        // A removal mid-turn is one `/6` cannot see if Undo comes before the next turn (#393).
         world.remove(versionId, prefix !== '')
         log.push(`${prefix}remove ${versionId.slice(0, 1)}`)
       } else if (event === 'undo') {

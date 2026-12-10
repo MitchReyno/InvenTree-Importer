@@ -14,7 +14,6 @@ const {
   targetEnvironment,
   settingsRefusalLines,
   withTargetSettingNames,
-  personalManagementFlag,
   startupSummary,
   DevelopmentSettingsError,
 } = require('./dev/settings.cjs')
@@ -24,12 +23,12 @@ const {
   agentChildEnvironment,
   apiTargetEnv,
   startsApplyRunner,
+  developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
-  VM_OPERATOR_KEY_FILE,
   VmSetupError,
   failureLine,
   hostToolEnv,
@@ -43,6 +42,14 @@ const { checkPairing, finishVm, guardVmStop, VM_CHILD_NAMES } = require('./dev/v
 const repository = resolve(__dirname, '..')
 const intake = join(repository, 'intake-server')
 const intakeRequire = createRequire(join(intake, 'package.json'))
+const {
+  DOCKER_NOT_RUNNING_MESSAGE,
+  DOCKER_NOT_RUNNING_STATUS,
+  dockerNotRunning,
+  dockerPath,
+  isDockerNotRunning,
+  requireDockerDaemon,
+} = intakeRequire('#/dev/docker-cli.ts')
 const baseEnv = Object.fromEntries(
   ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
     .filter((key) => process.env[key] !== undefined)
@@ -60,7 +67,7 @@ const AGENTS_READY_MS = 30_000 + 8 * 45_000
 
 // Survive source reloads: the browser keeps its connection through these.
 const FRONT_DOOR = new Set(['ui', 'tailnet', 'tailscale-serve'])
-// The VM tunnel does not use the app services, and the relays reconnect to the restarted worker.
+// The relays reconnect to the restarted worker.
 const KEPT_THROUGH_RELOAD = new Set([...FRONT_DOOR, ...VM_CHILD_NAMES])
 
 function isVmChild(item) {
@@ -68,7 +75,7 @@ function isVmChild(item) {
 }
 
 /**
- * The app first, then the VM tunnel and relays: a stopping agent worker confirms its VM turns
+ * The app first, then the VM relays: a stopping agent worker confirms its VM turns
  * were reaped through a relay's next connection, which a stopped relay never makes.
  */
 function stopOwned(items) {
@@ -86,7 +93,7 @@ async function freePort(requested = 0) {
   return port
 }
 
-async function run(command, args, env, cwd = repository, signal) {
+async function run(command, args, env, cwd = repository, signal, options = {}) {
   signal?.throwIfAborted()
   const child = spawn(command, args, { cwd, env, stdio: 'inherit', shell: false, detached: true })
   let timer
@@ -117,7 +124,14 @@ async function run(command, args, env, cwd = repository, signal) {
     signal?.removeEventListener('abort', abort)
   }
 
-  if (code !== 0 || signal?.aborted) {
+  if (signal?.aborted) {
+    throw new Error('development_setup_failed')
+  }
+  // The child already printed the sentence. A generic setup failure would hide it.
+  if (options.explainedStatus !== undefined && code === options.explainedStatus) {
+    throw dockerNotRunning(true)
+  }
+  if (code !== 0) {
     throw new Error('development_setup_failed')
   }
 }
@@ -207,6 +221,17 @@ async function main() {
   )
   // Printed before setup, so an overridden setting is visible even if startup later fails.
   process.stdout.write(startupSummary(target.kind, resolved))
+  // The same PATH and HOME the service child gets. A shell DOCKER_HOST that the child never
+  // receives must not make this check pass while startup then fails.
+  if (
+    developmentNeedsDocker(settings, target, {
+      reapAgents,
+      managedVm: Boolean(resolved.vm),
+    })
+  ) {
+    const docker = await dockerPath(baseEnv)
+    requireDockerDaemon(docker, baseEnv)
+  }
   if (resolved.vm) {
     // A missing pairing is refused before any service starts or the VM boots.
     await checkPairing(resolved.vm.pair)
@@ -287,6 +312,7 @@ async function main() {
           childEnv,
           repository,
           preparing.signal,
+          { explainedStatus: DOCKER_NOT_RUNNING_STATUS },
         ),
       startLocalInventree: (childEnv) =>
         run(
@@ -295,6 +321,7 @@ async function main() {
           childEnv,
           repository,
           preparing.signal,
+          { explainedStatus: DOCKER_NOT_RUNNING_STATUS },
         ),
       serverIdentity: (values) => serverIdentity(values),
       readLocalInventree: (values) => readLocalInventree(values),
@@ -317,9 +344,6 @@ async function main() {
         signal: startup.signal,
         env: vmEnv,
         repository,
-        // The guest services are bound to the origin the browser uses.
-        origin: tailnet ? tailnet.origin : publicOrigin,
-        keyFile: join(developmentState, VM_OPERATOR_KEY_FILE),
         launch,
         execPath: process.execPath,
         onBoot: () => {
@@ -519,6 +543,7 @@ async function main() {
           publicOrigin,
           tailnet,
           targetEnv,
+          decoderImage: worker.entry.endsWith('session-worker-main.ts') ? image : undefined,
         })
         await child('agents', worker.entry, agentEnv, (text) => text.includes(worker.ready)).ready(
           AGENTS_READY_MS,
@@ -542,7 +567,6 @@ async function main() {
         cwd: repository,
         env: {
           ...env,
-          INTAKE_PERSONAL_MANAGEMENT: personalManagementFlag(resolved),
           INTAKE_DEV_PUBLIC_PORT: String(port),
           INTAKE_DEV_API_PORT: String(apiPort),
         },
@@ -713,6 +737,13 @@ async function warnIfRunnerStale(settings, stateDirectory) {
 main().catch((error) => {
   if (error instanceof DevelopmentSettingsError) {
     process.stderr.write(`${settingsRefusalLines(error).join('\n')}\n`)
+    process.exitCode = 1
+    return
+  }
+  if (isDockerNotRunning(error)) {
+    if (!error.explained) {
+      process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
+    }
     process.exitCode = 1
     return
   }

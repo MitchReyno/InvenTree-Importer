@@ -26,15 +26,32 @@ export type HistoryReadOrder = { readOrder?: number }
  * operator retries or discards it, and a saved one until every held history read covers it.
  */
 const pendingSends = new Map<string, readonly PendingSend[]>()
-/** Each store key's batch and job, so a held send can find that session's history reads. */
-const sessions = new Map<string, { batchId: string; jobId: string }>()
-/** The newest row each session's sends were saved as, kept after those sends retire. */
+/** Each store key's batch, job and session, so a held send can find the reads that cover it. */
+const sessions = new Map<string, { batchId: string; jobId: string; attemptId: string }>()
+/**
+ * The newest row each lot's sends were saved as, kept after those sends retire. Rows are numbered
+ * per lot, so the floor is the lot's, across its sessions.
+ */
 const floors = new Map<string, number>()
 let order = 0
 const listeners = new Set<() => void>()
 const NONE: readonly PendingSend[] = []
 
-function subscribe(listener: () => void) {
+let heldSnapshot: readonly PendingSend[] = NONE
+
+function refreshHeldSnapshot() {
+  const next: PendingSend[] = []
+  for (const sends of pendingSends.values()) {
+    for (const send of sends) {
+      if (send.status === 'sending' || send.status === 'unconfirmed') {
+        next.push(send)
+      }
+    }
+  }
+  heldSnapshot = next.length ? next : NONE
+}
+
+export function subscribePendingSends(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -50,8 +67,10 @@ function publish(storeKey: string, sends: readonly PendingSend[]) {
   }
   const savedSeqs = sends.flatMap((send) => (send.seq === undefined ? [] : [send.seq]))
   if (savedSeqs.length) {
-    floors.set(storeKey, Math.max(floors.get(storeKey) ?? 0, ...savedSeqs))
+    const lot = lotKey(storeKey)
+    floors.set(lot, Math.max(floors.get(lot) ?? 0, ...savedSeqs))
   }
+  refreshHeldSnapshot()
   listeners.forEach((listener) => listener())
 }
 
@@ -69,9 +88,26 @@ function scopeKey(scope: ServerScope) {
   return [scope.origin, scope.actorId, scope.targetId, scope.targetContextId].join('|')
 }
 
-/** One session's sends within one server scope, so another origin or account never sees them. */
-export function pendingSendKey(scope: ServerScope, batchId: string, jobId: string) {
-  return [scopeKey(scope), batchId, jobId].join('|')
+/**
+ * One session's sends through one lot, within one server scope, so another origin or account never
+ * sees them, and another session of the lot never shows or retries them.
+ */
+export function pendingSendKey(
+  scope: ServerScope,
+  batchId: string,
+  jobId: string,
+  attemptId: string,
+) {
+  // TODO(#460): keyed by lot, so another lot of the same session can't find these sends.
+  return [scopeKey(scope), batchId, jobId, attemptId].join('|')
+}
+
+/** The store key of a lot's sends before a session is chosen for them. */
+export const UNPINNED_SESSION = 'unpinned'
+
+/** The lot a store key's sends go through, whichever session they name. */
+function lotKey(storeKey: string) {
+  return storeKey.slice(0, storeKey.lastIndexOf('|'))
 }
 
 /** Discards a server scope's sends when that scope ends, as its private cache is. */
@@ -85,17 +121,23 @@ export function dropScopeSends(scope: ServerScope) {
     sessions.delete(key)
   })
   if (ended.length) {
+    refreshHeldSnapshot()
     listeners.forEach((listener) => listener())
   }
 }
 
 /** The current scope's key for a session's sends. */
-export function usePendingSendKey(batchId: string, jobId: string) {
-  return pendingSendKey(useServerScope(), batchId, jobId)
+export function usePendingSendKey(batchId: string, jobId: string, attemptId: string) {
+  return pendingSendKey(useServerScope(), batchId, jobId, attemptId)
 }
 
 /** The session a store key names, as `pendingSendKey` built it. */
-export type PendingSendSession = { storeKey: string; batchId: string; jobId: string }
+export type PendingSendSession = {
+  storeKey: string
+  batchId: string
+  jobId: string
+  attemptId: string
+}
 
 /**
  * Starts a send, or a retry of one, with this delivery key. A new send's row is newer than every
@@ -110,8 +152,12 @@ export function startPendingSend(session: PendingSendSession, send: PendingSend)
   )
   const after = known
     ? known.after
-    : Math.max(send.after, floors.get(session.storeKey) ?? 0, ...savedSeqs)
-  sessions.set(session.storeKey, { batchId: session.batchId, jobId: session.jobId })
+    : Math.max(send.after, floors.get(lotKey(session.storeKey)) ?? 0, ...savedSeqs)
+  sessions.set(session.storeKey, {
+    batchId: session.batchId,
+    jobId: session.jobId,
+    attemptId: session.attemptId,
+  })
   const started = { ...send, after }
   publish(
     session.storeKey,
@@ -153,9 +199,42 @@ export function hasPendingSend(storeKey: string) {
   return (pendingSends.get(storeKey) ?? NONE).some((send) => send.status !== 'saved')
 }
 
+/** Whether the send with this delivery key is still held (neither discarded nor cleared). */
+export function hasPendingSendKey(storeKey: string, key: string) {
+  return (pendingSends.get(storeKey) ?? NONE).some((candidate) => candidate.key === key)
+}
+
+/** Whether any session still has a chat send in flight or unconfirmed. */
+export function hasAnyPendingSend() {
+  for (const sends of pendingSends.values()) {
+    if (sends.some((send) => send.status !== 'saved')) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/** Discards every held send and floor across sessions when the operator abandons unsaved work. */
+export function clearPendingSends() {
+  const hadAny = pendingSends.size > 0 || sessions.size > 0 || floors.size > 0
+  pendingSends.clear()
+  sessions.clear()
+  floors.clear()
+  if (hadAny) {
+    heldSnapshot = NONE
+    listeners.forEach((listener) => listener())
+  }
+}
+
+/** In-flight or unconfirmed chat sends across sessions, kept readable independent of transcript cache. */
+export function useHeldPendingSends(): readonly PendingSend[] {
+  return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
+}
+
 /** The session's sends, oldest first. */
 export function usePendingSends(storeKey: string) {
-  return useSyncExternalStore(subscribe, () => pendingSends.get(storeKey) ?? NONE)
+  return useSyncExternalStore(subscribePendingSends, () => pendingSends.get(storeKey) ?? NONE)
 }
 
 type HistoryRow = { id: string; who: string; details: { kind: string; text?: string } }
@@ -234,15 +313,29 @@ export function unreadPendingSends(sends: readonly PendingSend[], read: HeldRead
  * null while one is being read: a request in flight may have started before a receipt, so its
  * result is unknown until it lands.
  */
-function settledReads(client: QueryClient, scope: ServerScope, batchId: string, jobId: string) {
+function settledReads(
+  client: QueryClient,
+  scope: ServerScope,
+  { batchId, jobId, attemptId }: { batchId: string; jobId: string; attemptId: string },
+) {
   const reads: HeldRead[] = []
-  for (const which of ['newest', 'page'] as const) {
-    const key = serverQueryKey(scope, 'processing', batchId, 'history', jobId, which)
-    const query = client.getQueryCache().find<HeldRead>({ queryKey: key, exact: true })
-    if (query?.state.fetchStatus === 'fetching') {
+  // The newest and page reads of the send's session, or of all the job's sessions; a read of
+  // another session never shows it.
+  const prefix = serverQueryKey(scope, 'processing', batchId, 'history', jobId)
+  const queries = (['newest', 'page'] as const).flatMap((which) =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey: [...prefix, which] })
+      .filter((query) => {
+        const shown = query.queryKey[prefix.length + 1]
+        return shown === undefined || shown === 'all' || shown === attemptId
+      }),
+  )
+  for (const query of queries) {
+    if (query.state.fetchStatus === 'fetching') {
       return null
     }
-    const read = query?.state.data
+    const read = query.state.data as HeldRead | undefined
     if (read) {
       reads.push(read)
     }
@@ -262,7 +355,7 @@ export function retireCoveredSends(client: QueryClient, scope: ServerScope) {
     if (!storeKey.startsWith(prefix) || !session) {
       continue
     }
-    const reads = settledReads(client, scope, session.batchId, session.jobId)
+    const reads = settledReads(client, scope, session)
     if (!reads) {
       continue
     }

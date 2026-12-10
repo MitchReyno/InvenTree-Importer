@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
 import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { readSessionFailure } from '#/agents/failures.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import type {
@@ -164,6 +164,46 @@ test('worker recovery retains an interruption diagnostic without provider metada
     assert.equal(failure.cli_version, null)
     const history = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
     assert.equal(history.sessions[0].failure?.id, failure.id)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a failure stored before its code was remapped is read with the category it was stored with', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  try {
+    const capture = await fixture.seedCapture()
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    await fixture.db.pool.query(
+      "UPDATE agent_session SET turn_count=1, session_state='failed' WHERE attempt_id=$1",
+      [session.attempt],
+    )
+    // As retained before agent_frame_capacity moved from provider_network to resources.
+    const stored: SessionFailureDto = {
+      ...sessionFailure(new NativeSessionError('agent_frame_capacity'), {
+        attemptId: session.attempt,
+        lineageId: session.job,
+        turn: '1',
+        stage: 'turn',
+        provider: 'claude',
+      }),
+      category: 'provider_network',
+      summary: 'The provider connection or protocol failed.',
+      recovery: 'Check provider availability and connection settings before explicitly retrying.',
+    }
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_failure(id, attempt_id, turn_count, diagnostic)
+      VALUES ($1, $2, 1, $3::jsonb)`,
+      [stored.id, session.attempt, JSON.stringify(stored)],
+    )
+    const details = await fixture.http(`/agent-sessions/${session.attempt}/failures/${stored.id}`)
+    assert.equal(details.status, 200)
+    assert.deepEqual(details.value, stored)
+    const history = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+    const failure = history.sessions.find((item) => item.attempt_id === session.attempt)?.failure
+    assert.equal(failure?.category, 'provider_network')
+    assert.equal(failure?.summary, stored.summary)
+    assert.equal(failure?.recovery, stored.recovery)
   } finally {
     await fixture.dispose()
   }

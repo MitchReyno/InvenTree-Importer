@@ -1,0 +1,58 @@
+name: Known issue
+description: A defect in merged code, left for follow-up
+title: ""
+labels:
+  - known-issue
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search open and closed issues first, and do not file a duplicate. File this for a defect that already exists in merged code. The form sets the issue type to Bug; change it to Performance or Missing Functionality when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set Effort only when you can give a rough estimate (High, Medium or Low). Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. See docs/KNOWN_ISSUES.md.
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: Critical is reachable in normal use and risks wrong or lost data. High is reachable in normal use, with recoverable or visible effects. Medium needs a rare combination of events, or affects development and CI only. Low is reachable only in fixtures or by deliberate misuse.
+      options:
+        - Critical
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true
+  - type: textarea
+    id: area
+    attributes:
+      label: Area
+      description: The code and, where one applies, the spec capability this falls short of.
+    validations:
+      required: true
+  - type: textarea
+    id: reached-by
+    attributes:
+      label: Reached by
+      description: The sequence of events that reaches it.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What goes wrong, and how likely it is in normal use.
+    validations:
+      required: true
+  - type: textarea
+    id: direction
+    attributes:
+      label: Direction
+      description: The likely fix, when known.
+    validations:
+      required: false
+  - type: input
+    id: found-in
+    attributes:
+      label: Found in
+      description: The change or pull request that found it.
+    validations:
+      required: true

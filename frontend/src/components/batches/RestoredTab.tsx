@@ -61,6 +61,7 @@ export function RestoredTab({
         step={route.step}
         questionId={'questionId' in route ? route.questionId : undefined}
         sessionPageJobId={'sessionJobId' in route ? route.sessionJobId : undefined}
+        sessionPageAttemptId={'sessionJobId' in route ? route.sessionAttemptId : undefined}
         focusLotId={focusLotId}
         // The restored snapshot carries each lot's own retirement until the live reads land.
         retiredLotIds={retiredLots(batch)}

@@ -1,14 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
-import { CLIENT_LEVEL_HEADER, schemas, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+import {
+  CLIENT_LEVEL_HEADER,
+  HISTORY_HEADER,
+  schemas,
+  UPDATE_REQUIRED_HEADER,
+} from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
 import type { Pool } from 'pg'
 import { createServer, installContracts } from '#/api/server.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { clientLevel } from './support/client-level.ts'
+import { clientLevel, outdatedLevels } from './support/client-level.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'
 const secondId = '00000000-0000-4000-8000-000000000002'
@@ -249,7 +254,7 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     // A write from a browser build this server doesn't support, older or newer, is refused
     // before its route runs, and marked so the page latches update-required.
     const { [CLIENT_LEVEL_HEADER]: _level, ...unleveled } = commandHeaders
-    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '1' }, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+    for (const level of outdatedLevels) {
       const refused = await app.inject({
         method: 'POST',
         url: '/fixture',
@@ -290,6 +295,56 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     await missing.close()
   }
 })
+test('every response names its history, and a write naming no history or another is update-required', async () => {
+  const history = '00000000-0000-4000-8000-0000000000aa'
+  const config = devConfig({
+    INTAKE_DEV_API_KEY: 'fake-test-key-only',
+    INTAKE_CREDENTIAL_REF: 'fixture-v1',
+  })
+  const app = createServer(config, { mediaEnabled: false, historyId: history })
+  app.post(
+    '/fixture',
+    { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
+    async (req) => req.body,
+  )
+  try {
+    const host = { host: '127.0.0.1:4310' }
+    const boot = await app.inject({ url: '/api/v1/bootstrap', headers: host })
+    assert.equal(boot.json().history_id, history)
+    assert.equal(boot.headers[HISTORY_HEADER], history)
+    const headers = {
+      ...host,
+      origin: config.origin,
+      ...clientLevel,
+      'x-intake-csrf': boot.json().csrf_token,
+    }
+    const write = (extra: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/fixture',
+        headers: { ...headers, ...extra },
+        payload: examples.BatchCreate,
+      })
+    const current = await write({ [HISTORY_HEADER]: history })
+    assert.equal(current.statusCode, 200, current.body)
+    assert.equal(current.headers[HISTORY_HEADER], history)
+    // A tab built on another history, or one that names none, may not write here.
+    const elsewhere: Record<string, string>[] = [
+      {},
+      { [HISTORY_HEADER]: '00000000-0000-4000-8000-0000000000bb' },
+    ]
+    for (const named of elsewhere) {
+      const refused = await write(named)
+      assert.equal(refused.statusCode, 409)
+      assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+      assert.equal(refused.json().code, 'update_required')
+      assert.equal(refused.headers[HISTORY_HEADER], history)
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('a chat body an outdated tab shaped differently is update-required, not a validation error', async () => {
   const config = devConfig({
     INTAKE_DEV_API_KEY: 'fake-test-key-only',
@@ -304,9 +359,10 @@ test('a chat body an outdated tab shaped differently is update-required, not a v
     const host = { host: '127.0.0.1:4310' }
     const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
     const headers = { ...host, origin: config.origin, 'x-intake-csrf': csrf }
-    const newer = { idempotency_key: id, text: 'Hello', attempt_id: secondId }
+    // `reply_to` is a field no build's chat schema accepts.
+    const newer = { idempotency_key: id, text: 'Hello', reply_to: secondId }
     const url = `/api/v1/batches/${id}/processing/${thirdId}/inbox`
-    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+    for (const level of outdatedLevels) {
       const refused = await app.inject({
         method: 'POST',
         url,
@@ -396,14 +452,11 @@ test('research configuration refuses unqualified profiles and malformed or exces
       /unsupported_processing_profile/,
     )
   }
-  // The stage profile is reachable only through tests until it is switched on, with or without
-  // the test-only switch.
-  for (const env of [
-    { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' },
-    { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4', INTAKE_TEST_STAGE_INPUTS: 'local' },
-  ]) {
-    assert.throws(() => processingConfig(development, env), /unsupported_processing_profile/)
-  }
+  // The stage profile seals only `/7`, so until switch-on it needs the test-only switch.
+  assert.throws(
+    () => processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' }),
+    /unsupported_processing_profile/,
+  )
   for (const sourceList of [
     'null',
     '{}',

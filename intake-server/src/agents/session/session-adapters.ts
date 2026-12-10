@@ -8,6 +8,12 @@ import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
+import {
+  deliveryFailureHandler,
+  SessionResumeUnavailable,
+  TurnEnding,
+  turnError,
+} from './turn-error.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
   hasAdmission,
@@ -46,11 +52,8 @@ export interface SessionTurn {
   onEffortSent: (effort: AgentEffortDto) => Promise<void>
 }
 
-export class SessionResumeUnavailable extends NativeSessionError {
-  constructor() {
-    super('resume_unavailable')
-  }
-}
+// Defined with the turn's error mapping; their importers keep this path.
+export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn-error.ts'
 
 /**
  * The turn found no free runner connection although its route has one: it sent nothing, so the
@@ -65,7 +68,7 @@ export class SessionCapacityUnavailable extends Error {
 /**
  * Polls for operator items while a turn runs; stops when the turn ends, the signal aborts or
  * `finished` says the provider can take nothing more, checked before each poll. A failure is
- * handed to `fail` at once, which aborts the turn so the child is reaped first.
+ * handed to `fail` at once (`deliveryFailureHandler` decides what it means for the turn).
  */
 export function deliveryLoop(
   turn: Pick<SessionTurn, 'nextDelivery' | 'onDelivered'>,
@@ -115,7 +118,10 @@ const GUEST_CLAUDE_TOOLS = [
   'WebFetch',
 ]
 
-/** Claude Code: app tools only, persistence on for resume, stdin stream-JSON for in-turn input. */
+/**
+ * Claude Code: app tools only, persistence on for resume, stdin stream-JSON for in-turn input.
+ * `ending` records the turn's first failure as it happens; tests pass one to watch it.
+ */
 export async function runClaudeSession(
   host: NativeAgentHost,
   selection: AgentSelectionDto,
@@ -124,6 +130,7 @@ export async function runClaudeSession(
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
   rawOutput?: RawOutputSink,
+  ending: TurnEnding = new TurnEnding(),
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -176,19 +183,7 @@ export async function runClaudeSession(
     args.push('--bare')
   }
   const local = new AbortController()
-  let deliveryFailure = false
-  // A write the CLI refused, as against a failed inbox poll, which never reached it.
-  let deliveryWriteFailed = false
-
-  const failDelivery = (error: unknown) => {
-    deliveryFailure = true
-    deliveryWriteFailed = error instanceof NativeSessionError && error.code === 'agent_input_closed'
-    local.abort()
-  }
-
   const turnSignal = AbortSignal.any([signal, local.signal])
-  let failed = false
-  let turnError: unknown
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
   const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
   const child = new AgentChild(
@@ -206,50 +201,125 @@ export async function runClaudeSession(
     ...builtins,
     ...turn.tools.map((tool) => `mcp__${SESSION_MCP_SERVER}__${tool}`),
   ].sort()
+  const failDelivery = deliveryFailureHandler(ending, child, () => local.abort())
 
   const userMessage = (text: string) => ({
     type: 'user',
     message: { role: 'user', content: [{ type: 'text', text }] },
   })
 
-  let stopDelivery: (() => Promise<void>) | undefined
+  /** The child's own failure, seen by the body through a read or send, is the child's. */
+  const fromChild = async <T>(step: Promise<T>) => {
+    try {
+      return await step
+    } catch (error) {
+      ending.record('child', error)
+      throw error
+    }
+  }
+
+  /** A refusal or failure a frame of the CLI's output reports is the provider's. */
+  const fromFrame = <T>(check: () => T) => {
+    try {
+      return check()
+    } catch (error) {
+      ending.record('provider', error)
+      throw error
+    }
+  }
+
   let initialized = false
   let assistantError: unknown
+
+  /** Checks the init frame; returns the model it reports. */
+  const checkInit = (message: Record<string, unknown>) => {
+    requireClaudeSessionConfig(message)
+    const tools = Array.isArray(message.tools) ? [...message.tools].sort() : []
+    const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers.map(record) : []
+    const onlyAppTools =
+      JSON.stringify(tools) === JSON.stringify(expectedTools) &&
+      servers.length === 1 &&
+      servers[0].name === SESSION_MCP_SERVER &&
+      servers[0].status === 'connected'
+    if (initialized || message.session_id !== sessionId || typeof message.model !== 'string') {
+      throw new NativeSessionError('agent_protocol_invalid')
+    }
+    if (!onlyAppTools) {
+      throw new NativeSessionError('agent_tool_refused')
+    }
+    return message.model
+  }
+
+  /** Checks any frame; returns whether it is the turn's successful result. */
+  const checkFrame = (message: Record<string, unknown>) => {
+    if (
+      message.type === 'assistant' &&
+      message.error === 'authentication_failed' &&
+      host.guestClaudeToken
+    ) {
+      throw new NativeSessionError('agent_login_required', {
+        providerError: providerError('claude', { kind: message.error }),
+      })
+    }
+    if (message.type === 'assistant' && message.error !== undefined) {
+      // Kept to name why the turn fails; only a listed kind is ever retained.
+      assistantError = message.error
+    }
+    if (message.type === 'assistant') {
+      const content = record(message.message).content
+      if (!Array.isArray(content)) {
+        throw new NativeSessionError('agent_protocol_invalid')
+      }
+      for (const block of content.map(record)) {
+        const appTool =
+          block.type === 'tool_use' &&
+          typeof block.name === 'string' &&
+          expectedTools.includes(block.name)
+        if (!appTool && !['text', 'thinking', 'redacted_thinking'].includes(String(block.type))) {
+          throw new NativeSessionError('agent_tool_refused')
+        }
+      }
+    }
+    if (message.type !== 'result') {
+      return false
+    }
+    if (!initialized || message.session_id !== sessionId) {
+      throw new NativeSessionError('agent_protocol_invalid')
+    }
+    if (message.is_error !== false || message.subtype !== 'success') {
+      throw new NativeSessionError('agent_turn_failed', {
+        providerError: providerError('claude', {
+          kind: assistantError,
+          result: message.subtype,
+          httpStatus: message.api_error_status,
+        }),
+      })
+    }
+    return true
+  }
+
+  let stopDelivery: (() => Promise<void>) | undefined
   try {
     await admitClaudeSession(child, turn.tools, turnSignal)
-    await child.send(userMessage(turn.text))
+    await fromChild(child.send(userMessage(turn.text)))
     if (selection.effort !== undefined) {
       await turn.onEffortSent(selection.effort)
     }
-    let finished = false
     while (true) {
       signal.throwIfAborted()
-      const value = await child.next()
+      const value = await fromChild(child.next())
       if (value === undefined) {
         break
       }
-      const message = record(value)
+      const message = fromFrame(() => record(value))
       if (message.type === 'system' && message.subtype === 'init') {
-        requireClaudeSessionConfig(message)
-        const tools = Array.isArray(message.tools) ? [...message.tools].sort() : []
-        const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers.map(record) : []
-        const onlyAppTools =
-          JSON.stringify(tools) === JSON.stringify(expectedTools) &&
-          servers.length === 1 &&
-          servers[0].name === SESSION_MCP_SERVER &&
-          servers[0].status === 'connected'
-        if (initialized || message.session_id !== sessionId || typeof message.model !== 'string') {
-          throw new NativeSessionError('agent_protocol_invalid')
-        }
-        if (!onlyAppTools) {
-          throw new NativeSessionError('agent_tool_refused')
-        }
+        const model = fromFrame(() => checkInit(message))
         if (typeof message.claude_code_version === 'string') {
           turn.onCliVersion?.(message.claude_code_version)
         }
         initialized = true
         await rememberAdmission(cwd, selection, sessionId)
-        await turn.onStarted({ providerSessionId: sessionId, actualModel: message.model })
+        await turn.onStarted({ providerSessionId: sessionId, actualModel: model })
         stopDelivery = deliveryLoop(
           turn,
           async (text) => {
@@ -258,7 +328,13 @@ export async function runClaudeSession(
             if (child.exited) {
               return false
             }
-            await child.send(userMessage(text))
+            try {
+              await child.send(userMessage(text))
+            } catch (error) {
+              // Recorded here, as the loop may already have stopped waiting for this write.
+              ending.noteRefusedWrite()
+              throw error
+            }
             return true
           },
           turnSignal,
@@ -267,48 +343,9 @@ export async function runClaudeSession(
           () => child.exited,
         )
       }
-      if (
-        message.type === 'assistant' &&
-        message.error === 'authentication_failed' &&
-        host.guestClaudeToken
-      ) {
-        throw new NativeSessionError('agent_login_required', {
-          providerError: providerError('claude', { kind: message.error }),
-        })
-      }
-      if (message.type === 'assistant' && message.error !== undefined) {
-        // Kept to name why the turn fails; only a listed kind is ever retained.
-        assistantError = message.error
-      }
-      if (message.type === 'assistant') {
-        const content = record(message.message).content
-        if (!Array.isArray(content)) {
-          throw new NativeSessionError('agent_protocol_invalid')
-        }
-        for (const block of content.map(record)) {
-          const appTool =
-            block.type === 'tool_use' &&
-            typeof block.name === 'string' &&
-            expectedTools.includes(block.name)
-          if (!appTool && !['text', 'thinking', 'redacted_thinking'].includes(String(block.type))) {
-            throw new NativeSessionError('agent_tool_refused')
-          }
-        }
-      }
-      if (message.type === 'result') {
-        if (!initialized || message.session_id !== sessionId) {
-          throw new NativeSessionError('agent_protocol_invalid')
-        }
-        if (message.is_error !== false || message.subtype !== 'success') {
-          throw new NativeSessionError('agent_turn_failed', {
-            providerError: providerError('claude', {
-              kind: assistantError,
-              result: message.subtype,
-              httpStatus: message.api_error_status,
-            }),
-          })
-        }
-        finished = true
+      if (fromFrame(() => checkFrame(message))) {
+        // Provisional: the drain below still checks the rest of the output and the exit.
+        ending.succeed()
         await stopDelivery?.()
         child.endInput()
       }
@@ -316,20 +353,12 @@ export async function runClaudeSession(
     if (!initialized && turn.resume) {
       throw new SessionResumeUnavailable()
     }
-    if (!finished) {
+    if (!ending.succeeded) {
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
-    failed = true
-    turnError = error
-    if (deliveryFailure) {
-      turnError = new NativeSessionError('agent_delivery_failed')
-    }
-    // A resume the CLI cannot honour exits before init, for example with a missing transcript.
-    const exitedBeforeInit = error instanceof Error && error.message === 'agent_process_failed'
-    if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
-      turnError = new SessionResumeUnavailable()
-    }
+    // Before teardown waits on the delivery, so a later delivery failure can't replace it.
+    ending.record('body', error)
   } finally {
     await stopDelivery?.()
     await child.close()
@@ -338,8 +367,13 @@ export async function runClaudeSession(
   if (recorder) {
     rawOutput?.collect(recorder)
   }
-  if (failed) {
-    throw memoryKillOr(turnError, deliveryWriteFailed, child)
+  // Read once the child is reaped, so a memory kill keeps its own cause.
+  const ended = turnError(ending, {
+    resumeBeforeInit: !initialized && Boolean(turn.resume),
+    killedForMemory: child.killedForMemory,
+  })
+  if (!ended.ok) {
+    throw ended.error
   }
 }
 
@@ -355,25 +389,6 @@ function turnRecorder(
   })
 }
 
-/**
- * The turn's error, or the memory kill behind it when the error is a write the dying CLI refused:
- * its own input closing, or an operator item's delivery that failed writing to it. Any other
- * error, such as a failed inbox poll, keeps its code. Read only after the child has exited,
- * since the kill is known from its exit.
- */
-export function memoryKillOr(
-  error: unknown,
-  deliveryWriteFailed: boolean,
-  child: Pick<AgentChild, 'killedForMemory'>,
-) {
-  const code = error instanceof NativeSessionError ? error.code : undefined
-  const refusedWrite =
-    code === 'agent_input_closed' || (code === 'agent_delivery_failed' && deliveryWriteFailed)
-  return refusedWrite && child.killedForMemory
-    ? new NativeSessionError('agent_memory_exhausted')
-    : error
-}
-
 /** Qualified `/2` settings; `/1` retains its independent compatibility policy. */
 const CODEX_SESSION_CONFIG: Record<string, unknown> = {
   ...CODEX_CONFIG,
@@ -382,7 +397,10 @@ const CODEX_SESSION_CONFIG: Record<string, unknown> = {
   'skills.include_instructions': false,
 }
 
-/** Codex app-server: one MCP server, pre-approved app tools, persisted threads and in-turn steer. */
+/**
+ * Codex app-server: one MCP server, pre-approved app tools, persisted threads and in-turn steer.
+ * `ending` records the turn's first failure as it happens; tests pass one to watch it.
+ */
 export async function runCodexSession(
   host: NativeAgentHost,
   selection: AgentSelectionDto,
@@ -391,6 +409,7 @@ export async function runCodexSession(
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
   rawOutput?: RawOutputSink,
+  ending: TurnEnding = new TurnEnding(),
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -432,13 +451,6 @@ export async function runCodexSession(
     )
   }
   const local = new AbortController()
-  let deliveryFailure = false
-
-  const failDelivery = () => {
-    deliveryFailure = true
-    local.abort()
-  }
-
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
   const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
@@ -457,9 +469,26 @@ export async function runCodexSession(
     undefined,
     recorder && { tap: recorder, providerIsChild: !launchedByWrapper },
   )
+  const failDelivery = deliveryFailureHandler(ending, child, () => local.abort())
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
   const notifications: Record<string, unknown>[] = []
+
+  /** The child's own failure, seen by the body through a read or send, is the child's. */
+  const fromChild = async <T>(step: Promise<T>) => {
+    try {
+      return await step
+    } catch (error) {
+      ending.record('child', error)
+      throw error
+    }
+  }
+
+  /** A refusal or failure the CLI's output reports is the provider's. */
+  const providerFailure = (error: NativeSessionError) => {
+    ending.record('provider', error)
+    return error
+  }
 
   /** Writes a request; `replied` settles when the reader routes its reply. */
   const write = async (method: string, params: unknown) => {
@@ -469,14 +498,8 @@ export async function runCodexSession(
     return { replied }
   }
 
-  const send = async (method: string, params: unknown) => (await write(method, params)).replied
-
-  /** The single reader: routes responses to their requests and keeps notifications in order. */
-  const pump = async () => {
-    const value = await child.next()
-    if (value === undefined) {
-      return false
-    }
+  /** Routes one frame: a reply to its request, a notification to the queue. */
+  const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
       throw new NativeSessionError('agent_tool_refused')
@@ -493,6 +516,20 @@ export async function runCodexSession(
       resolve(message)
     } else {
       notifications.push(message)
+    }
+  }
+
+  /** The single reader: routes responses to their requests and keeps notifications in order. */
+  const pump = async () => {
+    const value = await fromChild(child.next())
+    if (value === undefined) {
+      return false
+    }
+    try {
+      route(value)
+    } catch (error) {
+      ending.record('provider', error)
+      throw error
     }
     return true
   }
@@ -515,7 +552,7 @@ export async function runCodexSession(
   }
 
   const request = async (method: string, params: unknown) =>
-    result((await write(method, params)).replied)
+    result((await fromChild(write(method, params))).replied)
 
   let stopDelivery: (() => Promise<void>) | undefined
   try {
@@ -531,7 +568,7 @@ export async function runCodexSession(
       turn.onCliVersion?.(version)
     }
     requireCodexSessionVersion(initialized.userAgent)
-    await child.send({ method: 'initialized' })
+    await fromChild(child.send({ method: 'initialized' }))
     if (selection.authentication === 'subscription') {
       const account = await request('account/read', { refreshToken: false })
       if (!account.account || record(account.account).type !== 'chatgpt') {
@@ -590,44 +627,71 @@ export async function runCodexSession(
     await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last
     // override or the user's configured default.
-    const turnStart = await write('turn/start', {
-      threadId,
-      input: [{ type: 'text', text: turn.text, text_elements: [] }],
-      ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-    })
+    const turnStart = await fromChild(
+      write('turn/start', {
+        threadId,
+        input: [{ type: 'text', text: turn.text, text_elements: [] }],
+        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+      }),
+    )
     if (selection.effort !== undefined) {
       await turn.onEffortSent(selection.effort)
     }
-    const started = await result(turnStart.replied)
-    const turnId = record(started.turn).id
-    if (typeof turnId !== 'string') {
-      throw new NativeSessionError('agent_protocol_invalid')
+    let turnId: string
+    try {
+      const started = await result(turnStart.replied)
+      const id = record(started.turn).id
+      if (typeof id !== 'string') {
+        throw new NativeSessionError('agent_protocol_invalid')
+      }
+      turnId = id
+    } catch (error) {
+      // A refused or malformed start is the provider's, whatever notification it queued before it.
+      ending.record('provider', error)
+      throw error
     }
     // A steer that misses the active turn leaves the item pending for read_inbox or resume.
     stopDelivery = deliveryLoop(
       turn,
       async (text) => {
         // A refused steer leaves the item for read_inbox or a resume; a failed write aborts the turn.
-        const reply = await send('turn/steer', {
-          threadId,
-          expectedTurnId: turnId,
-          input: [{ type: 'text', text, text_elements: [] }],
-        })
+        let steer: Awaited<ReturnType<typeof write>>
+        try {
+          steer = await write('turn/steer', {
+            threadId,
+            expectedTurnId: turnId,
+            input: [{ type: 'text', text, text_elements: [] }],
+          })
+        } catch (error) {
+          // Recorded here, as the loop may already have stopped waiting for this write.
+          ending.noteRefusedWrite()
+          throw error
+        }
+        const reply = await steer.replied
         return !('error' in reply)
       },
       turnSignal,
       failDelivery,
     )
+    // Notifications are read only now, after the start reply, so one that came earlier can't
+    // mask a refused or malformed start.
     while (true) {
-      turnSignal.throwIfAborted()
+      signal.throwIfAborted()
+      const recorded = ending.first
+      if (recorded) {
+        throw recorded.error
+      }
       const completed = notifications.find((item) => item.method === 'turn/completed')
       if (completed) {
         const ended = record(record(completed.params).turn)
         if (ended.status !== 'completed') {
-          throw new NativeSessionError('agent_turn_failed', {
-            providerError: codexTurnError(ended.error),
-          })
+          throw providerFailure(
+            new NativeSessionError('agent_turn_failed', {
+              providerError: codexTurnError(ended.error),
+            }),
+          )
         }
+        ending.succeed()
         break
       }
       // A retried error is not the end of the turn; the turn's own completion says how it ended.
@@ -635,19 +699,19 @@ export async function runCodexSession(
         (item) => item.method === 'error' && record(item.params).willRetry !== true,
       )
       if (failure) {
-        throw new NativeSessionError('agent_turn_failed', {
-          providerError: codexTurnError(record(failure.params).error),
-        })
+        throw providerFailure(
+          new NativeSessionError('agent_turn_failed', {
+            providerError: codexTurnError(record(failure.params).error),
+          }),
+        )
       }
       if (!(await pump())) {
         throw new NativeSessionError('agent_result_missing')
       }
     }
   } catch (error) {
-    if (deliveryFailure) {
-      throw new NativeSessionError('agent_delivery_failed')
-    }
-    throw error
+    // Before teardown waits on the delivery, so a later delivery failure can't replace it.
+    ending.record('body', error)
   } finally {
     await stopDelivery?.()
     child.endInput()
@@ -656,6 +720,14 @@ export async function runCodexSession(
     if (recorder) {
       rawOutput?.collect(recorder)
     }
+  }
+  // Codex maps its own unavailable resume in its body.
+  const ended = turnError(ending, {
+    resumeBeforeInit: false,
+    killedForMemory: child.killedForMemory,
+  })
+  if (!ended.ok) {
+    throw ended.error
   }
 }
 

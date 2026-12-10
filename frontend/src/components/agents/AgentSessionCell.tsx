@@ -10,6 +10,8 @@ import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
 import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
 import type { BatchNames } from './AgentSessions'
+import type { SessionLot } from '#/processing/source'
+import { SessionLots } from '#/components/processing/SessionLots'
 
 /** Attempt states that have ended; a worker may still hold the slot of one. */
 export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])
@@ -18,6 +20,8 @@ type RowProps = {
   session: AgentSessionDto
   title: string
   subject: string
+  /** A lot group's lots; absent for a session of one job. */
+  lots?: readonly SessionLot[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
 }
@@ -26,10 +30,10 @@ type RowProps = {
  * One session: its title opens the session page, then its latest status or failure, its earlier
  * attempts folded, and recovery when its current attempt failed.
  */
-export function AgentSessionCell({ session, title, subject, names, loadFailure }: RowProps) {
+export function AgentSessionCell({ session, title, subject, lots, names, loadFailure }: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
-  const href = sessionPageHref(session.batch_id, step, session.job_id)
+  const href = sessionPageHref(session.batch_id, step, session.job_id, session.attempt_id)
   const failed = needsRecovery(session)
   // A retained failure shows whatever the row offers, a cancelled turn's included.
   const showFailure = failed || session.failure !== undefined
@@ -53,6 +57,9 @@ export function AgentSessionCell({ session, title, subject, names, loadFailure }
       ) : (
         <strong>{title}</strong>
       )}
+      {lots && (
+        <SessionLots lots={lots} paused={session.paused === true} label={`Lots in ${title}`} />
+      )}
       {showFailure && details && (
         <SessionFailureDetails
           key={`${session.attempt_id}:${session.failure?.id ?? 'legacy'}`}
@@ -64,7 +71,11 @@ export function AgentSessionCell({ session, title, subject, names, loadFailure }
       {showFailure && !details && <FailureSummary failure={session.failure} />}
       {!showFailure && session.latest_status && <Status>{session.latest_status.text}</Status>}
       {notes.length > 0 && <Status>{notes.join(' · ')}</Status>}
-      <EarlierAttempts count={session.earlier_attempt_count} attempts={earlierFromList(session)} />
+      <EarlierAttempts
+        count={session.earlier_attempt_count}
+        attempts={earlierFromList(session)}
+        group={lots !== undefined}
+      />
       {failed && hasPage && (
         <Actions role="group" aria-label={`Recover ${title}`}>
           {freshReason ? (
@@ -93,7 +104,8 @@ export function AgentSessionCell({ session, title, subject, names, loadFailure }
                 view: 'lots',
                 lotId: session.subject_id!,
               })}
-              aria-label={`Open lot in Review: ${subject}`}
+              // The link opens the row's own lot, which a group's title doesn't name.
+              aria-label={`Open lot in Review: ${lots?.find((lot) => lot.lotId === session.subject_id)?.label ?? subject}`}
             >
               Open lot in Review
             </Link>

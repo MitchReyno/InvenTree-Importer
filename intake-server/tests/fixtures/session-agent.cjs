@@ -46,6 +46,54 @@ const log = (entry) => {
   }
 }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n')
+const here = (name) => path.join(process.cwd(), name)
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Waits until the test creates `name` in the session directory. */
+async function released(name) {
+  while (!fs.existsSync(here(name))) {
+    await pause(100)
+  }
+}
+/** A line longer than the default 256 KiB frame limit, which fails the reading child. */
+const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n'
+/** Logs the app's SIGTERM, which it sends once its child has recorded a failure, then exits. */
+function logSigterm() {
+  process.on('SIGTERM', () => {
+    log({ event: 'sigterm' })
+    process.exit(0)
+  })
+}
+/** Never resolves, and keeps the CLI running until the app stops it. */
+const forever = () => new Promise(() => setInterval(() => {}, 60_000))
+/**
+ * Closes the CLI's end of its input, so the app's next write fails with EPIPE. `destroy()` alone
+ * leaves descriptor 0 open, and writes still succeed.
+ */
+function closeInput() {
+  process.stdin.destroy()
+  fs.closeSync(0)
+  log({ event: 'stdin-closed' })
+}
+
+/**
+ * The settings' `admission` option, independent of the mode: delays the reply to one control
+ * request by `ms`, or holds it until the test creates `release`; with `once`, only the first
+ * attempt in this session directory is delayed. Every control request is recorded in
+ * `controls.jsonl`, and a delayed one leaves `admission-held` behind.
+ */
+async function admissionDelay(subtype) {
+  fs.appendFileSync(here('controls.jsonl'), JSON.stringify({ subtype }) + '\n')
+  const delay = settings.admission
+  if (!delay || delay.subtype !== subtype) {
+    return
+  }
+  if (delay.once && fs.existsSync(here('admission-delayed'))) {
+    return
+  }
+  fs.writeFileSync(here('admission-delayed'), '')
+  fs.writeFileSync(here('admission-held'), '')
+  await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
+}
 /** Every credential the CLI's environment holds, as a tool could print them. */
 const canarySecrets = () =>
   [
@@ -305,6 +353,162 @@ function threadReply(id) {
   }
 }
 
+/**
+ * Orderings of a turn's end against its delivery, for the adapter tests. Each waits on a file the
+ * test creates, so the test decides the order. Returns whether the mode took over the turn.
+ */
+async function codexOrderingMode(turnId) {
+  const completed = {
+    method: 'turn/completed',
+    params: { turn: { id: turnId, status: 'completed' } },
+  }
+  switch (mode) {
+    case 'open-turn':
+      // Neither result nor exit: the turn ends only by the app stopping it.
+      await forever()
+      return true
+    case 'no-result':
+      // Once the app's first inbox read is under way.
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'result-on-release':
+      await released('release-result')
+      send(completed)
+      log({ event: 'result-written' })
+      return true
+    case 'success-then-oversize':
+      logSigterm()
+      send(completed)
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      return true
+    case 'steer-refused':
+    case 'input-closed':
+      logSigterm()
+      closeInput()
+      await forever()
+      return true
+    case 'success-then-crash':
+      // Exits non-zero once the app has read the success.
+      send(completed)
+      await released('release-crash')
+      process.exit(3)
+      return true
+    case 'steer-refused-in-teardown':
+      // The test holds the steer in the app's write buffer and releases each step in turn.
+      logSigterm()
+      await released('release-result')
+      send(completed)
+      await released('release-close')
+      closeInput()
+      await forever()
+      return true
+    case 'oversize-on-release':
+      logSigterm()
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      await forever()
+      return true
+    default:
+      return false
+  }
+}
+
+async function claudeOrderingMode(sessionId) {
+  const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
+  // A tool the session doesn't allow, which the app refuses.
+  const refusal = {
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'advisor', input: {} }] },
+  }
+  switch (mode) {
+    case 'open-turn':
+      // Neither result nor exit: the turn ends only by the app stopping it.
+      await forever()
+      return true
+    case 'no-result':
+      // Once the app's first inbox read is under way.
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'result-on-release':
+      await released('release-result')
+      send(success)
+      log({ event: 'result-written' })
+      return true
+    case 'refuse-after-success':
+      send(success)
+      send(refusal)
+      return true
+    case 'success-then-oversize':
+      logSigterm()
+      send(success)
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      await forever()
+      return true
+    case 'oversize-on-release':
+      logSigterm()
+      await released('release-oversize')
+      process.stdout.write(OVERSIZE_LINE)
+      await forever()
+      return true
+    case 'stop-wins':
+      // The test holds the operator item in the app's write buffer, then has the CLI refuse it.
+      // Once the test has confirmed the refusal the CLI exits cleanly, whether or not the app
+      // stopped it first.
+      await released('release-result')
+      send(success)
+      await released('release-refusal')
+      closeInput()
+      await released('release-exit')
+      process.exit(0)
+      return true
+    case 'input-closed':
+      logSigterm()
+      closeInput()
+      await forever()
+      return true
+    case 'success-then-crash':
+      // Exits non-zero once the app has read the success.
+      send(success)
+      await released('release-crash')
+      process.exit(3)
+      return true
+    case 'refused-write-then-oom':
+      // The test plays the kernel's kill once the write is refused; the app's SIGTERM can't end it.
+      process.on('SIGTERM', () => log({ event: 'sigterm' }))
+      closeInput()
+      await forever()
+      return true
+    case 'output-after-refused-write': {
+      // A success and a later refusal in one chunk, written once the test has confirmed the
+      // refused write, or on the app's SIGTERM that follows it, whichever comes first. Logged only
+      // once the pipe has taken them.
+      let writing
+      const writeResults = () =>
+        (writing ??= new Promise((resolve) =>
+          process.stdout.write(
+            JSON.stringify(success) + '\n' + JSON.stringify(refusal) + '\n',
+            (error) => {
+              log({ event: error ? 'results-write-failed' : 'results-written' })
+              resolve()
+            },
+          ),
+        ))
+      process.on('SIGTERM', () => void writeResults().then(() => process.exit(0)))
+      closeInput()
+      await released('release-results')
+      await writeResults()
+      await forever()
+      return true
+    }
+    default:
+      return false
+  }
+}
+
 if (args[0] === 'app-server') {
   const deliveries = inbox()
   let threadId
@@ -376,8 +580,36 @@ if (args[0] === 'app-server') {
         send({ id: frame.id, error: { code: -32602, message: 'unsupported reasoning effort' } })
         return
       }
+      // The settings' `startReply` answers the start after an `early` notification: refused,
+      // without a turn ID, or without a turn. The notification is buffered before the reply.
+      if (settings.startReply) {
+        const early = {
+          completed: {
+            method: 'turn/completed',
+            params: { turn: { id: turnId, status: 'completed' } },
+          },
+          failed: {
+            method: 'turn/completed',
+            params: { turn: { id: turnId, status: 'failed', error: { codexErrorInfo: 'other' } } },
+          },
+          error: {
+            method: 'error',
+            params: { willRetry: false, error: { codexErrorInfo: 'other' } },
+          },
+        }[settings.early]
+        send(early)
+        if (settings.startReply === 'refused') {
+          send({ id: frame.id, error: { code: -32600, message: 'refused' } })
+        } else {
+          reply(settings.startReply === 'no-turn' ? {} : { turn: {} })
+        }
+        return
+      }
       log({ event: 'opening', text: frame.params.input[0].text })
       reply({ turn: { id: turnId } })
+      if (await codexOrderingMode(turnId)) {
+        return
+      }
       if (mode === 'command-item' || mode === 'wrapped-call') {
         send({
           method: 'item/started',
@@ -478,11 +710,27 @@ if (args[0] === 'app-server') {
   const deliveries = inbox()
   const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : undefined
   const sessionId = resume ?? args[args.indexOf('--session-id') + 1]
+  // As Claude Code 2.1.319 does with no transcript for --resume: it answers no control request,
+  // reports the error in a result frame and exits.
+  if (resume && (mode === 'resume-missing' || !persisted(resume))) {
+    log({ event: 'resume', id: resume })
+    process.stderr.write(`No conversation found with session ID: ${resume}\n`)
+    send({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      num_turns: 0,
+      session_id: resume,
+    })
+    process.stdout.write('', () => process.exit(1))
+    return
+  }
   let started = false
   const lines = readline.createInterface({ input: process.stdin })
   lines.on('line', async (line) => {
     const frame = JSON.parse(line)
     if (frame.type === 'control_request') {
+      await admissionDelay(frame.request.subtype)
       let response
       if (frame.request.subtype === 'initialize')
         response = {
@@ -527,10 +775,6 @@ if (args[0] === 'app-server') {
     started = true
     if (resume) {
       log({ event: 'resume', id: resume })
-      if (mode === 'resume-missing' || !persisted(resume)) {
-        process.stderr.write('No conversation found with session ID\n')
-        process.exit(1)
-      }
     }
     persist(sessionId)
     // A guest tool session reports the built-in tools it was started with, as the real CLI does,
@@ -547,6 +791,11 @@ if (args[0] === 'app-server') {
       ...(mode === 'extra-tool' ? ['Bash'] : []),
       ...(mode === 'guest-extra-tool' ? ['NotebookEdit'] : []),
     ]
+    // The settings' `holdStart` keeps the start report back until the test releases it.
+    if (settings.holdStart) {
+      fs.writeFileSync(here('start-held'), '')
+      await released(settings.holdStart)
+    }
     send({
       type: 'system',
       subtype: 'init',
@@ -570,6 +819,14 @@ if (args[0] === 'app-server') {
         message: { content: [{ type: 'tool_use', name: 'advisor', input: {} }] },
       })
     log({ event: 'opening', text })
+    // The settings' `holdTurn` keeps a started turn running until the test releases it.
+    if (settings.holdTurn) {
+      fs.writeFileSync(here('turn-held'), '')
+      await released(settings.holdTurn)
+    }
+    if (await claudeOrderingMode(sessionId)) {
+      return
+    }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
     // Reasoning and the credentials the CLI can see, for raw output capture.

@@ -327,7 +327,7 @@ export class Redactor {
 
     // Each known form is searched on its own, so one starting inside another is still found.
     for (const [form, label] of this.labels) {
-      // TODO(KI-043): restarting after each hit recompares a self-overlapping value.
+      // TODO(#428): restarting after each hit recompares a self-overlapping value.
       for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) {
         add(at, at + form.length, 2, label)
       }

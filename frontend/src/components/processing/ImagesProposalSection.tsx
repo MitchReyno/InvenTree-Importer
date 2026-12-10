@@ -430,7 +430,11 @@ export function ImagesProposalSection({
             Out of date: the lot changed since this was proposed
           </Pill>
         )}
-        <Button as="a" size="sm" href={sessionPageHref(batchId, 'images', proposal.job_id)}>
+        <Button
+          as="a"
+          size="sm"
+          href={sessionPageHref(batchId, 'images', proposal.job_id, proposal.attempt_id ?? null)}
+        >
           Open session
         </Button>
       </Header>
@@ -484,6 +488,7 @@ export function ImagesProposalSection({
           <Button
             variant="primary"
             busy={command.busy}
+            disabled={command.boundary}
             disabledReason={retryClosedReason}
             onClick={() => void handleRetry()}
           >

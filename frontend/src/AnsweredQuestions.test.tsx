@@ -283,7 +283,10 @@ test('a question closed by Start fresh reads “No longer asked”, linking the 
   const card = (await screen.findByText(/No longer asked/)).closest('[role="status"]')!
   const links = within(card as HTMLElement).getAllByRole('link')
   expect(links).toHaveLength(1)
-  expect(links[0]).toHaveAttribute('href', `#${batchId}/processing/examine/sessions/${Q.job}`)
+  expect(links[0]).toHaveAttribute(
+    'href',
+    `#${batchId}/processing/examine/sessions/${Q.job}/${Q.attempt}`,
+  )
   expect(screen.queryByRole('form', { name: 'Pinned application question' })).toBeNull()
 })
 

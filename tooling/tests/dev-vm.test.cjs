@@ -113,31 +113,21 @@ test('stopping runs limactl stop and reports a failure without the command outpu
   await assert.rejects(stopVm(PLAN, { exec: failing.exec }), { message: 'vm_stop_failed' })
 })
 
-test('the tunnel and one relay per provider start with tools', () => {
+test('one relay per provider starts with tools, and no credential tunnel or forward', () => {
   const { launch, launched } = fakeLaunch()
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   assert.deepEqual(
     items.map((item) => item.name),
-    VM_CHILD_NAMES,
+    ['vm-relay-claude', 'vm-relay-codex'],
   )
+  assert.deepEqual(VM_CHILD_NAMES, ['vm-relay-claude', 'vm-relay-codex'])
+  assert.ok(launched.every((item) => item.command !== 'ssh'))
+  const everyArg = launched.flatMap((item) => item.args).join(' ')
+  for (const port of ['14315', '14317']) {
+    assert.ok(!everyArg.includes(port), port)
+  }
 
-  const [tunnel, claude, codex] = launched
-  assert.equal(tunnel.command, 'ssh')
-  assert.deepEqual(tunnel.args, [
-    '-NT',
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-o',
-    'ControlPath=none',
-    '-F',
-    '/home/dev/.lima/bench-agent-test/ssh.config',
-    '-L',
-    '127.0.0.1:14315:127.0.0.1:14315',
-    '-L',
-    '127.0.0.1:14317:127.0.0.1:14317',
-    'lima-bench-agent-test',
-  ])
-
+  const [claude, codex] = launched
   for (const relay of [claude, codex]) {
     assert.equal(relay.command, '/opt/node/bin/node')
     assert.deepEqual(relay.args, [
@@ -163,8 +153,7 @@ test('relays start without tools when tools are off, and honour LIMA_HOME', () =
     { ...PLAN, tools: false },
     { ...CONTEXT, baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' }, launch },
   )
-  const [tunnel, claude, codex] = launched
-  assert.ok(tunnel.args.includes('/lima/bench-agent-test/ssh.config'))
+  const [claude, codex] = launched
   for (const relay of [claude, codex]) {
     assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, undefined)
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
@@ -182,7 +171,7 @@ test('a child that exits during the settle window fails startup by name', async 
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   launched[0].finish({ code: 255, signal: null })
   await assert.rejects(confirmVmChildren(items, { settleMs: 50 }), {
-    message: 'vm-tunnel_stopped_during_startup',
+    message: 'vm-relay-claude_stopped_during_startup',
   })
 })
 
@@ -348,14 +337,16 @@ test('command errors are forwarded line by line', async () => {
   assert.deepEqual(lines, ['instance not found', 'second line'])
 })
 
-test('booting forwards limactl messages with a prefix', async () => {
+test('booting forwards limactl messages as log lines', async () => {
   const { lines, write } = recordingWrites()
   const exec = async (command, args, options) => {
     options.stderr?.(`starting ${args[0]}`)
     return args[0] === 'list' ? 'Stopped\n' : ''
   }
   await ensureVmRunning(PLAN, { exec, write, onBoot: () => {} })
-  assert.deepEqual(lines.err, ['[limactl] starting list\n', '[limactl] starting start\n'])
+  const plain = (line) => line.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+  assert.match(plain(lines.err[0]), /^\d{2}:\d{2}:\d{2} info {2}limactl\s+starting list\n$/)
+  assert.match(plain(lines.err[1]), /^\d{2}:\d{2}:\d{2} info {2}limactl\s+starting start\n$/)
 })
 
 function signalSource() {
@@ -513,7 +504,8 @@ test('the guest lookup runs the real limactl on PATH by default', async (t) => {
 test('both provider relays receive the explicit evidence delivery mode', () => {
   const { launch, launched } = fakeLaunch()
   startVmChildren({ ...PLAN, evidenceDelivery: 'file' }, { ...CONTEXT, launch })
-  for (const relay of launched.slice(1)) {
+  assert.equal(launched.length, 2)
+  for (const relay of launched) {
     assert.equal(relay.options.env.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
   }
 })

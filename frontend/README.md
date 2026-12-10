@@ -47,4 +47,4 @@ Review keeps the physical-lot queue, a large read-only evidence viewer and the d
 
 Processing jobs/questions and research candidates remain fixture-only. Full identity/access, live event transport, operational recovery and release qualification remain future work. There is no connection to Python approvals/journals or unmerged executor SQL. See the [current architecture](ARCHITECTURE.md).
 
-Root `pnpm dev` starts the [full local app](../docs/development.md), including a same-origin HTTP/WebSocket development proxy and source-driven reload. Standalone `dev:ui` does not provision services.
+Root `pnpm dev` starts the [full local app](../docs/development.md), including a same-origin HTTP/WebSocket development proxy. Frontend edits need a page reload; server edits restart the owned API and workers. Standalone `dev:ui` does not provision services.

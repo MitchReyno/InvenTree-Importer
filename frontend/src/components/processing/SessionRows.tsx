@@ -2,7 +2,7 @@ import styled from 'styled-components'
 import type { SourceSession } from '#/processing/source'
 import { LoadMore, type MoreSessions } from '#/components/agents/LoadMore'
 import { color, space } from '#/theme/generated/tokens'
-import { SessionRowItem, type RowRecovery } from './SessionRowItem'
+import { SessionRowItem, type OpenSession, type RowRecovery } from './SessionRowItem'
 
 /** Processing's sessions, one row per session, each opening its drawer. */
 export function SessionRows({
@@ -16,7 +16,7 @@ export function SessionRows({
   sessions: SourceSession[]
   /** The batch's agents are paused, so queued sessions read Paused. */
   paused?: boolean
-  onOpen: (jobId: string) => void
+  onOpen: OpenSession
   /** The session's full page; the row itself opens the drawer. */
   pageHref?: (session: SourceSession) => string
   more?: MoreSessions

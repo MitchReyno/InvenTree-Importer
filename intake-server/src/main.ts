@@ -2,11 +2,17 @@ import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus } from './header/binding.ts'
 import { headerWork } from './header/work.ts'
 import { registerAgents } from './agents/routes.ts'
+import {
+  credentialCommandClient,
+  type CredentialCommandClient,
+} from './agents/credential-command-channel.ts'
+import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
+import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/session-policy.ts'
@@ -110,8 +116,9 @@ function bindReadOnlyTarget(
 
 async function main() {
   const config = devConfig(process.env)
-  // The web role's four connections: two for HTTP, one for live projections and, below, one for
-  // status fences, so neither a stalled projection nor a fence waits behind the other's work.
+  // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
+  // below, one for status fences, so neither a stalled projection nor a fence waits behind the
+  // other's work; then one for credential command replies and one holding their in-flight locks.
   const db = process.env.INTAKE_DATABASE_URL
     ? database(process.env.INTAKE_DATABASE_URL, 2)
     : undefined
@@ -119,12 +126,23 @@ async function main() {
     ? database(process.env.INTAKE_DATABASE_URL, 1, LIVE_PROJECTION_APPLICATION)
     : undefined
   let healthDb: ReturnType<typeof database> | undefined
+  let commandReplyDb: ReturnType<typeof database> | undefined
+  let commandLockDb: ReturnType<typeof database> | undefined
+  let credentials: { worker: CredentialCommandClient; locks: CommandLocks } | undefined
   let closed = false
 
   const closeDatabase = async () => {
     if (!closed) {
       closed = true
-      await Promise.all([db?.close(), projectionDb?.close(), healthDb?.close()])
+      await credentials?.worker.close()
+      await credentials?.locks.close()
+      await Promise.all([
+        db?.close(),
+        projectionDb?.close(),
+        healthDb?.close(),
+        commandReplyDb?.close(),
+        commandLockDb?.close(),
+      ])
     }
   }
 
@@ -142,9 +160,15 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
+    // A restore happens only while this process is stopped, so one read serves its lifetime.
+    const historyId = db ? await readHistoryId(db.pool) : undefined
     server = createServer(config, {
       mediaEnabled: mediaStore !== undefined,
       noDatabase: db === undefined,
+      historyId,
     })
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -155,10 +179,7 @@ async function main() {
       process.env.INTAKE_PROCESSING_PROFILE,
     )
     if (db) {
-      if (!(await compatibleSchema(db.pool))) {
-        throw new Error('database_version_quarantined')
-      }
-      registerLive(server, projectionDb!.pool, config)
+      registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -198,7 +219,13 @@ async function main() {
       registerMatchSweep(server, db.pool, processing, reader, (event) => {
         process.stdout.write(JSON.stringify({ event }) + '\n')
       })
-      registerAgents(server, db.pool, processing)
+      commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
+      commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
+      credentials = {
+        worker: credentialCommandClient(commandReplyDb.pool, db.pool, processing),
+        locks: commandLocks(commandLockDb.pool),
+      }
+      registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       const connection = scopedConnectionStatus(
         healthDb.pool,

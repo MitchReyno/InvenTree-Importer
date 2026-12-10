@@ -36,7 +36,6 @@ async function subscribe(origin: string, csrfToken: string) {
       type: 'subscribe',
       protocol: LIVE_PROTOCOL,
       csrf_token: csrfToken,
-      batch_id: null,
       cursors: [],
     }),
   )

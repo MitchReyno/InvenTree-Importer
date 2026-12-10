@@ -1,11 +1,21 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { space } from '#/theme/generated/tokens'
 import type { SessionStateDto } from '@invimport/contracts'
+import { useWriteGate, useWritesBlocked } from '#/context'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteGate,
+} from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
+import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
 import {
   dropPendingSend,
   hasPendingSend,
+  hasPendingSendKey,
   nextHistoryOrder,
   settlePendingSend,
   startPendingSend,
@@ -20,7 +30,9 @@ interface Props {
   batchId: string
   jobId: string
   state: SessionStateDto
-  /** Queues one message; the same key is reused only to retry that exact message. */
+  /** The session every send names; `send` must name the same one. */
+  attemptId: string
+  /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
   send: (text: string, key: string) => Promise<{ seq: string }>
   /** Reads the history again, once the receipt is recorded, so that read counts as after it. */
   refresh?: () => void
@@ -32,20 +44,45 @@ interface Props {
   startFresh: () => void
   /** The message box's label; the session page names its step. */
   label?: string
-  /** Why a message can't be sent now, such as while the page's Processing read is pending. */
+  /** Why a new message can't be sent now, such as while the page's Processing read is pending. */
   sendUnavailable?: string
+  /**
+   * Why an unconfirmed message can't be retried now: only a wait for a read or an archived batch.
+   * A retry repeats its saved request, so a session that no longer reads the lot doesn't stop it.
+   */
+  retryUnavailable?: string
 }
 
+/** The session said it isn't reading the lot's messages now, so nothing was queued. */
+const notReading = (error: unknown) =>
+  error instanceof IntakeRequestError && error.code === 'session_not_reading'
+
+/** `unconfirmed` also covers a send discarded or fenced off by a history boundary meanwhile. */
 async function deliver(
   session: PendingSendSession,
   item: Pick<PendingSend, 'text' | 'key' | 'after'>,
   send: Props['send'],
   refresh: Props['refresh'],
-): Promise<boolean> {
+  gate: WriteGate | undefined,
+  onPreDispatchRefusal?: (text: string) => boolean,
+): Promise<'saved' | 'refused' | 'unconfirmed'> {
   const { text, key, after } = item
+  const dispatchedGen = gate?.generation()
   startPendingSend(session, { text, key, after, status: 'sending' })
   try {
     const receipt = await send(text, key)
+    if (!hasPendingSendKey(session.storeKey, key)) {
+      return 'unconfirmed'
+    }
+    // A boundary may begin after the transport fence while the response decodes; never mark the
+    // earlier history's send saved or trigger a post-boundary refresh from it.
+    if (
+      gate !== undefined &&
+      (gate.generation() !== dispatchedGen || isBoundaryBlock(gate.blocked()))
+    ) {
+      settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
+      return 'unconfirmed'
+    }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
       text,
@@ -56,10 +93,28 @@ async function deliver(
       savedOrder: nextHistoryOrder(),
     })
     refresh?.()
-    return true
-  } catch {
+    return 'saved'
+  } catch (error) {
+    if (!hasPendingSendKey(session.storeKey, key)) {
+      return 'unconfirmed'
+    }
+    // TODO(#464): accept a dispatched refusal only if no history boundary began meanwhile.
+    if (notReading(error)) {
+      dropPendingSend(session.storeKey, key)
+      refresh?.()
+      return 'refused'
+    }
+    if (
+      onPreDispatchRefusal !== undefined &&
+      error instanceof WritesBlocked &&
+      !(error instanceof HistoryChanged && error.dispatched) &&
+      onPreDispatchRefusal(text)
+    ) {
+      dropPendingSend(session.storeKey, key)
+      return 'unconfirmed'
+    }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
-    return false
+    return 'unconfirmed'
   }
 }
 
@@ -93,14 +148,65 @@ export function SessionChatPanel({
   freshDisabled,
   freshReason,
   label = 'Message this session',
+  attemptId,
   sendUnavailable,
+  retryUnavailable,
 }: Props) {
+  const gate = useWriteGate()
+  const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
+  const [refused, setRefused] = useState<string | null>(null)
+  const draftKey = `draft:${storeKey}`
+  const draft = usePendingMessage(draftKey)
+
+  const setDraft = (text: string) => editPending(draftKey, text)
+
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
-  if (state === 'cancelled') {
-    return (
-      <Panel>
+  const cancelled = state === 'cancelled'
+  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
+
+  const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
+
+  const session = { storeKey, batchId, jobId, attemptId }
+
+  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
+    setRefused(outcome === 'refused' ? text : null)
+    if (outcome === 'saved') {
+      setMessage(chatConfirmation(state))
+    }
+  }
+
+  const submit = (text: string): boolean => {
+    if (
+      cancelled ||
+      sendBlocked ||
+      hasPendingSend(storeKey) ||
+      (gate !== undefined && gate.blocked() !== null)
+    ) {
+      return false
+    }
+    setMessage('')
+    void deliver(
+      session,
+      { text, key: crypto.randomUUID(), after: newestInboxSeq },
+      send,
+      refresh,
+      gate,
+      (rejected) => {
+        if (pendingMessage(draftKey).text.trim() !== '') {
+          return false
+        }
+        editPending(draftKey, rejected)
+        return true
+      },
+    ).then((outcome) => settled(text, outcome))
+    return true
+  }
+
+  return (
+    <Panel>
+      {cancelled ? (
         <Paragraph>
           This session was cancelled.{' '}
           <Button
@@ -112,53 +218,39 @@ export function SessionChatPanel({
             Start a fresh session
           </Button>
         </Paragraph>
-        <SessionChat messages={[]} onSend={() => {}} label={label} showLog={false} disabled />
-      </Panel>
-    )
-  }
-
-  const confirmed = () => setMessage(chatConfirmation(state))
-
-  const session = { storeKey, batchId, jobId }
-
-  const submit = (text: string) => {
-    if (hasPendingSend(storeKey) || sendUnavailable) {
-      return
-    }
-    setMessage('')
-    void deliver(
-      session,
-      { text, key: crypto.randomUUID(), after: newestInboxSeq },
-      send,
-      refresh,
-    ).then((ok) => ok && confirmed())
-  }
-
-  return (
-    <Panel>
-      {['resume_unavailable', 'failed', 'interrupted', 'waiting_for_login'].includes(state) && (
-        <Paragraph>
-          This session needs a fresh conversation. History and queued messages will be kept.{' '}
-          <Button
-            type="button"
-            onClick={startFresh}
-            disabled={freshDisabled || hasPendingSend(storeKey)}
-            disabledReason={freshReason}
-          >
-            Start a fresh session
-          </Button>
-        </Paragraph>
+      ) : (
+        ['resume_unavailable', 'failed', 'interrupted', 'waiting_for_login'].includes(state) && (
+          <Paragraph>
+            This session needs a fresh conversation. History and queued messages will be kept.{' '}
+            <Button
+              type="button"
+              onClick={startFresh}
+              disabled={freshDisabled || hasPendingSend(storeKey)}
+              disabledReason={freshReason}
+            >
+              Start a fresh session
+            </Button>
+          </Paragraph>
+        )
       )}
+      {/* A retry repeats the saved request, so it recovers the receipt or learns the message
+          wasn't sent even where a new one can't go: after the lot moved on, or a cancel. */}
       {pending?.status === 'unconfirmed' && (
         <Unconfirmed role="alert">
           Sending “{pending.text}” was not confirmed. It may already be queued.
           <span>
             <Button
               type="button"
-              disabled={sendUnavailable !== undefined}
-              onClick={() =>
-                void deliver(session, pending, send, refresh).then((ok) => ok && confirmed())
-              }
+              disabled={retryBlocked}
+              disabledReason={retryUnavailable}
+              onClick={() => {
+                if (retryBlocked || (gate !== undefined && gate.blocked() !== null)) {
+                  return
+                }
+                void deliver(session, pending, send, refresh, gate).then((outcome) =>
+                  settled(pending.text, outcome),
+                )
+              }}
             >
               Retry this message
             </Button>{' '}
@@ -168,19 +260,34 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       )}
+      {refused !== null && (
+        <Small role="alert">
+          “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
+        </Small>
+      )}
       <SessionChat
         messages={[]}
-        onSend={submit}
-        sendDisabled={hasPendingSend(storeKey) || sendUnavailable !== undefined}
+        draft={draft}
+        onDraftChange={setDraft}
+        onSend={cancelled ? () => {} : submit}
+        disabled={cancelled}
+        sendDisabled={cancelled || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}
         maxLength={4096}
       />
-      {pending?.status === 'unconfirmed' && (
+      {cancelled && draft.trim() !== '' && (
+        <Paragraph>
+          <Button type="button" variant="ghost" onClick={() => setDraft('')}>
+            Discard draft
+          </Button>
+        </Paragraph>
+      )}
+      {!cancelled && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
-      {sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {message && <Small role="status">{message}</Small>}
+      {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
+      {!cancelled && message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }

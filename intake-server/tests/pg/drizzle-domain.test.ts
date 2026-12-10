@@ -60,7 +60,7 @@ test('atomic job increments stay exact and stale lane release/conflict insertion
     )
     assert.ok(claimed)
     await transaction(fixture.runner.pool, (client) =>
-      releaseProcessingLane(client, first.attempt_id),
+      releaseProcessingLane(client, first.attempt_id!),
     )
     const stillHeld = await transaction(fixture.api.pool, (client) =>
       lockLane(client, fixture.config.actorId),
@@ -72,7 +72,7 @@ test('atomic job increments stay exact and stale lane release/conflict insertion
     )
     assert.equal(observed.rows[0].attempt_id, second.attempt_id)
     await transaction(fixture.runner.pool, (client) =>
-      releaseProcessingLane(client, second.attempt_id),
+      releaseProcessingLane(client, second.attempt_id!),
     )
     const released = await fixture.db.pool.query(
       'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',

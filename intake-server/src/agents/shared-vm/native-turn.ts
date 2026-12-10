@@ -1,12 +1,30 @@
 import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { nativeDriver, type SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { readClaudeToken } from './claude-credential.ts'
+import { keepClaudeTranscripts } from './claude-transcripts.ts'
 import { startMcpProxy } from './mcp-proxy.ts'
 import type { EvidenceDelivery } from './stage-evidence.ts'
+
+/**
+ * The items the provider accepted this turn. A lot group numbers its items per turn across its
+ * lots, so each is reported, and the coordinator acknowledges each lot's accepted prefix.
+ */
+export class AcceptedDeliveries {
+  readonly #seqs = new Set<bigint>()
+
+  accept(seq: bigint) {
+    this.#seqs.add(seq)
+  }
+
+  report() {
+    return this.#seqs.size ? [...this.#seqs].map(String) : undefined
+  }
+}
 
 /** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
 export async function nativeTurn(
@@ -16,7 +34,7 @@ export async function nativeTurn(
   guestTools = false,
   delivery: EvidenceDelivery = 'file',
 ) {
-  let delivered: bigint | undefined
+  const delivered = new AcceptedDeliveries()
   let version: string | undefined
   const selection = context.manifest.agent
   if (!selection) {
@@ -55,6 +73,9 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
+    if (guestClaudeToken) {
+      await keepClaudeTranscripts(host.stateRoot, homedir())
+    }
     await nativeDriver(host, selection)(
       {
         ...opening,
@@ -66,9 +87,7 @@ export async function nativeTurn(
             ? { text: reply.text, seq: BigInt(reply.seq) }
             : undefined
         },
-        onDelivered: (seq) => {
-          delivered = seq
-        },
+        onDelivered: (seq) => delivered.accept(seq),
         onStarted: async (details) => {
           await request({ provider: details })
         },
@@ -82,7 +101,7 @@ export async function nativeTurn(
       context,
     )
     await proxy.flush()
-    await request({ progress: true, version, delivered: delivered?.toString() })
+    await request({ progress: true, version, delivered: delivered.report() })
   } finally {
     await proxy.close()
   }

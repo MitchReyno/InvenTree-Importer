@@ -1,5 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import type { ChildProcess } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -10,11 +12,24 @@ import type { AgentSelectionDto } from '@invimport/contracts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
   deliveryLoop,
-  memoryKillOr,
   runClaudeSession,
   runCodexSession,
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
+import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.ts'
+import { AgentChild } from '#/agents/child.ts'
+import { holdItemWrite, loggedBlocking as blockUntilLogged } from './support/held-write.ts'
+
+/** A promise and the functions that settle it. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((settle, fail) => {
+    resolve = settle
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
 
 const TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']
 
@@ -51,8 +66,14 @@ async function harness(t: TestContext) {
     host: { claudeExecutable: executable, codexExecutable: executable, stateRoot: root, env: {} },
     env: { PATH: process.env.PATH, CODEX_HOME: codexHome, OPENAI_API_KEY: 'test-key' },
     toolUrl: `http://127.0.0.1:${(tools.address() as AddressInfo).port}/mcp`,
-    useMode: (mode: string) =>
-      writeFile(join(cwd, 'fake-session.json'), JSON.stringify({ mode, log, tools: TOOLS })),
+    useMode: (mode: string, extra: Record<string, unknown> = {}) =>
+      writeFile(
+        join(cwd, 'fake-session.json'),
+        JSON.stringify({ mode, log, tools: TOOLS, ...extra }),
+      ),
+    /** Lets the fake CLI past the `released` wait for `name`. */
+    release: (name: string) => writeFile(join(cwd, name), ''),
+    logFile: log,
     events: async () =>
       (await readFile(log, 'utf8').catch(() => ''))
         .split('\n')
@@ -281,43 +302,6 @@ test('an inbox poll that fails keeps its delivery failure even when the CLI is t
   assert.ok((await h.events()).some((event) => event.event === 'sigterm'))
 })
 
-test('only a write the dying CLI refused becomes its memory kill', () => {
-  const killed = { killedForMemory: true }
-  const alive = { killedForMemory: false }
-  const code = (error: unknown) => (error as NativeSessionError).code
-  const failure = (name: string) => new NativeSessionError(name)
-  // The CLI's input closing, or an operator item's write it refused.
-  assert.equal(
-    code(memoryKillOr(failure('agent_input_closed'), false, killed)),
-    'agent_memory_exhausted',
-  )
-  assert.equal(
-    code(memoryKillOr(failure('agent_delivery_failed'), true, killed)),
-    'agent_memory_exhausted',
-  )
-  // A failed inbox poll, an earlier independent failure, or no memory kill keep their codes.
-  assert.equal(
-    code(memoryKillOr(failure('agent_delivery_failed'), false, killed)),
-    'agent_delivery_failed',
-  )
-  assert.equal(
-    code(memoryKillOr(failure('agent_frame_capacity'), true, killed)),
-    'agent_frame_capacity',
-  )
-  assert.equal(
-    code(memoryKillOr(failure('agent_login_required'), false, killed)),
-    'agent_login_required',
-  )
-  assert.equal(
-    code(memoryKillOr(failure('agent_input_closed'), false, alive)),
-    'agent_input_closed',
-  )
-  assert.equal(
-    code(memoryKillOr(failure('agent_delivery_failed'), true, alive)),
-    'agent_delivery_failed',
-  )
-})
-
 test('the delivery loop starts no poll once the provider has finished', async () => {
   let polls = 0
   let finished = false
@@ -340,4 +324,510 @@ test('the delivery loop starts no poll once the provider has finished', async ()
   await new Promise((resolve) => setTimeout(resolve, 1200))
   await stop()
   assert.equal(polls, 1)
+})
+
+/*
+ * The order of a turn's end against its delivery. Each test forces its order: the fake CLI waits
+ * on a file the test creates, and the test holds the inbox read until a `WatchedEnding` hook or
+ * the CLI's log says the turn has reached the point the case needs. Marked RED where today's
+ * adapters gave another result, characterization where they already gave this one.
+ */
+
+/** A `TurnEnding` that tells the test when the adapter records into it. */
+class WatchedEnding extends TurnEnding {
+  onRecord: (source: TurnFailureSource) => void = () => {}
+  onSucceed: () => void = () => {}
+  onRefusedWrite: () => void = () => {}
+
+  override record(source: TurnFailureSource, error: unknown) {
+    const first = this.first === undefined
+    super.record(source, error)
+    if (first) {
+      this.onRecord(source)
+    }
+  }
+
+  override succeed() {
+    super.succeed()
+    this.onSucceed()
+  }
+
+  override noteRefusedWrite() {
+    super.noteRefusedWrite()
+    this.onRefusedWrite()
+  }
+}
+
+/**
+ * A turn whose first inbox read the test holds: `reject` fails it, `item` hands out one operator
+ * item instead. Later reads find nothing. `delivered` lists what the CLI accepted.
+ */
+function heldTurn(h: Harness) {
+  const { turn } = sessionTurn(h)
+  const delivered: bigint[] = []
+  const polled = deferred<void>()
+  const held = deferred<{ text: string; seq: bigint } | undefined>()
+  let polls = 0
+  turn.nextDelivery = () => {
+    polls += 1
+    if (polls > 1) {
+      return Promise.resolve(undefined)
+    }
+    polled.resolve()
+    return held.promise
+  }
+  turn.onDelivered = (seq) => delivered.push(seq)
+  return {
+    turn,
+    delivered,
+    polled: polled.promise,
+    reject: () => held.reject(new Error('inbox_unavailable')),
+    item: (text: string) => held.resolve({ text, seq: 1n }),
+    none: () => held.resolve(undefined),
+  }
+}
+
+/** The CLI process of each `AgentChild` the test's turns start, in order. */
+function childProcesses(t: TestContext) {
+  const original = AgentChild.prototype.send
+  const started: ChildProcess[] = []
+  t.after(() => {
+    AgentChild.prototype.send = original
+  })
+  AgentChild.prototype.send = function (this: AgentChild, frame: unknown) {
+    const process = (this as unknown as { child: ChildProcess }).child
+    if (!started.includes(process)) {
+      started.push(process)
+    }
+    return original.call(this, frame)
+  }
+  return started
+}
+
+/** How a CLI process ended, or `timeout` if it hasn't within five seconds. */
+async function exitOf(process: ChildProcess) {
+  if (process.exitCode !== null || process.signalCode !== null) {
+    return { code: process.exitCode, signal: process.signalCode }
+  }
+  const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
+  const exited = once(process, 'exit').then(([code, signal]) => ({ code, signal }))
+  return Promise.race([exited, timeout])
+}
+
+/** Waits for the fake CLI to log `name`; fails rather than waits forever. */
+async function logged(h: Harness, name: string) {
+  const deadline = Date.now() + 10_000
+  while (!(await h.events()).some((event) => event.event === name)) {
+    if (Date.now() > deadline) {
+      throw new Error(`fixture_never_logged_${name}`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+/** The same, without yielding to the event loop, so nothing the CLI wrote is read meanwhile. */
+const loggedBlocking = (h: Harness, name: string) => blockUntilLogged(h.logFile, name)
+
+/**
+ * Holds what the adapter's reads report once the child has failed, until `release`, so the body
+ * hasn't observed the failure when the test acts.
+ */
+function holdChildFailures(t: TestContext) {
+  const original = AgentChild.prototype.next
+  const gate = deferred<void>()
+  t.after(() => {
+    AgentChild.prototype.next = original
+  })
+  AgentChild.prototype.next = async function (this: AgentChild) {
+    try {
+      return await original.call(this)
+    } catch (error) {
+      await gate.promise
+      throw error
+    }
+  }
+  return { release: () => gate.resolve() }
+}
+
+/**
+ * Plays the kernel's out-of-memory kill: SIGKILLs the CLI in the same step in which its child
+ * records `agent_input_closed`, before the app's own escalation timer can run.
+ */
+function killOnInputClosed(t: TestContext) {
+  const prototype = AgentChild.prototype as unknown as { apply(event: unknown): void }
+  const original = prototype.apply
+  t.after(() => {
+    prototype.apply = original
+  })
+  prototype.apply = function (this: AgentChild, event: unknown) {
+    const before = this.failure
+    original.call(this, event)
+    if (before === undefined && this.failure?.code === 'agent_input_closed') {
+      ;(this as unknown as { child: ChildProcess }).child.kill('SIGKILL')
+    }
+  }
+}
+
+/** A valid operator item, within the chat route's 4,096 characters. */
+const ITEM = 'Operator item: the back label reads 1k ohm.'
+
+/** Runs one adapter with a watched ending. */
+function run(
+  provider: 'claude' | 'codex',
+  h: Harness,
+  turn: SessionTurn,
+  ending: TurnEnding,
+  host: Harness['host'] = h.host,
+  external: AbortSignal = signal(),
+) {
+  return provider === 'claude'
+    ? runClaudeSession(host, claude(), turn, h.cwd, h.env, external, undefined, ending)
+    : runCodexSession(host, codex(), turn, h.cwd, h.env, external, undefined, ending)
+}
+
+const code = (error: unknown) => (error as NativeSessionError).code
+
+/** Runs `body` once a later turn of the event loop comes, after the adapter's current step. */
+const later = (body: () => unknown) => setImmediate(() => void body())
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider}: the provider's failure comes first, then a failing inbox read (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode(provider === 'claude' ? 'claude-api-error' : 'codex-context-error')
+    const held = heldTurn(h)
+    const ending = new WatchedEnding()
+    ending.onRecord = (source) => {
+      assert.equal(source, 'provider')
+      later(held.reject)
+    }
+    const error = await run(provider, h, held.turn, ending).then(
+      () => assert.fail('the turn failed'),
+      (failure: unknown) => failure,
+    )
+    assert.equal(code(error), 'agent_turn_failed')
+    assert.equal(
+      (error as NativeSessionError).providerError?.kind,
+      provider === 'claude' ? 'invalid_request' : 'contextWindowExceeded',
+    )
+  })
+
+  test(`${provider}: a CLI that ends without a result keeps agent_result_missing over a later failing inbox read (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('no-result')
+    const held = heldTurn(h)
+    void held.polled.then(() => h.release('release-exit'))
+    const ending = new WatchedEnding()
+    ending.onRecord = (source) => {
+      assert.equal(source, 'body')
+      later(held.reject)
+    }
+    await assert.rejects(run(provider, h, held.turn, ending), /agent_result_missing/)
+  })
+
+  test(`${provider}: an inbox read that fails while the success is still unread fails the delivery (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('result-on-release')
+    const { turn } = sessionTurn(h)
+    turn.nextDelivery = async () => {
+      // The CLI writes its success, and this read fails before the app reads that output.
+      writeFileSync(join(h.cwd, 'release-result'), '')
+      loggedBlocking(h, 'result-written')
+      throw new Error('inbox_unavailable')
+    }
+    const ending = new WatchedEnding()
+    await assert.rejects(run(provider, h, turn, ending), /agent_delivery_failed/)
+    assert.equal(ending.first?.source, 'delivery')
+    assert.equal(ending.succeeded, false)
+  })
+
+  test(`${provider}: a turn cancelled while its inbox read fails ends as cancelled (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('open-turn')
+    const held = heldTurn(h)
+    const cancel = new AbortController()
+    void held.polled.then(() => {
+      cancel.abort()
+      later(held.reject)
+    })
+    const ending = new WatchedEnding()
+    await assert.rejects(
+      run(provider, h, held.turn, ending, h.host, cancel.signal),
+      /agent_cancelled/,
+    )
+    // The runner's cancellation then decides how the session settles.
+    assert.notEqual(ending.first?.source, 'delivery')
+  })
+}
+
+test('claude: a success, then an inbox read that fails during the drain, is a successful turn (RED)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('normal')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  ending.onSucceed = () => later(held.reject)
+  await run('claude', h, held.turn, ending)
+  assert.equal(ending.lateDelivery, true)
+  assert.equal(ending.first, undefined)
+  // The item the read would have handed out stays pending.
+  assert.deepEqual(held.delivered, [])
+})
+
+test('claude: a refusal in a frame after the success still fails the turn (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('refuse-after-success')
+  const ending = new WatchedEnding()
+  await assert.rejects(run('claude', h, sessionTurn(h).turn, ending), /agent_tool_refused/)
+  assert.equal(ending.first?.source, 'provider')
+})
+
+test('claude: a refusal after the success is kept when an inbox read fails between them (RED)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('refuse-after-success')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  ending.onSucceed = () => later(held.reject)
+  await assert.rejects(run('claude', h, held.turn, ending), /agent_tool_refused/)
+  assert.equal(ending.lateDelivery, true)
+})
+
+test('claude: output written after a refused write failed the child is lost, and the write fails the delivery (RED)', async (t) => {
+  // TODO(#420): a refused write fails the child and loses what the CLI writes after it.
+  const h = await harness(t)
+  await h.useMode('output-after-refused-write')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  ending.onRefusedWrite = () => later(() => h.release('release-results'))
+  void held.polled.then(async () => {
+    await logged(h, 'stdin-closed')
+    held.item(ITEM)
+  })
+  await assert.rejects(run('claude', h, held.turn, ending), /agent_delivery_failed/)
+  // The CLI did write its success and refusal, after the failure, and the pipe took them.
+  await logged(h, 'results-written')
+  assert.equal(ending.refusedWrite, true)
+  assert.equal(ending.succeeded, false)
+  assert.deepEqual(held.delivered, [])
+})
+
+test('claude: a write refused after delivery stopped is agent_delivery_failed (RED)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('stop-wins')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  holdItemWrite(t, ITEM, () => later(() => h.release('release-result')))
+  void held.polled.then(() => held.item(ITEM))
+  // The CLI closes its input before stopping delivery wins, so the held write is refused after.
+  ending.onSucceed = () => {
+    writeFileSync(join(h.cwd, 'release-refusal'), '')
+    loggedBlocking(h, 'stdin-closed')
+  }
+  ending.onRefusedWrite = () => later(() => h.release('release-exit'))
+  await assert.rejects(run('claude', h, held.turn, ending), /agent_delivery_failed/)
+  // The write settled only after stopping had won: the loop never saw it.
+  assert.equal(ending.lateDelivery, false)
+  assert.equal(ending.refusedWrite, true)
+  assert.equal(ending.succeeded, true)
+  assert.deepEqual(held.delivered, [])
+})
+
+test('claude: a child failure while the inbox read is in flight is the child failure (characterization)', async (t) => {
+  // The real child wakes its reader in the step that records the failure, so the body reads it
+  // first here; the test below holds that read to force the other order.
+  const h = await harness(t)
+  await h.useMode('oversize-on-release')
+  const held = heldTurn(h)
+  void held.polled.then(async () => {
+    await h.release('release-oversize')
+    await logged(h, 'sigterm')
+    held.reject()
+  })
+  await assert.rejects(run('claude', h, held.turn, new WatchedEnding()), /agent_frame_capacity/)
+})
+
+test('codex: a completion buffered before the start reply never masks it (characterization)', async (t) => {
+  for (const early of ['completed', 'failed', 'error']) {
+    for (const [startReply, expected] of [
+      ['refused', 'agent_request_refused'],
+      ['no-turn-id', 'agent_protocol_invalid'],
+      ['no-turn', 'agent_protocol_invalid'],
+    ]) {
+      const h = await harness(t)
+      await h.useMode('normal', { early, startReply })
+      const ending = new WatchedEnding()
+      await assert.rejects(
+        run('codex', h, sessionTurn(h).turn, ending),
+        new RegExp(expected),
+        `${early} before a ${startReply} start`,
+      )
+      assert.equal(ending.first?.source, 'provider')
+    }
+  }
+})
+
+test('codex: a steer refused before the completion fails the delivery (RED)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('steer-refused')
+  const held = heldTurn(h)
+  void held.polled.then(async () => {
+    await logged(h, 'stdin-closed')
+    held.item('Operator item, sequence 1')
+  })
+  const ending = new WatchedEnding()
+  await assert.rejects(run('codex', h, held.turn, ending), /agent_delivery_failed/)
+  assert.equal(ending.refusedWrite, true)
+})
+
+test('codex: a steer refused during teardown after the success leaves a successful turn (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('steer-refused-in-teardown')
+  const held = heldTurn(h)
+  holdItemWrite(t, ITEM, () => later(() => h.release('release-result')))
+  void held.polled.then(() => held.item(ITEM))
+  const ending = new WatchedEnding()
+  // The CLI closes its input after the completion, so teardown's flush of the steer is refused.
+  ending.onSucceed = () => {
+    writeFileSync(join(h.cwd, 'release-close'), '')
+    loggedBlocking(h, 'stdin-closed')
+  }
+  await run('codex', h, held.turn, ending)
+  await logged(h, 'sigterm')
+  assert.equal(ending.refusedWrite, true)
+  assert.equal(ending.succeeded, true)
+  assert.equal(ending.first, undefined)
+  assert.deepEqual(held.delivered, [])
+})
+
+test('codex: an inbox read that fails during teardown after the success leaves a successful turn (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-oversize')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  // The child records its failure during teardown, then the read stopping waits on fails.
+  ending.onSucceed = () =>
+    later(async () => {
+      await h.release('release-oversize')
+      await logged(h, 'sigterm')
+      held.reject()
+    })
+  await run('codex', h, held.turn, ending)
+  assert.equal(ending.lateDelivery, true)
+  assert.equal(ending.first, undefined)
+})
+
+test('claude: the drain still reads a child failure after the success when an inbox read fails (RED)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-oversize')
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  ending.onSucceed = () =>
+    later(async () => {
+      await h.release('release-oversize')
+      await logged(h, 'sigterm')
+      held.reject()
+    })
+  await assert.rejects(run('claude', h, held.turn, ending), /agent_frame_capacity/)
+  assert.equal(ending.lateDelivery, true)
+  assert.equal(ending.first?.source, 'child')
+})
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider}: a child failure while the inbox read is in flight is read fresh when the read fails (RED)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('oversize-on-release')
+    const held = heldTurn(h)
+    const body = holdChildFailures(t)
+    void held.polled.then(async () => {
+      await h.release('release-oversize')
+      // The app's SIGTERM follows the child's failure, which the body hasn't been told of.
+      await logged(h, 'sigterm')
+      held.reject()
+      later(body.release)
+    })
+    const ending = new WatchedEnding()
+    await assert.rejects(run(provider, h, held.turn, ending), /agent_frame_capacity/)
+    assert.equal(ending.first?.source, 'child')
+  })
+
+  test(`${provider}: a turn callback that rejects with undefined still fails the turn`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('normal')
+    const { turn } = sessionTurn(h)
+    turn.onStarted = () => Promise.reject(undefined)
+    const ending = new WatchedEnding()
+    let settled = 'resolved'
+    await run(provider, h, turn, ending).catch((error: unknown) => {
+      settled = error === undefined ? 'rejected with undefined' : String(error)
+    })
+    assert.equal(settled, 'rejected with undefined')
+    assert.equal(ending.first?.source, 'body')
+  })
+}
+
+test('claude: a refused write, then the kernel killing the CLI for memory, is memory exhaustion (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('refused-write-then-oom')
+  killOnInputClosed(t)
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  const held = heldTurn(h)
+  void held.polled.then(async () => {
+    await logged(h, 'stdin-closed')
+    held.item(ITEM)
+  })
+  const ending = new WatchedEnding()
+  await assert.rejects(run('claude', h, held.turn, ending, host), /agent_memory_exhausted/)
+  // The write was refused first, and the CLI's exit was the kernel's kill.
+  assert.equal(ending.refusedWrite, true)
+  assert.equal(ending.first?.source, 'child')
+  assert.equal(code(ending.first?.error), 'agent_input_closed')
+  assert.equal(oomKills.reads, 2)
+  assert.deepEqual(held.delivered, [])
+})
+
+for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider}: a refused write the delivery handles before the turn reads the closed input fails the delivery (characterization)`, async (t) => {
+    const h = await harness(t)
+    await h.useMode('input-closed')
+    const held = heldTurn(h)
+    const body = holdChildFailures(t)
+    void held.polled.then(async () => {
+      await logged(h, 'stdin-closed')
+      held.item(ITEM)
+      // The app's SIGTERM follows the refused write, which the delivery has handled by then.
+      await logged(h, 'sigterm')
+      body.release()
+    })
+    const ending = new WatchedEnding()
+    await assert.rejects(run(provider, h, held.turn, ending), /agent_delivery_failed/)
+    assert.equal(ending.refusedWrite, true)
+  })
+}
+
+test('claude: a non-zero exit after the success is still read by the drain (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-crash')
+  const ending = new WatchedEnding()
+  ending.onSucceed = () => later(() => h.release('release-crash'))
+  await assert.rejects(run('claude', h, sessionTurn(h).turn, ending), /agent_process_failed/)
+  assert.equal(ending.succeeded, true)
+})
+
+test('codex: a non-zero exit after the completion leaves a successful turn (characterization)', async (t) => {
+  const h = await harness(t)
+  await h.useMode('success-then-crash')
+  const children = childProcesses(t)
+  const held = heldTurn(h)
+  const ending = new WatchedEnding()
+  let exit: Awaited<ReturnType<typeof exitOf>> | undefined
+  // Teardown waits on the held read, so the CLI's own exit comes before the app can stop it.
+  ending.onSucceed = () =>
+    later(async () => {
+      await h.release('release-crash')
+      exit = await exitOf(children[0])
+      held.none()
+    })
+  await run('codex', h, held.turn, ending)
+  assert.deepEqual(exit, { code: 3, signal: null })
+  assert.equal(ending.succeeded, true)
+  assert.equal(ending.first, undefined)
 })

@@ -182,7 +182,7 @@ function named(key: string, names: readonly string[]) {
  * Reasoning-shaped JSON left in tool output that no parse covered, checked once escapes are
  * undone: a reasoning block's type, or a Codex reasoning notification.
  */
-// TODO(KI-045): the bare `item/reasoning/` substring also replaces a notification's own method.
+// TODO(#430): the bare `item/reasoning/` substring also replaces a notification's own method.
 const REASONING_RESIDUE =
   /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
 
@@ -690,7 +690,7 @@ class FrameWalk {
   }
 
   /** A reasoning field's value: a string, or a list of strings or parts, each replaced by size. */
-  // TODO(KI-044): a list's placeholders are counted after they are built, not before.
+  // TODO(#429): a list's placeholders are counted after they are built, not before.
   reasoningValue(value: unknown): unknown {
     if (typeof value === 'string') {
       return this.reasoningPlaceholder(value)

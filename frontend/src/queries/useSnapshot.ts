@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useServerScope } from '#/context'
+import { useServerScope, useWriteGate } from '#/context'
 import { snapshots } from './snapshots'
 import type { SnapshotData, SnapshotKind } from './snapshot-projections'
 
@@ -28,11 +28,13 @@ export function useSnapshotWriter<K extends SnapshotKind>(
   readId?: number,
 ) {
   const scope = useServerScope()
+  const gate = useWriteGate()
 
-  // Session storage is the external system this keeps in step with the verified read.
+  // Session storage is the external system this keeps in step with the verified read. Nothing is
+  // stored during a restored-history boundary: the read describes the earlier history.
   useEffect(() => {
-    if (verifiedRead !== undefined) {
+    if (verifiedRead !== undefined && !gate?.boundary()) {
       snapshots.write(kind, scope, resourceId, verifiedRead)
     }
-  }, [kind, scope, resourceId, verifiedRead, readId])
+  }, [kind, scope, resourceId, verifiedRead, readId, gate])
 }

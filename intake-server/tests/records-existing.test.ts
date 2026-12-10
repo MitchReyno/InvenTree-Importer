@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  CLIENT_LEVEL_HEADER,
   MAX_EXISTING_RECORDS,
   UPDATE_REQUIRED_HEADER,
   validate,
@@ -14,7 +13,7 @@ import { fail } from '#/capture/model.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { registerRecords } from '#/records/routes.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
-import { clientLevel } from './support/client-level.ts'
+import { clientLevel, outdatedLevels } from './support/client-level.ts'
 
 const context = '00000000-0000-4000-8000-0000000000c1'
 const mappedRecord = (key: string, model: string, pk: string) =>
@@ -296,12 +295,7 @@ test('targeted lookup only reads, so a browser of any client level may send it',
     rows: { 'get_company:60': { status: 200, body: { pk: 60, name: 'Sixtieth Co' } } },
   })
   try {
-    const levels: Record<string, string>[] = [
-      {},
-      { [CLIENT_LEVEL_HEADER]: '1' },
-      { [CLIENT_LEVEL_HEADER]: '3' },
-    ]
-    for (const level of levels) {
+    for (const level of outdatedLevels) {
       const response = await postLookup({ revision: '7', keys: ['company:supplier:60'] }, level)
       assert.equal(response.statusCode, 200, response.body)
       assert.equal(response.headers[UPDATE_REQUIRED_HEADER], undefined)

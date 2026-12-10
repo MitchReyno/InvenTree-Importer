@@ -64,9 +64,17 @@ const toolRefused = (n: number, at: string): SessionFailureSummaryDto => ({
   last_status: { text: 'Fetching a page on a private address', at },
 })
 
-function earlier(n: number, number: number, at: string, failure: SessionFailureSummaryDto) {
+function earlier(
+  job: number,
+  n: number,
+  number: number,
+  at: string,
+  failure: SessionFailureSummaryDto,
+) {
   return {
     attempt_id: S.attempt(n),
+    job_id: S.job(job),
+    occupies_slot: false,
     number,
     state: 'superseded' as const,
     session_state: 'failed' as const,
@@ -97,8 +105,8 @@ const rows: AgentSessionDto[] = [
     latest_status: { text: 'Proposed an identity · no public datasheet found', at: today(13, 35) },
     earlier_attempt_count: 2,
     earlier_attempts: [
-      earlier(101, 2, today(13, 29), configuration(1, today(13, 29))),
-      earlier(102, 1, today(10, 28), configuration(2, today(10, 28))),
+      earlier(1, 101, 2, today(13, 29), configuration(1, today(13, 29))),
+      earlier(1, 102, 1, today(10, 28), configuration(2, today(10, 28))),
     ],
   }),
   done(2, {
@@ -107,7 +115,7 @@ const rows: AgentSessionDto[] = [
     state_since: today(13, 30),
     latest_status: { text: 'Proposed images · quantity 25, estimated', at: today(13, 30) },
     earlier_attempt_count: 1,
-    earlier_attempts: [earlier(103, 1, today(13, 26), overloaded(3, today(13, 26)))],
+    earlier_attempts: [earlier(2, 103, 1, today(13, 26), overloaded(3, today(13, 26)))],
   }),
   done(3, {
     stage: 'examine',
@@ -117,8 +125,8 @@ const rows: AgentSessionDto[] = [
     latest_status: { text: 'Formed 1 lot · stable', at: today(13, 28) },
     earlier_attempt_count: 2,
     earlier_attempts: [
-      earlier(104, 2, today(13, 27), overloaded(4, today(13, 27))),
-      earlier(105, 1, today(8, 17), overloaded(5, today(8, 17))),
+      earlier(3, 104, 2, today(13, 27), overloaded(4, today(13, 27))),
+      earlier(3, 105, 1, today(8, 17), overloaded(5, today(8, 17))),
     ],
   }),
   sessionRow({

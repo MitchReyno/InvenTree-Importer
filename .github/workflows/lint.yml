@@ -18,6 +18,13 @@ on:
       formatting:
         type: boolean
         required: true
+      # Comment-only code changes: lint and typecheck without the test jobs.
+      frontend-static:
+        type: boolean
+        required: true
+      intake-static:
+        type: boolean
+        required: true
 
 jobs:
   backend:
@@ -25,26 +32,27 @@ jobs:
     if: ${{ inputs.backend }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - name: Install Python project
         run: uv sync --project backend --locked
-      - name: Lint Python and shared skill scripts
-        run: uv run --directory backend ruff check --config pyproject.toml . ../.agents/skills ../.claude/skills ../.github/scripts ../tooling/inventree-dev/scripts
+      # Every tracked Python file, so a comment-only edit anywhere is linted.
+      - name: Lint Python
+        run: uv run --directory backend ruff check --config pyproject.toml ..
 
   frontend:
     name: TypeScript
-    if: ${{ inputs.frontend || inputs.intake }}
+    if: ${{ inputs.frontend || inputs.intake || inputs.frontend-static || inputs.intake-static }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Check shared readability rules
@@ -58,19 +66,52 @@ jobs:
       - name: Test the unused-code check
         run: pnpm test:unused
       - name: Lint frontend
-        if: ${{ inputs.frontend }}
+        if: ${{ inputs.frontend || inputs.frontend-static }}
         run: pnpm --filter @invimport/frontend lint
+
+  # The Test jobs typecheck and run the source audits, so this runs only where they are skipped.
+  typecheck:
+    name: Typecheck
+    if: ${{ (inputs.frontend-static && !inputs.frontend) || (inputs.intake-static && !inputs.intake) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck frontend
+        if: ${{ inputs.frontend-static && !inputs.frontend }}
+        run: pnpm --filter @invimport/frontend typecheck
+      - name: Contract generation drift
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/contracts check:generated
+      - name: Typecheck contracts
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/contracts typecheck
+      - name: Typecheck media decoder
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/media-decoder typecheck
+      - name: Typecheck server
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/intake-server typecheck
+      # Fast tests that read server source as text; the Test job runs them for code changes.
+      - name: Source audits
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts tests/session-failures.test.ts tests/capture-boundaries.test.ts
 
   markdown:
     name: Markdown
     if: ${{ inputs.markdown }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Lint Markdown
@@ -81,11 +122,11 @@ jobs:
     if: ${{ inputs.formatting }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Check web and code formatting

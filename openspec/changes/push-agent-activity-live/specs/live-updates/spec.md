@@ -2,25 +2,25 @@
 
 ### Requirement: Live authorized channel
 
-The web process SHALL serve the `bench-intake-live/2` WebSocket at `/api/v1/live` only to same-origin clients of a configured server, with at most eight connections. Each socket MUST authorize itself with one text `subscribe` frame carrying the current bootstrap CSRF token within five seconds; the token never appears in the URL.
+The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live` only to same-origin clients of a configured server, with at most eight connections. Each socket MUST authorize itself with one text `subscribe` frame carrying the current bootstrap CSRF token within five seconds; the token never appears in the URL.
 
 #### Scenario: Valid subscription
 
 - **GIVEN** a configured server and a same-origin socket
-- **WHEN** the client sends `subscribe` with the current CSRF token, an optional batch ID and its retained cursors
-- **THEN** the server replies with a `ready` frame listing the current cursor for each scoped stream.
+- **WHEN** the client sends `subscribe` with the current CSRF token and its retained cursors
+- **THEN** the server replies with a `ready` frame listing the current cursor for each tracked stream (up to the newest 100 streams in scope, setting `truncated: true` when more exist).
 
 #### Scenario: Refused subscription
 
 - **GIVEN** an open socket
-- **WHEN** it sends a wrong CSRF token or duplicate stream cursors, sends no subscription within five seconds, or sends a binary or second frame
-- **THEN** the server closes it with code 1008.
+- **WHEN** it sends a wrong CSRF token or two cursors for the same stream at different sequences (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id`, two identical cursors, or a binary or second frame (`invalid_subscription`), or sends no subscription within five seconds (`subscription_required`)
+- **THEN** the server closes it with code 1008 and the reason shown.
 
 #### Scenario: Protocol mismatch
 
 - **GIVEN** an open socket
-- **WHEN** the subscription names another protocol version, such as `bench-intake-live/1` from a tab loaded before the upgrade
-- **THEN** the server closes it with code 1002, and the tab stops reconnecting and reports that an application update is required.
+- **WHEN** the subscription names another protocol version, such as `bench-intake-live/2` or `bench-intake-live/1` from a tab loaded before the upgrade
+- **THEN** the server closes it with code 1002 (`version_mismatch`), distinct from 1008 (`invalid_subscription`), and the tab stops reconnecting and reports that an application update is required.
 
 #### Scenario: Refused upgrade
 
@@ -28,33 +28,61 @@ The web process SHALL serve the `bench-intake-live/2` WebSocket at `/api/v1/live
 - **WHEN** a client requests the upgrade
 - **THEN** it receives HTTP 403 `live_unavailable`.
 
+### Requirement: Live scope and stream limit
+
+The projection SHALL include only batches of the configured actor, target and context, ordering the most recently updated first, and SHALL track at most 100 streams, flagging `truncated` in the `ready` frame when more exist. A rotated target context MUST end the subscription.
+
+#### Scenario: Capped subscription
+
+- **GIVEN** 101 batches in scope and a client subscribing with a retained cursor for the oldest batch
+- **WHEN** the server builds the initial `ready` frame
+- **THEN** `ready` lists only the newest 100 tracked streams with `truncated: true`, and the retained cursor does not pin the older batch into the tracked set.
+
+#### Scenario: Foreign scope
+
+- **GIVEN** a projection read for a different actor
+- **WHEN** it lists streams
+- **THEN** it returns no streams.
+
+#### Scenario: Target context rotated
+
+- **GIVEN** an open subscription
+- **WHEN** the configured target context is no longer current
+- **THEN** the projection fails with `live_context_changed` and the server closes the socket with code 1012.
+
 ### Requirement: Live commit-ordered cursor hints
 
 Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's committed head sequence as an exact decimal string, a `reset` flag, the topics its newly committed events touch, a `progress_count` and a `status_covered` flag. Topics SHALL come from a fixed list, and every event kind SHALL map to at least one topic. A window the server cannot list, or one holding an event kind without a mapping, SHALL be sent as a reset, which names every topic and makes the client refetch every reconcilable read in scope. Hints SHALL reflect only committed events read in a repeatable-read, read-only transaction, and MUST NOT carry event payloads, domain data or commands.
 
 #### Scenario: Committed edit
 
-- **GIVEN** a subscribed client
+- **GIVEN** a subscribed client whose stream is already tracked after its initial `ready`, with no replacement `ready` due
 - **WHEN** a Capture edit commits
 - **THEN** the client receives a `changed` frame whose sequence equals the edit response's cursor, with `reset: false`, topics that include `capture`, and no payload.
 
+#### Scenario: Edit before initial ready
+
+- **GIVEN** a client that read a batch snapshot with cursor `n` and subscribes with it
+- **WHEN** a single edit commits after the snapshot and before the initial projection reads the heads, and the stream is within the tracked 100-stream window
+- **THEN** the initial `ready` carries `n + 1`; no `changed` frame repeats that head.
+
 #### Scenario: Several events in one frame
 
-- **GIVEN** a Capture edit and a status line commit for the same batch between two server reads
+- **GIVEN** a Capture edit and a status line commit for the same already tracked batch stream between two server reads, with no `ready` due
 - **WHEN** the next frame is sent
 - **THEN** it reports the newer head once, its topics include `capture` and `status` (from the committed kinds), and `status_covered` says whether the line was delivered as progress.
 
 #### Scenario: Undelivered status in a mixed window
 
-- **GIVEN** a window with a Capture edit and a status line whose progress is suppressed or can't be built, on an open socket
-- **WHEN** the frame is sent
-- **THEN** its topics are `capture` and `status`, with `status_covered: false`; the browser widens only the status contribution to `sessions` for display, and command cutoffs still treat the status part as status.
+- **GIVEN** a window with a Capture edit and a status line whose progress is suppressed or can't be built, on an already tracked batch stream with no `ready` due
+- **WHEN** the `changed` frame is sent
+- **THEN** its topics are `capture` and `status`, with `status_covered: false`; the browser widens only the status contribution to `sessions` for display, and command cutoffs still treat the status part as status. When an initial or replacement `ready` is due, that `ready` takes precedence instead of sending a `changed` frame.
 
 #### Scenario: Committed head moves backwards
 
 - **GIVEN** a subscribed client and a stream whose committed head drops below the cursor last sent, for example after a restore
 - **WHEN** the server next reads the projection
-- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a restored-history boundary for that stream's batch, or for the whole scope if it can't attribute the stream: it clears pushed progress and status floors, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts but asks for a comparison before resubmitting one, and reconciles every reconcilable read in scope.
+- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a scope-wide restored-history boundary: it clears pushed progress and status floors, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts visible so the operator can copy them before explicitly discarding and loading the restored state (old drafts cannot be resubmitted in place), and reconciles every reconcilable read in scope.
 
 #### Scenario: Reset or unknown kind
 
@@ -67,6 +95,12 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 - **GIVEN** a call site that appends an event kind missing from the topic table
 - **WHEN** the server is typechecked or tested
 - **THEN** the check fails naming that kind.
+
+#### Scenario: Window whose topics cannot be listed
+
+- **GIVEN** a subscribed client whose stream is already tracked, with no replacement `ready` due
+- **WHEN** the next window is a reset, cannot be listed, or holds an event kind with no topic mapping
+- **THEN** its `changed` frame names every topic; every kind an installed trigger writes maps to at least one topic.
 
 #### Scenario: Uncommitted event
 
@@ -88,7 +122,7 @@ The server SHALL set `reset: true` for a stream when the client's cursor is unkn
 
 - **GIVEN** a client cursor more than 128 events behind the head, or a cursor greater than the head
 - **WHEN** the projection is read
-- **THEN** a cursor too far behind gets a hint with `reset: true` (or, on a reconnect, only the `ready` that is due), and a cursor ahead of the head gets a replacement `ready` frame rather than a `changed` frame.
+- **THEN** a cursor too far behind gets a hint with `reset: true` (or only the `ready` that is due), and a cursor ahead of the head gets a replacement `ready` frame rather than a `changed` frame.
 
 ### Requirement: Live connection bounds
 
@@ -133,14 +167,14 @@ Batch snapshots SHALL return their stream cursor from the same repeatable-read v
 
 #### Scenario: Snapshot then hint
 
-- **GIVEN** a client that read a batch snapshot with cursor `n`, subscribed with that cursor and received its initial `ready` at `n`
+- **GIVEN** a client that read a batch snapshot with cursor `n`, subscribed with that cursor and received its initial `ready` tracking that stream at `n`, with no replacement `ready` due
 - **WHEN** a single edit commits after that `ready`
 - **THEN** it receives a `changed` hint for `n + 1` without a reset.
 
 #### Scenario: Edit before the initial projection
 
 - **GIVEN** a client that read a batch snapshot with cursor `n` and subscribes with it
-- **WHEN** a single edit commits after the snapshot and before the initial projection reads the heads
+- **WHEN** a single edit commits after the snapshot and before the initial projection reads the heads, and the stream is within the tracked 100-stream window
 - **THEN** the initial `ready` carries `n + 1` and the client reconciles the full scope; no `changed` frame repeats that head.
 
 #### Scenario: Agent write without a hint
@@ -217,17 +251,17 @@ The browser SHALL pause routine polling while the channel is live and refetch re
 
 ### Requirement: Writes without a history identity are refused
 
-Once the server reports a history identity, it SHALL refuse an Intake API write that carries no history identity, with update-required and no mutation. The only exception is legacy chat replay of a matching committed receipt.
+Once the server reports a history identity, it SHALL allow a missing `X-Intake-History` header on an Intake API write only far enough for legacy chat exact-receipt replay (refusing any other missing-history write as update-required with no mutation), and SHALL always refuse an explicitly mismatched `X-Intake-History` before receipt replay.
 
 #### Scenario: Old tab writes before its socket closes
 
 - **GIVEN** an open tab from before history identities, whose `1002` close is held and which has obtained a valid write token
 - **WHEN** it sends a write with no history identity
-- **THEN** the server refuses it with update-required and changes nothing; a legacy chat retry matching a committed receipt still returns that receipt.
+- **THEN** the server refuses it with update-required and changes nothing; a legacy chat retry matching a committed receipt still returns that receipt, whereas any explicit mismatched `X-Intake-History` header is refused before replay.
 
 ### Requirement: Writes from an outdated client are refused
 
-Every Intake API request SHALL carry the client's API level. The server SHALL refuse a write whose level it doesn't support (missing, older or newer) with update-required and no mutation, except exact replay of a committed chat receipt. A server whose write contract changes SHALL change the levels it supports. The client SHALL treat the refusal as update-required and keep its drafts.
+Every Intake API request SHALL carry the client's API level. The server SHALL refuse a write whose level it doesn't support (missing, older or newer) with update-required and no mutation, except exact replay of a committed chat receipt. A server whose write contract changes SHALL change the levels it supports. When a refusal carries only the update-required signal (or matches the client's history), the client SHALL treat it as update-required and keep its drafts; if the response also carries a different qualified history identity, that history takes precedence and puts the client into the restored-history boundary instead.
 
 #### Scenario: Tab left open across a deploy
 
@@ -244,12 +278,6 @@ When a tracked stream leaves a subscription that remains authorized, the server 
 - **GIVEN** a connection subscribed to streams A and B
 - **WHEN** B leaves the subscription in the same projection pass in which A advances
 - **THEN** the client receives one replacement `ready` covering A at its new head, drops B's cursor, and clears proofs for the affected scope before refetching; no `changed` frame repeats A's head.
-
-#### Scenario: Named batch leaves scope
-
-- **GIVEN** a connection subscribed explicitly to batch X
-- **WHEN** X is no longer in the connection's scope
-- **THEN** the subscription ends as today, with no replacement `ready`, and the client clears its proofs for X through the coverage-loss path.
 
 ### Requirement: Restored history boundary
 
@@ -392,23 +420,23 @@ A `status`-only frame SHALL also refetch any enabled, mounted status reader that
 
 ### Requirement: Live display-only agent progress
 
-Before a window's `changed` frame the server SHALL send one `progress` frame per session with new status lines in a subscribed stream, or new transcript entries in the subscribed batch, except as "Progress not delivered" allows. It carries only IDs, the covering sequence, the newest status line (sequence, time), the lowest status sort position when status rows are covered, and up to eight entry summaries. Content SHALL come from the named outbox rows, read in the heads' transaction.
+Before a window's `changed` frame the server SHALL send one `progress` frame per session with new status lines or new transcript entries in a subscribed stream, except as "Progress not delivered" allows. It carries only IDs, the covering sequence, the newest status line (sequence, time), the lowest status sort position when status rows are covered, and up to eight entry summaries. Content SHALL come from the named outbox rows, read in the heads' transaction.
 
 #### Scenario: Agent status line
 
-- **GIVEN** a subscribed client and a running session in that batch
+- **GIVEN** a subscribed client and a running session in an already tracked subscribed stream, with no `ready` due
 - **WHEN** the session publishes one status line, delivered as progress, and no other event commits in that window
 - **THEN** the client receives a `progress` frame with that line and its outbox sequence, then a `changed` frame naming only `status` with `progress_count` 1, the number of `progress` frames sent for that window.
 
 #### Scenario: Transcript entries beyond the bound
 
-- **GIVEN** agents in the subscribed batch that record twelve non-status transcript entries between two server reads
+- **GIVEN** agents in an already tracked subscribed stream, with no `ready` due, that record twelve non-status transcript entries between two server reads
 - **WHEN** the frames are sent
 - **THEN** the `progress` frames carry the newest eight summaries in total, and the window's committed non-status kinds already make the browser reread the transcript in full. A window of twelve status rows alone keeps `status_covered: true` when each session's newest line and full sort coverage are delivered, even though its status summaries are capped.
 
 #### Scenario: Progress not delivered
 
-- **GIVEN** a window whose summaries cannot be produced, or where a session's newest status line (or the sort coverage of its other status rows) is not sent, on an open socket
+- **GIVEN** a window on an already tracked subscribed stream with no `ready` due whose summaries cannot be produced, or where a session's newest status line (or the sort coverage of its other status rows) is not sent, on an open socket
 - **WHEN** the frames are sent
 - **THEN** that content is left out, and the `changed` frame keeps its committed topics with `status_covered: false`. If a send fails at the transport instead, the server sends nothing more on that socket, and the client reconciles through its disconnect handling.
 
@@ -424,9 +452,15 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 #### Scenario: Transcript tail on the session page
 
-- **GIVEN** the session page for a job in the subscribed batch, showing its newest history page
-- **WHEN** the agent records a proposal that falls within the newest page's range
+- **GIVEN** the session page for a job in an already tracked subscribed stream, showing its newest history page
+- **WHEN** the agent records a proposal that falls within the newest page's range and its summary is delivered in a `progress` frame before the covering `changed` frame (with no replacement `ready` due)
 - **THEN** its summary appears at the end of the transcript as a pending entry, and is replaced by the full entry with its links and details when the history read lands.
+
+#### Scenario: Transcript tail when a replacement ready takes precedence
+
+- **GIVEN** the session page for a job in a subscribed stream, showing its newest history page
+- **WHEN** the agent records a proposal within the newest page's range in the same projection pass as a stream-set change, so a replacement `ready` is sent instead of its `progress` and `changed` frames
+- **THEN** no pending entry appears for it, and the retained history read that the replacement `ready` triggers supplies the full entry.
 
 #### Scenario: Older read lands after a pushed line
 

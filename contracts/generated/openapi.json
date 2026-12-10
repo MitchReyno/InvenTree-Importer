@@ -1583,6 +1583,304 @@
         ]
       }
     },
+    "/api/v1/agents/credentials/claude": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 25000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "ClaudeCredential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCredential"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 25000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeCredentialChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ClaudeCredentialChangeResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCredentialChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/credentials/codex": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 100000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodexSignInCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CodexSignInCommandResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexSignInCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/credentials/codex/status": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 100000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodexSignInPoll"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CodexSignInStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexSignInStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/sign-in-failures": {
       "get": {
         "x-intake-client": {
@@ -49198,6 +49496,10 @@
               },
               {
                 "const": "shared-vm-agent/3",
+                "type": "string"
+              },
+              {
+                "const": "shared-vm-agent/4",
                 "type": "string"
               },
               {
@@ -98516,6 +98818,10 @@
                     "type": "string"
                   },
                   {
+                    "const": "shared-vm-agent/4",
+                    "type": "string"
+                  },
+                  {
                     "const": "synthetic-session/1",
                     "type": "string"
                   }
@@ -112293,10 +112599,6 @@
           "stage",
           "revision",
           "state",
-          "attempt_id",
-          "input_sha256",
-          "attempt_number",
-          "qualification",
           "proposals",
           "questions"
         ],
@@ -112640,6 +112942,10 @@
                 }
               }
             ]
+          },
+          "earlier_sessions": {
+            "minimum": 0,
+            "type": "integer"
           },
           "chat_eligible": {
             "type": "boolean"
@@ -122399,10 +122705,6 @@
                 "stage",
                 "revision",
                 "state",
-                "attempt_id",
-                "input_sha256",
-                "attempt_number",
-                "qualification",
                 "proposals",
                 "questions"
               ],
@@ -122746,6 +123048,10 @@
                       }
                     }
                   ]
+                },
+                "earlier_sessions": {
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "chat_eligible": {
                   "type": "boolean"
@@ -138417,7 +138723,6 @@
           "type",
           "protocol",
           "csrf_token",
-          "batch_id",
           "cursors"
         ],
         "properties": {
@@ -138426,23 +138731,12 @@
             "type": "string"
           },
           "protocol": {
-            "const": "bench-intake-live/2",
+            "const": "bench-intake-live/3",
             "type": "string"
           },
           "csrf_token": {
             "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
             "type": "string"
-          },
-          "batch_id": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "cursors": {
             "maxItems": 100,
@@ -138487,7 +138781,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "cursors": {
@@ -138548,7 +138842,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138632,7 +138926,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138716,7 +139010,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138797,7 +139091,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -138828,7 +139122,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               }
             }
@@ -141162,20 +141456,26 @@
                   ]
                 },
                 "earlier_attempts": {
-                  "maxItems": 20,
+                  "maxItems": 29,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
                     "type": "object",
                     "required": [
                       "attempt_id",
+                      "job_id",
                       "number",
                       "state",
                       "session_state",
-                      "queued_at"
+                      "queued_at",
+                      "occupies_slot"
                     ],
                     "properties": {
                       "attempt_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "job_id": {
                         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                         "type": "string"
                       },
@@ -141744,6 +142044,9 @@
                             }
                           }
                         }
+                      },
+                      "occupies_slot": {
+                        "type": "boolean"
                       }
                     }
                   }
@@ -141771,6 +142074,119 @@
                 },
                 "subject_live_lot": {
                   "type": "boolean"
+                },
+                "lots": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "job_id",
+                      "lot_id",
+                      "state",
+                      "membership",
+                      "held"
+                    ],
+                    "properties": {
+                      "job_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "lot_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "state": {
+                        "anyOf": [
+                          {
+                            "const": "unclaimed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "queued",
+                            "type": "string"
+                          },
+                          {
+                            "const": "running",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_user",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_login",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_capacity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "ready",
+                            "type": "string"
+                          },
+                          {
+                            "const": "failed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cancelled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "superseded",
+                            "type": "string"
+                          },
+                          {
+                            "const": "interrupted",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "membership": {
+                        "anyOf": [
+                          {
+                            "const": "active",
+                            "type": "string"
+                          },
+                          {
+                            "const": "released",
+                            "type": "string"
+                          },
+                          {
+                            "const": "finished",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cancelled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "failed",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "held": {
+                        "type": "boolean"
+                      },
+                      "label": {
+                        "anyOf": [
+                          {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -142521,6 +142937,288 @@
             ]
           }
         }
+      },
+      "ClaudeCredential": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "saved",
+          "revision"
+        ],
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      },
+      "ClaudeCredentialChange": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "revision",
+              "token"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "save",
+                "type": "string"
+              },
+              "revision": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "token": {
+                "pattern": "^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "revision"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "remove",
+                "type": "string"
+              },
+              "revision": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ClaudeCredentialChangeResult": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome",
+          "revision"
+        ],
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "saved",
+                "type": "string"
+              },
+              {
+                "const": "removed",
+                "type": "string"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      },
+      "CodexSignInCommand": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "start",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "login_id"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "cancel",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "disconnect",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "CodexSignInCommandResult": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "login_id",
+              "verification_url"
+            ],
+            "properties": {
+              "state": {
+                "const": "pending",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              },
+              "verification_url": {
+                "pattern": "^https://",
+                "maxLength": 2048,
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "disconnected",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "CodexSignInPoll": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key"
+        ],
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "login_id": {
+            "pattern": "^[a-fA-F0-9-]{36}$",
+            "type": "string"
+          }
+        }
+      },
+      "CodexSignInStatus": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "login_id",
+              "verification_url",
+              "user_code"
+            ],
+            "properties": {
+              "state": {
+                "const": "pending",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              },
+              "verification_url": {
+                "pattern": "^https://",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "user_code": {
+                "minLength": 1,
+                "maxLength": 64,
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "connected",
+                    "type": "string"
+                  },
+                  {
+                    "const": "disconnected",
+                    "type": "string"
+                  },
+                  {
+                    "const": "denied",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "AgentCatalogModel": {
         "additionalProperties": false,
@@ -143668,7 +144366,7 @@
                       "properties": {
                         "id": {
                           "maxLength": 80,
-                          "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                          "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                           "type": "string"
                         },
                         "at": {
@@ -153709,7 +154407,7 @@
                                 },
                                 "proposal_entry_id": {
                                   "maxLength": 80,
-                                  "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                                  "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                                   "type": "string"
                                 }
                               }
@@ -154178,7 +154876,7 @@
                       "properties": {
                         "id": {
                           "maxLength": 80,
-                          "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                          "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                           "type": "string"
                         },
                         "at": {
@@ -164226,7 +164924,7 @@
                                 },
                                 "proposal_entry_id": {
                                   "maxLength": 80,
-                                  "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                                  "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                                   "type": "string"
                                 }
                               }
@@ -165617,6 +166315,119 @@
                           }
                         }
                       }
+                    },
+                    "lots": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "job_id",
+                          "lot_id",
+                          "state",
+                          "membership",
+                          "held"
+                        ],
+                        "properties": {
+                          "job_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "lot_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "const": "unclaimed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "queued",
+                                "type": "string"
+                              },
+                              {
+                                "const": "running",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_user",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_login",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_capacity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "ready",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "cancelled",
+                                "type": "string"
+                              },
+                              {
+                                "const": "superseded",
+                                "type": "string"
+                              },
+                              {
+                                "const": "interrupted",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "membership": {
+                            "anyOf": [
+                              {
+                                "const": "active",
+                                "type": "string"
+                              },
+                              {
+                                "const": "released",
+                                "type": "string"
+                              },
+                              {
+                                "const": "finished",
+                                "type": "string"
+                              },
+                              {
+                                "const": "cancelled",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "held": {
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -165775,7 +166586,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -175816,7 +176627,7 @@
                             },
                             "proposal_entry_id": {
                               "maxLength": 80,
-                              "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                              "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                               "type": "string"
                             }
                           }
@@ -176285,7 +177096,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -186333,7 +187144,7 @@
                             },
                             "proposal_entry_id": {
                               "maxLength": 80,
-                              "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                              "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                               "type": "string"
                             }
                           }
@@ -198885,6 +199696,10 @@
             "minLength": 1,
             "maxLength": 160,
             "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+            "type": "string"
+          },
+          "attempt_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           }
         }
@@ -238286,6 +239101,10 @@
           "text": {
             "minLength": 1,
             "maxLength": 4096,
+            "type": "string"
+          },
+          "attempt_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           }
         }

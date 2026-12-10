@@ -6,7 +6,7 @@ Departures from the plan, surprises and decisions the design left open, recorded
 
 ### The test-only switch
 
-- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`).
+- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`). (PR-G2a later admitted it with `shared-vm-agent/4` too; see its decisions below.)
 - No configuration sets it. The development launcher's environment allowlist (`tooling/dev/environment.cjs`) doesn't carry it, so neither `pnpm dev` nor an environment file can turn it on; only tests that start their own processes pass it.
 - A session worker paired to the VM bridge refuses to start with the switch on, so the bridge route keeps sealing `/6`. A worker refusing a retained `/7` input on the bridge route is task 11's, with the route setting that replaces the switch.
 
@@ -617,13 +617,289 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 
 ### Open items
 
-- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 13).
+- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 13). Done in task 13.
 - **Group opening (implemented 2026-12-01).** The 48 KiB brief budget is divided equally between the shared batch section and each active lot. Matching batch facts are shown once. Each lot receives its own redacted, sealed entries and a continuation for its own pages.
 - **Not covered by tests here:** the per-lot ordering cases around a declined delivery and a crash after an acknowledgement through an actual supervisor restart, a group whose combined evidence passes 64 versions, a held lot's chat at sequence 10 beside a runnable lot's answer at 11, an all-held group woken by one lot's decision, and the anchor lot released while a peer settles and resumes.
+
+## Task 13 (PR-I2): lot groups in the Processing read and session views
+
+### Departures
+
+- 2026-12-06: the Processing read lists unclaimed lot jobs through a read of their own, `unclaimedJobs`, appended to the snapshot, instead of left-joining `selectedJobs` through the nullable attempt as the task's scope says. `selectedJobs` also feeds the activity, summary and brief readers, which decode each job's input. A left join would have put a null attempt and input into every one of them.
+- 2026-12-06: only `unclaimed` jobs are listed. A queue entry that ended before any claim (`cancelled`, `superseded` or `failed` with no attempt) stays out, as before. Such a lot's step reads Not started rather than its ended state, and the 100-job snapshot isn't spent on entries that never ran.
+- 2026-12-06: `ProcessingJob`'s attempt fields became optional, absent only for an unclaimed lot. No new contract version was added, because the frontend and server ship together.
+- 2026-12-06: the PG test was written first and failed on the missing unclaimed lot. The frontend tests were written after the implementation; negative controls (one session per job again, and titles without the lot count) made them fail.
+
+### Decisions the plan left open
+
+- **A session page after a profile switch.** A job whose current attempt isn't a session (the earlier native runner's) now leads its session page with its newest session, as the Agents list opens it, rather than naming a current attempt the page doesn't list. Its Start fresh stays disabled there, since the job's live attempt differs.
+- **Which lots a row names.** A group's row lists every membership of its attempt, the anchor lot first and then in the order they joined. Each lot shows its own job's state while active, "Waiting on Match" while Match holds it, and how it left otherwise ("Left this session" when released, which says nothing of a later claim, then Done, Cancelled or Failed). A one-lot group keeps the lot's own title and lists its lot only while Match holds it, the one status its title and state can't say.
+- **Agents-list keying.** BI-019 keyed rows by each anchor job's newest attempt. Once a group's anchor lot moved on, the group dropped out of the list while it still ran and held a slot. A row is now each lot job's newest session (its current attempt, or the newest it took part in while it waits), keyed by the anchor job while that is the anchor's newest and otherwise by the first lot whose newest it is, so a row's job opens its session. A job's newest session follows the session history's rule: its current attempt while that is a session, else the newest session it took part in; an earlier native-runner record, with no session state, is listed only for a job with no session, and beside a session folds only while it still holds a slot or the lane, so every counted place shows somewhere. The batch's first start still reads every attempt with a session record, the earlier native runner's included. A session that is no lot's newest folds under the row of its anchor lot's newest session and names that lot, whose page opens the row's session and lists it, since a row's own page lists only the attempts its job took part in. A folded session still holding a slot says so and is carried past the 20 a row folds. Rows page by queue time and attempt, and the client merges pages by job and by attempt. Two earlier versions were dropped after review: rows keyed by each lot's newest session by queue time (it folded attempts under rows whose page couldn't show them), then rows kept by anchor with orphaned groups added (a chain of claims could still hide a running group, and a row could open another group's page).
+- **Unclaimed wording.** An unclaimed lot's step pill says "Waiting for a session" (`lotStepWord`), keeping the Queued tone and glyph. Paused batches still read Paused.
+
+### Review loop
+
+**Scope.** The Processing read lists unclaimed lot jobs and each session job's earlier sessions; the Agents list, Processing's session rows, the session drawer and the session page show a lot group as one session naming its lots; each row, folded attempt and link opens a page that shows what it names; the step card's earlier-attempts fold; "Waiting for a session" and "Waiting on Match" wording.
+**Non-goals.** The grouped claim, routing, release and requeue (PR-I1); Match pagination; PR-G2's live requalification; live push of session activity (BI-028).
+**Blocking bar.** A defect an operator reaches in normal use of a batch with lot groups: a row, fold, link, count or drawer that shows, opens or answers the wrong session or lot, or loses an answer. Fixture-only paths and rare paging or ordering races are recorded, not fixed in the loop.
+
+**Not converging (rounds 3 to 5).** Each round found one more place where a row, fold, link or drawer pointed at something its page or state didn't show: round 3 the folded attempts' anchor links, round 4 a legacy record holding a slot and the first-start window, round 5 the drawer's questions from other lots, a legacy folded attempt's link and the step card's count. The shared rule: everything the list or the Processing read points at is on the page it points to, and a group's drawer shows every lot of its live attempt. `assertPagesShowRows` (`tests/pg/lot-groups.test.ts`) now states the whole server side of that rule and runs in five group scenarios: a row's job opens its session, naming the same lots in the same states, a folded attempt with a session is on its lot's page and one without is on none, and each step card's `earlier_sessions` matches its page. The drawer's side became attempt scoping in round 6 (below).
+
+**Round 5 (Codex, on 8e07a1ea), fixed.**
+- (Important) The group drawer asked only the row's lot's questions. It now takes every lot sharing the live attempt; the closed and Answered groups follow the same helper, found by the impact check.
+- A legacy (no session state) folded attempt linked to a page that never lists it; it has no link now (`foldedPageHref`).
+- The step card hid its fold on a lot whose group numbers attempts on another lot. The read carries `earlier_sessions`, counted by the session history's rule, and the card reads it.
+- "Moved to another session" became "Left this session", since a released lot may still be waiting for a claim.
+- The batch-summary cap is 1,000, not 200, and the first start reads attempts with a session record (`accounted`).
+
+**Round 6 impact check (before round 6).** `groupOf`: readers are the open list, `questionLink`, `DrawerAnswers` and the closed and Answered groups; a drawer kept for an unsaved draft after its session left uses the kept job and any lots still sharing its attempt. `earlier_sessions`: set only for jobs with a session state and skipped when the read skips sessions (summaries); its only reader is the card; `attempt_number` keeps its other reader, the card's "Attempt N" label, which names the attempt's own number. `foldedPageHref`: its only caller is `earlierFromList`. Wording: no other copy used the old label.
+
+**Round 6 (Codex, on c6c79ebc): four Important, same class again.** Codex named the cause: a lot job is the route to a session, not its identity. Mitch's decision (2026-12-08): rework the drawer and page so the attempt is the session's identity, rather than narrow the drawer to one lot.
+- A session view shows exactly what its attempts asked: `questionsInSessions` (`processing/source.ts`) picks questions by `attempt_id`, whichever lot's job holds them. The drawer passes its attempt, for its open, closed and answered questions; the page passes the attempts its history lists, for its Answered group. This replaces `groupOf`, which took every question of a job sharing the attempt, an earlier session's included.
+- A page's history includes another lot's inbox items (answers, chat, evidence) that arrived while both lots were in one of its sessions, by their memberships' `joined_at` and `ended_at` (`historyRows`). Each such row is read against its own lineage's cursor, and the lineage, not a constant, breaks ordering ties, since lineages number their items separately.
+- The drawer titles a group as its row does ("Research · 2 lots", `SessionDrawerSubject`), lists its lots as the page does (`groupLots`, now in `processing/source.ts`), and names each question's lot on its form, visibly and in its accessible name, while the session serves several lots.
+- The drawer header counts every attempt but the shown one as earlier, by ID: numbers repeat across a group's anchor lots.
+- `assertPagesShowRows` also compares each row's lots with its page's. The notes' scenario count is corrected.
+
+**Round 7 impact check.** `questionsInSessions` readers: the drawer's open list, `questionLink`, `DrawerAnswers`, closed and Answered groups, and the page's Answered group; the step page's Answered group still takes the step's jobs. A question from an attempt with no session (the earlier native runner's) is no longer in a page's Answered group, since no page lists that attempt. `historyRows` peer items: read only by the history route; `activity.ts` builds its own rows and keeps its constant tie-breaker; an old cursor holding the constant is read as the page's own lineage (`readCursor`, added in round 7). `SessionPage`'s `answered` became a function; its only caller is the workspace. `SessionDrawerTop`'s new props have one caller. Searched `answeredGroup(`, `storedHistoryRow(`, `INBOX_ORDER_ATTEMPT` and `attempt.number <`: no other site compares attempt numbers or reads a job's questions for a session view.
+
+**Round 7 (Codex, on 8a808690): four Important, no Critical. All fixed.**
+- Two lineages' inbox items with the same sequence number had the same entry ID on a page. A peer lineage's entry is now `inbox:<lineage>:<seq>`; the page's own keeps `inbox:<seq>`, which pending-send receipts match.
+- An open drawer took the job's next session when a requeue moved the job on. The drawer now keeps the attempt it opened on (from its row, or the first read that holds the job live), carries it through the answer reload, and closes once the job's live attempt differs, unless it holds an unsaved answer.
+- A group whose anchor lot was cancelled routed its row, and so its drawer and composer, through the cancelled lot. The row is keyed by a lot still in the session first (`listed` in `agents/session/sessions.ts`). A lot whose membership ended while the session goes on can't send from its page or drawer, and says why (`leftSessionReason`); a session that ended for every lot keeps its composer as before.
+- A lot back in the queue lost its earlier sessions' questions from the read, so the Answered folds lost them. Unclaimed jobs now carry their retained questions; any still open reads as superseded, since the job has no attempt. A lot cancelled before another claim leaves the read: #454.
+- (Minor) A legacy cursor holding the constant tie-breaker is read as the page's lineage (`readCursor`).
+- (Minor) A failed group's "Open lot in Review" link is named for the lot it opens, not the group's count, in the Agents list and Processing's rows.
+- (Minor) `SessionDrawerSubject` moved to its own file; `drawerAttemptOf` is shared by it and the drawer header.
+- (Minor) The frontend group fixtures cite the intake-server code for each behaviour they model.
+- (Minor, deferred) The PG tests don't walk a page boundary through peer inbox items or check peer acknowledgements across pages. The page reads use the same cursor and acknowledgement code as single-lot pages; follow-up with #450's paging work.
+
+**Round 8 impact check.** `listed` order: its readers are the row's `job_id` (drawer, page link, composer) and `NOT EXISTS (… listed …)` for orphan counts; neither depends on which member keys the row, and each job still keys at most one row, since `served` holds only each job's newest attempt. `assertPagesShowRows` runs on the new scenario. Peer entry IDs: read by the page's conversation keys, `newestInboxSeq` (own lineage only, by its `^inbox:(\d+)$` pattern) and the contract pattern, which was widened and regenerated. Drawer attempt: `setSessionJobId` has two callers, the row opener (passes the row's attempt) and the close (null); a route change and a session link start unpinned and pin on the first live read; `sessionLeft` already closes a drawer whose live job is gone and keeps one with an unsaved answer; `drawerRestore` carries the attempt. `leftSessionReason`: read by `SessionPage` and the drawer's `SessionPanel`; it also disables the unconfirmed-send retry, through `sendUnavailable`. Unclaimed questions: the step page's Answered group now includes a waiting lot's earlier answers, as it did while the lot was claimed; open counts skip superseded questions; figure states and the per-job cap cover the waiting jobs; summaries (`sessions` false) still read no questions. Searched `unclaimedJobs(`, `staleOpenQuestion(`, `sendUnavailable` and `setDrawer(`; every match is listed above.
+
+**Round 8 (Codex, on df114ecf): two Important, two Minor, the same class.** A drawer kept for an unsaved answer read the job's history, so after the lot moved on its header, activity, composer and link showed the next session; and a group's row and composer could route through a lot Match holds, whose lineage the group skips. Mitch's decision (2026-12-08): finish the redesign so a session view reads and sends through the session it shows, with up to two more review rounds.
+- The drawer reads its job's history pinned to its attempt (`attempt_id` on the history read): the attempt's own outbox and the inbox items of its lots while each was in it, with that attempt as the read's current one. A kept drawer keeps showing the session it opened on.
+- A send names the session it is for (`attempt_id` on the inbox submission). The server refuses it (`session_not_reading`) unless the job's current attempt is that session, its membership is active and Match isn't holding it. The composers say why a lot can't send, before trying.
+- A group's row is keyed by a lot still working in it (active and not held), then any active lot, then as before.
+- The drawer pins its attempt only from a fresh read, never a restored snapshot's stand-in ID.
+- Departure from the plan put to Mitch: the server refuses a send through a lot that can't deliver it rather than choosing another lot. A send's receipt, pending-send matching and idempotency are all per lineage; routing a send to another lot would have needed them rebuilt across lineages. The composer names a lot to send from instead.
+
+**Round 9 impact check.** Searched `CLASSIFIED_SESSIONS`, `scopeParameters(`, `submitSessionInbox(`, `readSessionHistory(`, `useNewestHistory(`, `readNewestHistory(`, `'newest'`, `leftSessionReason` and `setSessionJobId(`.
+- `listed` now takes `$9`, the held lot jobs (`heldGroupLots`); the page, count, batch-summary and earlier-attempt queries shift their own parameters by one; only `listed` reads `$9`, and the counts don't depend on which lot keys a row.
+- `submitSessionInbox` has one caller, the inbox route, which passes `attempt_id` only when the request names one; Ask and Tell Examine send without it, so they are unchanged. The check runs after the receipt replay, in the submission's transaction.
+- `readSessionHistory` has one caller; without `attempt_id` it reads as before, and the 404 check applies only to a pinned read. Nothing pages a pinned read: the drawer reads only its newest page, and the page reads unpinned.
+- `useNewestHistory` serves the drawer's panel, top and title, all with the drawer's pin. `JobEarlierAttempts` read the unpinned newest page under the old key; it now uses `newestHistoryKey` with no attempt, the drawer's key before it pins. `retireCoveredSends` finds every newest read under the job's prefix. A pinned read of an earlier session can keep a saved send from retiring until the cache drops it (5 minutes); a kept drawer can't send, so the send never shows there.
+- `sessionSendReason` (was `leftSessionReason`) is read by the page and the drawer's panel; it now also refuses a lot Match holds while another lot works on.
+- `setSessionJobId` has two callers: the row opener, which pins only from a verified read, and the close. The in-render pin waits for a verified read too, and `drawerRestore` carries only a pin set that way.
+
+**Round 9 (Codex, on d3d57af7): five Important, the same class.** The attempt still dropped out of navigation, retries and some projections. Fixed, each test first with a negative control:
+- "Open full session" opened the lot's next session: the page route takes an attempt (`…/sessions/<job>/<attempt>`); the drawer's links name its pinned session, and that page reads only that session's newest and older pages.
+- The page sent without naming a session, and the drawer could send before it pinned: every send now names its session. The page sends to the session it shows (the route's, or the history's current one) only while the verified Processing read shows the lot in it; the drawer sends only once pinned. A `session_not_reading` refusal says the message wasn't sent instead of leaving it unconfirmed.
+- A retry could send a lost message to the lot's next session, and a session's pending text could show in another's drawer: pending sends are kept per session (`pendingSendKey` takes the attempt), so a retry replays the same request and only reads of that session, or of all the job's sessions, show or retire it. Rows are numbered per lot, so the matching floor stays the lot's. On the server, a replay that names a session returns the receipt only when the saved item belongs to that session, by the history's own-item rule (`session-spans.ts`), derived rather than stored.
+- A kept drawer counted the lot's next session as an earlier attempt: `earlierAttemptsOf` takes the shown attempt and returns only those before it; the step card counts from its own attempt.
+- A failed ungrouped session replaced by Start fresh keeps an open membership (`supersedeJobAttempts` ends only live ones), which hid the new session's messages from its pinned history: a membership without an end ends when the lot's next one began (`sessionSpans`), for own and peer items alike.
+
+Limits left: a replay without `attempt_id` of a message sent naming a session still returns its receipt, as before; the job-level page shows only the current session's unconfirmed send, so one left from an earlier session is retried from that session's drawer or page.
+
+Found while checking: #458, an App test of Settings' back link that fails since 2026-12-08 on `d3d57af7` too, likely time-dependent; not part of this change.
+
+**Round 10 impact check.** Searched `pendingSendKey(`, `usePendingSendKey(`, `SessionChatPanel`, `sessionPageHref(`, `'page'`, `earlierAttemptsOf(`, `historyRows(`, `sessionSpans(`, `ownItemInSession(` and `appendSessionInbox(`.
+- `usePendingSendKey` has two callers, the drawer's panel and the page, both now passing the session; `pendingSendKey`'s other caller is its test. `retireCoveredSends` reads the session from the store and filters reads by the key segment after `newest`/`page`; a key without one counts as all sessions.
+- `sessionPageHref`'s other callers (rows, step cards, Images, answered items, history links) pass no attempt, so they open the job-level page as before; only the drawer's two links name one.
+- The `'page'` key is read only by `useSessionPageHistory` and `settledReads`.
+- `earlierAttemptsOf` has two callers, the drawer header and the step card, both changed.
+- `historyRows` has one caller; `sessionSpans`/`ownItemInSession` are used by it and by the inbox replay. Of the six `appendSessionInbox` callers only the HTTP route sets `attemptId`, so answers, revisions and notices replay as before.
+
+**Round 10 (Codex, on 7a2a3ec1): five Important, one Minor; stopped for Mitch.** Four are the same class (a session view's content or links still depend on the lot that opened it, or on the job): a pinned page's dividers, header and Answered fold use every attempt's headers; history-row folds and Processing/Agents row links still open the job-level page; a pinned group read through a lot that left omits the other members' later answers and proposals; and an unconfirmed send can't be retried once the lot moves on, though the server would replay its receipt. The fifth is separate: the session page's answer forms don't name their lot when two members get the same question. Minor: the retirement tests use only legacy keys, so they don't exercise the attempt filter. Rounds 3–10 have each found more cases of the first class, so the loop isn't converging case by case. The rule to test directly: a session view is a function of its attempt alone, so a pinned read through any of its lots is the same, and every link and send from it names that attempt.
+
+**Round 10 fixes (Mitch's decision, 2026-12-08: test the rule, fix, one more round).** The rule is now tested directly: a PG test reads one group session pinned through each of its lots, after one left and another was answered and messaged, and requires the same content; `sessionPageHref` takes `attemptId: string | null`, so every link chooses one session or the lot's whole history, and a DOM sweep checks a pinned drawer's session links. Fixes, each test first with a negative control:
+- A pinned read selects by session: the attempt's whole outbox, every lot's proposals included (`members` in the resolver's context), and each member lot's own items that belong to it by the span rule. Unpinned reads keep the opening lot's view.
+- A pinned page narrows the read to its session's header, so its header, dividers and Answered fold show that session alone.
+- History-row folds, the failure link, Processing and Agents rows, earlier-attempt links, Images' "Open session" and answered questions' links name their session; only a link with no session in hand opens the lot's whole history.
+- A retry repeats its saved request, so it's gated only by a wait for a read, an archived batch or an unpinned drawer (`retryUnavailable`), not by whether the session still reads the lot; a cancelled session's panel offers it too.
+- The session page's answer forms name their lot when the question's session holds more than one.
+- The retirement test exercises per-session keys.
+
+**Round 11 impact check.** Searched `historyRows(`, `resolveHistoryEntries(`, `context.jobs`, `sessionPageHref(`, `retryUnavailable`, `sendUnavailable`, `nameLots` and `onlySession`.
+- `historyRows` has one caller; only a pinned read sets `members`, which the resolver reads only for proposals; inbox IDs still follow `jobs`, so the activity read and unpinned reads are unchanged.
+- Every `sessionPageHref` caller passes an attempt or `null` (checked by the type); `null` is passed only where no session is in hand: a workspace opening a job with no row, and links whose context or proposal names no attempt.
+- `retryUnavailable` is set by the drawer's panel (unpinned only) and the page (the workspace's read and archive reasons); `sendUnavailable` is unchanged.
+- `nameLots` is set by the drawer and now the page; `onlySession` is used only by the page.
+
+**Merging `interactive-app` (restored-history boundary, #369).** That change gates chat sends with a write gate, keeps unsent chat text as a draft, and renders a cancelled session through the same panel. The merged panel keeps both:
+- `deliver` takes the gate and returns `saved`, `refused` or `unconfirmed`; a send discarded or fenced off by a boundary counts as unconfirmed.
+- A retry is blocked by the gate or `retryUnavailable`, not by the session no longer reading the lot, and shows in a cancelled session as well.
+- The chat route passes `outdatedWrite(request)` and the named attempt.
+- Closing the drawer clears its session's draft, and any draft typed before the session was pinned (`UNPINNED_SESSION`, now shared by the drawer and the page).
+
+**Round 11 (Codex, on 3061888d): no Critical, five Important, three Minor; stopped for Mitch.** The shared cause is the same class: the opening lot still controls some of a session's behaviour.
+1. A named send is checked against its session when accepted but stored by lot lineage, so after the lot leaves the group an unread message can reach the lot's next session.
+2. A group's unconfirmed send is held under the lot it went through, so reopening the session through another lot hides its Retry.
+3. A draft typed in an unpinned drawer vanishes when the first verified read pins the session, and closing then deletes it.
+4. A row drawn from a restored snapshot can link to its stand-in attempt ID, which the history read doesn't know.
+5. A pinned page's opening brief and first divider come from the lot in the URL, not the session.
+Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt folds name attempts without linking them; the drawer's retry isn't gated on archive or a pending read, and the notes overstate `sessionPageHref`'s `null` callers.
+
+**Round 11 decision (Mitch, 2026-12-08): register all eight and merge.** No round-11 finding was Critical. The five Important and three Minor findings are #459 to #466, each marked with a `TODO` at its code site; a follow-up change would make the session, not the lot, own sends, drafts and the opening brief.
+
+**Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
+
+### Open items
+
+- `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
+- #454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
+- #452: the header summary and the activity popover count only claimed work.
+- #449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
+- A group's session page has one "Open lot in Review" link, for the lot the row opens.
+- The stored Processing snapshot replaced every attempt ID with one placeholder, which would have merged unrelated sessions into one row after a reload; each attempt now gets its own stand-in.
+- A Processing session row opens its drawer only when the Processing read holds that row's attempt live; otherwise, as for a failed group whose lots wait for another claim, a lot that has left the read, or a row older than the lot's live session, it opens the row's session page.
+- #448: a folded attempt's link opens its lot's session page, which lists the attempt as a conversation divider once its history is loaded that far back; it doesn't scroll to the attempt or load its history first. A one-lot retry's fold has always worked this way.
+- #450: a row that reappears above an issued cursor, because a lot moved between page reads, isn't returned by later pages; the next first-page read shows it. Paging isn't tied to a list revision.
+- #451: lots that joined a group in the same claim share `joined_at` and list by job ID, not in the claim's queue order; keeping that order needs a stored ordinal (a migration).
+- The page, counts and batch summaries each classify the scoped sessions. The cost on a long retained history isn't measured.
+- Processing's Sessions cards take their visibility and count from the loaded Agents list where it has loaded, so a failed group stays visible while its lots wait for another claim. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
 
 ## Task 5 (PR-E1) status
 
 Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behind `inspect_region`, `preview_images` and `match_logo`; nothing outside tests calls them yet. Task 1 (PR-A) is recorded above.
+
+## PR-G2 split and gap analysis (2026-12-08)
+
+After PR-I2 merged, a read of the code against task 11 found almost none of it built, so Mitch split PR-G2 into three PRs: PR-G2a (task 14, the VM stage profile behind the test switch), PR-G2b (task 15, the activity popover's Match row) and PR-G2c (task 11, the switch-on, cutover, effects activation and live run). He also chose to revise `/4`'s pack web lines now, to cut `pnpm dev`'s owned fake over to `/3` effects at switch-on, and to keep the route setting; the design's "Switch-on decisions" records them. He asked that the VM be what this change delivers working, so the VM live run is the acceptance test.
+
+What the read found:
+- Only the building blocks exist: the `/4` and `synthetic-session/1` profile rows, the test switch `INTAKE_TEST_STAGE_INPUTS=local` read by `configuredInputVersion` and the bridge refusal, PR-F2's effects fence and switch with no caller, and the evidence-image release confirmation on `/3`.
+- "Admission" isn't a profile list in `session-admission.ts` any more; that file checks the provider CLI only. A profile is checked in `processingConfig`, the bridge configuration and driver map, and the coordinator, guest and tool-worker routes, so task 14 lists those.
+- The web gates named in the plan are still the right ones after `simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
+- Since `concurrent-vm-relay-turns`, one relay carries several turns, so the release acknowledgement's bounded hold must fit concurrent turns, and 14.4's re-check runs after the coordinator acquires a peer.
+
+## PR-G2a (task 14) decisions (2026-12-08)
+
+- **Switch:** `INTAKE_TEST_STAGE_INPUTS=local` is now accepted with `synthetic-session/1` or `shared-vm-agent/4`, and `/4` without it refuses to start, since `/4` seals only `/7`. The bridge refusal of `/7` applies to the paired synthetic worker only.
+- **Release acknowledgement:** the guest's MCP proxy acknowledges a `/7` photo fetch after its response is written, carrying the view's `view_seq`; the coordinator then commits the release (`releaseView`) and holds the next tool request of the same turn until the commit finishes or `RELEASE_HOLD_MS` (5 s) passes, whichever is first. The hold is per turn, so other turns on the relay don't wait. A release committed after the bound still records. A fetch that never acknowledges stays uncitable and the turn keeps running.
+- **14.4 send gate:** the Match re-check runs inside a transaction that takes `FOR SHARE` on the lots' `processing_match` rows, in lot order, and sends the command frame while holding it. Every Match writer takes `FOR UPDATE` through `lockMatch`, so a hold can't land between the check and the send. `recordChild` runs before the gate, so only the frame send happens under the lock.
+- **14.5:** the guest reports every accepted item as a list (`delivered: string[]`); the coordinator still accepts one string from an older guest.
+- **Image tools:** the session worker offers them only with both a decoder image and a dispatcher socket. Deployment gets `host-runner-media.compose.yaml`; `pnpm dev` starts its own dispatcher (`decoder` child) whose socket and decoder label are per state root, with the socket in the temporary directory because a state root path can exceed the socket path limit. (Superseded in review round 4: locally the tools take slots from the host's shared decoder owner instead; see that round.)
+- **Pack web lines:** the `/4` base pack (migration `0044`) already says what `/3`'s says: provider web search, `WebFetch` to find and skim pages where available, `curl` for raw pages and datasheets, URLs cited in the top-level sources. With the web gates admitting `/4`, its opening adds the per-session public-pages line (`WEB_ON`/`WEB_OFF`) and the datasheet preference. No pack replacement was needed, so the stored digests are unchanged; the wording goes to Mitch for review (14.3).
+- **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`.
+- **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
+
+### PR-G2a pre-review impact check (round 1, 2026-12-08)
+
+- **Readers of the socket:** searched `INTAKE_MEDIA_DISPATCH_SOCKET` and `imageOperations:` in `intake-server/src` and `tooling`. Matches: `decoder-runner.ts` (uses the socket when set), `decoder-admission.ts`, `render-worker-main.ts` (media and figure children; dev passes them no socket, deployment unchanged), `dispatcher-main.ts` (now reads it, defaulting to the deployment path), `session-worker-main.ts` (now through `configuredImageOperations`), `tools/server.ts` (passes the option through). No other reader.
+- **Siblings:** the deployment `media` and `figure-render` services already mount `decoder-ipc` read-only; the coordinator now follows the same rule through `host-runner-media.compose.yaml`. The dev `media` child still launches decoders directly with its own slots, and the dev dispatcher's decoders carry a per-state-root owner label, so neither retires the other's decoders.
+- **Ordering (round 1; the dev dispatcher was removed in round 4):** the dev `decoder` child starts and reports ready before the `agents` child, so the worker never starts without its socket; a reload stops and restarts it with the other app children (it isn't in `KEPT_THROUGH_RELOAD`), picking up a rebuilt image.
+- **Set and cleared:** the dev socket lives in a reused temporary directory; a stale socket from a crashed run is replaced at the next start, after retiring that owner's decoders. The send gate's share lock is set and released inside one transaction per send; a held turn is requeued and `releaseSessionSlot` clears `vmCommand`.
+
+### PR-G2a review round 1 (Codex gpt-6.2-sol, `dc4824fc`, 2026-12-08)
+
+Scope and bar as briefed: the six behaviours of task 14; blocking means reachable in normal use once `/4` is switched on, or now in deployed or dev paths.
+
+- **Fixed — the send gate could deadlock with a Match writer.** `recordIdentityCorrections` locks lots by Part subject, then lot, so the gate's ordered `FOR SHARE` could form a cycle and fail the turn (or the Capture edit). The gate now takes `FOR SHARE NOWAIT` and requeues the turn when a writer holds a row. Test: a writer holding the lot's row across the send puts the turn back unsent (red with a blocking `FOR SHARE`: the turn waited and sent).
+- **Fixed — a turn stopped while the gate decided was marked dispatched.** `send` now re-checks the abort signal and the connection before setting `dispatched`. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — a group turn spent the debt of a lot Match held before the send.** The pre-driver check and the send gate narrow `owedAtStart` to the modes of lots still runnable. Test in `lot-groups.test.ts`: the held lot's mode stays owed, its peers' are spent (red without the narrowing). Same class as the first finding: a decision taken at claim and acted on at the send; the rule is that everything the send acts on is worked out again under the send's lock.
+- **No change — the release hold "moving into the database".** A release is a one-row transaction on the session lock every outbox append takes. A citation waiting on that lock and then seeing the release is the intended "citation behind a delayed acknowledgement" outcome; `RELEASE_HOLD_MS` bounds only the relay's wait for its own acknowledgement, not the database's lock waits, which every tool call shares.
+- **Registered:** #498 (High: a worker crash between `recordChild` and the send leaves a child with no receipt; the window predates this PR and is now one short transaction), #499 (Medium: the per-lot delivery test doesn't check a real `/4` group's cursors), #501 (Low: image operations read the socket when called).
+
+### PR-G2a pre-review impact check (round 2)
+
+- **Readers of `owedAtStart`:** searched `owedAtStart` in `agents/session`. Set at claim (`session-runner.ts`, the claim's transaction), narrowed by the pre-driver check and the send gate, read once by settlement's `markModesContinued`. A turn the gate puts back requeues through `requeueUnstartedTurn` and never reaches that read; its next claim computes the debt afresh.
+- **Siblings:** searched `FOR SHARE` in `intake-server/src`: the other share locks are on `capture_batch`, the delivery inbox and the review cutover, none on Match rows, so no other gate needs `NOWAIT`. A single-lot turn needs no narrowing: Match holding its one lot puts the whole turn back.
+- **Ordering:** `send`'s abort and connection checks now run inside the gate's transaction, after the Match check and before `dispatched`; a refusal there rolls the read-only transaction back and leaves the turn undispatched, the path the checks before the gate already used.
+- **Set and cleared:** the `match_rows` savepoint lives only within the gate's transaction; a lock refusal rolls back to it and the gate then throws, rolling the whole transaction back.
+
+### PR-G2a review round 2 (Codex gpt-6.2-sol, `7d716543`, 2026-12-08)
+
+- **Fixed — the scheduler refused every `/4` command.** `ProcessingCommandV5` listed no `/4`, so `executeSessionCommand` rejected the commands normal queueing seals; the process tests called `runSessionTurn` directly and missed it. `/4` is added and the contract artifacts regenerated. Test: a normally queued `/4` command runs through `executeSessionCommand` (red with `invalid_contract` before). The admission sweep (`git grep shared-vm-agent/3` in `contracts/src`, `intake-server/src`, `frontend/src`, `tooling`) found no other list missing `/4`: the `/6` input profiles leave it out by design, since `/4` seals only `/7`.
+- **Fixed — a cancellation committed before the send could still be sent.** For a lead turn, which Match doesn't gate, a cancel committing after the child was recorded and before the watcher's poll was sent. (A lot turn was already refused, as Match's gate checks its lineage.)
+- **Design change, not another patch.** Rounds 1 and 2 found the same class: a decision taken earlier (at claim, or by the watcher) and acted on at the send. The rule now: the send gate works the whole send decision out again from a fresh read, under locks held until the frame has gone. `requireTurnOwned` (`agents/session/slots.ts`) checks the supervisor fence and locks the job, attempt and slot rows for share in cancellation's order; then the lots' Match rows are taken `NOWAIT` and Match's gate is checked. A sequence test (`tests/pg/send-gate-sequence.test.ts`) injects every combination of none, cancel, Match hold and a Match writer holding the row at both gaps (before the child is recorded, and between that and the send), for a lot turn and for the lead, and checks the invariant: a command is sent only when nothing landed, a cancellation leaves the attempt cancelled, a hold or held row puts the turn back unsent.
+- **Registered:** the release tests' gaps (two turns on one relay, a suppressed acknowledgement, a write that fails after staging) join #499.
+
+### PR-G2a pre-review impact check (round 3)
+
+- **Readers of the gate:** `sendGate` is called only by the coordinator's `send` (searched `sendGate` in `intake-server/src`); local drivers never call it. `requireTurnOwned` is new; `attemptStillRunning` keeps its one other caller, `recordTurnChild`.
+- **Lock order:** the gate takes job → attempt (as `attemptStillRunning` and cancellation do), then the slot row and the lots' Match rows, both `NOWAIT`. It waits only on the job and attempt, which writers lock in that order; claims and releases update slot rows in several orders, and Match writers lock lots in several orders, so the gate never waits on either and a contended row puts the turn back.
+- **Cancellation timing:** a cancel waiting on the attempt lock commits after the frame is sent; the watcher then aborts the dispatched turn through the existing reap path, as it does for any cancellation after dispatch.
+
+### PR-G2a review round 3 (Codex gpt-6.2-sol, `04a731a9`, 2026-12-08)
+
+- **Fixed — a photo-note edit could make a group's last runnable lot stale inside the gate.** The edit locks the Capture batch, which the gate didn't, and the gate read the runnable lots twice. It now takes `capture_batch FOR SHARE` first (Capture's order, before job and attempt), and a group's runnable lots are read once: the same set decides the send and the debts spent. Test: an edit started during the send waits until the frame has gone (red without the Capture lock: it committed during the send). The same class as rounds 1 and 2: one more input to the send decision; the gate now holds every row the decision reads (Capture batch, job, attempt, slot, Match rows).
+- **Fixed — architecture nit:** the image tools section now says both the decoder image and the dispatcher socket are required, and that this PR wires the dispatcher.
+- **Registered:** #503 (Medium: the sequence test injects nothing inside the send), #504 (Medium: a backpressured frame can outlive the gate's locks).
+- **Stopping:** this is the third round; per the review-loop rule, the loop stops here and the remaining findings are reported.
+- **Mitch, 2026-12-08:** approved the `/4` web wording as it stands (the base pack's web lines and the opening's public-pages and datasheet lines), closing 14.3, and asked for a fourth review round.
+
+### PR-G2a review round 4 (Codex gpt-6.2-sol, `5446073f`, 2026-12-08)
+
+- **Fixed — the dev dispatcher gave the image tools decoder slots of their own.** The local media worker takes its slots from the host's shared local owner (`/tmp/bench-intake-media-launcher`, elected on demand and shared across worktrees), so with one slot an upload decode and an image tool could each start a decoder. The per-stack `decoder` child is removed and `dispatcher-main.ts` is back to its deployment-only form. Without a dispatch socket, the session worker's image tools now take each decode's slot from that shared owner through `withWaitingAdmission` (`media/decoder-admission.ts`): they wait up to `IMAGE_TOOL_BUSY_WAIT_MS`, then refuse as busy, and the worker still never launches a decoder itself. Deployment keeps the dispatcher socket. Test: with the one slot held, an image decode reports busy and starts nothing; once the slot frees, a waiting decode runs through the owner.
+- **Registered:** KI-103 (High: a VM Examine opening built at claim is sent after a photo removal; fixed in round 5 before merge, so its entry was withdrawn), #506 (Medium: the plain paired guest accepts a synthetic `/7` manifest; fixture-only), #507 (Low: a failed release commit records no diagnostic).
+
+### PR-G2a review round 5 (Codex gpt-6.2-sol, `3eef95ec`, 2026-12-08)
+
+- **Fixed — a fresh group turn could send the brief of a lot that had left.** The opening is built at claim; a lot Match finished while the turn waited for a peer was still named in it. The same class as rounds 1–3, one level further: the rule now covers what is sent, not only whether to send. Under the gate, a fresh turn builds its opening again (the base opening through `openingManifest`, and each group lot's brief from its current membership) and puts the turn back if anything differs; the next claim opens from what is current. Tests: a two-lot group whose lot leaves before the send is put back and opens without it; a fresh Examine turn whose photo is removed before the send is put back and opens without it (both red without the re-check).
+- **Fixed with it — KI-103** (round 4: an Examine opening sent after a photo removal) is the same rule; its register entry is withdrawn, as the fix lands before merge.
+- **Fixed — a decoder slot offered after an image tool's wait had run out was used.** `withWaitingAdmission` now measures its wait with a monotonic clock and gives a late offer back unused, refusing as busy. Test: a reservation returning after the wait is released and nothing runs.
+- **Fixed — a worker given only the decoder image fell back to the local owner.** Locally, `pnpm dev` now selects the shared owner explicitly (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`); a worker with the image but neither a socket nor that setting refuses the image tools. Task 14's text no longer describes the removed per-stack dispatcher.
+
+### PR-G2a pre-review impact check (round 6)
+
+- **Readers of the opening:** `current.opening` and `current.openingLots` are set at claim (`openingManifest`, `openingBriefForInput`) and read by the turn's text (`groupOpening(openingText(...))`) and now by `openingChanged` in the gate (searched `openingLots` and `opening:` in `agents/session`). A resumed turn sends no opening, so it isn't checked.
+- **What a put-back does:** `holds` returning true raises `SessionCapacityUnavailable`, as a Match hold does: the turn is queued unsent and the next claim rebuilds the opening. A busy operator editing photos can put a fresh turn back once per edit; each claim rebuilds from current state, so it doesn't repeat for the same change.
+- **Siblings:** the pre-gate `holds` transaction runs the same check; local drivers never call the gate, so local turns are unchanged.
+- **Image tool modes:** `INTAKE_MEDIA_LOCAL_DECODER_OWNER` is read only by `configuredImageOperations` (searched in `intake-server/src` and `tooling`); the media worker's own admission is unchanged.
+
+### PR-G2a review round 6 (Codex gpt-6.2-sol, `539bd9a1`, 2026-12-09)
+
+- **Fixed — the first prompt carried a claim-time inbox count.** A chat or instruction sent while a VM turn waited for a peer left the prompt saying `pending_inbox: 0` (or a stale count on resume). Under the gate, every turn now counts its new inbox items again and is put back if the count differs; the inbox lanes it counts (a group's lineage row and its lots' jobs, which appends lock for update; a single lot's job is already held) are taken `NOWAIT` with the Match rows, so an append either lands before the count or waits until the prompt has gone. Test: a chat sent between recording the child and the send puts the turn back, and its next prompt counts it (red without the recount). Same class and rule as round 5: the first prompt is built again at the send.
+- **Fixed — design drift:** `design.md` now describes the deployment socket and the shared local decoder owner instead of a local dispatcher.
+- **Registered:** #508 (Low: an image tool's wait for a local decoder slot can outlast its bound).
+
+### PR-G2a pre-review impact check (round 7)
+
+- **Readers of `pending`:** set at claim (`groupPendingInbox(..., true)` or `pendingSessionInbox`) and read by `openingText` (fresh and resume prompts) and now by `openingChanged`, which uses the same expressions (searched `pending` in `session-runner.ts`).
+- **Locks:** appends take the capture batch for share, then the lineage's job or group lineage row for update (`tools/inbox.ts`). The gate takes the capture batch for share, job and attempt for share, then slot, Match rows and inbox lanes `NOWAIT`; it never waits on a row an append holds, so no cycle.
+- **Put-back:** as for a Match hold; the next claim builds the prompt with the current count.
+
+### PR-G2a base moved to `main` (2026-12-09)
+
+- **Mitch, 2026-12-09:** `interactive-app` has been merged into `main`, which is now the trunk. PR-G2a, PR-G2b and PR-G2c target `main`; the delivery map's open rows say so (merged rows keep their history). `origin/main` was merged into the branch (`afb716a2`, a clean merge that brought the explicit-agent-turn-state work and the rewritten synthetic lead); on it the gate files (80), the intake fast suite (1,084) and the tooling tests (369) pass.
+
+### PR-G2a review round 7 (Codex gpt-6.2-sol, `afb716a2`, against `origin/main`, 2026-12-09)
+
+- **Fixed — an Examine lead could start after its batch was archived.** The claim checked the batch, but an archive while the lead waited for a VM peer didn't change the attempt, and the gate locked the batch without reading it. The gate now reads `archived` in its Capture share lock and puts the turn back unsent; the scheduler's session selection skips archived batches, so it waits there rather than being claimed again. Test: archiving through Capture's own edit before the send leaves the lead queued, unsent and holding no slot (red without the check). Same rule as rounds 1–6: every fact that authorizes the send is read under the locks held through it.
+- **Fixed — docs:** the agents architecture says the launcher recognises `/4` but nothing selects it; the delivery map's open rows target `main`.
+- **Registered:** #509 (Low: the `/4` release tests bypass the isolated worker socket and the packaged tool worker's `/4` admission).
+- Codex found no incompatibility with main's synthetic lead state or explicit cancellation, and confirmed round 6's recount.
+
+### Known issues moved to GitHub issues (2026-12-09)
+
+- `main` now tracks known issues as GitHub issues labelled `known-issue` (#479); the file register is gone. This branch's nine open entries were never on `main`, so they were filed as issues when `origin/main` was merged in, and the references above and the code's TODOs now use the issue numbers:
+  - KI-094 → #498
+  - KI-095 → #499
+  - KI-096 → #501
+  - KI-101 → #503
+  - KI-102 → #504
+  - KI-104 → #506
+  - KI-105 → #507
+  - KI-107 → #508
+  - KI-113 → #509
+- KI-103 was fixed before merge (round 5) and is not filed.
+- Priorities follow the new scale in `docs/KNOWN_ISSUES.md`. Four changed: #506 (fixture-only) is Low, #507 (a rare database failure) and #508 and #509 (development or CI only) are Medium.
+- **PR-G2a open items:** #498 (High), #499, #503, #504, #507, #508, #509 (Medium), #501, #506 (Low).
+
+### PR-G2a review round 8 (Codex gpt-6.2-sol, `559d714f`, draft #510, 2026-12-09)
+
+- **No blocking findings.** Round 7's archive check holds; nothing from the second `main` merge (turn-state and failure-cause changes) breaks the send gate, VM profile, delivery or decoder routing; every `TODO(#n)` names its open issue and the open items match.
+- **Fixed — a peer lost while the gate checked the database failed as `agent_unknown`.** The send's own socket check threw a plain error; it now throws `agent_vm_unavailable`, as the check before the gate does, so the operator gets the VM recovery guidance. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — the release-write catch had no `TODO(#507)`.** Added at the site.
+- **Fixed — design drift:** the release paragraph in `design.md` names task 14 and says what the release tests cover and what they bypass (#509, #499).
+
+### PR-G2a post-merge review (Codex gpt-6.2-sol, squash commit `35462ccd`, 2026-12-09)
+
+Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) and the changes that landed beside it: #512 (turn settlement by its first recorded result) and #483 (sign-in through the intake API).
+
+- **No conflict with #512 or #483.** An unsent put-back requeues only while the attempt is still live under settlement's locks; a committed cancellation isn't revived; a peer lost before or inside the gate fails as `agent_vm_unavailable`. All precede any provider result, so they don't meet #512's first-recorded-result rule. `/4` still uses `/3`'s web readiness after #483.
+- **Registered — #516 (Medium):** the gate doesn't repeat the claim's Inventory prerequisite check (`successorsCurrent`), so a `/3` Inventory turn waiting for a VM peer can be sent after a photo removal made its Research input stale. `TODO(#516)` at `sendGate`.
+- **Fixed here — #517 (Medium):** the design's release paragraph overstated the bound (it is the relay's own wait for a pending release commit, not one over the acknowledgement and commit together) and described the write-failure test as failing after staging; it is a client disconnect before the reply is written. The after-staging case stays in #499.
 
 ## Changes to the plan
 
@@ -632,6 +908,8 @@ Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behin
 - **2026-11-25T11:05+11:00, task 5 (PR-E1):** the design said the montage is a `sharp` composite and the 6.9 MB logo set is bundled. The montage takes `sharp` thumbnails onto a canvas, since its labels are drawn with canvas text in the decoder's bundled font (LiberationSans from `pdfjs-dist`), and the bundle is the set's index and logos (222,134 bytes of files); its grid pages are for reading by eye and stay with the skill. The design is updated to match.
 
 - **2026-11-25T09:39+11:00, task 5 (PR-E1):** the contract schemas for recipe `/2` and the new decoder headers were written with their contract tests rather than before them; the decoder's parity tests were written first and failed first.
+
+- **2026-12-09, from `route-frontend-through-intake-api` task 4.2:** the "VM credential management" scenario in this change's development-launcher delta now says the UI proxies no `/personal-runner` path with the VM switch on or off. That change removed the proxy, so a later sync of this delta must not restore the proxy sentence. The landed scenario in `openspec/specs/development-launcher/spec.md` got the same edit.
 
 ## Unexpected challenges
 

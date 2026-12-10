@@ -10,10 +10,27 @@ import { AgentChild, record } from '#/agents/child.ts'
 const ADMISSION_TIMEOUT_MS = 45_000
 const MCP_READY_POLL_MS = 100
 
+/**
+ * The CLI finished before answering a control request. It does this when `--resume` names a
+ * session it has no transcript for: it prints a `result` frame and exits.
+ */
+export class ClaudeEndedBeforeAdmission extends NativeSessionError {
+  constructor() {
+    super('agent_protocol_invalid')
+  }
+}
+
 async function control(child: AgentChild, subtype: string) {
   const id = randomUUID()
   await child.send({ type: 'control_request', request_id: id, request: { subtype } })
-  const frame = record(await child.next())
+  const next = await child.next()
+  if (next === undefined) {
+    throw new ClaudeEndedBeforeAdmission()
+  }
+  const frame = record(next)
+  if (frame.type === 'result') {
+    throw new ClaudeEndedBeforeAdmission()
+  }
   const response = record(frame.response)
   if (
     frame.type !== 'control_response' ||

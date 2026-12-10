@@ -59,7 +59,7 @@ test('processing keeps attempt number, capture revision and message sequence abo
     assert.equal(started.status, 202, JSON.stringify(started.value))
     const first = (await read(fixture, capture.batch.id)).jobs[0]
     const firstAuthority = await transaction(fixture.db.pool, (client) =>
-      loadProcessingAuthority(client, fixture.config, first.attempt_id),
+      loadProcessingAuthority(client, fixture.config, first.attempt_id!),
     )
     assert.equal(firstAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
     assert.equal(firstAuthority.row.number.toString(), '1')
@@ -82,12 +82,12 @@ test('processing keeps attempt number, capture revision and message sequence abo
     const current = (await read(fixture, capture.batch.id)).jobs[0]
     assert.equal(current.attempt_number, NEXT_ATTEMPT)
     const restartedAuthority = await transaction(fixture.db.pool, (client) =>
-      loadProcessingAuthority(client, fixture.config, current.attempt_id),
+      loadProcessingAuthority(client, fixture.config, current.attempt_id!),
     )
     assert.equal(restartedAuthority.row.number.toString(), NEXT_ATTEMPT)
     assert.equal(restartedAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
 
-    const command = await claim(fixture, current.attempt_id)
+    const command = await claim(fixture, current.attempt_id!)
     assert.ok(command)
     await fixture.db.pool.query('UPDATE processing_attempt SET last_sequence=$2 WHERE id=$1', [
       current.attempt_id,
@@ -121,7 +121,7 @@ test('processing keeps attempt number, capture revision and message sequence abo
         })
         .from(processingMessages)
         .innerJoin(processingAttempts, eq(processingAttempts.id, processingMessages.attemptId))
-        .where(eq(processingMessages.attemptId, current.attempt_id)),
+        .where(eq(processingMessages.attemptId, current.attempt_id!)),
     )
     assert.equal(stored[0]?.sequence.toString(), ABOVE_SAFE_INTEGER)
     assert.equal(stored[0]?.lastSequence.toString(), ABOVE_SAFE_INTEGER)
@@ -133,7 +133,7 @@ test('processing keeps attempt number, capture revision and message sequence abo
             .insert(processingMessages)
             .values({
               id: randomUUID(),
-              attemptId: current.attempt_id,
+              attemptId: current.attempt_id!,
               sequence: BigInt(ABOVE_SAFE_INTEGER),
               envelopeBytes: Buffer.from('x'),
               envelopeDigest: Buffer.alloc(32),

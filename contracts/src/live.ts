@@ -3,7 +3,7 @@ import { CursorSequence, Digest, Id, IsoTime } from './scalars.ts'
 import { statusLine } from './processing.ts'
 import { SessionHistoryCursor, SessionHistoryEntryId } from './sessions.ts'
 
-export const LIVE_PROTOCOL = 'bench-intake-live/2' as const
+export const LIVE_PROTOCOL = 'bench-intake-live/3' as const
 export const LIVE_MAX_STREAMS = 100
 export const LIVE_REPLAY_WINDOW = 128
 /** The most transcript summaries one window's `progress` frames carry, across all sessions. */
@@ -37,7 +37,6 @@ export const LiveSubscribe = object({
   type: Type.Literal('subscribe'),
   protocol,
   csrf_token: Digest,
-  batch_id: Type.Union([Id, Type.Null()]),
   cursors,
 })
 /** A session's newest status line in a window, with its outbox sequence. */

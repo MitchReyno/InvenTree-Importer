@@ -48,6 +48,8 @@ export type HistoryRow =
 export interface HistoryContext {
   batchId: string
   jobs: ReadonlyMap<string, HistoryJob>
+  /** Lots whose proposals resolve, when more than `jobs`: every lot of a session read whole. */
+  members?: ReadonlyMap<string, Pick<HistoryJob, 'subjectId'>>
   capture: CaptureSnapshotDto
   ackedSeq: ReadonlyMap<string, bigint>
 }
@@ -77,8 +79,12 @@ function outboxEntryId(item: SessionOutboxItemDto) {
   return `outbox:${item.session_id}:${item.seq}`
 }
 
-function inboxEntryId(item: SessionInboxItemDto) {
-  return `inbox:${item.seq}`
+/**
+ * An inbox row's entry ID. A row of another lot's lineage than the read's own jobs names that
+ * lineage, since each lineage numbers its rows from 1.
+ */
+function inboxEntryId(item: SessionInboxItemDto, lineageId: string, own: boolean) {
+  return own ? `inbox:${item.seq}` : `inbox:${lineageId}:${item.seq}`
 }
 
 /** IDs each kind on the page refers to, gathered before one query per kind. */
@@ -209,7 +215,7 @@ async function proposalsOfAttempts(
          ON o.session_id=p.attempt_id AND o.kind='proposal' AND o.payload->>'proposal_id'=p.id::text
       WHERE member.job_id = ANY($1::uuid[]) AND p.attempt_id = ANY($2::uuid[])
       ORDER BY o.session_id, o.seq`,
-    [[...context.jobs.keys()], [...attemptIds]],
+    [[...(context.members ?? context.jobs).keys()], [...attemptIds]],
   )
   const versions = await batchVersions(client, context.batchId)
   const lots = new Set(context.capture.lots.map((lot) => lot.id))
@@ -230,7 +236,10 @@ async function proposalsOfAttempts(
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
       },
-      (context.jobs.get(row.job_id) ?? fail('retained_proposal_binding_invalid')).subjectId,
+      (
+        (context.members ?? context.jobs).get(row.job_id) ??
+        fail('retained_proposal_binding_invalid')
+      ).subjectId,
       manifest,
       lots,
       versions,
@@ -965,7 +974,7 @@ export async function resolveHistoryEntries(
       continue
     }
     entries.push({
-      id: inboxEntryId(row.item),
+      id: inboxEntryId(row.item, row.jobId, context.jobs.has(row.jobId)),
       at: row.item.created_at,
       read: BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n),
       ...inboxEntry(resolved, row),

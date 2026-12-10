@@ -1,28 +1,26 @@
 /**
- * The agent VM's side of `pnpm dev`: boots and stops the Lima instance, and launches the credential
- * tunnel and one relay per provider. Commands and `launch` are passed in so tests can substitute them.
+ * The agent VM's side of `pnpm dev`: boots and stops the Lima instance, and launches one relay per
+ * provider. Commands and `launch` are passed in so tests can substitute them.
  */
 const { spawn } = require('node:child_process')
 const { constants } = require('node:os')
 const { join, posix } = require('node:path')
 const { lstat: fsLstat } = require('node:fs/promises')
+const { commandLogger } = require('./log-format.cjs')
 const { DevelopmentSettingsError, validGuestDirectory } = require('./settings.cjs')
 const { setTimeout: delay } = require('node:timers/promises')
 
 /** Names the launcher keeps through source reloads and stops the app for when they exit. */
-const VM_CHILD_NAMES = ['vm-tunnel', 'vm-relay-claude', 'vm-relay-codex']
+const VM_CHILD_NAMES = ['vm-relay-claude', 'vm-relay-codex']
 
 /** A cold Lima boot takes about 36 s on an M1; this allows for a slow first boot or busy host. */
 const VM_BOOT_TIMEOUT_MS = 180_000
 const VM_STATUS_TIMEOUT_MS = 15_000
 const VM_STOP_TIMEOUT_MS = 60_000
-/** Healthy tunnels and relays print nothing; a bad port or argument makes them exit within this. */
+/** Healthy relays print nothing; a bad port or argument makes them exit within this. */
 const CHILD_SETTLE_MS = 1000
 /** How long a command gets to exit after SIGTERM before its group is killed. */
 const KILL_GRACE_MS = 5000
-
-/** The loopback ports the dev UI proxies to the guest's Claude and Codex credential services. */
-const CREDENTIAL_PORTS = { claude: 14315, codex: 14317 }
 
 /**
  * Runs a command in its own process group and resolves with its standard output, so a terminal
@@ -96,9 +94,9 @@ const STANDARD_WRITE = {
   err: (text) => process.stderr.write(text),
 }
 
-/** Lima's own messages, so a failed or slow boot shows its cause and progress. */
+/** Lima's own messages, in the same line as the app services, so a slow boot shows its cause. */
 function limaMessages(write) {
-  return (line) => write.err(`[limactl] ${line}\n`)
+  return commandLogger(write, 'limactl')
 }
 
 async function vmRunning(plan, { exec = runCommand, signal, env, write = STANDARD_WRITE } = {}) {
@@ -290,26 +288,6 @@ function guardVmStop(
   }
 }
 
-function tunnelArgs(plan, baseEnv) {
-  const limaHome = baseEnv.LIMA_HOME ?? join(baseEnv.HOME, '.lima')
-  const forwards = Object.values(CREDENTIAL_PORTS).flatMap((port) => [
-    '-L',
-    `127.0.0.1:${port}:127.0.0.1:${port}`,
-  ])
-  // Lima's ssh.config shares one connection; through it, ssh would hand the forwards over and exit.
-  return [
-    '-NT',
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-o',
-    'ControlPath=none',
-    '-F',
-    join(limaHome, plan.name, 'ssh.config'),
-    ...forwards,
-    `lima-${plan.name}`,
-  ]
-}
-
 function relayEnv(plan, baseEnv, providerFlag) {
   return {
     ...baseEnv,
@@ -319,22 +297,15 @@ function relayEnv(plan, baseEnv, providerFlag) {
   }
 }
 
-/** Launches the tunnel and relays and returns them at once, so the caller owns them before waiting. */
+/** Launches the relays and returns them at once, so the caller owns them before waiting. */
 function startVmChildren(plan, { launch, execPath, repository, baseEnv }) {
   const relay = join(repository, 'tooling/deployment/bridge/relay.mjs')
   const relayArgs = [relay, plan.name, plan.port, plan.guestDir, plan.image]
 
   const neverReady = () => false
 
-  const [tunnelName, claudeName, codexName] = VM_CHILD_NAMES
+  const [claudeName, codexName] = VM_CHILD_NAMES
   return [
-    launch(
-      tunnelName,
-      'ssh',
-      tunnelArgs(plan, baseEnv),
-      { cwd: repository, env: baseEnv },
-      neverReady,
-    ),
     launch(
       claudeName,
       execPath,
@@ -352,7 +323,7 @@ function startVmChildren(plan, { launch, execPath, repository, baseEnv }) {
   ]
 }
 
-/** Fails startup, by name, when a tunnel or relay exits within the settle window. */
+/** Fails startup, by name, when a relay exits within the settle window. */
 async function confirmVmChildren(items, { settleMs = CHILD_SETTLE_MS, signal } = {}) {
   const settleTimer = new AbortController()
   const settleSignal = signal ? AbortSignal.any([signal, settleTimer.signal]) : settleTimer.signal
@@ -381,7 +352,6 @@ module.exports = {
   shouldStopVm,
   finishVm,
   guardVmStop,
-  CREDENTIAL_PORTS,
   startVmChildren,
   confirmVmChildren,
   VM_CHILD_NAMES,

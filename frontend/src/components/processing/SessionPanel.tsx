@@ -5,10 +5,11 @@ import {
 } from '#/components/agents/SessionFailureDetails'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
-import { drawerItems } from '#/processing/session-history'
+import { drawerItems, sessionSendReason } from '#/processing/session-history'
 import {
   newestInboxSeq,
   unreadPendingSends,
+  UNPINNED_SESSION,
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
@@ -30,7 +31,17 @@ interface Props {
   /** Why Start fresh would be refused now, from the batch's Processing read. */
   freshReason?: string
   startFresh: () => void
+  /** The session the drawer shows, once a fresh read has given it; its history and sends name it. */
+  attemptId?: string
+  /** Whether the job's live session is still the one shown; a kept drawer's may have moved on. */
+  live?: boolean
 }
+
+const MOVED_ON =
+  'This lot has moved on from this session. Open its newest session to send a message.'
+/** Before a verified read pins it, the drawer doesn't know which session it would message. */
+const UNPINNED = 'Waiting for this session’s read before sending.'
+/** The store a drawer not yet pinned shows: no session's sends. */
 
 /**
  * The drawer's session: the newest page of its history, messages and answers in their place,
@@ -43,12 +54,15 @@ export function SessionPanel({
   startFresh,
   freshDisabled,
   freshReason,
+  attemptId,
+  live = true,
 }: Props) {
-  const history = useNewestHistory(client.history, batchId, job.id)
-  const storeKey = usePendingSendKey(batchId, job.id)
+  const history = useNewestHistory(client.history, batchId, job.id, attemptId)
+  // TODO(#461): the key changes when the session pins, so an unpinned draft disappears.
+  const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
-  const fullSession = sessionPageHref(batchId, step, job.id)
+  const fullSession = sessionPageHref(batchId, step, job.id, attemptId ?? null)
   if (!history.data) {
     return history.isError || history.fetchStatus === 'paused' ? (
       <Small>
@@ -95,7 +109,7 @@ export function SessionPanel({
             <SessionConversation
               label="Session history"
               items={drawerItems(entries)}
-              context={{ batchId, jobId: job.id, step }}
+              context={{ batchId, jobId: job.id, step, ...(attemptId ? { attemptId } : {}) }}
               working={sessionState === 'running'}
               pending={shownPending}
             />
@@ -106,15 +120,21 @@ export function SessionPanel({
         storeKey={storeKey}
         batchId={batchId}
         jobId={job.id}
+        attemptId={attemptId ?? UNPINNED_SESSION}
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}
-        send={(text, key) => client.chat(batchId, job.id, { idempotency_key: key, text }, key)}
+        sendUnavailable={sendReason(attemptId, live, session)}
+        // TODO(#466): also wait for the Processing read and refuse in an archived batch.
+        retryUnavailable={attemptId ? undefined : UNPINNED}
+        send={(text, key) =>
+          client.chat(batchId, job.id, { idempotency_key: key, text, attempt_id: attemptId! }, key)
+        }
         refresh={() => void history.refetch()}
         startFresh={startFresh}
         freshReason={freshReason ?? startFreshReason(session.start_fresh)}
         freshDisabled={
-          freshDisabled || history.isError || session.current_attempt_id !== job.attempt_id
+          freshDisabled || !live || history.isError || session.current_attempt_id !== job.attempt_id
         }
       />
     </>
@@ -125,3 +145,16 @@ const History = styled.div`
   display: grid;
   gap: ${space[3]};
 `
+
+/** Why the drawer can't message its session now, if it can't. */
+function sendReason(
+  attemptId: string | undefined,
+  live: boolean,
+  session: Parameters<typeof sessionSendReason>[0],
+) {
+  if (!attemptId) {
+    return UNPINNED
+  }
+
+  return live ? sessionSendReason(session) : MOVED_ON
+}

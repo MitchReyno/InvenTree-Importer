@@ -47,8 +47,8 @@ None.
 
 ## Open items
 
-- A `stale` `propose_lot` reply marks its observations unformed for good; the lead should re-read the batch and re-plan within a bounded budget. Found in review round 14; addressed by `openspec/changes/synthetic-lead-review-edits`.
-- An `ok`, `suggested: true` `propose_lot` reply for an operator-edited lot adds no memberships, but the lead treats the observations as placed and queues an identity, which `/7` then refuses. Found in review round 14; addressed by `openspec/changes/synthetic-lead-review-edits`.
+- A `stale` `propose_lot` reply marks its observations unformed for good; the lead should re-read the batch and re-plan within a bounded budget. Found in review round 14; addressed by `openspec/changes/archive/2026-12-08-synthetic-lead-review-edits`.
+- An `ok`, `suggested: true` `propose_lot` reply for an operator-edited lot adds no memberships, but the lead treats the observations as placed and queues an identity, which `/7` then refuses. Found in review round 14; addressed by `openspec/changes/archive/2026-12-08-synthetic-lead-review-edits`.
 
 - Agent write tools (`record_observation`, `propose_lot`, `propose`) take no caller-supplied operation id, so a write whose `COMMIT` response was lost returns `tool_failed` and a retry can duplicate it. Add an operation id the server deduplicates on, and have the synthetic lead pass one.
 

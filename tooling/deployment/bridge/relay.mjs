@@ -117,16 +117,26 @@ const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RE
 if (!/^[1-8]$/.test(relayTurnsSetting)) throw new Error('invalid_relay_turns')
 const relayTurns = Number(relayTurnsSetting)
 
-// A subscription relay also carries its provider's status connection and its model catalogue
-// connection. The credential service is the TLS client on each (see
-// intake-server/src/agents/shared-vm/provider-status.ts and model-catalog.ts, which also name the
-// sockets); this end only moves bytes.
-const statusContainer = codex
-  ? 'bench-codex-management'
-  : subscription
-    ? 'bench-claude-management'
-    : undefined
+// A subscription relay also carries its provider's status connection, its credential command
+// connection and its model catalogue connections. The credential service is the TLS client on
+// each (see intake-server/src/agents/shared-vm/provider-status.ts, credential-command.ts and
+// model-catalog.ts, which also name the sockets); this end only moves bytes.
+// `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and starts nothing in the credential and
+// catalogue services.
+const forwardingSetting = process.env.INTAKE_VM_STATUS_FORWARDING ?? '1'
+if (forwardingSetting !== '0' && forwardingSetting !== '1') {
+  throw new Error('invalid_status_forwarding')
+}
+const forwarding = forwardingSetting === '1'
+const statusContainer = !forwarding
+  ? undefined
+  : codex
+    ? 'bench-codex-management'
+    : subscription
+      ? 'bench-claude-management'
+      : undefined
 const statusSocket = '/tmp/bench-status/status.sock'
+const commandSocket = '/tmp/bench-status/command.sock'
 const catalogSocket = '/tmp/bench-status/catalog.sock'
 // Claude's catalogue runs in a container with no network of its own; Codex's in its management one.
 const catalogContainer = codex ? statusContainer : subscription ? 'bench-claude-catalog' : undefined
@@ -253,10 +263,12 @@ async function carryStatus(container, socketPath) {
     await waitFor(retryMs, undefined, stopping.signal)
   }
 }
-// Each on its own connection, so a catalogue read of many seconds never holds a status read.
+// Each on its own connection, so a catalogue read or a credential command of many seconds never
+// holds a status read.
 const status = statusContainer
   ? Promise.all([
       carryStatus(statusContainer, statusSocket).catch(() => {}),
+      carryStatus(statusContainer, commandSocket).catch(() => {}),
       // Two, so the worker's sign-in generation check needn't wait for a read in progress.
       carryStatus(catalogContainer, catalogSocket).catch(() => {}),
       carryStatus(catalogContainer, catalogSocket).catch(() => {}),
@@ -499,6 +511,10 @@ async function carryTurn(socket, onClaimed) {
   const runId = randomUUID()
   let claimed = false
   const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
+  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)

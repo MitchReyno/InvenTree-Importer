@@ -25,7 +25,12 @@ const MAX_LIFETIME_MS = 5 * 60 * 1000
  * Explicit web-only projection service. No worker, inventory transport or mutation closure.
  * `pool` serves projections only, so a stalled pass never holds a connection an HTTP read needs.
  */
-export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig) {
+export function registerLive(
+  app: FastifyInstance,
+  pool: Pool,
+  config: DevConfig,
+  historyId?: string,
+) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)
   const sockets = new Set<WebSocket>()
@@ -59,7 +64,6 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
         let subscribed = false
         let reading = false
         let alive = true
-        let batchId: string | null = null
         let cursors: LiveCursorDto[] = []
         let truncated = false
         let heartbeat: NodeJS.Timeout | undefined
@@ -85,7 +89,7 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
           }, PROJECTION_DEADLINE_MS)
           try {
             const state = await gate.pass(pass.signal, (client, signal) =>
-              projectHeads(client, config, batchId, cursors, signal),
+              projectHeads(client, config, cursors, signal),
             )
             if (pass.signal.aborted || socket.readyState !== socket.OPEN) {
               return
@@ -94,7 +98,19 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
             const current = new Set(state.heads.map((head) => head.stream_id))
             const streamAdded = state.heads.some((head) => !previous.has(head.stream_id))
             const streamRemoved = cursors.some((cursor) => !current.has(cursor.stream_id))
-            if (initial || state.truncated !== truncated || streamAdded || streamRemoved) {
+            // A head below the cursor this socket last sent can't be a `changed` frame: the
+            // browser treats the lower head in a `ready` as a restored history for its batch.
+            const headRegressed = state.heads.some((head) => {
+              const sent = previous.get(head.stream_id)
+              return sent !== undefined && BigInt(head.sequence) < BigInt(sent)
+            })
+            if (
+              initial ||
+              state.truncated !== truncated ||
+              streamAdded ||
+              streamRemoved ||
+              headRegressed
+            ) {
               send({
                 type: 'ready',
                 protocol: LIVE_PROTOCOL,
@@ -104,6 +120,7 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
                   batch_id,
                 })),
                 truncated: state.truncated,
+                ...(historyId ? { history_id: historyId } : {}),
               })
             } else {
               for (const head of state.heads) {
@@ -180,7 +197,6 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
               return
             }
             clearTimeout(authDeadline)
-            batchId = subscription.batch_id
             cursors = subscription.cursors
             void read(true)
             interval = setInterval(() => {

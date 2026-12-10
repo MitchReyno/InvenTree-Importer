@@ -10,7 +10,7 @@ const {
   writeFile,
 } = require('node:fs/promises')
 const { join } = require('node:path')
-const { randomBytes } = require('node:crypto')
+const { createHash, randomBytes } = require('node:crypto')
 
 const PROJECT = 'bench-inventree-dev'
 const OWNER_LABEL = 'bench-intake.owner'
@@ -29,8 +29,16 @@ const FILES = {
   serverState: 'inventree-db.json',
   serverEnv: 'inventree-db.env',
 }
-// First run migrates a fresh database; later runs only check migrations and static files.
+// A fresh database or a new image migrates from scratch. A later init that is still needed only checks.
 const INIT_TIMEOUT_MS = { first: 600_000, later: 120_000 }
+// Written on the data volume at the end of init. The probe mounts that volume at /data.
+const READY_STAMP = '.bench-intake-ready'
+const READY_PROBE = [
+  `if [ -d /data/static ] && [ -n "$(find /data/static -type f -print | head -n 1)" ] && [ -f /data/${READY_STAMP} ]; then`,
+  `cat /data/${READY_STAMP}`,
+  'else exit 1',
+  'fi',
+].join('\n')
 
 class InventreeDevError extends Error {}
 const refuse = (code) => new InventreeDevError(code)
@@ -205,6 +213,7 @@ async function writeEnvFiles(ctx, state) {
       `INVENTREE_ADMIN_PASSWORD=${state.admin_password}`,
       `BENCH_INTAKE_READER_TOKEN=${state.tokens?.reader ?? ''}`,
       `BENCH_INTAKE_WRITER_TOKEN=${state.tokens?.writer ?? ''}`,
+      `BENCH_INTAKE_IMAGE=${IMAGE}`,
       '',
     ].join('\n'),
   )
@@ -257,6 +266,109 @@ async function logTail(ctx, service, state) {
     allowFailure: true,
   })
   ctx.log(redact(`${logs.stdout ?? ''}${logs.stderr ?? ''}`, secretsOf(ctx, state)))
+}
+
+async function bootstrapSha256(composeDir) {
+  const bytes = await readFile(join(composeDir, 'scripts/bootstrap.py'))
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+function stampMatches(stamp, digest) {
+  return (
+    stamp?.image === IMAGE &&
+    stamp?.bootstrap_sha256 === digest &&
+    Number.isInteger(stamp?.migrations) &&
+    stamp.migrations > 0
+  )
+}
+
+/** A missing stamp, empty static tree, or unreadable volume means init has not finished. */
+async function readReadyStamp(ctx) {
+  const result = await ctx.docker(
+    [
+      'run',
+      '--rm',
+      '--pull',
+      'never',
+      '--network',
+      'none',
+      '--entrypoint',
+      '/bin/sh',
+      '-v',
+      `${DATA_VOLUME}:/data:ro`,
+      IMAGE,
+      '-c',
+      READY_PROBE,
+    ],
+    { allowFailure: true, quiet: true },
+  )
+  if (result.status !== 0) {
+    return undefined
+  }
+  try {
+    return JSON.parse(result.stdout)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The same check bootstrap uses before it reuses a token. A lookup failure means that
+ * state is gone, so init runs again rather than starting the server on it.
+ */
+async function tokensStillValid(ctx, state) {
+  try {
+    const result = await ctx.query(
+      `SELECT owner.username
+       FROM users_apitoken AS token
+       JOIN auth_user AS owner ON owner.id = token.user_id
+       WHERE token.name = 'bench-intake-dev'
+         AND NOT token.revoked
+         AND token.expiry > CURRENT_DATE
+         AND (
+           (owner.username = 'intake-reader' AND token.key = $1)
+           OR (owner.username = 'intake-writer' AND token.key = $2)
+         )`,
+      { database: 'inventree', values: [state.tokens.reader, state.tokens.writer] },
+    )
+    const names = new Set((result.rows ?? []).map((row) => row.username))
+    return names.has('intake-reader') && names.has('intake-writer')
+  } catch {
+    return false
+  }
+}
+
+/** The stamp's count is the migration set init left. A restored or newer database will not match. */
+async function migrationsMatch(ctx, stamp) {
+  try {
+    const result = await ctx.query('SELECT COUNT(*)::int AS applied FROM django_migrations', {
+      database: 'inventree',
+    })
+    return Number(result.rows?.[0]?.applied) === stamp.migrations
+  } catch {
+    return false
+  }
+}
+
+/**
+ * New InvenTree migrations arrive only with a new image. Same image, live tokens, collected
+ * static files and the migration count init recorded mean migrate and collectstatic already ran.
+ */
+async function needsInit(ctx, state, database) {
+  if (database.created || !state.initialized || state.image !== IMAGE || !state.tokens) {
+    return true
+  }
+  const tokensValid = await tokensStillValid(ctx, state)
+  if (!tokensValid) {
+    return true
+  }
+  const stamp = await readReadyStamp(ctx)
+  const digest = await bootstrapSha256(ctx.composeDir)
+  if (!stampMatches(stamp, digest)) {
+    return true
+  }
+  const applied = await migrationsMatch(ctx, stamp)
+  return !applied
 }
 
 async function runInit(ctx, state, { fresh = false } = {}) {
@@ -388,9 +500,15 @@ async function upUnlocked(ctx, options = {}) {
     // The old image must not keep serving while init migrates the schema for the new one.
     await docker(ctx, composeArgs(ctx, 'rm', '-fsv', 'inventree-server', 'inventree-worker'))
   }
-  await runInit(ctx, state, { fresh: database.created })
-  // The init run passed the tokens it reused or issued; keep init's env in step for next time.
-  await writeEnvFiles(ctx, state)
+  if (await needsInit(ctx, state, database)) {
+    await runInit(ctx, state, { fresh: database.created })
+    // The init run passed the tokens it reused or issued; keep init's env in step for next time.
+    await writeEnvFiles(ctx, state)
+  } else {
+    ctx.log(
+      'InvenTree is already initialized for this image; skipped migrate, static files and bootstrap.',
+    )
+  }
   const server = await ctx.docker(
     composeArgs(
       ctx,
@@ -552,6 +670,8 @@ module.exports = {
   PROJECT,
   FILES,
   InventreeDevError,
+  READY_STAMP,
+  bootstrapSha256,
   composeArgs,
   composeSubcommand,
   credentials,

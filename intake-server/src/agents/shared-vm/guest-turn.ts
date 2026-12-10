@@ -4,14 +4,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
-import { validate } from '@invimport/contracts'
-import type { ProcessingInputV6Dto } from '@invimport/contracts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
+import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
-import { evidenceReplyLimit, Frames, protocol } from './frames.ts'
+import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
 import { commandDigest, journalTurn, recordedOutcome, type TurnOutcome } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
-import type { ProviderErrorDto } from '#/agents/failure-model.ts'
+import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
@@ -81,6 +81,8 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     providerStatus: true,
     // And they read each provider's model list on a catalogue connection.
     modelCatalog: true,
+    // And they take credential commands from the paired worker on a command connection.
+    credentialCommands: true,
     memoryBytes: options.memoryBytes,
   })
   const packet = await frames.read()
@@ -106,11 +108,10 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   ) {
     throw new Error('invalid_turn')
   }
-  validate('ProcessingInputV6', command.manifest)
-  const manifest = command.manifest as ProcessingInputV6Dto
+  const manifest = sessionManifest(command.manifest)
   if (
     isolated
-      ? manifest.profile_id !== 'shared-vm-agent/3'
+      ? !vmToolProfile(manifest.profile_id)
       : !['synthetic-session/1', 'shared-vm-agent/1'].includes(manifest.profile_id)
   ) {
     throw new Error('invalid_profile')
@@ -118,8 +119,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   if (
     provider &&
     !(
-      (manifest.profile_id === 'shared-vm-agent/1' ||
-        manifest.profile_id === 'shared-vm-agent/3') &&
+      vmAgentProfile(manifest.profile_id) &&
       manifest.agent?.provider === provider &&
       manifest.agent.authentication === 'subscription'
     )
@@ -152,8 +152,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
-    const outcome = await recordedOutcome(path, command)
-    await frames.send({ terminalOutcome: outcome })
+    await frames.send(probeAnswer(await recordedOutcome(path, command)))
     socket.end()
     return
   }
@@ -161,9 +160,8 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const opening = manifest.profile_id === 'synthetic-session/1' ? undefined : nativeOpening(command)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
-  // Set only when this turn ran and failed with one; a journaled replay has none.
-  let providerError: ProviderErrorDto | undefined
-  let causeCode: string | undefined
+  // Set only when this turn ran; a journaled replay has only the recorded outcome.
+  let ran: TurnEnd | undefined
   socket.once('close', () => abort.abort())
 
   const execute = async (): Promise<TurnOutcome> => {
@@ -190,7 +188,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           try {
             await frames.send(body)
             return await frames.read(
-              isolated && evidenceRequest(body.mcp) ? evidenceReplyLimit : undefined,
+              isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
             )
           } catch (error) {
             abort.abort()
@@ -204,13 +202,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         return result
       }
 
-      const outcome = await nativeTurnOutcome({
-        onProviderError: (error) => {
-          providerError = error
-        },
-        onCause: (code) => {
-          causeCode = code
-        },
+      ran = await nativeTurnOutcome({
         // The egress proxy allows only provider hosts until this file exists.
         publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
         run: async () => {
@@ -227,9 +219,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           )
         },
       })
-      if (outcome !== 'done') {
-        return outcome
-      }
+      return ran.outcome
     } else {
       await frames.send({ started: true })
       if ((await frames.read()).ok !== true) {
@@ -238,10 +228,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       const resume = typeof command.resume === 'string' ? command.resume : undefined
       // A synthetic turn that fails, like a provider turn, ends as a journaled outcome, so the
       // coordinator settles it instead of waiting on a turn that will never report.
-      return nativeTurnOutcome({
-        onCause: (code) => {
-          causeCode = code
-        },
+      const end = await nativeTurnOutcome({
         run: () =>
           (options.runSynthetic ?? syntheticTurn)(
             { resume },
@@ -256,28 +243,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
             },
           ),
       })
+      // A synthetic turn has no provider, so it reports no provider error.
+      const { providerError: _none, ...synthetic } = end
+      ran = synthetic
+      return ran.outcome
     }
-    return 'done'
   }
 
   const outcome = await journalTurn(path, command, execute, abort.signal)
-  await frames.send(finalFrame(outcome, providerError, causeCode))
+  await frames.send(finalFrame(ran ?? { outcome }))
   socket.end()
-}
-
-/**
- * The guest's last frame: the outcome, with the provider's error kind and the specific failure
- * code (a typed code only) when the turn ran and failed.
- */
-export function finalFrame(outcome: TurnOutcome, providerError?: ProviderErrorDto, cause?: string) {
-  if (outcome === 'done') {
-    return { done: true }
-  }
-  const carriesProviderError =
-    providerError && (outcome === 'agent_turn_failed' || outcome === 'agent_login_required')
-  return {
-    failure: outcome,
-    ...(carriesProviderError ? { provider_error: providerError } : {}),
-    ...(cause && cause !== outcome ? { cause } : {}),
-  }
 }

@@ -6,7 +6,7 @@ export type ProcessingStep = 'overview' | 'examine' | 'research' | 'images' | 'i
 export type BatchRoute =
   | { tab: 'capture'; photoId?: string }
   | { tab: 'processing'; step: ProcessingStep; questionId?: string }
-  | { tab: 'processing'; step: ProcessingStep; sessionJobId: string }
+  | { tab: 'processing'; step: ProcessingStep; sessionJobId: string; sessionAttemptId?: string }
   | { tab: 'review'; view: 'lots'; lotId?: string }
   | { tab: 'review'; view: 'map' }
   | { tab: 'review'; view: 'records'; recordType?: string; recordId?: string }
@@ -83,12 +83,23 @@ function legacyRedirect(segments: string[], query: string): string | null {
 /** The path segment before a job id that names the session page rather than a question. */
 const SESSIONS_SEGMENT = 'sessions'
 
-function processingRoute(first?: string, second?: string, third?: string): BatchRoute {
+function processingRoute(
+  first?: string,
+  second?: string,
+  third?: string,
+  fourth?: string,
+): BatchRoute {
   const step = PROCESSING_STEPS.includes(first as ProcessingStep)
     ? (first as ProcessingStep)
     : 'overview'
   if (second === SESSIONS_SEGMENT) {
-    return third ? { tab: 'processing', step, sessionJobId: third } : { tab: 'processing', step }
+    if (!third) {
+      return { tab: 'processing', step }
+    }
+    // A fourth segment names one session (attempt) of the job's.
+    return fourth
+      ? { tab: 'processing', step, sessionJobId: third, sessionAttemptId: fourth }
+      : { tab: 'processing', step, sessionJobId: third }
   }
 
   return second ? { tab: 'processing', step, questionId: second } : { tab: 'processing', step }
@@ -138,11 +149,11 @@ export function parseBatchRoute(hash: string): ParsedBatchRoute {
   if (redirect !== null) {
     return { kind: 'redirect', to: redirect }
   }
-  const [batchId, tab, first, second, third] = segments
+  const [batchId, tab, first, second, third, fourth] = segments
 
   switch (tab) {
     case 'processing':
-      return { kind: 'route', batchId, route: processingRoute(first, second, third), query }
+      return { kind: 'route', batchId, route: processingRoute(first, second, third, fourth), query }
     case 'review':
       return { kind: 'route', batchId, route: reviewRoute(first, second, third), query }
     case 'changes':
@@ -166,7 +177,13 @@ function routeSegments(route: BatchRoute): (string | undefined)[] {
       return ['capture', route.photoId]
     case 'processing':
       if ('sessionJobId' in route) {
-        return ['processing', route.step, SESSIONS_SEGMENT, route.sessionJobId]
+        return [
+          'processing',
+          route.step,
+          SESSIONS_SEGMENT,
+          route.sessionJobId,
+          route.sessionAttemptId,
+        ]
       }
       return ['processing', route.step, route.questionId]
     case 'review':
@@ -205,8 +222,22 @@ export function sessionHref(batchId: string, step: ProcessingStep, jobId: string
 }
 
 /** A link to a job's session page, inside its Processing step. */
-export function sessionPageHref(batchId: string, step: ProcessingStep, jobId: string) {
-  return batchHref(batchId, { tab: 'processing', step, sessionJobId: jobId })
+/**
+ * A job's session page: of `attemptId`'s session only, or, given null, of every session that held
+ * the job. A link from a view of one session names that session.
+ */
+export function sessionPageHref(
+  batchId: string,
+  step: ProcessingStep,
+  jobId: string,
+  attemptId: string | null,
+) {
+  return batchHref(batchId, {
+    tab: 'processing',
+    step,
+    sessionJobId: jobId,
+    ...(attemptId ? { sessionAttemptId: attemptId } : {}),
+  })
 }
 
 /** The session a Processing link asks to open, from the route's query. */

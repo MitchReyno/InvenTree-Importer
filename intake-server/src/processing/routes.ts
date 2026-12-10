@@ -20,7 +20,7 @@ import type { ProcessingConfig } from './attempts.ts'
 import { processingRepository } from './repository.ts'
 import { registerMatchRoutes } from './match/routes.ts'
 import {
-  clientLevelSupported,
+  outdatedWrite,
   markUpdateRequired,
   replaysReceipts,
   UPDATE_REQUIRED_MESSAGE,
@@ -62,9 +62,7 @@ export function registerProcessing(
       // Only operator chat lets an outdated write through, to replay an exact receipt. Any
       // failure, a body of another build's shape included, is not one, so the tab must reload.
       const outdated =
-        request.method === 'POST' &&
-        replaysReceipts(request.url) &&
-        !clientLevelSupported(request.headers)
+        request.method === 'POST' && replaysReceipts(request.url) && outdatedWrite(request)
       if (
         !outdated &&
         !(error instanceof ProcessingError) &&
@@ -165,7 +163,7 @@ export function registerProcessing(
           request.query.limit === undefined ? undefined : Number(request.query.limit),
         ),
     )
-    scope.get<{ Querystring: { before?: string } }>(
+    scope.get<{ Querystring: { before?: string; attempt_id?: string } }>(
       '/api/v1/batches/:id/processing/:jobId/history',
       {
         schema: {
@@ -176,6 +174,7 @@ export function registerProcessing(
       (request) =>
         readSessionHistory(pool, config, id(request), id(request, 'jobId'), {
           before: request.query.before,
+          attemptId: request.query.attempt_id,
         }),
     )
     scope.get(
@@ -228,7 +227,8 @@ export function registerProcessing(
           idempotencyKey: `chat:${request.body.idempotency_key}`,
           kind: 'chat',
           payload: { text: request.body.text },
-          receiptOnly: !clientLevelSupported(request.headers),
+          receiptOnly: outdatedWrite(request),
+          ...(request.body.attempt_id ? { attemptId: request.body.attempt_id } : {}),
         }),
     )
   })

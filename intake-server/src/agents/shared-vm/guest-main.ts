@@ -44,6 +44,7 @@ async function main() {
 }
 
 main().catch(() => {
+  // TODO(#443): the error is discarded; neither the relay log nor the coordinator learns its code.
   process.stderr.write('guest_turn_refused\n')
   process.exitCode = 1
 })

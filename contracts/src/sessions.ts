@@ -781,7 +781,16 @@ export const SessionToolResult = Type.Union([
 ])
 
 /** An operator chat message; answers keep using the question answer route. */
-export const SessionInboxSubmission = object({ idempotency_key: Id, text: message })
+export const SessionInboxSubmission = object({
+  idempotency_key: Id,
+  text: message,
+  /**
+   * The session the message is for. Given, the lot must feed that session now: its job's current
+   * attempt, its membership active and not held by Match; otherwise `session_not_reading`. Absent,
+   * the message waits on the lot for whichever session holds it next.
+   */
+  attempt_id: Type.Optional(Id),
+})
 export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
@@ -824,7 +833,8 @@ const ENTRY_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 /** `outbox:<attempt>:<seq>` or `inbox:<seq>`; a web read adds `:web:<source index>`. */
 export const SessionHistoryEntryId = Type.String({
   maxLength: 80,
-  pattern: `^(inbox:${ENTRY_SEQ}|outbox:${ENTRY_UUID}:${ENTRY_SEQ}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])`,
+  // Another lot's inbox row names its lineage, since each lineage numbers its own rows.
+  pattern: `^(inbox:(${ENTRY_UUID}:)?${ENTRY_SEQ}|outbox:${ENTRY_UUID}:${ENTRY_SEQ}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])`,
 })
 /** The oldest row of a page, opaque to clients; pass it back as `before` for the next older page. */
 export const SessionHistoryCursor = Type.String({
@@ -1020,6 +1030,28 @@ export const SessionHistoryEntry = Type.Union([
 ])
 
 /** Each attempt as its header shows it, read whole on every page so a failure or resume shows. */
+/** The most lots one session serves: the lots-per-session cap's maximum. */
+export const MAX_SESSION_LOTS = 20
+/** A lot a Research or Images session serves, with its status from the lot's own job. */
+export const SessionGroupLot = object({
+  job_id: Id,
+  lot_id: Id,
+  /** The lot job's state now, which a later session may have set after this one let it go. */
+  state: ProcessingState,
+  /** Whether the lot is still in this session, or how it left. */
+  membership: Type.Union([
+    Type.Literal('active'),
+    Type.Literal('released'),
+    Type.Literal('finished'),
+    Type.Literal('cancelled'),
+    Type.Literal('failed'),
+  ]),
+  /** Match holds the active lot, so the session works on its other lots meanwhile. */
+  held: Type.Boolean(),
+  /** Opt-in display data on the Agents list: the lot's label, or null when it has none. */
+  label: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()])),
+})
+export type SessionGroupLotDto = Static<typeof SessionGroupLot>
 export const SessionHistoryAttempt = object({
   id: Id,
   number: Type.Integer({ minimum: 1 }),
@@ -1051,6 +1083,8 @@ export const SessionHistoryAttempt = object({
     Type.Null(),
   ]),
   failure: Type.Optional(SessionFailureSummary),
+  /** A lot group's lots, its anchor lot first, then in the order they joined; absent for a session of one job's lineage. */
+  lots: Type.Optional(Type.Array(SessionGroupLot, { minItems: 1, maxItems: MAX_SESSION_LOTS })),
 })
 export const SessionHistoryMetadata = object({
   job_id: Id,
@@ -1067,7 +1101,15 @@ export const SessionHistoryMetadata = object({
   /** Whether Start fresh would be accepted for the job now. */
   start_fresh: StartFreshEligibility,
 })
-export const SessionHistoryQuery = object({ before: Type.Optional(SessionHistoryCursor) })
+export const SessionHistoryQuery = object({
+  before: Type.Optional(SessionHistoryCursor),
+  /**
+   * One session of the job's: its own rows and its lots' items while each was in it, read as the
+   * history's current attempt. A lot's own item belongs to the session holding it when it arrived,
+   * or, while none held it, to the next one.
+   */
+  attempt_id: Type.Optional(Id),
+})
 /**
  * Where a `/7` attempt's brief sits in the history: at the attempt's queue time, before every row
  * at that time, with its stage and its sections' counts as sealed. Its entries are a read of their

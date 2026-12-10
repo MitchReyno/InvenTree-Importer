@@ -6,7 +6,7 @@ import type {
 } from '@invimport/contracts'
 
 /**
- * Stands in for an attempt or session message ID, which belongs to a session. A projection keeps
+ * Stands in for a session message ID, which belongs to a session. A projection keeps
  * the contract's shape, and nothing shown from a snapshot can send a command, so the page never
  * needs the real one.
  */
@@ -14,17 +14,39 @@ export const WITHHELD_ID = '00000000-0000-4000-8000-000000000000'
 
 type ProcessingJob = ProcessingSnapshotDto['jobs'][number]
 
+/**
+ * Stand-ins for a snapshot's attempt IDs, one per real attempt, so jobs that share a session still
+ * share one and jobs that don't, don't.
+ */
+function attemptStandIns() {
+  const standIns = new Map<string, string>()
+  return (attemptId: string) => {
+    const known = standIns.get(attemptId)
+    if (known) {
+      return known
+    }
+    const standIn = `00000000-0000-4000-8000-${String(standIns.size + 1).padStart(12, '0')}`
+    standIns.set(attemptId, standIn)
+    return standIn
+  }
+}
+
 /** A job as Processing shows it, without its attempt and message identifiers. */
-function displayJob(job: ProcessingJob): ProcessingJob {
+function displayJob(job: ProcessingJob, standIn: (attemptId: string) => string): ProcessingJob {
   return {
     ...job,
-    attempt_id: WITHHELD_ID,
+    // A lot waiting for a session has no attempt, and keeps none.
+    // TODO(#462): rows link with this stand-in, which the history read doesn't know.
+    ...(job.attempt_id === undefined ? {} : { attempt_id: standIn(job.attempt_id) }),
     // A proposal that relied on a session inbox message is left out of the display, so its
     // message ID is never stored and the rest of the snapshot stays valid.
     proposals: job.proposals
       .filter((proposal) => !reliesOnInboxItem(proposal.value))
       .map((proposal) => ({ ...proposal, message_id: WITHHELD_ID })),
-    questions: job.questions.map((question) => ({ ...question, attempt_id: WITHHELD_ID })),
+    questions: job.questions.map((question) => ({
+      ...question,
+      attempt_id: standIn(question.attempt_id),
+    })),
   }
 }
 
@@ -68,15 +90,18 @@ interface SnapshotProjection<K extends SnapshotKind> {
 export const SNAPSHOT_KINDS: { [K in SnapshotKind]: SnapshotProjection<K> } = {
   processing: {
     schema: 'ProcessingSnapshot',
-    project: (read: ProcessingSnapshotDto): ProcessingSnapshotDto => ({
-      runner_status: read.runner_status,
-      batch_id: read.batch_id,
-      capture_revision: read.capture_revision,
-      jobs: read.jobs.map(displayJob),
-      cursor: read.cursor,
-      ...(read.paused ? { paused: read.paused } : {}),
-      ...(read.pipeline ? { pipeline: read.pipeline } : {}),
-    }),
+    project: (read: ProcessingSnapshotDto): ProcessingSnapshotDto => {
+      const standIn = attemptStandIns()
+      return {
+        runner_status: read.runner_status,
+        batch_id: read.batch_id,
+        capture_revision: read.capture_revision,
+        jobs: read.jobs.map((job) => displayJob(job, standIn)),
+        cursor: read.cursor,
+        ...(read.paused ? { paused: read.paused } : {}),
+        ...(read.pipeline ? { pipeline: read.pipeline } : {}),
+      }
+    },
   },
   // Review's own page: its lots' review state. Changes' preparations and runs stay out.
   'review-workspace': {

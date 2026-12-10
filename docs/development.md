@@ -4,6 +4,8 @@ Use `pnpm dev` from the repository root to start the complete local Bench Intake
 
 Install the pinned Node 24/pnpm versions and run `pnpm install --frozen-lockfile` first. Docker with Compose 2.24 or later must be available for the shared `inventree-db` PostgreSQL and bounded image decoder. First startup builds the decoder image; later builds reuse Docker's cache. See the [service ledger](../intake-server/README.md#shared-development-service-ledger) before sharing the local PostgreSQL allocation.
 
+If Docker is not running, `pnpm dev` stops before it sets anything up and tells you to start Docker.
+
 ```bash
 pnpm dev       # full local app, scripted agents and mock inventory by default
 pnpm dev --tailscale # also serve it over HTTPS on your tailnet
@@ -13,6 +15,12 @@ pnpm codex:login # Codex subscription login for this app's private Codex home
 ```
 
 The full app forwards `/api` HTTP and WebSocket requests from Vite to its private API listener. Browser origin and CSRF checks remain authoritative. Standalone commands do not provision an app or start workers. `dev:intake` serves built frontend assets when present; use `pnpm build` for that standalone mode.
+
+## Service logs
+
+Each service and forwarded command log is one line: the local time, a level (`debug`, `info`, `warn` or `error`), the service name, the message, then any `key=value` fields. A JSON event such as `{"event":"web_ready","mode":"restricted_local"}` is shown as `web ready` with `mode=restricted_local`, and a ready signal such as `DEV_UI_READY` is shown as `ready`. The processes still write the original text, which startup watches for.
+
+On a terminal the time and fields are dim, and the level and service are coloured. Set `NO_COLOR` to turn colour off, or `FORCE_COLOR` to turn it on. Docker Compose and image-build progress stay in Docker's own format. Lima's messages use this line, under the name `limactl`.
 
 ## Tailnet access
 
@@ -51,7 +59,7 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_USE_MOCK_AI_AGENTS` | `true` | `false` uses real Claude or Codex agents. |
 | `INTAKE_USE_AGENT_SESSIONS` | `true` | `false` produces one result per stage instead of Examine sessions. |
 | `INTAKE_RUN_AGENTS_IN_VM` | `false` | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management. |
-| `INTAKE_VM_EVIDENCE_IMAGE` | `preview` | Set `original` to deliver exact stored JPEG or PNG bytes, including embedded metadata, for whole photos. Inline delivery still stops at the remaining 8 MiB run budget. File delivery does not apply that budget. Crops and PDF pages use previews. Restart the coordinator after changing. |
+| `INTAKE_VM_EVIDENCE_IMAGE` | `preview` | Set `original` to deliver exact stored JPEG or PNG bytes, including embedded metadata, for whole photos. Inline delivery still stops at the remaining 8 MiB run budget. File delivery does not apply that budget, and the VM relay sets no frame limit on an original, which the 20 MiB upload limit bounds; in `preview` mode every evidence reply keeps the 12 MiB frame. Crops and PDF pages use previews. Restart the coordinator after changing. |
 | `INTAKE_VM_EVIDENCE_DELIVERY` | `file` | `file` returns a temporary image path and citation metadata without inline image bytes to tool-capable VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Direct and tool-less sessions are unaffected. |
 | `INTAKE_VM_AGENT_TOOLS` | `true` | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on scripted agents or agents on the host. |
 
@@ -68,7 +76,7 @@ The processing switches select one of the existing profiles, which the startup o
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; VM agents without sessions; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 
-The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY` and `INTAKE_PERSONAL_MANAGEMENT` settings are refused, and the message names each replacement. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
+The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement. `INTAKE_PERSONAL_MANAGEMENT` is refused too, as unused: remove it. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
 
 ### External InvenTree server
 
@@ -83,7 +91,7 @@ An external server supports connection status, existing-record lookups, local Ca
 
 ## Running the agent VM with the app
 
-With real agents in the VM, `pnpm dev` runs the VM side as well: it boots the Lima instance, opens the credential tunnels and runs one relay per provider, and stops them when the app stops. After `pnpm vm:setup` (README, "VM agent runner"), two switches are enough:
+With real agents in the VM, `pnpm dev` runs the VM side as well: it boots the Lima instance and runs one relay per provider, and stops them when the app stops. After `pnpm vm:setup` (README, "VM agent runner"), two switches are enough:
 
 ```dotenv
 INTAKE_USE_MOCK_AI_AGENTS=false
@@ -107,29 +115,31 @@ Before anything starts, `pnpm dev` checks that the pairing directory holds `ca.p
 After the database is ready, `pnpm dev` boots the VM if it is stopped (about 22 s on an M1) and looks up the default guest directory if needed. While the VM boots it builds the local images if they are older than the checkout. It then removes runner images nothing uses any more. When it booted the VM itself, it first removes turn containers that the VM's last stop left behind. Then it keeps the runner current, checking each part on its own so a refresh that failed part-way is finished on the next start:
 
 - the guest runner image's source digest, a SHA-256 of every file the stages the runner is built from copy, and of the guest image's copied files, (`tooling/dev/runner-digest.cjs`), which each image carries as the label `org.bench-intake.source-digest`. The files are the ones each build context sends by its `.dockerignore`, so a file Git ignores but the build copies counts too. The runner is built on the app image's `runtime` stage, which has no UI, so a frontend edit leaves it current;
-- each guest service container's image, operator origin and running state;
-- the installed browser policy, when VM tools are on.
+- each guest service container's image, mounts and running state;
+- the installed browser policy, when VM tools are on;
+- the guest memory setup, compared with `tooling/deployment/guest/memory.sh` (see [guest memory](../tooling/deployment/README.md#guest-memory)).
 
-When anything is out of date it first checks the operator key as `pnpm vm:setup` does, then runs only the steps still needed: rebuild (only when the local image is stale too) and load the runner, reinstall the browser policy, reprovision the services, or start a stopped one. Each build tags its app and guest images for itself and removes those tags once the runner is built, and the load carries the exact runner image that build made or the check found. Two checkouts building on one Docker engine therefore never package each other's sources. After a load, the image the services ran before is removed once they have moved off it. The output says when it refreshed and how much space it freed. A guest that runs out of disk during a load stops startup with `vm_disk_full`, saying how to make room. Any other failed rebuild or load stops startup with `vm_runner_image_refresh_failed`, a key mismatch with `vm_operator_key_mismatch`, and a service that won't start with `vm_guest_service_start_failed` naming it, all before any relay starts. With `INTAKE_VM_MANAGED=false` it only compares the local runner image and warns when it is stale.
+When anything is out of date it runs only the steps still needed: rebuild (only when the local image is stale too) and load the runner, reinstall the browser policy, reapply the guest memory setup, reprovision the services, or start a stopped one. Each build tags its app and guest images for itself and removes those tags once the runner is built, and the load carries the exact runner image that build made or the check found. Two checkouts building on one Docker engine therefore never package each other's sources. After a load, the image the services ran before is removed once they have moved off it. The output says when it refreshed and how much space it freed. A guest that runs out of disk during a load stops startup with `vm_disk_full`, saying how to make room. Any other failed rebuild or load stops startup with `vm_runner_image_refresh_failed`, and a service that won't start with `vm_guest_service_start_failed` naming it, all before any relay starts. With `INTAKE_VM_MANAGED=false` it only compares the local runner image and warns when it is stale.
 
-Then it starts:
+Then it starts `vm-relay-claude` and `vm-relay-codex`: one relay each, using `INTAKE_VM_PORT`, with the tool worker unless `INTAKE_VM_AGENT_TOOLS=false`. Each carries as many turns at once as **Sessions at once** and the VM's memory allow (the relay's default capacity of 8 covers any setting). An idle relay starts no guest: it offers a lane to the coordinator and starts the guest's containers when a turn needs them. The launcher doesn't pass `INTAKE_VM_RELAY_TURNS`; lower **Sessions at once** to run fewer turns. A turn that finds them all busy goes back to the queue. Each tool turn may use up to about 1 GiB, so the coordinator runs no more turns than the VM holds (three in the 4 GiB development VM), and starts them one at a time; see [sizing the agent VM](../tooling/deployment/README.md#sizing-the-agent-vm).
 
-- `vm-tunnel`: forwards loopback ports 14315 and 14317 to the guest, for **Settings › Agents**;
-- `vm-relay-claude` and `vm-relay-codex`: one relay each, using `INTAKE_VM_PORT`, with the tool worker unless `INTAKE_VM_AGENT_TOOLS=false`. Each carries as many turns at once as **Sessions at once** and the VM's memory allow (the relay's default capacity of 8 covers any setting). An idle relay starts no guest: it offers a lane to the coordinator and starts the guest's containers when a turn needs them. The launcher doesn't pass `INTAKE_VM_RELAY_TURNS`; lower **Sessions at once** to run fewer turns. A turn that finds them all busy goes back to the queue. Each tool turn may use up to about 1 GiB, so the coordinator runs no more turns than the VM holds (three in the 4 GiB development VM), and starts them one at a time; see [sizing the agent VM](../tooling/deployment/README.md#sizing-the-agent-vm).
+They keep running through source reloads. If one of them exits, for example because the VM was stopped elsewhere, the app stops with `<name> stopped; stopping the app.` Lima's own messages are printed as `limactl` log lines, so a slow or failed boot shows its progress and cause.
 
-They keep running through source reloads. If one of them exits, for example because the VM was stopped elsewhere, the app stops with `<name> stopped; stopping the app.` Lima's own messages appear with a `[limactl]` prefix, so a slow or failed boot shows its progress and cause.
-
-When the app stops, it stops the app processes first and waits for them to exit, then these three, and then the VM, but only if this run booted it and `INTAKE_VM_KEEP_RUNNING` is not `true`. The relays outlast the agent worker because a stopping worker confirms each running VM turn was removed through a relay's next connection, waiting up to 30 s for it. A VM that was already running is left running, because something else may be using it. If the stop fails, the app says so, names the `limactl stop` command to run and exits with status 1.
+When the app stops, it stops the app processes first and waits for them to exit, then the two relays, and then the VM, but only if this run booted it and `INTAKE_VM_KEEP_RUNNING` is not `true`. The relays outlast the agent worker because a stopping worker confirms each running VM turn was removed through a relay's next connection, waiting up to 30 s for it. A VM that was already running is left running, because something else may be using it. If the stop fails, the app says so, names the `limactl stop` command to run and exits with status 1.
 
 From when the app begins stopping its processes until a VM this run booted has stopped, the next Ctrl-C is held with a message, and the one after quits at once. A VM stop already under way still finishes. Quitting before it starts, or killing the run outright, leaves the VM running; the next run then finds it running and leaves it running, so stop it with `limactl stop` when you are done.
 
 The settings are checked before anything starts. `INTAKE_VM_MANAGED=true` with scripted agents, or without `INTAKE_RUN_AGENTS_IN_VM=true`, is refused (`vm_launch_requires_real_vm_agents`), as are values the relay would reject. When the default guest directory cannot be looked up after boot, startup stops with `vm_guest_dir_unavailable` before any relay starts.
 
-Close any tunnel or relay you started by hand before switching to this; a port still held on 14315 or 14317 stops startup with `vm-tunnel_stopped_during_startup`. With `INTAKE_VM_MANAGED=false`, start the relays and tunnels yourself as described in the [deployment guide](../tooling/deployment/README.md#app-to-guest-dispatch). `pnpm vm:setup` still prepares the VM, and signing in to the providers stays a one-off step.
+Close any relay you started by hand before switching to this. With `INTAKE_VM_MANAGED=false`, start the relays yourself as described in the [deployment guide](../tooling/deployment/README.md#app-to-guest-dispatch). `pnpm vm:setup` still prepares the VM, and signing in to the providers stays a one-off step.
 
 ## Local development InvenTree
 
 `pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server` and `inventree-worker` containers start only after init succeeds. Every port binds to loopback only.
+
+A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded. Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes. The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
+
+A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, or a migration count that no longer matches also runs init. The first start after this change writes the file, so that start still runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)
@@ -164,7 +174,7 @@ An explicit `INTAKE_APP_STATE` created on the old server is refused with `develo
 
 ## Reload and persistence
 
-Frontend source edits use Vite HMR. Server and shared-contract source edits drain and restart the owned API/workers without replacing the UI server, database or fake inventory state. Migration SQL changes run the existing migration verifier before restart; previously applied migrations remain immutable. Compiler/startup failures during a reload leave the watcher active: fixing code retries startup. An unrelated child failure stops the command for inspection.
+Frontend source edits need a page reload: the development page has no hot reload, so it opens no socket but the intake API's live one. Server and shared-contract source edits drain and restart the owned API/workers without replacing the UI server, database or fake inventory state. Migration SQL changes run the existing migration verifier before restart; previously applied migrations remain immutable. Compiler/startup failures during a reload leave the watcher active: fixing code retries startup. An unrelated child failure stops the command for inspection.
 
 Only changed source bytes trigger application reload. Runtime state, uploads, logs, docs, tests, build output and an unchanged-byte source save do not restart the API/workers. Watch roots are `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/migrations`. Changing dependency manifests, launcher tooling (including the pure `intake-server/src/dev/target.ts` policy) or reused test-fixture implementations requires restarting the command. Vite handles its configuration and HTML files using its normal development behavior.
 
@@ -240,4 +250,4 @@ On startup and source reload, dev setup migrates its owned database and reapplie
 
 Migrations `0020_media_preview_renditions` and `0021_media_rendition_backfill` add display renditions of decoded pages. Media decoded before them is upgraded in the background after `pnpm dev` restarts: when no upload is waiting, the media worker renders one retained page at a time from its stored PNG, logging `renditions_backfilled` or `renditions_skipped_mismatch`. Until a page is upgraded, the app shows its full-resolution image. Both migrations are forward-only, and older code refuses an upgraded database at its schema compatibility gate. To be able to go back, take an archive **with the pre-change build** before starting the new one (`pnpm --filter @invimport/intake-server operations backup`; see the [intake-server README](../intake-server/README.md#coherent-archive-and-quarantined-restore)). To roll back, use the pre-change build to restore that archive into a fresh `intake_restore_*` database and point that build at it. Work done after the upgrade is not carried back.
 
-For a personal shared-VM deployment, `INTAKE_RUN_AGENTS_IN_VM=true` also enables the dev UI proxy for credential management. Establish the loopback SSH tunnel before opening the Claude card's **Subscription token…** dialog in **Settings › Agents**. The provider token and operator key are entered explicitly and do not belong in the development env file. See [personal Claude setup](../tooling/deployment/README.md#personal-claude-subscription).
+For a personal shared-VM deployment, the **Settings › Agents** sign-in dialogs send their commands through the intake API and the relays; the dev UI proxies only `/api`. The provider token is entered in the Claude card's **Subscription token…** dialog and does not belong in the development env file. See [personal Claude setup](../tooling/deployment/README.md#personal-claude-subscription).

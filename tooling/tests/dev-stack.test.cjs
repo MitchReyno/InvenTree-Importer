@@ -1,6 +1,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { agentChildEnvironment, prepareDevelopment, supervisedEnv } = require('../dev/stack.cjs')
+const {
+  agentChildEnvironment,
+  developmentNeedsDocker,
+  prepareDevelopment,
+  supervisedEnv,
+} = require('../dev/stack.cjs')
 const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
 
 function recorder(overrides = {}) {
@@ -302,4 +307,52 @@ test('the agent worker launches with its databases and protected origins, never 
   assert.equal(tailnet.INTAKE_AGENT_SCHEDULER_DATABASE_URL, state.schedulerUrl)
   assert.equal(tailnet.INTAKE_AGENT_WRITER_DATABASE_URL, 'postgres://127.0.0.1/writer')
   assert.equal(tailnet.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
+})
+
+test('the session worker gets the pinned decoder image and no socket of its own', () => {
+  const image = `sha256:${'a'.repeat(64)}`
+  const settings = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
+  const worker = agentChildEnvironment({
+    resolved: resolveDevelopmentSettings(settings, { stateDirectory: '/state' }),
+    settings,
+    profile: 'shared-vm-agent/3',
+    root: '/state/root',
+    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    publicOrigin: 'http://127.0.0.1:4330',
+    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+    decoderImage: image,
+  })
+  assert.equal(worker.INTAKE_MEDIA_DECODER_IMAGE, image)
+  assert.equal(worker.INTAKE_MEDIA_LOCAL_DECODER_OWNER, 'shared')
+  // Its image tools share the host's local decoder owner with the media worker.
+  assert.equal('INTAKE_MEDIA_DISPATCH_SOCKET' in worker, false)
+})
+
+test('docker is skipped only for a reap check that uses an external database and no VM', () => {
+  const fake = { kind: 'fake' }
+  const local = { kind: 'local-inventree' }
+  const external = { INTAKE_DEV_ADMIN_URL: 'postgresql://postgres:x@127.0.0.1:1/postgres' }
+  const image = { ...external, INTAKE_MEDIA_DECODER_IMAGE: `sha256:${'a'.repeat(64)}` }
+  assert.equal(developmentNeedsDocker({}, fake, { reapAgents: false, managedVm: false }), true)
+  assert.equal(
+    developmentNeedsDocker(external, fake, { reapAgents: false, managedVm: false }),
+    true,
+  )
+  assert.equal(developmentNeedsDocker(image, fake, { reapAgents: false, managedVm: false }), true)
+  assert.equal(
+    developmentNeedsDocker(external, fake, { reapAgents: true, managedVm: false }),
+    false,
+  )
+  assert.equal(developmentNeedsDocker(external, fake, { reapAgents: true, managedVm: true }), true)
+  assert.equal(
+    developmentNeedsDocker(external, local, { reapAgents: true, managedVm: false }),
+    true,
+  )
+  assert.equal(
+    developmentNeedsDocker({ INTAKE_DEV_ADMIN_URL: '' }, fake, {
+      reapAgents: true,
+      managedVm: false,
+    }),
+    true,
+  )
 })

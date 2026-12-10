@@ -320,3 +320,71 @@ test('the Processing projection leaves out proposals that relied on a session in
   expect(text).not.toContain(SENTINEL_ID)
   expect(projected.jobs[0].proposals).toEqual([])
 })
+
+test('a stored Processing read keeps which jobs share a session, and a waiting lot keeps none', () => {
+  const sessionJob = (n: number, stage: string, attempt: string) => ({
+    id: `30000000-0000-4000-8000-00000000000${n}`,
+    subject_id: `50000000-0000-4000-8000-00000000000${n}`,
+    stage,
+    revision: '1',
+    state: 'running',
+    session_state: 'running',
+    attempt_id: attempt,
+    input_sha256: 'a'.repeat(64),
+    attempt_number: '1',
+    qualification: 'fixture_only',
+    proposals: [],
+    questions: [],
+  })
+
+  const group = SENTINEL_ID
+  const projected = SNAPSHOT_KINDS.processing.project({
+    ...processing,
+    jobs: [
+      sessionJob(1, 'research', group),
+      sessionJob(2, 'research', group),
+      sessionJob(3, 'images', '40000000-0000-4000-8000-000000000004'),
+      sessionJob(4, 'examine', '40000000-0000-4000-8000-000000000005'),
+      {
+        id: '30000000-0000-4000-8000-000000000005',
+        subject_id: '50000000-0000-4000-8000-000000000005',
+        stage: 'images',
+        revision: '1',
+        state: 'unclaimed',
+        proposals: [],
+        questions: [],
+      },
+    ],
+  } as unknown as ProcessingSnapshotDto)
+  validate('ProcessingSnapshot', projected)
+
+  expect(JSON.stringify(projected)).not.toContain(SENTINEL_ID)
+  const [first, second, third, fourth, waiting] = projected.jobs
+  expect(first.attempt_id).toBe(second.attempt_id)
+  expect(new Set([first.attempt_id, third.attempt_id, fourth.attempt_id]).size).toBe(3)
+  expect(waiting).not.toHaveProperty('attempt_id')
+})
+
+test('a snapshot shows only for the history it was read from; untagged ones are refused', () => {
+  const historyA = { ...scope, historyId: 'c0000000-0000-4000-8000-00000000000a' }
+  const historyB = { ...scope, historyId: 'c0000000-0000-4000-8000-00000000000b' }
+  store().write('processing', historyA, batchId, processing)
+  expect(store().read('processing', historyA, batchId)).toEqual(processing)
+  expect(store().read('processing', historyB, batchId)).toBeUndefined()
+  store().prune(historyB)
+  expect(storedText()).toBe('')
+
+  // Written before histories were reported.
+  store().write('processing', scope, batchId, processing)
+  expect(store().read('processing', historyA, batchId)).toBeUndefined()
+})
+
+test('clearing drops every snapshot and waiting write', () => {
+  const snapshots = store()
+  snapshots.write('processing', scope, batchId, processing)
+  snapshots.write('processing', scope, batchId, { ...processing, capture_revision: '9' })
+  snapshots.clear()
+  now += SNAPSHOT_WRITE_INTERVAL_MS
+  vi.advanceTimersByTime(SNAPSHOT_WRITE_INTERVAL_MS)
+  expect(storedText()).toBe('')
+})

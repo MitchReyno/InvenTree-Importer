@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
+import { isBoundaryBlock, WritesBlocked } from '#/lifecycle/write-gate'
 import { classifyFailure, failureMessage, type CommandFailure } from './command-failure'
 
 interface Intent<I> {
   input: I
   key: string
+  dispatched: boolean
+  boundary: boolean
 }
 
 export interface RetainedCommand<I, R> {
@@ -12,6 +15,8 @@ export interface RetainedCommand<I, R> {
   message: string
   /** True while an uncertain intent must be retried exactly or explicitly discarded. */
   pending: boolean
+  /** True once a retained intent hit a history or update boundary and can only be discarded. */
+  boundary: boolean
   hasPendingIntent: () => boolean
   submit: (input: I) => Promise<R | null>
   retry: () => Promise<R | null>
@@ -20,7 +25,8 @@ export interface RetainedCommand<I, R> {
 
 /**
  * Binds one payload to one idempotency key until the server confirms or definitely refuses it.
- * An uncertain outcome keeps the exact payload and key for retry; it never mints a second key.
+ * An uncertain or boundary-interrupted outcome keeps the payload and key until resolved or
+ * explicitly discarded; a boundary stops retry without erasing an earlier unconfirmed attempt.
  */
 export function useRetainedCommand<I, R>(
   send: (input: I, key: string) => Promise<R>,
@@ -38,10 +44,21 @@ export function useRetainedCommand<I, R>(
       return result
     } catch (error) {
       const classified = classifyFailure(error)
-      if (classified.kind !== 'uncertain') {
+      let shownFailure = classified
+      if (classified.kind === 'boundary') {
+        current.dispatched = true
+        current.boundary = true
+      } else if (classified.kind === 'uncertain') {
+        current.dispatched = true
+      } else if (error instanceof WritesBlocked && current.dispatched) {
+        if (isBoundaryBlock(error.reason)) {
+          current.boundary = true
+          shownFailure = { kind: 'boundary', code: error.reason }
+        }
+      } else {
         intent.current = null
       }
-      setFailure(classified)
+      setFailure(shownFailure)
       return null
     } finally {
       setBusy(false)
@@ -53,18 +70,25 @@ export function useRetainedCommand<I, R>(
     failure,
     message: failure ? failureMessage(failure) : '',
     pending: intent.current !== null,
+    boundary: intent.current?.boundary ?? false,
     hasPendingIntent: () => intent.current !== null,
 
     submit(input) {
+      if (intent.current?.boundary) {
+        return Promise.resolve(null)
+      }
       if (intent.current) {
         return run(intent.current)
       }
-      intent.current = { input, key: crypto.randomUUID() }
+      intent.current = { input, key: crypto.randomUUID(), dispatched: false, boundary: false }
       return run(intent.current)
     },
 
     retry() {
-      return intent.current ? run(intent.current) : Promise.resolve(null)
+      if (!intent.current || intent.current.boundary) {
+        return Promise.resolve(null)
+      }
+      return run(intent.current)
     },
 
     discard() {

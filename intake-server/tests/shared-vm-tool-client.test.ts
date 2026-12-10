@@ -6,7 +6,7 @@ import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -30,7 +30,7 @@ async function relay(
       for (const request of requests) {
         await frames.send({ request })
         received.push(
-          await frames.read(evidenceRequest(request.mcp) ? evidenceReplyLimit : undefined),
+          await frames.read(evidenceRequest(request.mcp) ? guestEvidenceReplyLimit : undefined),
         )
       }
       await frames.send({ outcome: 'done' })
@@ -91,4 +91,37 @@ test('a montage reply over the normal frame limit reaches an image tool call in 
     relay([{ mcp: mcp('read_guide') }], () => ({ status: 200, body })),
     /runner_frame_limit/,
   )
+})
+
+test('a fetched original larger than the preview limit reaches the worker', async () => {
+  // The coordinator sends a reply this size only with INTAKE_VM_EVIDENCE_IMAGE=original.
+  const image = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
+  const result = {
+    ok: true,
+    id: 'v1',
+    pages: [{ page: 1, width: 8160, height: 6144 }],
+    pending_inbox: 0,
+    source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: 'a'.repeat(64) },
+  }
+  const body = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [
+        { type: 'text', text: JSON.stringify(result) },
+        { type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') },
+      ],
+      structuredContent: result,
+      isError: false,
+    },
+  })
+  assert.ok(body.length > evidenceReplyLimit)
+  const fetch = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
+  })
+  const { received } = await relay([{ mcp: fetch }], () => ({ status: 200, body }))
+  assert.equal(received[0]?.body, body)
 })

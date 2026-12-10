@@ -14,9 +14,9 @@ Tasks 1, 2, 4, 5 and the route baseline in 6 can start independently. Task 3 use
 
 ## PR delivery map
 
-The UI and API delivery PR contains tasks 1–7, including their tests and affected architecture references. Together they deliver the requested on-demand reads, with one compatible server/client rollout and one review. Base `interactive-app`, branch `feat/load-inventory-details-on-demand`, subject `feat(load-inventory-details-on-demand): load screens and inventory reads on demand`. Verify contracts, app suites, request counts, independent exact-head review and selected CI before merge.
+The UI and API delivery PR contains tasks 1–7, including their tests and affected architecture references. Together they deliver the requested on-demand reads, with one compatible server/client rollout and one review. Base `main`, branch `feat/load-inventory-details-on-demand`, subject `feat(load-inventory-details-on-demand): load screens and inventory reads on demand`. Verify contracts, app suites, request counts, independent exact-head review and selected CI before merge.
 
-A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-demand-server-reads`, targeting `interactive-app`, with subject `perf(load-inventory-details-on-demand): reduce repeated server reads`. Prioritize 8, 9, 10, then 11. These optimizations can start independently of the UI delivery. Coordinate the Records reader boundary with task 2 and re-run the combined contract and owned PostgreSQL tests on integration. Compare identical scoped synthetic inputs before and after, recording query counts, blob bytes, elapsed times and payload parity as applicable. Use the same independent review and CI gates.
+A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-demand-server-reads`, targeting `main`, with subject `perf(load-inventory-details-on-demand): reduce repeated server reads`. Prioritize 8, 9, 10, then 11. These optimizations can start independently of the UI delivery. Coordinate the Records reader boundary with task 2 and re-run the combined contract and owned PostgreSQL tests on integration. Compare identical scoped synthetic inputs before and after, recording query counts, blob bytes, elapsed times and payload parity as applicable. Use the same independent review and CI gates.
 
 ## 1. Request reference candidates when an enabled menu opens
 

@@ -1,9 +1,9 @@
 import { evidenceRequest } from './evidence-request.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { workerOutcomeError } from './worker-outcome.ts'
+import { readWorkerFrame, turnEndError } from './turn-end.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'
-import { evidenceReplyLimit, Frames } from './frames.ts'
+import { guestEvidenceReplyLimit, Frames } from './frames.ts'
 import type { nativeTurn } from './native-turn.ts'
 
 /**
@@ -22,12 +22,12 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         const message = await frames.read().catch(() => {
           throw new ResearchReapPendingError()
         })
-        if (message.outcome === 'done') {
+        const end = readWorkerFrame(message, context.manifest.agent?.provider)
+        if (end?.outcome === 'done') {
           return
         }
-        const failure = workerOutcomeError(message, context.manifest.agent?.provider)
-        if (failure) {
-          throw failure
+        if (end) {
+          throw turnEndError(end)
         }
         const body = message.request
         if (
@@ -52,7 +52,7 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         const operation = body as Record<string, unknown>
         await frames.send(
           await request(operation),
-          evidenceRequest(operation.mcp) ? evidenceReplyLimit : undefined,
+          evidenceRequest(operation.mcp) ? guestEvidenceReplyLimit : undefined,
         )
       }
     } finally {

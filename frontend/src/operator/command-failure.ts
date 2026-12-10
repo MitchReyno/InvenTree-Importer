@@ -1,11 +1,13 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 
 /**
+ * boundary: the server history or write contract changed; an earlier attempt cannot be retried.
  * conflict: another client saved first; local input stays until explicit reload.
  * rejected: the server definitely refused; a new attempt may use a new key.
  * uncertain: the outcome is unknown; retry must reuse the exact payload and key.
  */
-export type CommandFailureKind = 'conflict' | 'rejected' | 'uncertain'
+export type CommandFailureKind = 'boundary' | 'conflict' | 'rejected' | 'uncertain'
 
 export interface CommandFailure {
   kind: CommandFailureKind
@@ -13,6 +15,13 @@ export interface CommandFailure {
 }
 
 export function classifyFailure(error: unknown): CommandFailure {
+  // Sent before a restore: never resent, since its key and revision describe the earlier history.
+  if (error instanceof HistoryChanged && error.dispatched) {
+    return { kind: 'boundary', code: 'history_changed' }
+  }
+  if (error instanceof WritesBlocked) {
+    return { kind: 'rejected', code: error.reason }
+  }
   if (error instanceof IntakeRequestError) {
     if (error.status >= 500) {
       return { kind: 'uncertain', code: error.code }
@@ -36,9 +45,19 @@ const REJECTION_MESSAGES: Record<string, string> = {
   subject_not_found: 'A selected lot or Part proposal no longer exists in this batch.',
   group_not_found: 'That evidence group no longer exists in this batch.',
   batch_archived: 'Resume this batch before changing it.',
+  history_changed:
+    'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
+  update_required:
+    'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
+  no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
 }
 
 export function failureMessage(failure: CommandFailure): string {
+  if (failure.kind === 'boundary') {
+    return (
+      REJECTION_MESSAGES[failure.code ?? 'history_changed'] ?? REJECTION_MESSAGES.history_changed
+    )
+  }
   if (failure.kind === 'conflict') {
     return 'Another client saved first. Your input is kept here and was not applied. Load the current saved values, then reapply deliberately.'
   }

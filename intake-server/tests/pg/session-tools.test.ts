@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import {
-  CLIENT_LEVEL_HEADER,
+  HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
@@ -14,6 +14,7 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { clientLevel, outdatedLevels } from '../support/client-level.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -522,16 +523,51 @@ test('answers and chat reach the running session once, through the inbox', async
     )
     assert.deepEqual(resent.value, sent.value)
     const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
-    // A tab of an unsupported build still gets its committed receipt back, and nothing else.
-    const replayed = await fixture.http(chatPath, chat, undefined, {})
-    assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
-    assert.deepEqual(replayed.value, sent.value)
-    const outdated: Record<string, string>[] = [
-      {},
-      { [CLIENT_LEVEL_HEADER]: '1' },
-      { [CLIENT_LEVEL_HEADER]: '3' },
+    const countInbox = async () =>
+      (
+        await fixture.db.pool.query<{ count: string }>(
+          'SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1',
+          [a.job],
+        )
+      ).rows[0].count
+    const countEvents = async () =>
+      (
+        await fixture.db.pool.query<{ count: string }>(
+          'SELECT count(*) FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id WHERE b.id=$1',
+          [capture.batch.id],
+        )
+      ).rows[0].count
+    const inboxBefore = await countInbox()
+    const eventsBefore = await countEvents()
+    // A tab of an unsupported build still gets its committed receipt back, and nothing else,
+    // whether it omits only the history header or also the client-level header.
+    const legacyNoHistoryLevels: Record<string, string | undefined>[] = [
+      { [HISTORY_HEADER]: undefined },
+      { ...clientLevel, [HISTORY_HEADER]: undefined },
     ]
-    for (const level of outdated) {
+    for (const legacyLevel of legacyNoHistoryLevels) {
+      const replayed = await fixture.http(chatPath, chat, undefined, legacyLevel)
+      assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
+      assert.deepEqual(replayed.value, sent.value)
+      const freshLegacy = await fixture.http(
+        chatPath,
+        { idempotency_key: randomUUID(), text: 'Sent without history header.' },
+        undefined,
+        legacyLevel,
+      )
+      assert.equal(freshLegacy.status, 409)
+      assert.equal((freshLegacy.value as { code: string }).code, 'update_required')
+      assert.equal((freshLegacy.value as { recovery: string }).recovery, 'refresh')
+      const changedLegacy = await fixture.http(
+        chatPath,
+        { ...chat, text: 'Changed text.' },
+        undefined,
+        legacyLevel,
+      )
+      assert.equal(changedLegacy.status, 409)
+      assert.equal((changedLegacy.value as { code: string }).code, 'update_required')
+    }
+    for (const level of outdatedLevels) {
       const fresh = { idempotency_key: randomUUID(), text: 'Sent from an outdated tab.' }
       const refused = await fixture.http(chatPath, fresh, undefined, level)
       assert.equal(refused.status, 409)
@@ -547,6 +583,19 @@ test('answers and chat reach the running session once, through the inbox', async
       assert.equal(changed.status, 409)
       assert.equal((changed.value as { code: string }).code, 'update_required')
     }
+    // A tab naming another history is refused before receipt replay, both for a matching key and a new one.
+    const otherHistory = { ...clientLevel, [HISTORY_HEADER]: randomUUID() }
+    const fromOtherHistory = await fixture.http(chatPath, chat, undefined, otherHistory)
+    assert.equal(fromOtherHistory.status, 409, JSON.stringify(fromOtherHistory.value))
+    assert.equal((fromOtherHistory.value as { code: string }).code, 'update_required')
+    const freshElsewhere = await fixture.http(
+      chatPath,
+      { idempotency_key: randomUUID(), text: 'Sent from another history.' },
+      undefined,
+      otherHistory,
+    )
+    assert.equal(freshElsewhere.status, 409)
+    assert.equal((freshElsewhere.value as { code: string }).code, 'update_required')
     const conflict = await fixture.http(chatPath, { ...chat, text: 'Changed text.' })
     assert.equal(conflict.status, 409)
     assert.equal((conflict.value as { code: string }).code, 'idempotency_conflict')
@@ -564,11 +613,9 @@ test('answers and chat reach the running session once, through the inbox', async
     )
     assert.equal(wrongOutdated.status, 409)
     assert.equal((wrongOutdated.value as { code: string }).code, 'update_required')
-    const count = await fixture.db.pool.query<{ count: string }>(
-      'SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1',
-      [a.job],
-    )
-    assert.equal(count.rows[0].count, '2')
+    assert.equal(await countInbox(), inboxBefore)
+    assert.equal(await countInbox(), '2')
+    assert.equal(await countEvents(), eventsBefore)
   })
 })
 

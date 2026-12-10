@@ -4,7 +4,9 @@ import { chat, history, status } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import {
+  clearPendingSends,
   dropScopeSends,
+  hasAnyPendingSend,
   nextHistoryOrder,
   pendingSendKey,
   retireCoveredSends,
@@ -29,7 +31,12 @@ const scope: ServerScope = {
   targetId: 'target',
   targetContextId: 'context',
 }
-const session = { storeKey: pendingSendKey(scope, 'batch', 'job'), batchId: 'batch', jobId: 'job' }
+const session = {
+  storeKey: pendingSendKey(scope, 'batch', 'job', 'attempt'),
+  batchId: 'batch',
+  jobId: 'job',
+  attemptId: 'attempt',
+}
 
 const historyKey = (which: 'newest' | 'page') =>
   serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which)
@@ -96,6 +103,37 @@ describe('the send store', () => {
     expect(heldSends()).toHaveLength(25)
 
     client.setQueryData(historyKey('page'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(0)
+  })
+
+  it('retires a session’s send only against reads of that session or of all of them', () => {
+    const client = createServerQueryClient()
+
+    const key = (which: 'newest' | 'page', shown: string) =>
+      serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which, shown)
+
+    const item = send('k', 'Hello')
+    startPendingSend(session, item)
+    settlePendingSend(session.storeKey, {
+      ...item,
+      status: 'saved',
+      seq: 3,
+      savedOrder: nextHistoryOrder(),
+    })
+    // A stale read of another session doesn't hold it; a stale read of its own does.
+    client.setQueryData(key('newest', 'other'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(1)
+
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(1)
+
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
     retireCoveredSends(client, scope)
     expect(heldSends()).toHaveLength(0)
   })
@@ -193,5 +231,29 @@ describe('the send store', () => {
     const held = heldSends().find((item) => item.key === 'second')!
     startPendingSend(session, { ...held, status: 'sending' })
     expect(unreadPendingSends(heldSends(), read).map((item) => item.key)).toEqual(['second'])
+  })
+
+  it('tracks whether any send is in flight or unconfirmed and clears all sends on demand', () => {
+    expect(hasAnyPendingSend()).toBe(false)
+    const item = send('k-flight', 'Wait')
+    startPendingSend(session, item)
+    expect(hasAnyPendingSend()).toBe(true)
+
+    settlePendingSend(session.storeKey, { ...item, status: 'unconfirmed' })
+    expect(hasAnyPendingSend()).toBe(true)
+
+    settlePendingSend(session.storeKey, {
+      ...item,
+      status: 'saved',
+      seq: 3,
+      savedOrder: nextHistoryOrder(),
+    })
+    expect(hasAnyPendingSend()).toBe(false)
+
+    startPendingSend(session, send('k-flight-2', 'Again'))
+    expect(hasAnyPendingSend()).toBe(true)
+    clearPendingSends()
+    expect(hasAnyPendingSend()).toBe(false)
+    expect(heldSends()).toHaveLength(0)
   })
 })

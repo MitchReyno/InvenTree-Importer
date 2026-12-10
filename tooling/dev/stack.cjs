@@ -60,6 +60,7 @@ function agentChildEnvironment({
   publicOrigin,
   tailnet,
   targetEnv,
+  decoderImage,
 }) {
   const origins = {
     appOrigin: publicOrigin,
@@ -74,6 +75,10 @@ function agentChildEnvironment({
     INTAKE_AGENT_SCHEDULER_DATABASE_URL:
       state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
+    // The image tools take their decoder slots from the host's shared local owner.
+    ...(decoderImage
+      ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage, INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared' }
+      : {}),
   }
 }
 
@@ -97,6 +102,24 @@ async function confirmLocalInventree(settings, target, prepared, readLocalInvent
   if (current.instanceId !== prepared.scope.instanceId || current.readToken !== prepared.key) {
     throw new Error('local_inventree_changed_during_startup')
   }
+}
+
+/**
+ * Whether this run talks to a Docker engine. The reap check with an external database does not:
+ * it starts no media worker and no shared server. Every other run does, including one that
+ * already has a decoder image, because the media worker still launches that image.
+ */
+function developmentNeedsDocker(settings, target, options) {
+  if (target.kind === 'local-inventree') {
+    return true
+  }
+  if (options.managedVm) {
+    return true
+  }
+  if (!settings.INTAKE_DEV_ADMIN_URL) {
+    return true
+  }
+  return !options.reapAgents
 }
 
 /**
@@ -138,6 +161,7 @@ module.exports = {
   apiTargetEnv,
   startsApplyRunner,
   serviceEnvironment,
+  developmentNeedsDocker,
   confirmLocalInventree,
   startSupervision,
 }

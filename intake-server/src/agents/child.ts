@@ -1,18 +1,24 @@
 import { NativeSessionError } from './failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+// `close()` waits on this binding, imported at load, so a test that mocks the global `setTimeout`
+// does not hold up the reap.
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
-import { strictJson } from '@invimport/contracts/json'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import type { ChildOutputTap, StdoutRefusal } from './raw-output.ts'
+import {
+  initialLifecycle,
+  needsOomSample,
+  readStep,
+  sendCheck,
+  transition,
+  type ChildEffect,
+  type ChildEvent,
+  type ChildLifecycle,
+  type ChildLimits,
+} from './child-lifecycle.ts'
+import type { ChildOutputTap } from './raw-output.ts'
 
-/** Per-line and per-turn ceilings on what a provider CLI may print. */
-export interface ChildLimits {
-  frameBytes: number
-  outputBytes: number
-  /** Parsed frames not yet read, so a stalled reader can't grow memory up to `outputBytes`. */
-  queuedBytes: number
-}
+export type { ChildLimits } from './child-lifecycle.ts'
 
 /** A session without tools prints short JSON lines. */
 export const DEFAULT_LIMITS: ChildLimits = {
@@ -36,13 +42,9 @@ export const TOOL_SESSION_LIMITS: ChildLimits = {
   // before reading well inside its 640 MiB container.
   queuedBytes: 8 * 1024 * 1024,
 }
-const MAX_STDERR_BYTES = 128 * 1024
-/**
- * How long output the CLI wrote before a memory kill may still arrive after its exit. Bounded,
- * because a descendant holding the output open keeps it from closing until the app reaps it.
- */
-const MEMORY_EXIT_DRAIN_MS = 200
 const REAP_DEADLINE_MS = 2000
+const ESCALATION_MS = 250
+const REAP_TICK_MS = 20
 
 /** A session turn's raw output capture: where `AgentChild` reports what it reads and refuses. */
 export interface ChildCapture {
@@ -54,28 +56,48 @@ export interface ChildCapture {
   providerIsChild: boolean
 }
 
+/** Parsed frames waiting for the reader, with the bytes they hold against the queue limit. */
+class FrameQueue {
+  private readonly frames: unknown[] = []
+  private readonly sizes: number[] = []
+  bytes = 0
+
+  get length() {
+    return this.frames.length
+  }
+
+  push(frame: unknown, bytes: number) {
+    this.frames.push(frame)
+    this.sizes.push(bytes)
+    this.bytes += bytes
+  }
+
+  shift() {
+    this.bytes -= this.sizes.shift() ?? 0
+    return this.frames.shift()
+  }
+
+  clear() {
+    this.frames.length = 0
+    this.sizes.length = 0
+    this.bytes = 0
+  }
+}
+
 /**
  * Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors;
  * only a session turn's capture keeps a bounded, redacted copy, for its raw output record.
+ *
+ * The interpreter of `child-lifecycle.ts`: each process, stream, timer and app event is stamped
+ * with `performance.now()` and applied by `transition`, the next state is stored, and only then
+ * are its effects run, in order.
  */
 export class AgentChild {
   private readonly child: ChildProcessWithoutNullStreams
-  private readonly frames: unknown[] = []
-  private readonly frameSizes: number[] = []
-  private queuedBytes = 0
+  private readonly queue = new FrameQueue()
+  private lifecycle: ChildLifecycle
   private wake: (() => void) | undefined
-  private failure: Error | undefined
-  private ended = false
   private escalation: ReturnType<typeof setTimeout> | undefined
-  private buffer = Buffer.alloc(0)
-  private outputBytes = 0
-  private errorBytes = 0
-  /** Set before the app itself kills the child, so that kill is never read as the kernel's. */
-  private killSent = false
-  private exitedForMemory = false
-  private memoryDrainDeadline: number | undefined
-  private exitSeen = false
-  private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
   constructor(
@@ -84,81 +106,39 @@ export class AgentChild {
     cwd: string,
     env: NodeJS.ProcessEnv,
     signal: AbortSignal,
-    private readonly framing: 'lines' | 'json' = 'lines',
-    private readonly limits: ChildLimits = DEFAULT_LIMITS,
+    framing: 'lines' | 'json' = 'lines',
+    limits: ChildLimits = DEFAULT_LIMITS,
     /** The container's out-of-memory kill count, for a child that runs inside a memory cgroup. */
     private readonly oomKills?: () => number | undefined,
     private readonly capture?: ChildCapture,
   ) {
     signal.throwIfAborted()
-    this.oomKillsAtStart = oomKills?.()
+    this.lifecycle = initialLifecycle({ framing, limits, oomKillsAtStart: oomKills?.() })
     this.child = spawn(executable, args, { cwd, env, shell: false, detached: true, stdio: 'pipe' })
     if (capture?.providerIsChild) {
-      this.child.once('spawn', () => this.tap((tap) => tap.providerStarted()))
+      this.child.once('spawn', () => this.apply({ kind: 'spawned' }))
     }
 
-    const abort = () => this.reject('agent_cancelled')
+    const abort = () => this.apply({ kind: 'abort' })
 
     signal.addEventListener('abort', abort, { once: true })
     this.exit = new Promise((resolve) => {
       this.child.once('close', (code) => {
         signal.removeEventListener('abort', abort)
-        if (this.framing === 'json' && this.buffer.length && !this.failure) {
-          try {
-            this.frames.push(
-              strictJson(
-                new TextDecoder('utf-8', { fatal: true }).decode(this.buffer),
-                this.limits.frameBytes,
-              ),
-            )
-            this.buffer = Buffer.alloc(0)
-          } catch {
-            this.failure = new NativeSessionError('agent_protocol_invalid')
-          }
-        }
-        if (this.framing === 'lines' && this.buffer.length && !this.failure) {
-          const unterminated = this.buffer.length
-          this.tap((tap) => tap.stdoutUnterminated(unterminated))
-        }
-        this.ended = true
-        this.recordExitFailure(code)
-        this.wake?.()
+        this.apply({ kind: 'close', code })
         resolve()
       })
     })
-    // The CLI's own exit, which precedes 'close': a descendant holding its output open is reaped
-    // later, and the app's kill of that descendant must not hide how the CLI itself ended.
+    // The CLI's own exit, which precedes 'close'. Its out-of-memory count is sampled here, not
+    // at 'close', which may wait on a descendant until the app reaps it.
     this.child.once('exit', (code, exitSignal) => {
-      this.exitSeen = true
-      this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
-      if (exitSignal || code !== 0) {
-        // A failed exit can end the CLI partway through writing a secret, whatever the cause.
-        this.tap((tap) => tap.endedEarly())
-      }
-      if (this.exitedForMemory) {
-        // A waiting read ends once the output drains or the drain time passes, whichever is
-        // first; 'close' may wait on a descendant until the app reaps it.
-        this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS
-        this.wakeAfterMemoryDrain()
-      }
+      const oomKills = needsOomSample(this.lifecycle, exitSignal) ? this.oomKills?.() : undefined
+      this.apply({ kind: 'exit', code, signal: exitSignal, oomKills })
     })
-    this.child.once('error', () => this.reject('agent_process_unavailable'))
-    this.child.stdin.on('error', () => this.reject('agent_input_closed'))
-    this.child.stdout.on('data', (bytes: Buffer) => this.receive(bytes))
-    this.child.stderr.on('data', (bytes: Buffer) => {
-      if (this.memoryDrainOver()) {
-        this.tap((tap) => tap.stderrChunk(bytes, false))
-        return
-      }
-      this.errorBytes += bytes.length
-      if (this.errorBytes > MAX_STDERR_BYTES) {
-        this.tap((tap) => tap.stderrChunk(bytes, false))
-        this.reject('agent_output_capacity')
-        return
-      }
-      const accepted = !this.failure
-      this.tap((tap) => tap.stderrChunk(bytes, accepted))
-    })
+    this.child.once('error', () => this.apply({ kind: 'spawnError' }))
+    this.child.stdin.on('error', () => this.apply({ kind: 'inputError' }))
+    this.child.stdout.on('data', (bytes: Buffer) => this.apply({ kind: 'stdout', bytes }))
+    this.child.stderr.on('data', (chunk: Buffer) => this.apply({ kind: 'stderr', chunk }))
   }
 
   /**
@@ -167,63 +147,97 @@ export class AgentChild {
    * the kernel chose this process.
    */
   get killedForMemory() {
-    return this.exitedForMemory
-  }
-
-  /**
-   * Wakes a waiting read once the drain time has passed. Timers run on a coarser clock and can
-   * fire just before the deadline, so an early one waits again for the rest.
-   */
-  private wakeAfterMemoryDrain() {
-    const remaining = (this.memoryDrainDeadline ?? 0) - performance.now()
-    if (this.failure) {
-      return
-    }
-    if (remaining <= 0 || this.ended) {
-      this.wake?.()
-      return
-    }
-    setTimeout(() => this.wakeAfterMemoryDrain(), Math.ceil(remaining)).unref()
-  }
-
-  /**
-   * Whether a memory exit's drain time has passed, by the clock rather than its timer, so output
-   * dispatched before an overdue timer is still cut off.
-   */
-  private memoryDrainOver() {
-    return this.memoryDrainDeadline !== undefined && performance.now() >= this.memoryDrainDeadline
+    return this.lifecycle.process.kind === 'exited' && this.lifecycle.process.forMemory
   }
 
   /** Whether the CLI itself has exited, though its output may still be draining. */
   get exited() {
-    return this.exitSeen
+    return this.lifecycle.process.kind === 'exited'
   }
 
-  private killedByKernelForMemory(exitSignal: NodeJS.Signals | null) {
-    const killedFromOutside = exitSignal === 'SIGKILL' && !this.killSent
-    if (!killedFromOutside || this.oomKillsAtStart === undefined) {
-      return false
-    }
-    const oomKillsNow = this.oomKills?.()
-    return oomKillsNow !== undefined && oomKillsNow > this.oomKillsAtStart
+  /** The child's recorded failure now, which a read or send would report; read-only. */
+  get failure(): NativeSessionError | undefined {
+    return this.lifecycle.failure
   }
 
   /**
-   * A write that failed because the CLI had died reports why it died. A memory kill with no
-   * earlier failure stays out of `failure`, so `next()` reads the completed frames first.
+   * Applies one event: the next state is stored before any of its effects runs. A follow-up, the
+   * last effect of its result, is applied next in the same loop with a fresh clock reading, so a
+   * chunk of many lines does not deepen the stack.
    */
-  private recordExitFailure(code: number | null) {
-    if (code === 0) {
-      return
+  private apply(event: ChildEvent) {
+    let next: ChildEvent | undefined = event
+    while (next) {
+      const result = transition(this.lifecycle, next, performance.now())
+      this.lifecycle = result.state
+      next = undefined
+      for (const effect of result.effects) {
+        next = this.run(effect)
+      }
     }
-    const inputClosedByExit =
-      this.failure instanceof NativeSessionError && this.failure.code === 'agent_input_closed'
-    if (this.exitedForMemory && inputClosedByExit) {
-      this.failure = new NativeSessionError('agent_memory_exhausted')
-      return
-    }
-    if (!this.exitedForMemory) {
-      this.failure ??= new NativeSessionError('agent_process_failed')
+  }
+
+  /** Runs one effect, and returns the event a follow-up effect applies next. */
+  private run(effect: ChildEffect): ChildEvent | undefined {
+    switch (effect.kind) {
+      case 'recordStarted':
+        this.tap((tap) => tap.providerStarted())
+        return
+      case 'recordRead':
+        this.tap((tap) => tap.stdoutChunk(effect.bytes))
+        return
+      case 'recordDiscarded':
+        this.tap((tap) => tap.stdoutDiscarded(effect.bytes))
+        return
+      case 'recordAccepted':
+        this.tap((tap) => tap.stdoutLine(effect.line, effect.frame))
+        return
+      case 'recordInvalidLine':
+        this.tap((tap) => tap.stdoutInvalidLine(effect.bytes))
+        return
+      case 'recordRefused':
+        this.tap((tap) => tap.stdoutRefused(effect.bytes, effect.reason))
+        return
+      case 'recordPartialLine':
+        this.tap((tap) => tap.stdoutPartialLine(effect.bytes))
+        return
+      case 'recordUnterminated':
+        this.tap((tap) => tap.stdoutUnterminated(effect.bytes))
+        return
+      case 'recordStderr':
+        this.tap((tap) => tap.stderrChunk(effect.chunk, effect.accepted))
+        return
+      case 'recordEndedEarly':
+        this.tap((tap) => tap.endedEarly())
+        return
+      case 'enqueue':
+        this.queue.push(effect.frame, effect.bytes)
+        return
+      case 'discardQueued':
+        this.queue.clear()
+        return
+      case 'terminateGroup':
+        this.signalGroup('SIGTERM')
+        return
+      case 'armEscalation':
+        this.escalation = setTimeout(
+          () => this.apply({ kind: 'escalationDue', groupAlive: this.groupAlive() }),
+          ESCALATION_MS,
+        )
+        return
+      case 'killGroup':
+        this.signalGroup('SIGKILL')
+        return
+      case 'armDrainWake':
+        setTimeout(() => this.apply({ kind: 'drainWake' }), effect.ms).unref()
+        return
+      case 'wake':
+        this.wake?.()
+        return
+      case 'followUp':
+        return effect.event
+      case 'takeLine':
+        return { kind: 'stdoutLine', queuedBytes: this.queue.bytes }
     }
   }
 
@@ -242,121 +256,10 @@ export class AgentChild {
     }
   }
 
-  /** Refuses stdout: the refused bytes and the rest of the buffered chunk are reported first. */
-  private refuseOutput(code: string, refusedBytes: number, reason: StdoutRefusal) {
-    this.tap((tap) => tap.stdoutRefused(refusedBytes, reason))
-    this.buffer = Buffer.alloc(0)
-    this.reject(code)
-  }
-
-  // TODO(KI-042): the newline and the rest of the chunk are reported as a partial line.
-  private refuseInvalidLine(bytes: number) {
-    this.tap((tap) => tap.stdoutInvalidLine(bytes))
-    this.reject('agent_protocol_invalid')
-  }
-
-  private reject(code: string) {
-    if (this.buffer.length) {
-      const partial = this.buffer.length
-      this.tap((tap) => tap.stdoutPartialLine(partial))
-    }
-    this.tap((tap) => tap.endedEarly())
-    this.failure ??= new NativeSessionError(code)
-    // Nothing more is read after a failure, so release what is held now.
-    this.buffer = Buffer.alloc(0)
-    this.frames.length = 0
-    this.frameSizes.length = 0
-    this.queuedBytes = 0
-    this.stop()
-    // Escalation must not depend on the caller leaving a backpressured stdin write.
-    this.escalation ??= setTimeout(() => {
-      if (this.child.pid && this.groupAlive()) {
-        try {
-          this.killSent = true
-          process.kill(-this.child.pid, 'SIGKILL')
-        } catch {
-          /* Reap checks absence. */
-        }
-      }
-    }, 250)
-    this.wake?.()
-  }
-
-  private receive(bytes: Buffer) {
-    // A failed child is being stopped, and a drained memory exit has its result; whatever
-    // either still prints is discarded.
-    if (this.failure || this.memoryDrainOver()) {
-      this.tap((tap) => tap.stdoutDiscarded(bytes.length))
-      return
-    }
-    this.tap((tap) => tap.stdoutChunk(bytes.length))
-    this.outputBytes += bytes.length
-    if (this.outputBytes > this.limits.outputBytes) {
-      this.tap((tap) => tap.stdoutRefused(bytes.length, 'output limit'))
-      this.reject('agent_output_capacity')
-      return
-    }
-    this.buffer = Buffer.concat([this.buffer, bytes])
-    if (this.framing === 'json') {
-      return
-    }
-    let newline: number
-    while ((newline = this.buffer.indexOf(10)) !== -1) {
-      const frame = this.buffer.subarray(0, newline)
-      this.buffer = this.buffer.subarray(newline + 1)
-      if (frame.length > this.limits.frameBytes) {
-        this.refuseOutput(
-          'agent_frame_capacity',
-          frame.length + 1 + this.buffer.length,
-          'frame limit',
-        )
-        return
-      }
-      if (!frame.length) {
-        continue
-      }
-      // Decoding, the queue check and parsing keep their order, so each refusal keeps its code.
-      let text: string
-      try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(frame)
-      } catch {
-        this.refuseInvalidLine(frame.length)
-        return
-      }
-      if (this.queuedBytes + frame.length > this.limits.queuedBytes) {
-        this.refuseOutput(
-          'agent_output_capacity',
-          frame.length + 1 + this.buffer.length,
-          'queue limit',
-        )
-        return
-      }
-      let parsed: unknown
-      try {
-        parsed = strictJson(text, this.limits.frameBytes)
-      } catch {
-        this.refuseInvalidLine(frame.length)
-        return
-      }
-      // TODO(KI-109): the head walk runs here, before the frame is queued, and can delay the result.
-      this.tap((tap) => tap.stdoutLine(frame, parsed))
-      this.frames.push(parsed)
-      this.frameSizes.push(frame.length)
-      this.queuedBytes += frame.length
-    }
-    if (this.buffer.length > this.limits.frameBytes) {
-      this.refuseOutput('agent_frame_capacity', this.buffer.length, 'frame limit')
-    }
-    this.wake?.()
-  }
-
   async send(frame: unknown) {
-    // A send refused because the turn already failed reports that failure, not a closed input.
-    if (this.failure) {
-      throw this.failure
-    }
-    if (this.ended || this.exitedForMemory) {
-      throw new NativeSessionError('agent_input_closed')
+    const refusal = sendCheck(this.lifecycle)
+    if (refusal) {
+      throw refusal
     }
     await new Promise<void>((resolve, reject) => {
       this.child.stdin.write(JSON.stringify(frame) + '\n', (error) =>
@@ -371,28 +274,20 @@ export class AgentChild {
 
   async next(): Promise<unknown | undefined> {
     while (true) {
-      if (this.failure) {
-        throw this.failure
+      const step = readStep(this.lifecycle, this.queue.length > 0, performance.now())
+      switch (step.kind) {
+        case 'failure':
+          throw step.error
+        case 'frame':
+          return this.queue.shift()
+        case 'end':
+          return undefined
+        case 'wait':
+          await new Promise<void>((resolve) => {
+            this.wake = resolve
+          })
+          this.wake = undefined
       }
-      if (this.frames.length) {
-        this.queuedBytes -= this.frameSizes.shift() ?? 0
-        return this.frames.shift()
-      }
-      // Frames the CLI completed before the kernel killed it are read first.
-      const outputDrained = this.ended || this.memoryDrainOver()
-      if (this.exitedForMemory && outputDrained) {
-        throw new NativeSessionError('agent_memory_exhausted')
-      }
-      if (this.ended) {
-        if (this.buffer.length) {
-          throw new NativeSessionError('agent_truncated_frame')
-        }
-        return undefined
-      }
-      await new Promise<void>((resolve) => {
-        this.wake = resolve
-      })
-      this.wake = undefined
     }
   }
 
@@ -411,37 +306,33 @@ export class AgentChild {
     }
   }
 
-  private stop() {
-    if (this.child.pid) {
-      try {
-        process.kill(-this.child.pid, 'SIGTERM')
-      } catch {
-        /* Reap still checks group absence. */
-      }
+  private signalGroup(signal: 'SIGTERM' | 'SIGKILL') {
+    if (!this.child.pid) {
+      return
+    }
+    try {
+      process.kill(-this.child.pid, signal)
+    } catch {
+      /* Reap still checks group absence. */
     }
   }
 
+  /**
+   * Stops the group and reaps it: SIGKILL every tick from 250 ms on, until the output has closed
+   * and the group is gone, or `ResearchReapPendingError` at the 2 s deadline.
+   */
   async close() {
-    if (!this.ended) {
-      // Stopping a child that is still writing may cut its output partway through a secret.
-      this.tap((tap) => tap.endedEarly())
-    }
-    this.stop()
+    this.apply({ kind: 'closeRequested' })
+    // TODO(#481): the reap's deadline and force point follow the wall clock, which can step.
     const deadline = Date.now() + REAP_DEADLINE_MS
-    const forceAt = Date.now() + 250
-    while (!this.ended || this.groupAlive()) {
-      if (Date.now() >= forceAt && this.child.pid) {
-        try {
-          this.killSent = true
-          process.kill(-this.child.pid, 'SIGKILL')
-        } catch {
-          /* Absence is checked below. */
-        }
-      }
+    const forceAt = Date.now() + ESCALATION_MS
+    while (this.lifecycle.output.kind !== 'closed' || this.groupAlive()) {
+      const force = Date.now() >= forceAt && this.child.pid !== undefined
+      this.apply({ kind: 'reapTick', force })
       if (Date.now() >= deadline) {
         throw new ResearchReapPendingError()
       }
-      await delay(20)
+      await delay(REAP_TICK_MS)
     }
     clearTimeout(this.escalation)
     await this.exit

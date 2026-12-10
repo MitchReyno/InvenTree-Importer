@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import WebSocket from 'ws'
 import sharp from 'sharp'
-import { LIVE_PROTOCOL } from '@invimport/contracts'
+import { HISTORY_HEADER, LIVE_PROTOCOL } from '@invimport/contracts'
 import { processingCheckpoint } from '../../support/processing-process.ts'
 import { database } from '#/db/database.ts'
 import { provisionLegacyDevApi } from '../../support/dev-legacy.ts'
@@ -44,6 +44,7 @@ test(
     let child: ChildProcess | undefined
     let output = ''
     let token = ''
+    let history = ''
     const running = async () =>
       JSON.parse(await readFile(join(root, 'running.json'), 'utf8')) as Running
     const pid = (state: Running, name: string) =>
@@ -82,6 +83,7 @@ test(
       const bootstrap = await request('/bootstrap')
       assert.equal(bootstrap.status, 200)
       token = bootstrap.value.csrf_token
+      history = bootstrap.value.history_id
     }
     async function request(path: string, body?: unknown) {
       const response = await fetch(`${origin}/api/v1${path}`, {
@@ -90,6 +92,7 @@ test(
           origin,
           'content-type': 'application/json',
           ...clientLevel,
+          [HISTORY_HEADER]: history,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
         },
@@ -137,6 +140,7 @@ test(
         headers: {
           origin,
           ...clientLevel,
+          [HISTORY_HEADER]: history,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/octet-stream',
@@ -179,7 +183,6 @@ test(
             type: 'subscribe',
             protocol: LIVE_PROTOCOL,
             csrf_token: token,
-            batch_id: batch.id,
             cursors: [],
           }),
         )
@@ -330,12 +333,15 @@ test(
           },
           (value) => value.includes('"web_ready"'),
         )
-        token = (await request('/bootstrap')).value.csrf_token
+        const legacyBootstrap = (await request('/bootstrap')).value
+        token = legacyBootstrap.csrf_token
+        history = legacyBootstrap.history_id
         const failedPhoto = await fetch(`${origin}/api/v1/batches/${batch.id}/media/originals`, {
           method: 'POST',
           headers: {
             origin,
             ...clientLevel,
+            [HISTORY_HEADER]: history,
             'x-intake-csrf': token,
             'idempotency-key': upgradeUploadKey,
             'content-type': 'application/octet-stream',
@@ -364,6 +370,7 @@ test(
           headers: {
             origin,
             ...clientLevel,
+            [HISTORY_HEADER]: history,
             'x-intake-csrf': token,
             'idempotency-key': upgradeUploadKey,
             'content-type': 'application/octet-stream',

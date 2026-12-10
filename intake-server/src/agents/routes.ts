@@ -24,15 +24,27 @@ import {
   workerStatusSource,
   type GuestStatusSource,
 } from './provider-status.ts'
+import { registerCredentialRoutes } from './credential-routes.ts'
+import type { CredentialCommandContext } from './credential-commands.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
-const RELOAD_RECOVERY = new Set(['revision_conflict', 'save_outcome_unknown'])
+const RELOAD_RECOVERY = new Set([
+  'revision_conflict',
+  'save_outcome_unknown',
+  'credential_revision_conflict',
+  'credential_outcome_unknown',
+])
 
+/**
+ * `credentials` carries the credential commands' worker client and locks; without it, as in a
+ * test that needs none, those routes are not registered.
+ */
 export function registerAgents(
   app: FastifyInstance,
   pool: Pool,
   config: ProcessingConfig,
   guestStatus: GuestStatusSource = workerStatusSource(pool, config),
+  credentials?: Pick<CredentialCommandContext, 'worker' | 'locks'>,
 ) {
   app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
@@ -71,6 +83,9 @@ export function registerAgents(
       },
       (request) => readProviderStatus(pool, config, guestStatus, request.query.refresh === 'true'),
     )
+    if (credentials) {
+      registerCredentialRoutes(scope, { pool, config, ...credentials })
+    }
     // Stored session state only, so a live hint can refresh it without probing a provider.
     scope.get(
       '/api/v1/agents/sign-in-failures',
