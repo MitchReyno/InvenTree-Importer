@@ -3,12 +3,22 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { database } from '#/db/database.ts'
-import { ExternalGate } from '#/execution/ownership.ts'
+import { ExternalGate, publishExclusive } from '#/execution/ownership.ts'
 import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { designate, DesignationRefusal, type DesignationInput } from '#/operations/designate.ts'
@@ -39,13 +49,16 @@ interface ScriptedServer {
   users?: Record<string, { pk: number; username: string }>
   roles?: Record<string, unknown>
   unreadableUser?: boolean
+  /** Names the user by the request's own token, as a hostile server might. */
+  echoToken?: boolean
 }
 
 /**
  * A scripted InvenTree identity server behind the transport's send seam. Shapes follow the pinned
  * API schema (`InfoApi`, `MeUser`, `Role` in `docs/InvenTree API.yaml`) and the replies task 1
- * recorded on the local 1.5.0 stack: `GET /api/` names `apiVersion` 530, `GET /api/user/me/`
- * the token's user and `GET /api/user/me/roles/` its ruleset map. Any other request is a 404.
+ * recorded on the local 1.5.0 stack: an invalid token gets 401 on every path, `GET /api/` names
+ * `apiVersion` 530, `GET /api/user/me/` the token's user and `GET /api/user/me/roles/` its
+ * ruleset map. Any other request is a 404.
  */
 function identityServer(script: ScriptedServer = {}) {
   const calls: string[] = []
@@ -61,17 +74,18 @@ function identityServer(script: ScriptedServer = {}) {
     calls.push(`${init?.method} ${url.origin}${url.pathname} as ${who?.username ?? 'nobody'}`)
     const json = (value: unknown) =>
       new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
-    if (url.pathname === '/api/') {
-      return json({ server: 'InvenTree', version: '1.5.0', apiVersion: script.apiVersion ?? 530 })
-    }
     if (!who) {
       return new Response('{"detail":"Invalid token."}', { status: 401 })
+    }
+    if (url.pathname === '/api/') {
+      return json({ server: 'InvenTree', version: '1.5.0', apiVersion: script.apiVersion ?? 530 })
     }
     if (url.pathname === '/api/user/me/') {
       if (script.unreadableUser) {
         return new Response('<html>', { status: 502 })
       }
-      return json({ pk: who.pk, username: who.username, is_staff: true })
+      const username = script.echoToken ? token : who.username
+      return json({ pk: who.pk, username, is_staff: true })
     }
     if (url.pathname === '/api/user/me/roles/') {
       return json({ user: who.pk, username: who.username, roles: script.roles ?? WRITER_ROLES })
@@ -106,7 +120,11 @@ async function designationFixture(
       [identity.target],
     )
     const activation = await readFile(join(gateRoot, 'activation.json'), 'utf8').catch(() => null)
-    return { ...rows.rows[0], activation }
+    const gate = await stat(gateRoot).then(
+      () => true,
+      () => false,
+    )
+    return { ...rows.rows[0], activation, gate }
   }
 
   async function close() {
@@ -140,6 +158,7 @@ const NOTHING = {
   designations: 0,
   profile: 'protected-read-only',
   activation: null,
+  gate: false,
 }
 
 test('designating the local stack reads only identity and creates one bound deployment, gate and activation', async () => {
@@ -291,6 +310,8 @@ test('origins other than the local stack or a canonical HTTPS origin are refused
       'https://inventory.example/',
       'https://inventory.example:443',
       'https://user@inventory.example',
+      'https://[::1]',
+      'https://a_b.example',
     ]) {
       const error = await refusal(
         designate(fixture.db.pool, fixture.input({ origin, confirmOrigin: origin }), server.send),
@@ -390,39 +411,185 @@ test('designating again is refused and changes nothing', async () => {
   }
 })
 
-test('a designation stopped before its activation cannot write, and running it again finishes it', async () => {
-  const fixture = await designationFixture()
-  try {
-    // A gate that can't take the activation stands in for a crash between the commit and it.
-    await mkdir(join(fixture.gateRoot, 'witnesses'), { recursive: true, mode: 0o700 })
-    await chmod(fixture.gateRoot, 0o500)
-    const stopped = await refusal(
-      designate(fixture.db.pool, fixture.input(), identityServer().send),
-    )
-    assert.equal(stopped.code, 'designation_gate_refused')
-    const half = await fixture.created()
-    assert.deepEqual(
-      { ...half },
-      { deployments: 1, designations: 1, profile: 'designated-inventree', activation: null },
-    )
-    await assert.rejects(new ExternalGate(fixture.gateRoot).activation(), /ENOENT|private/)
+// Root ignores directory modes, so the read-only gate below can't stand in for a crash.
+const runningAsRoot = process.getuid?.() === 0
 
-    await chmod(fixture.gateRoot, 0o700)
-    const otherWriter = await refusal(
+test(
+  'a designation stopped before its activation cannot write, and running it again finishes it',
+  { skip: runningAsRoot && 'a read-only gate does not stop root' },
+  async () => {
+    const fixture = await designationFixture()
+    try {
+      // A gate that can't take the activation stands in for a crash between the commit and it.
+      await mkdir(join(fixture.gateRoot, 'witnesses'), { recursive: true, mode: 0o700 })
+      await chmod(fixture.gateRoot, 0o500)
+      const stopped = await refusal(
+        designate(fixture.db.pool, fixture.input(), identityServer().send),
+      )
+      assert.equal(stopped.code, 'designation_gate_refused')
+      const half = await fixture.created()
+      assert.deepEqual(
+        { ...half },
+        {
+          deployments: 1,
+          designations: 1,
+          profile: 'designated-inventree',
+          activation: null,
+          gate: true,
+        },
+      )
+      await assert.rejects(new ExternalGate(fixture.gateRoot).activation(), /ENOENT|private/)
+
+      await chmod(fixture.gateRoot, 0o700)
+      // A crash while writing the activation leaves at most an unlinked temporary file.
+      await writeFile(join(fixture.gateRoot, '.activation-crashed.tmp'), '{"enabled":tr', {
+        mode: 0o600,
+      })
+      const otherWriter = await refusal(
+        designate(
+          fixture.db.pool,
+          fixture.input({ writerToken: ADMIN_TOKEN }),
+          identityServer().send,
+        ),
+      )
+      assert.equal(otherWriter.code, 'designation_exists', 'only the same writer finishes it')
+
+      const finished = await designate(fixture.db.pool, fixture.input(), identityServer().send)
+      assert.equal(finished.outcome, 'activation_completed')
+      const done = await fixture.created()
+      assert.equal(done.deployments, 1)
+      assert.equal(JSON.parse(done.activation).deploymentId, finished.deploymentId)
+      assert.equal((await new ExternalGate(fixture.gateRoot).activation()).enabled, true)
+    } finally {
+      await fixture.close()
+    }
+  },
+)
+
+test('an activation is published whole or not at all', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-publish-')))
+  try {
+    const path = join(root, 'activation.json')
+    await publishExclusive(path, '{"enabled":true}')
+    assert.equal(await readFile(path, 'utf8'), '{"enabled":true}')
+    assert.equal((await stat(path)).mode & 0o777, 0o600)
+
+    await assert.rejects(publishExclusive(path, '{"enabled":false}'), /EEXIST/)
+    assert.equal(await readFile(path, 'utf8'), '{"enabled":true}')
+    assert.deepEqual(await readdir(root), ['activation.json'], 'no temporary file is left')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a gate that holds anything, or that another target uses, is refused before any write', async () => {
+  const fixture = await designationFixture()
+  const other = await seedAuthority(fixture.db.pool, { profile: 'owned-disposable' })
+  const server = identityServer()
+  try {
+    const foreign = canonical({ enabled: true, deploymentId: randomUUID() })
+    await mkdir(join(fixture.gateRoot, 'witnesses'), { recursive: true, mode: 0o700 })
+    await writeFile(join(fixture.gateRoot, 'activation.json'), foreign, { mode: 0o600 })
+    const withActivation = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
+    assert.equal(withActivation.code, 'designation_gate_refused')
+    assert.equal(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), foreign)
+
+    await rm(join(fixture.gateRoot, 'activation.json'))
+    await writeFile(join(fixture.gateRoot, 'witnesses', 'w.json'), '{}', { mode: 0o600 })
+    const withWitness = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
+    assert.equal(withWitness.code, 'designation_gate_refused')
+
+    await rm(fixture.gateRoot, { recursive: true })
+    await mkdir(fixture.gateRoot, { mode: 0o755 })
+    await chmod(fixture.gateRoot, 0o755)
+    const shared = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
+    assert.equal(shared.code, 'designation_gate_refused')
+
+    await rm(fixture.gateRoot, { recursive: true })
+    const missingParent = await refusal(
       designate(
         fixture.db.pool,
-        fixture.input({ writerToken: ADMIN_TOKEN }),
+        fixture.input({ gateRoot: join(fixture.root, 'absent', 'gate') }),
+        server.send,
+      ),
+    )
+    assert.equal(missingParent.code, 'designation_gate_refused')
+
+    await fixture.db.pool.query(
+      'INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2)',
+      [other.target, fixture.gateRoot],
+    )
+    const claimed = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
+    assert.equal(claimed.code, 'designation_gate_in_use')
+    assert.deepEqual(await fixture.created(), NOTHING)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('a claim location belongs to one target', async () => {
+  const fixture = await designationFixture()
+  const other = await seedAuthority(fixture.db.pool, { profile: 'owned-disposable' })
+  try {
+    const claim = (target: string) =>
+      fixture.db.pool.query(
+        'INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2)',
+        [target, '/var/lib/intake/apply'],
+      )
+    await claim(other.target)
+    await assert.rejects(claim(fixture.identity.target), /claim_root_bound_to_another_target/)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('a target without a context, or an origin another target uses, is refused before any write', async () => {
+  const fixture = await designationFixture()
+  const other = await seedAuthority(fixture.db.pool, { profile: 'protected-read-only' })
+  try {
+    await designate(
+      fixture.db.pool,
+      fixture.input({
+        targetId: other.target,
+        origin: EXTERNAL,
+        confirmOrigin: EXTERNAL,
+        gateRoot: join(fixture.root, 'other-gate'),
+      }),
+      identityServer().send,
+    )
+    const inUse = await refusal(
+      designate(
+        fixture.db.pool,
+        fixture.input({ origin: EXTERNAL, confirmOrigin: EXTERNAL }),
         identityServer().send,
       ),
     )
-    assert.equal(otherWriter.code, 'designation_exists', 'only the same writer finishes it')
+    assert.equal(inUse.code, 'designation_origin_in_use')
+    assert.deepEqual(await fixture.created(), NOTHING)
 
-    const finished = await designate(fixture.db.pool, fixture.input(), identityServer().send)
-    assert.equal(finished.outcome, 'activation_completed')
-    const done = await fixture.created()
-    assert.equal(done.deployments, 1)
-    assert.equal(JSON.parse(done.activation).deploymentId, finished.deploymentId)
-    assert.equal((await new ExternalGate(fixture.gateRoot).activation()).enabled, true)
+    const contextless = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO target(id, current_context_id, profile) VALUES ($1, NULL, 'protected-read-only')`,
+      [contextless],
+    )
+    const noContext = await refusal(
+      designate(fixture.db.pool, fixture.input({ targetId: contextless }), identityServer().send),
+    )
+    assert.equal(noContext.code, 'designation_target_refused')
+    assert.deepEqual(await fixture.created(), NOTHING)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('a server that echoes a token back is refused before the token is stored or printed', async () => {
+  const fixture = await designationFixture()
+  try {
+    const echoed = await refusal(
+      designate(fixture.db.pool, fixture.input(), identityServer({ echoToken: true }).send),
+    )
+    assert.equal(echoed.code, 'designation_token_echoed')
+    assert.deepEqual(await fixture.created(), NOTHING)
   } finally {
     await fixture.close()
   }
@@ -629,6 +796,17 @@ test('the runner binds a designated profile only to its designation and refuses 
       ),
       /writer_identity_unreadable/,
     )
+    const echoed = await requireDesignatedWriter(
+      runner.pool,
+      deploymentId,
+      bound,
+      identityServer({ echoToken: true }).send,
+    ).then(
+      () => assert.fail('an echoed token was accepted'),
+      (error: unknown) => error as Error,
+    )
+    assert.equal(echoed.message, 'writer_identity_unreadable', 'an echo is refused as unreadable')
+    assert.ok(!`${echoed.message}${echoed.stack}`.includes(WRITER_TOKEN))
     assert.ok(
       server.calls.every((call) => call.startsWith('GET https://inventory.example/api/user/me/')),
     )

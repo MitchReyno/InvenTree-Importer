@@ -88,9 +88,11 @@ export async function requireDesignatedWriter(
   if (!designation || designation.origin !== profile.origin) {
     throw new Error('apply_runner_profile_refused')
   }
+  // A reply that echoes the token is refused as unreadable, so the token never reaches an error.
   const reads = inventoryTransport(
     { ...profile, kind: 'protected-read-only', protectedOrigins: [profile.origin] },
     send,
+    { refuseEcho: true },
   )
   let user: Awaited<ReturnType<typeof readCurrentUser>>
   try {

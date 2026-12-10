@@ -62,6 +62,23 @@ END $$;
 CREATE CONSTRAINT TRIGGER executor_deployment_designated AFTER INSERT ON executor_deployment
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.capability = 'inventree-effects/1')
   EXECUTE FUNCTION executor_deployment_designated();
+-- A gate directory holds one activation, so a claim location belongs to one target. A trigger,
+-- not a unique index, so an existing database that shares one still migrates; the advisory lock
+-- serialises concurrent binds of one path.
+CREATE FUNCTION executor_target_claim_root_bound() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('executor_target_claim:' || NEW.claim_root, 0));
+  IF EXISTS (
+    SELECT 1 FROM public.executor_target_claim
+    WHERE claim_root=NEW.claim_root AND target_id<>NEW.target_id
+  ) THEN
+    RAISE EXCEPTION 'claim_root_bound_to_another_target' USING ERRCODE='23505';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER executor_target_claim_root_bound BEFORE INSERT ON executor_target_claim
+  FOR EACH ROW EXECUTE FUNCTION executor_target_claim_root_bound();
 -- Owned deployments keep the one loopback spelling. A designated one names the local stack or an
 -- HTTPS origin as a URL origin spells it (lower-case host, no default port), on a designated target.
 CREATE OR REPLACE FUNCTION executor_deployment_origin_target() RETURNS trigger

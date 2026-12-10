@@ -40,6 +40,10 @@ export interface TargetProfile extends TargetBinding {
 /** The local development InvenTree, the one plain-HTTP origin a designation may name. */
 export const LOCAL_DESIGNATED_ORIGIN = 'http://127.0.0.1:4320'
 
+/** The HTTPS origins migration 0069's origin trigger admits: DNS-style lower-case host, optional port. */
+const DESIGNATED_HTTPS_ORIGIN =
+  /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$/
+
 /** A designated origin is the local development InvenTree or an HTTPS origin, spelled canonically. */
 export function isDesignatedOrigin(value: unknown): value is string {
   if (typeof value !== 'string') {
@@ -52,7 +56,7 @@ export function isDesignatedOrigin(value: unknown): value is string {
     return false
   }
   const url = new URL(value)
-  return url.protocol === 'https:' && url.origin === value && !url.hostname.endsWith('.')
+  return url.origin === value && DESIGNATED_HTTPS_ORIGIN.test(value)
 }
 
 export type ReadOperation = {

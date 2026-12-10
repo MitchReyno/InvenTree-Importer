@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { readRunnerConfig, runnerReadyLine } from '#/review/runner-config.ts'
 
 const TARGET = '00000000-0000-4000-8000-000000000011'
 const CONTEXT = '00000000-0000-4000-8000-000000000012'
@@ -123,4 +123,15 @@ test('a runner profile that is neither owned loopback nor designated is refused'
       name,
     )
   }
+})
+
+test('the ready line names the runner’s profile kind', () => {
+  assert.equal(
+    runnerReadyLine({ kind: 'designated-inventree' }),
+    'Bench Intake manual runner ready (designated-inventree).\n',
+  )
+  assert.equal(
+    runnerReadyLine({ kind: 'owned-disposable' }),
+    'Bench Intake manual runner ready (owned-disposable).\n',
+  )
 })

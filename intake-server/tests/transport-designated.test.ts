@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
-import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
+import {
+  inventoryTransport,
+  isDesignatedOrigin,
+  type TargetProfile,
+} from '#/inventory/transport.ts'
 
 const binding = { targetId: 'designated-target', contextId: 'designated-context' }
 const EXTERNAL = 'https://inventory.example'
@@ -234,4 +238,29 @@ test('a designated profile carries every admitted kind to its own origin', async
     'POST https://inventory.example/api/parameter/',
     'GET https://inventory.example/api/part/7/?tags=true',
   ])
+})
+
+test('a designated origin is exactly what the deployment table admits', () => {
+  for (const origin of [
+    LOCAL,
+    EXTERNAL,
+    'https://inventory.example:8443',
+    'https://10.0.0.5',
+    'https://xn--bcher-kva.example',
+  ]) {
+    assert.ok(isDesignatedOrigin(origin), origin)
+  }
+  // Each of these is refused by the 0069 origin trigger, so designation must refuse it first.
+  for (const origin of [
+    'https://[::1]',
+    'https://a_b.example',
+    'https://-inventory.example',
+    'https://inventory..example',
+    'https://inventory.example.',
+    'https://inventory.example:443',
+    'https://Inventory.example',
+    'http://127.0.0.1:4321',
+  ]) {
+    assert.equal(isDesignatedOrigin(origin), false, origin)
+  }
 })

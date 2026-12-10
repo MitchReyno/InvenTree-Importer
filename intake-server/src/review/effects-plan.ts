@@ -5,7 +5,11 @@ import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
-import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
+import {
+  capabilityAdmits,
+  effectsManifestDigestFor,
+  stageEffectsAdmitted,
+} from '#/execution/effects/effects-capability.ts'
 import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -13,8 +17,7 @@ import { partIdentities, recordIdentities } from '#/execution/schema.ts'
 import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
-  RECORD_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_CAPABILITY,
+  effectsVersionFor,
   companyCreateKey,
   locationCreateKey,
   recordEffects,
@@ -193,13 +196,9 @@ export function supportedPlan(
 ): EffectsPlan {
   // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
   const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
-  const stagePlan = binding.capability === STAGE_EFFECTS_CAPABILITY
-  const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY || stagePlan
-  const version = stagePlan
-    ? 'bench-effects-plan/3'
-    : recordPlan
-      ? 'bench-effects-plan/2'
-      : 'bench-effects-plan/1'
+  const stagePlan = stageEffectsAdmitted(binding.capability)
+  const recordPlan = capabilityAdmits(binding.capability, 'create_location')
+  const version = effectsVersionFor(binding.capability)
   const effects = [
     ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
     ...parts.flatMap(partEffects),

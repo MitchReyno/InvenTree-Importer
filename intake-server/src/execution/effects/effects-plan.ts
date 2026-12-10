@@ -59,6 +59,16 @@ export const EFFECTS_VERSIONS = {
   'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capability: STAGE_EFFECTS_CAPABILITY },
 } as const
 
+/** The plan version a deployment's capability prepares. */
+export function effectsVersionFor(capability: EffectsCapability): EffectsVersion {
+  const versions = Object.keys(EFFECTS_VERSIONS) as EffectsVersion[]
+  const version = versions.find((name) => EFFECTS_VERSIONS[name].capability === capability)
+  if (!version) {
+    throw new Error('effects_plan_version_unavailable')
+  }
+  return version
+}
+
 export function isEffectsVersion(version: unknown): version is EffectsVersion {
   return typeof version === 'string' && Object.hasOwn(EFFECTS_VERSIONS, version)
 }

@@ -6,7 +6,7 @@ import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.t
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { dispatchManualCommands, executeManualDispatch, type ManualRunnerConfig } from './runner.ts'
-import { readRunnerConfig } from './runner-config.ts'
+import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from './cutover.ts'
 
 /** A runner serves one build: a designated server's, its effects version's, else media or stock. */
@@ -77,7 +77,7 @@ async function main() {
       stopping = true
     })
   }
-  process.stdout.write('Bench Intake owned-fake manual runner ready.\n')
+  process.stdout.write(runnerReadyLine(config.profile))
   try {
     while (!stopping) {
       await dispatchManualCommands(db.pool, scheduler, config)

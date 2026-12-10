@@ -76,11 +76,12 @@ The proposal's reuse assessment stands. The work extends the existing TypeScript
   - the version is in the capability manifest;
   - the writer differs from the read token's user;
   - the roles grant add and change on the InvenTree rulesets that cover parts and parameters (`part`), stock items (`stock`), stock locations (`stock_location`), and companies with their manufacturer and supplier parts (`purchase_order`), plus view on `part_category`. Attachments follow their parent's ruleset. Task 1 confirms these names and the reply shape on the local stack.
-- **Writes:** then, in one database transaction plus filesystem steps ordered like the test fixture `tests/support/manual.ts`, it:
-  1. creates the empty private gate directory and `witnesses/`, which grant nothing alone;
-  2. in one transaction, marks the target designated and inserts the `executor_deployment` row, the `deployment_designation` row and the gate's claim location;
-  3. writes `activation.json` last.
-- **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation detects it and finishes or reports it.
+- **Before any write** it also refuses a target that is owned, already deployed or without a context; an origin another target uses; a gate that exists and holds anything but an empty `witnesses/`; and a gate path another target has claimed. A refused designation creates nothing, gate included.
+- **Writes:** then it:
+  1. in one transaction, marks the target designated and inserts the `executor_deployment` row, the `deployment_designation` row and the gate's real path as its claim location;
+  2. creates the private gate directory and `witnesses/`, which grant nothing alone;
+  3. publishes `activation.json` last, synced in a temporary file and hard-linked into place, so it is whole or absent.
+- **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation with the same origin, label, writer and gate finishes it; anything else is refused.
 - **Launcher:** `pnpm dev` with the local stack writable calls the same module for `127.0.0.1:4320`.
 - **External origins:** require `--confirm-origin` with the origin retyped.
 
@@ -220,7 +221,8 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 | `target.profile = 'designated-inventree'` | The target may gain a designated deployment | Designation (new value admitted by migration) | Never; a target's profile is immutable once a deployment exists | `checkDeployment`, source readers, readiness, header | The web transport stays `protected-read-only` whatever this says |
 | `executor_deployment` row with build `bench-effects/4` and capability `owned-fake-effects/4` or `inventree-effects/1` | One writer authority for a target | Dev setup (fake) or designation | Never (immutable); disabling is by activation | Runner, reservation, cutover | One deployment per (target, build); one origin per target |
 | `deployment_designation` (deployment, kind local or external, label, writer username and user ID, API version, designated_at) | Who and what was designated | Designation, same transaction as the deployment | Never (append-only) | Runner identity check, readiness `apply_target`, header sentence, Settings row | Exists exactly for designated deployments; holds no secret |
-| `activation.json` with existing fields plus `targetClass` | External gate for the deployment | Designation, written last | Operator disables (`enabled: false`) | `ExternalGate.check` | Must match the deployment row and designation exactly |
+| `activation.json` with existing fields plus `targetClass` | External gate for the deployment | Designation, published whole and last | Operator disables (`enabled: false`) | `ExternalGate.check`, designation rerun | Must match the deployment row and designation exactly; never partial |
+| `executor_target_claim` row for a designated target | The gate path every writer of the target must use | Designation, same transaction as the deployment (owned targets: first writer or trusted bind, unchanged) | Never (immutable) | `ExternalGate.check`, effects switch, designation rerun | One target per claim path (0069 trigger); the path holds no other deployment's activation |
 | `executor_supported_operation.kind` gains `link_stock_barcode` and `stock_attachment`; journal results gain `attribution_key_taken`, `attribution_conflict` and `attribution_unreadable` | Per-step authority and outcome | Reservation and apply | Never | Apply, recovery, Added view | A link step exists only after its create, depending on it; a key-taken outcome blocks the create |
 
 ### Authority

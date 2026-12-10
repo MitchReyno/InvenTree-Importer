@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
+import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -28,6 +28,32 @@ export async function durableExclusive(path: string, bytes: string): Promise<voi
     await file.sync()
   } finally {
     await file.close()
+  }
+  const directory = await open(resolve(path, '..'), 'r')
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
+  }
+}
+
+/**
+ * Like `durableExclusive`, but the file appears whole or not at all: the bytes are synced in a
+ * temporary file first, then hard-linked into place, which fails if the path exists.
+ */
+export async function publishExclusive(path: string, bytes: string): Promise<void> {
+  const temporary = resolve(path, '..', `.${randomUUID()}.tmp`)
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    await file.writeFile(bytes)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  try {
+    await link(temporary, path)
+  } finally {
+    await unlink(temporary)
   }
   const directory = await open(resolve(path, '..'), 'r')
   try {

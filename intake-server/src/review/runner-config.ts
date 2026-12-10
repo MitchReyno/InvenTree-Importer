@@ -11,6 +11,11 @@ import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
 import type { ManualRunnerConfig } from './runner.ts'
 
+/** Development setup and the process tests wait for "manual runner ready" in this line. */
+export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'kind'>) {
+  return `Bench Intake manual runner ready (${profile.kind}).\n`
+}
+
 /** Reads a manual runner's private config. Only a separately provisioned config contains an
  * apply capability: the owned fake's, or a designated server's with its writer token.
  */
