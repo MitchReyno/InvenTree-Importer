@@ -853,3 +853,7 @@ Probed from the developer's Mac (never CI), with `Authorization: Bearer`, `anthr
 - The answers match decisions 5 and 6: no beta header is needed, a valid token lists models, and a revoked token gets 401.
 - No answer refused OAuth on the models endpoint, so no discriminator can be pinned. The fallback classifier ships **disabled** (decision 5): every 401 or 403 is a refusal. This deferred limit goes in PR-A's body.
 - Decisions 5 and 6 are unchanged. These answers become task 2's fake-server fixtures.
+
+## 2026-12-11T09:20+11:00 — Task 2.0: PR-A's deferred limits
+
+PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) were all resolved in the design on 2026-12-11 ("Risks and open decisions" lists where each one is resolved). PM-1's fence and PM-2's removal records were built by PR-A0 (#571). PM-3's default identity, PM-5's generation-based import and PM-8's dispatch envelope are for PR-A to build. Tasks 13 and 14 were split out before PR-A0.
