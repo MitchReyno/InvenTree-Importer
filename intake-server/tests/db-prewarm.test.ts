@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { Pool } from 'pg'
-import { prewarm, relax } from '#/db/database.ts'
+import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
 
 /** A pool whose clients connect when the test says, each an emitter that can drop. */
 function fakePool() {
@@ -118,4 +118,28 @@ test('relaxing a live pool never closes a client someone checked out while it wa
   ends[0]!()
   await relaxing
   assert.deepEqual(removed, [clients[0]])
+})
+
+test('restoring idle expiry closes clients left idle, later, and never one checked out', async () => {
+  const clients = [new EventEmitter(), new EventEmitter()]
+  const removed: EventEmitter[] = []
+  const pool = {
+    options: { idleTimeoutMillis: 0 },
+    _idle: clients.map((client) => ({ client, timeoutId: undefined as unknown })),
+    _remove(client: EventEmitter, callback?: () => void) {
+      removed.push(client)
+      this._idle = this._idle.filter((item) => item.client !== client)
+      callback?.()
+    },
+    _pulseQueue() {},
+  }
+  restoreIdleExpiry(pool as unknown as Pool, 30)
+  // Nothing is closed at once.
+  assert.deepEqual(removed, [])
+  // A turn checks out the second client before its timer fires, as pg-pool does.
+  const taken = pool._idle.pop()!
+  clearTimeout(taken.timeoutId as ReturnType<typeof setTimeout>)
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(removed, [clients[0]])
+  assert.equal(pool.options.idleTimeoutMillis, 30)
 })

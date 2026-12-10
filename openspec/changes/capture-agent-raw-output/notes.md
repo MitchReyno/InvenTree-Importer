@@ -815,3 +815,10 @@ PR-E code review round 16 (at `dc8f46f9b`): one finding, fixed.
    - Departure: the loss handler is in the worker's entrypoint, which has no unit tests. The behaviour rests on `relax` (tested) running only on the startup path, and on the handler only setting `idleTimeoutMillis`.
 
 Suites: unit 350; PG and process 107.
+
+PR-E code review round 17 (at `292a07684`): one finding, fixed.
+
+1. **P2:** after a later loss, setting `idleTimeoutMillis` didn't expire clients already idle, since pg-pool arms a client's idle timer only on release. `restoreIdleExpiry` now sets the option and gives each client idle now the timer pg-pool would have given it: `_remove` with `_pulseQueue` when it fires while the client is still idle. A checkout clears it as it clears any idle timer, and nothing is closed at once.
+   - Tests: a stand-in pool where the checked-out client is never removed and the idle one is, after the timeout; a real pg-pool on PostgreSQL whose three prewarmed idle clients close after a restored 50 ms expiry.
+
+Suites: unit 351; PG and process 108.

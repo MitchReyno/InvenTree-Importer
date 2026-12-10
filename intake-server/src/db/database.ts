@@ -117,6 +117,31 @@ export async function relax(pool: Pool, idleTimeoutMillis: number) {
   }
 }
 
+/**
+ * Gives a live pool its idle timeout back, for the clients idle now as well as those released
+ * later. pg-pool arms a client's idle timer only when it is released, so each client idle now
+ * gets the timer pg-pool would have given it; a checkout clears it as it clears any other. No
+ * client is closed now, so none is taken from a caller that needs it.
+ */
+export function restoreIdleExpiry(pool: Pool, idleTimeoutMillis: number) {
+  pool.options.idleTimeoutMillis = idleTimeoutMillis
+  const internals = pool as unknown as {
+    _idle: { client: PoolClient; timeoutId?: ReturnType<typeof setTimeout> }[]
+    _remove(client: PoolClient, callback?: () => void): void
+    _pulseQueue(): void
+  }
+  for (const item of internals._idle) {
+    if (item.timeoutId !== undefined) {
+      continue
+    }
+    item.timeoutId = setTimeout(() => {
+      if (internals._idle.includes(item)) {
+        internals._remove(item.client, () => internals._pulseQueue())
+      }
+    }, idleTimeoutMillis)
+  }
+}
+
 /** How long a closed connection is given to end before its socket is destroyed. */
 const CLOSE_END_WAIT_MS = 10_000
 

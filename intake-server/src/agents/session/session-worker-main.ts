@@ -15,7 +15,13 @@ import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Pool, type PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
-import { DEFAULT_POOL_CONNECTIONS, database, prewarm, relax } from '#/db/database.ts'
+import {
+  DEFAULT_POOL_CONNECTIONS,
+  database,
+  prewarm,
+  relax,
+  restoreIdleExpiry,
+} from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -333,7 +339,7 @@ async function main() {
       void rawOutputWriter?.close()
       void rawOutputSweep?.close()
       for (const [pool, , idleMs] of budgetedPools) {
-        pool.options.idleTimeoutMillis = idleMs
+        restoreIdleExpiry(pool, idleMs)
       }
     })
     // Started only once raw output's connection is settled: its LISTEN connection then comes from

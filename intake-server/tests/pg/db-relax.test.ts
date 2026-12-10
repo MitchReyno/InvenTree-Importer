@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { processingFixture } from '../support/processing.ts'
-import { prewarm, relax } from '#/db/database.ts'
+import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
 
 test('a relaxed pool gives its slots back before the next login, at the role limit', async (t) => {
   const fixture = await processingFixture()
@@ -28,5 +28,21 @@ test('a relaxed pool gives its slots back before the next login, at the role lim
     await other.end().catch(() => undefined)
     await pool.end()
     await fixture.db.pool.query(`DROP ROLE ${name}`)
+  }
+})
+
+test('restoring idle expiry on a real pool lets its prewarmed idle clients close', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const pool = new pg.Pool({ connectionString: fixture.runner.url, max: 3, idleTimeoutMillis: 0 })
+  pool.on('error', () => undefined)
+  try {
+    await prewarm(pool, 3)
+    assert.equal(pool.totalCount, 3)
+    restoreIdleExpiry(pool, 50)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.equal(pool.totalCount, 0)
+  } finally {
+    await pool.end()
   }
 })
