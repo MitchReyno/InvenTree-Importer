@@ -68,7 +68,7 @@ const PACKAGES = [
   {
     name: 'media-decoder',
     directory: join(ROOT, 'media-decoder'),
-    kinds: ['unit', 'integration'],
+    kinds: ['unit', 'integration', 'policy'],
     tiers: ['local'],
     legacyLayout: true,
   },
@@ -316,6 +316,12 @@ function scanModule(file) {
     ) {
       for (const name of namespaceNames(statement.importClause)) {
         fsNamespaces.add(name)
+      }
+      const bindings = statement.importClause?.namedBindings
+      for (const element of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
+        if (!element.isTypeOnly && (element.propertyName ?? element.name).text === 'promises') {
+          fsNamespaces.add(element.name.text)
+        }
       }
     }
   }
@@ -675,7 +681,7 @@ function main() {
   console.log('test placement: ok')
 }
 
-module.exports = { CI_TEST_SCRIPTS, checkPackages, scriptRunnerArguments, scanModule }
+module.exports = { CI_TEST_SCRIPTS, PACKAGES, checkPackages, scriptRunnerArguments, scanModule }
 
 if (require.main === module) {
   main()

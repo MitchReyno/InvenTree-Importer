@@ -727,3 +727,14 @@ Decision: rounds 27 and 28 both found syntax forms the static check missed. This
 Impact check: the placement check passes on the repository, and all 11 smoke scripts parse with their own options.
 
 The round 28 full local run had five frontend timeouts and one intake timeout, all at their time limits. The frontend ones were four in `PersonalClaudeCredential.test.tsx` and one in `BatchRevision.test.tsx`. The intake one was `synthetic-lead.test.ts`'s seeded sequence test, at its 60-second limit. The machine's load average was about 125 at the time, from processes outside this run. Rerun alone, the two frontend files passed 45 of 45 and `synthetic-lead.test.ts` passed 135 of 135. Round 28 changed only the static check and the smoke checker, and neither runs in these tests.
+
+
+### PR-A round 29 (2026-12-11, GPT-6.2 Sol, reviewed `540c4085`)
+
+Two blocking findings, both fixed, and one Low that was also fixed because the change was one line.
+
+1. **Round 28's option forwarding passed any shebang option to the parse.** A quoted option such as `-O 'extglob'` reached Bash with its quotes, so a valid script failed. `--` made Bash read `-n` as the file name. `-s` made Bash read standard input and pass a broken script. Fixed: only the options that change what parses (`-O name`, `-o name`, `+O`, `+o`) are forwarded, with their quotes removed. The checker always ends the command with its own `-n -- <script>`; Bash, `sh` and `dash` all accept `--`. The regression covers a quoted option, `--` and `-s`. It failed against `540c4085`.
+2. **`media-decoder` had no policy kind.** Its `test` and `test:policy` scripts run `tests/policy/`, but the static check rejected any file there. Fixed: `policy` is in its kinds, and `media-decoder/TESTING.md` says where a policy test goes. A regression checks that every package whose scripts run `tests/policy/` accepts the kind. With `policy` removed again, it fails.
+3. **Low, fixed: the import pre-pass missed a named `promises` import above its use.** The pre-pass now binds named `promises` imports, as the main scan does.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse. `PACKAGES` is now exported for the regression; nothing else reads it.

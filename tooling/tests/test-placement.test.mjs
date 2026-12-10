@@ -800,6 +800,10 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
       "const { writeFile } = fs.promises\nexport const save = writeFile\nimport fs from 'node:fs'\n",
     'pkg/tests/unit/local/destructured-late.test.ts':
       "import { save } from '../../support/destructured-late.ts'\nsave\n",
+    'pkg/tests/support/named-late.ts':
+      "const { writeFile } = io\nexport const save = writeFile\nimport { promises as io } from 'node:fs'\n",
+    'pkg/tests/unit/local/named-late.test.ts':
+      "import { save } from '../../support/named-late.ts'\nsave\n",
     'pkg/tests/support/destructured-read.ts':
       "import fs from 'node:fs'\nconst { readFile } = fs.promises\nexport const load = readFile\n",
     'pkg/tests/support/database.cjs': "const pg = require('pg')\nmodule.exports = { pg }\n",
@@ -838,6 +842,7 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
     'unit-imports-effectful-support tests/unit/local/database.test.ts',
     'unit-imports-effectful-support tests/unit/local/destructured-late.test.ts',
     'unit-imports-effectful-support tests/unit/local/destructured.test.ts',
+    'unit-imports-effectful-support tests/unit/local/named-late.test.ts',
     'unit-imports-effectful-support tests/unit/local/quoted-promises.test.ts',
     'unit-imports-effectful-support tests/unit/local/remove.test.ts',
     'unit-imports-effectful-support tests/unit/local/required-promises.test.ts',
@@ -982,6 +987,16 @@ test('a package test file no test script collects is reported', () => {
     'uncollected-test tests/unit/local/renamed.spec.ts',
     'uncollected-test tests/unit/local/renamed.test.mts',
   ])
+})
+
+test('a package whose scripts run tests/policy accepts the policy kind', () => {
+  const { PACKAGES } = require('../test-placement/check.cjs')
+  for (const pkg of PACKAGES) {
+    const scripts = JSON.parse(readFileSync(join(pkg.directory, 'package.json'), 'utf8')).scripts
+    if (Object.values(scripts).some((script) => script.includes('tests/policy/'))) {
+      assert.ok(pkg.kinds.includes('policy'), `${pkg.name} runs tests/policy but rejects it`)
+    }
+  }
 })
 
 test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {

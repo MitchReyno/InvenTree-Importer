@@ -4,7 +4,7 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-The tests are in `tests/*.test.ts`. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/unit/local/` and `tests/integration/local/`. Until then the placement guard loads with them but acts on nothing.
+The tests are in `tests/*.test.ts`. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/unit/local/` and `tests/integration/local/`. Until then the placement guard loads with them but acts on nothing. A policy test goes in `tests/policy/local/`; the `test` script and `test:policy` both run it.
 
 - `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
 - `pnpm typecheck:intake` type-checks it with the contracts and the intake server.

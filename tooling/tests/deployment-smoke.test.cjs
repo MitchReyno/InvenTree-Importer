@@ -83,3 +83,24 @@ test('a shebang option that changes the syntax is kept for the parse', (t) => {
   })
   assert.deepEqual(checkScripts(directory).failures, [])
 })
+
+test('only syntax options from a shebang reach the parse, which always reads the file', (t) => {
+  const directory = scratch(t)
+  const write = (name, source) => {
+    writeFileSync(join(directory, name), source)
+    return join(directory, name)
+  }
+  const extglob = 'case x in\n  @(x|y)) : ;;\nesac\n'
+  assert.deepEqual(
+    declaredShell(write('quoted.sh', `#!/usr/bin/env -S bash -O 'extglob'\n${extglob}`)),
+    {
+      shell: 'bash',
+      options: ['-O', 'extglob'],
+    },
+  )
+  write('terminator.sh', '#!/bin/bash --\necho fine\n')
+  write('stdin.sh', '#!/bin/bash -s\nif true; then\n')
+  const { failures } = checkScripts(directory)
+  assert.equal(failures.length, 1, failures.join('\n'))
+  assert.match(failures[0], /^stdin\.sh \(bash\): /)
+})

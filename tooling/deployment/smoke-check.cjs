@@ -29,17 +29,30 @@ const SHELLS = new Set(['bash', 'sh'])
 const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)\s*$/
 
 /**
- * The interpreter a shebang runs and its options: `#!/bin/bash -e`, `#!/usr/bin/env bash`,
- * `#!/usr/bin/env -S bash -O extglob`.
+ * The interpreter a shebang runs, and the options in it that change what parses: `-O name` and
+ * `-o name`, such as `#!/usr/bin/env -S bash -O extglob`. Other options are left out, so none can
+ * stop the checker parsing the file (`--`, `-s`).
  */
 function shebangCommand(line) {
-  const [program, ...rest] = line.slice(2).trim().split(/\s+/)
+  const [program, ...rest] = line
+    .slice(2)
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
   const words = program.split('/').at(-1) === 'env' ? rest : [program, ...rest]
   const start = words.findIndex((word) => !word.startsWith('-'))
   if (start < 0) {
     return { name: '', options: [] }
   }
-  return { name: words[start].split('/').at(-1), options: words.slice(start + 1) }
+  const after = words.slice(start + 1)
+  const options = []
+  for (let index = 0; index < after.length; index += 1) {
+    if (/^[-+][Oo]$/.test(after[index]) && /^\w+$/.test(after[index + 1] ?? '')) {
+      options.push(after[index], after[index + 1])
+      index += 1
+    }
+  }
+  return { name: words[start].split('/').at(-1), options }
 }
 
 /**
@@ -80,7 +93,7 @@ function checkScripts(directory) {
       continue
     }
     // The shebang's own options, such as `-O extglob`, can change what parses.
-    const check = spawnSync(shell, [...options, '-n', script], { encoding: 'utf8' })
+    const check = spawnSync(shell, [...options, '-n', '--', script], { encoding: 'utf8' })
     if (check.status !== 0) {
       failures.push(`${name} (${shell}): ${check.stderr.trim()}`)
     }
