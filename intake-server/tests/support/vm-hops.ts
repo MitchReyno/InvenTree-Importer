@@ -18,6 +18,10 @@ import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-in
 import { runToolWorker } from '#/agents/shared-vm/worker-turn.ts'
 import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import type { SessionTurn } from '#/agents/session/session-adapters.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 
 export type Provider = 'claude' | 'codex'
 
@@ -150,6 +154,7 @@ export async function toolWorkerListening(
   t: TestContext,
   turn: ControlledTurn,
   provider: Provider,
+  rawOutputHandshake?: boolean,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -197,6 +202,7 @@ export async function toolWorkerListening(
     },
     sessionsRoot: join(root, 'sessions'),
     runNative: turn(port, events),
+    rawOutputHandshake,
   })
   return { socketPath, events, running, port }
 }
@@ -273,5 +279,77 @@ export function guestOptions(root: string) {
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
     policyPath: join(root, 'policy.json'),
+  }
+}
+
+export const TIMING = {
+  toolWorkerPeerWaitMs: 1500,
+  peerWaitMs: 1500,
+  startupHoldMs: 5000,
+  startupWaitMs: 5000,
+  startedIdleMs: 1000,
+}
+
+export async function bridgeFixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  const port = await freePort()
+  const bridge = await startSessionBridge(
+    join(root, 'bench-coordinator'),
+    port,
+    { protectedHosts: [] },
+    undefined,
+    undefined,
+    TIMING,
+  )
+  t.after(() => bridge.close())
+
+  /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
+  const guest = async (
+    terminalProbe: boolean,
+    provider: Provider = 'claude',
+    greeting: Record<string, unknown> = {},
+  ) => {
+    const socket: TLSSocket = connect({
+      ...(await pairing(join(root, 'bench-guest'))),
+      port,
+      host: '127.0.0.1',
+      servername: 'bench-coordinator',
+    })
+    t.after(() => socket.destroy())
+    await once(socket, 'secureConnect')
+    const frames = new Frames(socket)
+    await frames.send({
+      ready: protocol,
+      [`${provider}Subscription`]: true,
+      terminalProbe,
+      ...greeting,
+    })
+    return { socket, frames }
+  }
+
+  return { bridge, guest }
+}
+
+export const coordinatorTurn = {
+  instructions: 'i',
+  text: 't',
+  tools: [],
+  toolUrl: 'http://127.0.0.1:1',
+  capability: 'c',
+  onStarted: async () => {},
+} as unknown as SessionTurn
+
+export function coordinatorContext(provider: Provider = 'claude'): SessionDriverContext {
+  return {
+    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+    manifest: {
+      profile_id: 'shared-vm-agent/1',
+      agent: { provider, authentication: 'subscription', model: 'haiku' },
+    } as unknown as SessionDriverContext['manifest'],
+    cwd: '/unused',
+    signal: AbortSignal.timeout(10_000),
+    recordChild: async () => {},
   }
 }

@@ -11,17 +11,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect, type TLSSocket } from 'node:tls'
 import type { SessionInputDto } from '@invimport/contracts'
-import { pairedCertificates } from './support/vm-pairing.ts'
-import { freePort } from './support/manual-process.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
-import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
+import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
@@ -36,6 +31,9 @@ import {
   toolWorkerListening,
   viaProxy,
   type Provider,
+  bridgeFixture,
+  coordinatorContext,
+  coordinatorTurn,
 } from './support/vm-hops.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
@@ -752,69 +750,6 @@ test("the guest's final frame and probe answer for each error, as sent", async (
 })
 
 /** Short waits, so a probe that finds no answer doesn't sit out a turn's full budget. */
-const TIMING = {
-  toolWorkerPeerWaitMs: 1500,
-  peerWaitMs: 1500,
-  startupHoldMs: 5000,
-  startupWaitMs: 5000,
-  startedIdleMs: 1000,
-}
-
-async function bridgeFixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await pairedCertificates(root)
-  const port = await freePort()
-  const bridge = await startSessionBridge(
-    join(root, 'bench-coordinator'),
-    port,
-    { protectedHosts: [] },
-    undefined,
-    undefined,
-    TIMING,
-  )
-  t.after(() => bridge.close())
-
-  /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
-  const guest = async (terminalProbe: boolean, provider: Provider = 'claude') => {
-    const socket: TLSSocket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
-    t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
-    const frames = new Frames(socket)
-    await frames.send({ ready: protocol, [`${provider}Subscription`]: true, terminalProbe })
-    return { socket, frames }
-  }
-
-  return { bridge, guest }
-}
-
-const coordinatorTurn = {
-  instructions: 'i',
-  text: 't',
-  tools: [],
-  toolUrl: 'http://127.0.0.1:1',
-  capability: 'c',
-  onStarted: async () => {},
-} as unknown as SessionTurn
-
-function coordinatorContext(provider: Provider = 'claude'): SessionDriverContext {
-  return {
-    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
-    manifest: {
-      profile_id: 'shared-vm-agent/1',
-      agent: { provider, authentication: 'subscription', model: 'haiku' },
-    } as unknown as SessionDriverContext['manifest'],
-    cwd: '/unused',
-    signal: AbortSignal.timeout(10_000),
-    recordChild: async () => {},
-  }
-}
-
 /** What the coordinator settles a turn with when its guest sends `frame` as its last. */
 async function coordinatorReadsFinal(
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,

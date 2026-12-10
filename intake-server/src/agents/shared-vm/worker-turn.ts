@@ -27,6 +27,8 @@ export interface ToolWorkerOptions {
   proxy: { close(): unknown }
   sessionsRoot: string
   runNative?: typeof nativeTurn
+  /** Whether the launcher enabled the raw output handshake; defaults to its environment. */
+  rawOutputHandshake?: boolean
 }
 
 /**
@@ -53,7 +55,8 @@ async function workerTurn(
 ) {
   const message = await frames.read()
   // Kept only under the launcher's handshake, when the supervisor asked for it.
-  const cutoff = rawOutputHandshake() ? receivedCutoff(message[RAW_OUTPUT_FIELD]) : undefined
+  const negotiates = options.rawOutputHandshake ?? rawOutputHandshake()
+  const cutoff = negotiates ? receivedCutoff(message[RAW_OUTPUT_FIELD]) : undefined
   if (cutoff !== undefined) {
     raw.sink = new RawOutputSink(cutoff)
     signal.addEventListener('abort', () => raw.sink?.discard(), { once: true })

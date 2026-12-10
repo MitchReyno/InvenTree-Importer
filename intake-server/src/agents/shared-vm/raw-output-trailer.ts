@@ -21,12 +21,7 @@ export type TrailerHop = 'worker' | 'final'
  * came after the wait, the cutoff or an abort; `cutoff`: no time was left to send it.
  */
 export type TrailerDrop =
-  | 'invalid'
-  | 'oversized'
-  | 'withheld_route'
-  | 'unreadable'
-  | 'late'
-  | 'cutoff'
+  'invalid' | 'oversized' | 'withheld_route' | 'unreadable' | 'late' | 'cutoff'
 
 /** Logs a dropped record as a fixed event; nothing of the record is logged. */
 export function reportTrailerDrop(hop: TrailerHop, reason: TrailerDrop) {
@@ -51,7 +46,11 @@ function keepsText(route: TrailerRoute) {
  * The trailer's bytes, checked and serialized once, or undefined when the record fails its
  * check or its frame would pass the limit; then no trailer is sent.
  */
-export function trailerBytes(capture: RawOutputCaptureDto, hop: TrailerHop) {
+export function trailerBytes(
+  capture: RawOutputCaptureDto,
+  hop: TrailerHop,
+  maxBytes: number = frameLimit,
+) {
   try {
     assertRawOutputCapture(capture)
   } catch {
@@ -59,7 +58,7 @@ export function trailerBytes(capture: RawOutputCaptureDto, hop: TrailerHop) {
     return undefined
   }
   const data = Buffer.from(JSON.stringify({ [RAW_OUTPUT_FIELD]: capture }))
-  if (data.length > frameLimit) {
+  if (data.length > maxBytes) {
     reportTrailerDrop(hop, 'oversized')
     return undefined
   }

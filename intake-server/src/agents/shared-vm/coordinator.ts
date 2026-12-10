@@ -1024,6 +1024,7 @@ export async function startSessionBridge(
     const trailer = rawOutput && selection && trailerPeers.has(socket) ? rawOutput : undefined
     // Set once the trailer reader owns the connection; nothing here closes it after that.
     let handedOff = false
+
     const handOff = () => {
       if (!trailer || !selection) {
         return
@@ -1043,6 +1044,7 @@ export async function startSessionBridge(
         ),
       )
     }
+
     try {
       if (context.manifest.profile_id === 'synthetic-session/1') {
         await client.connect(
