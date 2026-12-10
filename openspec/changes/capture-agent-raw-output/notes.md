@@ -440,3 +440,5 @@ Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on 
 | Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
 
 No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
+
+PR-C post-round review (GPT-6.2 Sol, at `6697b1be`: the merge of `main` with #549, the CI flake fix and `d6e60ed1`): no launch regression; one low test finding, fixed. The flake fix ignored every sender error, so a failed fixture write could let a framing case pass as a timeout. The sender now ignores only `ECONNRESET` and `EPIPE` (anything else fails the test), each fixture write is awaited, and each case asserts its drop reason; expecting the wrong reason for one case fails the test.

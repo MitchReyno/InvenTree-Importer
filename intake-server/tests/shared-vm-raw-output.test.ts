@@ -16,6 +16,7 @@ import {
   receivedCutoff,
   trailerBytes,
   trailerSource,
+  type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
@@ -114,8 +115,13 @@ async function pair(t: TestContext) {
   t.after(() => reader.destroy())
   await once(reader, 'connect')
   const [sender] = await accepted
-  // The receiver closes with bytes unread on purpose, which the sender may see as a reset.
-  sender.on('error', () => {})
+  // The receiver closes with bytes unread on purpose, which the sender may see as a reset; any
+  // other sender error fails the test.
+  const unexpected: Error[] = []
+  sender.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ECONNRESET' && error.code !== 'EPIPE') unexpected.push(error)
+  })
+  t.after(() => assert.deepEqual(unexpected, []))
   t.after(() => sender.destroy())
   return { reader, frames: new Frames(reader), sender }
 }
@@ -172,26 +178,32 @@ test('the reader takes a trailer in time and closes the connection', async (t) =
 })
 
 test('a stalled, malformed, truncated, oversized or aborted trailer loses only the record', async (t) => {
-  const cases: [string, (sender: Socket) => void, AbortController?][] = [
-    ['stall', () => {}],
+  const written = (sender: Socket, bytes: Buffer) =>
+    new Promise<void>((resolve, reject) =>
+      sender.write(bytes, (error) => (error ? reject(error) : resolve())),
+    )
+  const cases: [string, TrailerDrop, (sender: Socket) => Promise<void>, AbortController?][] = [
+    ['stall', 'late', async () => {}],
     [
       'malformed',
-      (sender) => sender.write(Buffer.concat([Buffer.from([0, 0, 0, 3]), Buffer.from('{x}')])),
+      'unreadable',
+      (sender) => written(sender, Buffer.concat([Buffer.from([0, 0, 0, 3]), Buffer.from('{x}')])),
     ],
     [
       'truncated',
-      (sender) => {
-        sender.write(frameBytes({ raw_output: capture() }).subarray(0, 20))
+      'unreadable',
+      async (sender) => {
+        await written(sender, frameBytes({ raw_output: capture() }).subarray(0, 20))
         sender.end()
       },
     ],
-    ['oversized', (sender) => sender.write(Buffer.from([0x7f, 0xff, 0xff, 0xff]))],
-    ['closed', (sender) => sender.end()],
-    ['aborted', () => {}, new AbortController()],
+    ['oversized', 'unreadable', (sender) => written(sender, Buffer.from([0x7f, 0xff, 0xff, 0xff]))],
+    ['closed', 'unreadable', async (sender) => void sender.end()],
+    ['aborted', 'late', async () => {}, new AbortController()],
   ]
-  for (const [name, send, abort] of cases) {
+  for (const [name, reason, send, abort] of cases) {
     const { frames, reader, sender } = await pair(t)
-    send(sender)
+    await send(sender)
     const started = performance.now()
     const waiting = awaitTrailer({
       frames,
@@ -205,7 +217,11 @@ test('a stalled, malformed, truncated, oversized or aborted trailer loses only t
     abort?.abort()
     const events = await dropEvents(async () => assert.equal(await waiting, undefined, name))
     assert.ok(performance.now() - started < 1_000, `${name} settled in time`)
-    assert.equal(events.length, 1, name)
+    assert.deepEqual(
+      events.map((event) => event.reason),
+      [reason],
+      name,
+    )
     await closes(reader)
   }
 })
