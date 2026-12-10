@@ -24,6 +24,7 @@ import {
   reply,
   status,
 } from '#/test/session-history'
+import { ALL_HELD } from '#/test/continuation'
 import { SessionPanel } from './SessionPanel'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
@@ -540,4 +541,32 @@ test('a send the session refuses says it wasn’t sent', async () => {
     /“Check the reel label” wasn’t sent: this session isn’t reading this lot’s messages now/,
   )
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
+})
+
+test('with every lot of its group held, the drawer says no lot can message the session, and nothing else', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [H.job, other].map((id) => ({
+    job_id: id,
+    lot_id: id === H.job ? H.lot : other,
+    state: 'running' as const,
+    membership: 'active' as const,
+    held: true,
+  }))
+  const client = mount(() =>
+    Promise.resolve(
+      history([status(1, 5, 'Waiting')], {
+        attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
+      }),
+    ),
+  )
+  await screen.findByLabelText('Message Research')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  expect(client.chat).not.toHaveBeenCalled()
+  expect(screen.getByText('This session isn’t reading this lot’s messages.')).toBeVisible()
+  expect(
+    screen.getByText(
+      "Match holds this lot, so the session doesn't read its messages. No lot in the session can take a message now; it goes on once Match clears one.",
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/send (the message )?from/i)).toBeNull()
 })

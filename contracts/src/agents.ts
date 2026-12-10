@@ -1,4 +1,5 @@
 import { SessionFailureSummary } from './session-failures.ts'
+import { SessionContinuation } from './session-continuation.ts'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, Revision, CursorSequence } from './scalars.ts'
 import {
@@ -208,6 +209,8 @@ export const AgentSessionList = object({
       /** Session profiles only. */
       session_state: Type.Union([SessionState, Type.Null()]),
       failure: Type.Optional(SessionFailureSummary),
+      /** How the session continues from the row's job. */
+      continuation: Type.Optional(SessionContinuation),
       latest_status: Type.Union([SessionLatestStatus, Type.Null()]),
       /** Its batch's agents are paused: it starts no new work until resumed. */
       paused: Type.Optional(Type.Literal(true)),

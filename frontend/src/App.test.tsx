@@ -4238,7 +4238,9 @@ test('a typed session chat message survives a fallback cancelled read after upda
       await screen.findByText(/This app needs an update/, undefined, { timeout: 8000 }),
     ).toBeVisible()
     expect(
-      await screen.findByText(/This session was cancelled\./, undefined, { timeout: 6000 }),
+      await screen.findByText(/This session was cancelled, so it won.t continue\./, undefined, {
+        timeout: 6000,
+      }),
     ).toBeVisible()
 
     const box = screen.getByRole('textbox', { name: 'Message Research' })

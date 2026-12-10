@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { SessionContinuationDto } from '@invimport/contracts'
 import {
   appendOlderPage,
   railMarks,
@@ -402,35 +403,44 @@ describe('the brief a session started from', () => {
 })
 
 describe('who can message a session', () => {
-  const other = 'f6000000-0000-4000-8000-00000000000f'
+  // The reason comes from the server's continuation alone, not the lots' membership or holds.
+  const session = (continuation: SessionContinuationDto) =>
+    history([], { attempts: [attemptHeader({ session_state: 'finished', continuation })] }).session
 
-  const lot = (job: string, membership: 'active' | 'finished' | 'cancelled') => ({
-    job_id: job,
-    lot_id: job,
-    state: membership === 'active' ? ('running' as const) : ('ready' as const),
-    membership,
-    held: false,
-  })
+  const via = { job_id: H.job, lot_id: H.lot }
 
-  const session = (...lots: ReturnType<typeof lot>[]) =>
-    history([], { attempts: [attemptHeader({ lots })] }).session
-
-  it('a lot that left a group still running can’t, and is told why', () => {
-    expect(sessionSendReason(session(lot(H.job, 'cancelled'), lot(other, 'active')))).toMatch(
-      /has left this session/,
-    )
-  })
-
-  it('a lot Match holds can’t while another lot works on, and is told why', () => {
-    const heldLot = { ...lot(H.job, 'active'), held: true }
-    expect(sessionSendReason(session(heldLot, lot(other, 'active')))).toMatch(/Match is holding/)
-  })
-
-  it('a lot whose session has ended for every lot still can, as any ended session', () => {
-    expect(sessionSendReason(session(lot(H.job, 'finished')))).toBeUndefined()
+  it('a lot whose sends the session refuses is told so, and only so', () => {
+    for (const standing of ['held', 'departed'] as const) {
+      const reason = sessionSendReason(
+        session({ action: 'message', needs: [], lot: { standing, via } }),
+      )
+      expect(reason).toBe('This session isn’t reading this lot’s messages.')
+    }
+    // With no lot to send from, it names none.
     expect(
-      sessionSendReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
-    ).toBeUndefined()
+      sessionSendReason(
+        session({
+          action: 'none',
+          needs: [],
+          lot: { standing: 'held', via: null },
+          waits_for: ['match'],
+        }),
+      ),
+    ).toBe('This session isn’t reading this lot’s messages.')
+  })
+
+  it('a lot the session reads, or a session nothing continues, has no reason', () => {
+    expect(sessionSendReason(session({ action: 'message', needs: [] }))).toBeUndefined()
+    expect(sessionSendReason(session({ action: 'history', needs: [] }))).toBeUndefined()
+  })
+
+  it('a read from an older server, with no continuation, gives none', () => {
+    const read = history([], { attempts: [attemptHeader()] }).session
+    const old = {
+      ...read,
+      attempts: read.attempts.map(({ continuation: _dropped, ...attempt }) => attempt),
+    }
+    expect(sessionSendReason(old)).toBeUndefined()
   })
 })
 

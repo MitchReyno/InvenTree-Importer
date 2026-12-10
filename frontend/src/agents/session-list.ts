@@ -100,7 +100,7 @@ export const NOTHING_MATCHES: Record<AgentSessionFilter, string> = {
   all: 'no sessions',
 }
 
-/** Session states that need a fresh conversation to go on. */
+/** Session states stopped until the operator acts: a message resumes `interrupted`; the rest need a fresh conversation. */
 export const NEEDS_RECOVERY = new Set([
   'failed',
   'interrupted',

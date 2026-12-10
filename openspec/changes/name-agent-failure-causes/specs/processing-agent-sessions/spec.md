@@ -30,7 +30,7 @@ When a VM guest reports a failed turn (`agent_turn_failed`) with a registered ca
 
 ### Requirement: Failure categories follow where the failure came from
 
-The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary and recovery naming the CLI stopping. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
+The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SHALL be `resources` failures. A CLI that stopped (`agent_process_failed`, `agent_input_closed`) and a failed delivery (`agent_delivery_failed`) SHALL be `interrupted` failures, and `agent_process_failed` SHALL have its own summary naming the CLI stopping. Every other code SHALL keep its category and guidance, and a retained failure SHALL keep its stored category.
 
 #### Scenario: Output over the session's limit
 
@@ -42,7 +42,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 - **GIVEN** a host session whose CLI exits with a non-zero code, not for memory
 - **WHEN** the turn settles
-- **THEN** the session is `interrupted` as before, and its failure is stored as `agent_process_failed` in the `interrupted` category, with a summary saying the CLI stopped and a recovery about resuming or running the step again, not about provider availability
+- **THEN** the session is `interrupted` as before, and its failure is stored as `agent_process_failed` in the `interrupted` category, with a summary saying the CLI stopped, not about provider availability, and the recovery the next requirement gives an `interrupted` session
 
 #### Scenario: No relay for the route keeps its guidance
 
@@ -62,21 +62,133 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **WHEN** a build from before this change reads it
 - **THEN** the read succeeds, because the category and code are both ones the older build lists
 
-### Requirement: Resume advice is offered only where a session can resume
+### Requirement: The server works out how each session continues
 
-Guidance that mentions resuming SHALL make it conditional on the session being resumable, because a VM failure settles `failed`, which can't resume. This applies to the recovery the `interrupted` category shares, so its other codes get the conditional wording too.
+The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` only at read level 1. Failure reads SHALL keep their shape and render `recovery` from it.
 
-#### Scenario: Resume advice on a session that can't resume
+#### Scenario: A host crash is stored as the writer recorded it
 
-- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_input_closed`, so the session settles `failed`
-- **WHEN** its failure is retained
-- **THEN** it is in the `interrupted` category, and its recovery offers resuming only if the session can be resumed, otherwise starting fresh
+- **GIVEN** a host session whose CLI stops, so the runner settles it `interrupted`
+- **WHEN** its failure is recorded
+- **THEN** the retained diagnostic keeps the category `interrupted` and the recovery its writer stored, whatever the session does next
 
-#### Scenario: The shared interrupted guidance
+#### Scenario: A read projects the crash's advice from the continuation
 
-- **GIVEN** a worker interruption (`agent_worker_interrupted`), a cancellation (`agent_cancelled`) or a pending reap (`agent_reap_pending`), which keep the `interrupted` category
-- **WHEN** the failure is retained
-- **THEN** its recovery is the category's conditional wording, which changed with this requirement: wait until the process is confirmed stopped, then resume the session if it can be resumed, or start a fresh one
+- **GIVEN** that failure, on a session still current, in a live batch
+- **WHEN** its failure is read, as a summary or as its details
+- **THEN** the session's continuation is `message`, and the failure's recovery says to send the session a message to continue it, while the retained diagnostic is unchanged
+
+#### Scenario: The same crash on a VM can't resume
+
+- **GIVEN** a VM turn that fails with `agent_turn_failed` caused by `agent_process_failed`, so the session settles `failed`
+- **WHEN** its failure is read
+- **THEN** it is in the `interrupted` category, its continuation is `fresh` with `failed` as what stopped it, and its recovery says the session can't continue and to start a fresh session
+
+#### Scenario: The continuation follows what happens next
+
+- **GIVEN** an `interrupted` session whose failure is retained
+- **WHEN** it is read after a message wakes it, after its turn starts running, after its cancellation commits but before the worker settles its row, or after Start fresh replaces it
+- **THEN** its continuation is, in turn, `queued`, `running` (its recovery says to wait until the process is confirmed stopped), `fresh` with `cancelled` as what stopped it, and `replaced`, offering neither a message nor Start fresh
+
+#### Scenario: Pause and archive come first, in order
+
+- **GIVEN** an `interrupted` session in a batch whose agents are paused, in an archived batch, or both
+- **WHEN** it is read
+- **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; once the inbox holds a message for it, the continuation is `queued` with the same steps, since the wake sweep continues it when they are cleared; a stopped session in an archived batch needs only Resume archived batch before Start fresh
+
+#### Scenario: A lot back in the queue
+
+- **GIVEN** a session whose job went back to the queue, so no attempt holds it
+- **WHEN** its history is read
+- **THEN** its continuation is `history`: nothing sent to it is read, and the lot's next session takes it up
+
+#### Scenario: A group lot Match holds, or one that has left
+
+- **GIVEN** a lot group's session waiting for a message, one of whose lots Match holds or has left
+- **WHEN** that lot's view of the session is read
+- **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none`, with any batch step first, until Match clears one
+
+#### Scenario: A message the inbox takes but no turn reads yet
+
+- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **WHEN** it is read
+- **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
+
+#### Scenario: A queued turn the claim parks
+
+- **GIVEN** a queued lot group whose every lot Match holds, or an idle session the wake sweep queues with no new message
+- **WHEN** it is read
+- **THEN** its continuation is `queued`, waiting for Match and naming the lot's standing in the first case
+
+#### Scenario: A fresh session refused for another reason
+
+- **GIVEN** an idle session cancelled in an archived batch before the worker settles its row
+- **WHEN** it is read
+- **THEN** its continuation is `fresh` after Resume archived batch, with the refusal the replacement route gives once the batch is unarchived; the route refuses the archive first
+
+### Requirement: Every surface renders the session's continuation
+
+Every surface that says how a session continues SHALL render only the continuation of its latest read, never working it out from other facts. A send SHALL confirm only that the message is queued. State pills MAY classify the session's state but SHALL NOT contradict the continuation.
+
+#### Scenario: Reads agree
+
+- **GIVEN** a session shown by the Processing read, the Agents list and the history read, pinned or not
+- **WHEN** each is read for the same job and attempt
+- **THEN** each carries the same continuation
+
+#### Scenario: A build that doesn't read continuations
+
+- **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
+- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
+- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+
+#### Scenario: A pill kept as history
+
+- **GIVEN** a session whose continuation is `replaced`, or `history` for an attempt that isn't superseded, or a group lot Match holds
+- **WHEN** its header or the lot's pill is shown
+- **THEN** it reads Replaced, Ended, or Waiting on Match
+
+#### Scenario: An interrupted session's page
+
+- **GIVEN** an `interrupted` session whose continuation is `message`
+- **WHEN** its page, drawer or card is shown
+- **THEN** it says to send the session a message to continue it, offers Start a fresh session, and its message box stays open
+
+#### Scenario: A stopped session's page
+
+- **GIVEN** a session whose continuation is `fresh`
+- **WHEN** its page is shown
+- **THEN** it says what stopped it and to start a fresh session, after any step the continuation lists, and offers Start a fresh session
+
+#### Scenario: Pause or Resume lands after a send
+
+- **GIVEN** a message sent to an interrupted session, confirmed as queued
+- **WHEN** a pause lands and then Resume, or Resume and then a pause
+- **THEN** the confirmation still says only that it is queued, and the advice above the message box follows the latest read each time
+
+#### Scenario: A pinned session that was replaced
+
+- **GIVEN** a session that Start fresh has replaced, opened from a link pinned to it
+- **WHEN** its page or drawer is shown
+- **THEN** it renders the pinned attempt's continuation, `replaced`: its header reads Replaced, it offers no Start fresh and no advice to send a message, and its message box is closed
+
+#### Scenario: An answer a stopped session hasn't read
+
+- **GIVEN** an answer the asking session hasn't read
+- **WHEN** its job's continuation is `running`, `message` or `queued`, `fresh`, has steps first, names a held or departed lot, or is `replaced` or `history`
+- **THEN** the answer's note says, in turn, that the session is reading it, reads it when it resumes, reads it once a fresh session starts (since Start fresh keeps the inbox) or which refusal stops one, reads it once you take those steps and once Match clears the lot or the gate it waits for clears, not while the lot is out, or reads it in the lot's next session; without a continuation, only that it hasn't been read
+
+#### Scenario: A group lot's pill
+
+- **GIVEN** a lot group whose lot Match holds
+- **WHEN** the lot's pill is shown from the Processing read and from the session reads
+- **THEN** both read Waiting on Match, and the lot's card says to send the message from a lot still in the session
+
+#### Scenario: Every lot of a group held
+
+- **GIVEN** a lot group whose every lot Match holds
+- **WHEN** a lot's page or drawer is shown
+- **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
