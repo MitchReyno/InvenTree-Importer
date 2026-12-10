@@ -218,6 +218,12 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 - **WHEN** the operator messages the second batch's session
 - **THEN** the message is taken at once, and both claims go on once the first commits
 
+#### Scenario: A wake waits too long for a held job
+
+- **GIVEN** two sessions the sweep would wake, the first of whose jobs another writer holds
+- **WHEN** the sweep runs
+- **THEN** the first wake gives up within its lock timeout, changing nothing, and the same pass queues the second
+
 #### Scenario: A wake loses a deadlock
 
 - **GIVEN** two sessions the sweep would wake, the first of whose wakes is aborted with a deadlock

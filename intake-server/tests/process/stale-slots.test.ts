@@ -495,3 +495,39 @@ test(
     assert.deepEqual(await heldSlot(fixture), [])
   },
 )
+
+test(
+  'a worker whose role was granted before the crash streak refuses to start, naming why',
+  { timeout: 120_000 },
+  async (t) => {
+    // Short: the pairing directory sits in it.
+    const root = await mkdtemp('/tmp/stale-grants-')
+    t.after(() => rm(root, { recursive: true, force: true }))
+    await pairedCertificates(root)
+    await mkdir(join(root, 'state'), { mode: 0o700 })
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    own(() => fixture.dispose())
+    // The grants a role provisioned before migration 0069 holds.
+    await fixture.db.pool.query(
+      `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
+    )
+    const worker = startWorker(own, fixture, root, await freePort())
+    const [code] = await worker.exited
+    assert.equal(code, 1, worker.output())
+    const stopped = worker
+      .output()
+      .split('\n')
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as { event?: string; code?: string }]
+        } catch {
+          return []
+        }
+      })
+      .filter((line) => line.event === 'session_agent_stopped')
+    assert.deepEqual(stopped, [
+      { event: 'session_agent_stopped', code: 'session_role_grants_stale' },
+    ])
+  },
+)

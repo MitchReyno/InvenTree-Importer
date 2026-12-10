@@ -92,13 +92,17 @@ async function liveWorkflow(scheduler: DBOSClient, workflowID: string) {
 /** How many waiting lineages, and how many groups, one sweep pass wakes at most. */
 const WAKE_PAGE = 20
 
-/** PostgreSQL's deadlock and serialization failures: the transaction rolled back whole. */
-const CONTENDED = new Set(['40P01', '40001'])
+/**
+ * Failures that mean another writer held the wake's rows: a deadlock, a serialization conflict, the
+ * wake's own lock timeout, or a statement timeout. The transaction rolled back whole.
+ */
+const CONTENDED = new Set(['40P01', '40001', '55P03', '57014'])
 
 /**
- * Queues one lineage's session if it is owed a turn. A wake that loses a deadlock or serialization
- * conflict rolled back whole and changed nothing, so it is logged and left for the next sweep, and
- * the sweep goes on with the other lineages. Any other failure ends the sweep.
+ * Queues one lineage's session if it is owed a turn. A wake that lost to another writer's locks
+ * rolled back whole and changed nothing, so it is logged and left for the next sweep, and the sweep
+ * goes on with the other lineages. Any other failure ends the sweep: it says the wake itself or
+ * the database is broken, which the next lineage would meet too.
  */
 async function wakeLineage(pool: Pool, lineageId: string) {
   try {

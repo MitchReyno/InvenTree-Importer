@@ -21,6 +21,7 @@ import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import {
   MAX_STARTUP_RETRIES,
   queueSessionResume,
+  WAKE_LOCK_TIMEOUT_MS,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
 import { transaction } from '#/db/database.ts'
@@ -589,6 +590,51 @@ test("a claim holding the slot lock doesn't hold up a message to another batch's
   }
 })
 
+test("a wake that can't get a held job's lock in time leaves it for the next sweep, and the pass goes on", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  const holder = await fixture.db.pool.connect()
+  try {
+    const sessions = []
+    for (const packet of ['packetA', 'packetB'] as const) {
+      const capture = await fixture.seedCapture()
+      const session = await lotSession(fixture, capture, capture[packet], { state: 'queued' })
+      assert.equal(await runner.claim(session.attempt, crashes), 'interrupted')
+      assert.equal(await send(fixture, capture.batch.id, session.job, session.attempt), 'accepted')
+      sessions.push(session)
+    }
+    const [first, second] = [...sessions].sort((left, right) => left.job.localeCompare(right.job))
+    // A stalled writer holds the first lineage's job.
+    await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM processing_job WHERE id=$1 FOR UPDATE', [first.job])
+    const { enqueued, scheduler } = recordingScheduler()
+    const started = performance.now()
+    const pass = await within(
+      wakePendingSessions(fixture.runner.pool, fixture.config, scheduler).then(() => 'done'),
+      WAKE_LOCK_TIMEOUT_MS + 2_000,
+    )
+    assert.equal(pass, 'done', 'the pass ends well inside the statement timeout')
+    assert.ok(performance.now() - started >= WAKE_LOCK_TIMEOUT_MS * 0.9, 'it waited for the lock')
+    assert.ok(enqueued.includes(second.attempt), 'the next lineage is woken')
+    assert.ok(!enqueued.includes(first.attempt), 'the held one is not')
+    await holder.query('ROLLBACK')
+    assert.equal(await sessionState(fixture, first.attempt), 'interrupted')
+    // The next sweep wakes it.
+    const next = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, next.scheduler)
+    assert.ok(next.enqueued.includes(first.attempt))
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
 test('a wake that loses a deadlock leaves its session for the next sweep, and the sweep goes on', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const runner = await scriptedRunner({
@@ -630,7 +676,7 @@ test('a wake that loses a deadlock leaves its session for the next sweep, and th
           : 'DELETE FROM test_contended_wake WHERE attempt_id=$1',
         code ? [first.attempt, code] : [first.attempt],
       )
-    for (const code of ['40P01', '40001']) {
+    for (const code of ['40P01', '40001', '55P03', '57014']) {
       await contend(code)
       const { enqueued, scheduler } = recordingScheduler()
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)

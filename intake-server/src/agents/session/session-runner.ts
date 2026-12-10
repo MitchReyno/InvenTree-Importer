@@ -112,6 +112,8 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
  */
 export const MAX_STARTUP_RETRIES = 2
 
+/** How long a wake waits for any one of its locks; the pool's statement timeout is 5 s. */
+export const WAKE_LOCK_TIMEOUT_MS = 1_000
 const SLOT_WAIT_MS = 500
 const SLOT_WAIT_LIMIT_MS = 30_000
 const CANCEL_POLL_MS = 500
@@ -622,6 +624,9 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // Settlement's locks, in its order: the batch (which also orders this against an ungroup that
   // withdraws the only pending item), the group's jobs, the job and attempt, then the session. A
   // turn that settles meanwhile is then either wholly before the reads below or after the write.
+  // A writer holding these rows for long makes this wake give up (`55P03`) and roll back, well
+  // inside the statement timeout, so the sweep defers only this lineage.
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [`${WAKE_LOCK_TIMEOUT_MS}ms`])
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [planned.batchId])
   await lockSessionAttempt(client, planned.attemptId, lineageId)
   await client.query('SELECT 1 FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE', [
@@ -1128,6 +1133,7 @@ export async function runSessionTurn(
         claimPinnedIdentity,
       )
       if (gate.kind === 'cancel') {
+        // TODO(#567): supersedes the attempt before locking its job, so a stale wake holding the job can deadlock with it.
         await supersedeJobAttempts(client, row.jobId)
         await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
         await publish(client, row.batchId, 'processing_changed')

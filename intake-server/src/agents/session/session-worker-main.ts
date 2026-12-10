@@ -481,6 +481,7 @@ main().catch((error: unknown) => {
     'agent_database_required',
     'local_agent_database_required',
     'database_version_quarantined',
+    'session_role_grants_stale',
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
   ]

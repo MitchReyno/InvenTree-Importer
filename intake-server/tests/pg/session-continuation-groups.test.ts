@@ -17,6 +17,7 @@ import { pendingGroups, wakePendingSessions } from '#/agents/session/session-exe
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { deliverInstructions } from '#/agents/instructions.ts'
 import {
   SEED,
   GROUP_CASES,
@@ -758,4 +759,39 @@ test("crash-limited groups take no place in the sweep's page of groups", async (
   assert.deepEqual(await pendingGroups(fixture.runner.pool, fixture.config, 2), [
     lineageOf.get(healthy.attempt_id),
   ])
+})
+
+test("a delivery counts an idle group's wake once, never more wakes than sessions, and a replay none", async (t) => {
+  const { batch, members, attemptId } = await arrangeGroup(t, {
+    ...LIVE,
+    outcome: 'idle',
+    held: [],
+    viewer: 0,
+  })
+  const { fixture, batchId } = batch
+  assert.ok(members.length >= 2, 'the group has several lots')
+  await fixture.db.pool.query(
+    `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+     VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+    [batchId, 'Keep the reels apart.', fixture.identity.actor],
+  )
+  // Each lot's inbox takes the instruction, but a group's lots share one session, counted once.
+  const live = await fixture.db.pool.query<{ attempts: number; rows: number }>(
+    `SELECT count(DISTINCT w.attempt_id)::int AS attempts, count(*)::int AS rows
+     FROM processing_lot_work w JOIN agent_session s ON s.attempt_id=w.attempt_id
+     WHERE w.batch_id=$1 AND s.session_state NOT IN ('cancelling','cancelled','failed')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')`,
+    [batchId],
+  )
+  assert.ok(live.rows[0].rows > live.rows[0].attempts, 'some session has several lots')
+  const delivered = await deliverInstructions(fixture.api.pool, fixture.config, batchId)
+  assert.equal(delivered.sessions, live.rows[0].attempts)
+  assert.ok(delivered.woken >= 1, 'the idle group is due a wake')
+  assert.ok(delivered.woken <= delivered.sessions, JSON.stringify(delivered))
+  assert.ok(['finished', 'waiting_input'].includes((await sessionState(fixture, attemptId))!))
+  // A replay gives nothing new, so it wakes nothing.
+  assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+    sessions: delivered.sessions,
+    woken: 0,
+  })
 })

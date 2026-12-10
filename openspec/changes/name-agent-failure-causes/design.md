@@ -365,33 +365,35 @@ No claim needs the check: a session is queued only by `queueSessionResume` or by
 
 **A wake decides under settlement's locks.** `queueSessionResume` reads the lineage's latest session, then takes the locks settlement takes, in its order: the batch (shared), the group's jobs, the attempt's job and the attempt, then the session row. Only then does it read the session again, check it is still the same latest attempt and still idle, and ask `resumeOwed`; it records the state it read then, not the one it planned from, as the state a withdrawn wake goes back to. A turn that settles meanwhile is either wholly before those reads or waits for the wake's commit. Without this, an older worker's sweep that had read a twice-crashed session could write `queued` after another worker queued it, ran its third turn and settled it `interrupted` again, since the state it checked had come back to the same value.
 
-**The lock rule.** This is the one statement of the order; the code follows it and `tests/pg/session-lock-pairs.test.ts` checks it. Every writer of a session's Processing rows takes, in this order, the ones it needs:
+**The lock rule.** This is the one statement of the order; the code follows it and `tests/pg/session-lock-pairs.test.ts` checks it. Every writer of a session's Processing rows takes, of these, the ones it needs, in this order:
 
 1. the supervisor fence, a session-level advisory lock held from worker start, checked first;
 2. the batch row: shared (`FOR SHARE`) by settlement, the claim, a wake, delivery and an inbox append; exclusive (`FOR UPDATE`) by Start fresh and Cancel, which then take the actor's lane row;
 3. a lot group's jobs in id order, then the attempt's own job (`FOR UPDATE`);
-4. the attempt (`FOR UPDATE`); steps 3 and 4 are `lockSessionAttempt`;
-5. the session row, by its update;
-6. last, and only in the claim: the actor's slot advisory lock `agent-slots:<actor>`, then a free slot row.
+4. the attempt (`FOR UPDATE`); steps 3 and 4 are `lockSessionAttempt`.
 
-Two locks are only ever tried, never waited for: the slot advisory lock (`pg_try_advisory_xact_lock`) and the free slot row (`FOR UPDATE SKIP LOCKED`). The claim takes them while it holds its job and attempt, so waiting there would hold up every writer of those rows, chat to that lot included, behind another batch's claim. A claim that finds the slot lock held throws `SlotLockBusy`, rolls back, releasing its rows, and goes round the claim loop: it tries again every `SLOT_WAIT_MS` (500 ms) up to `SLOT_WAIT_LIMIT_MS` (30 s), as one that found no free slot does, then leaves the session `queued` for the next sweep. Any claim holds the slot lock only for its own transaction, so a retry is held off only while some claim is committing; claims don't queue behind each other on it.
+After the attempt the order branches:
 
-The slot row's write share-locks the attempt through its foreign key, which the claim already holds, and the claim updates the session row after its slot steps. Nothing else takes the slot lock, and settlement and recovery only update the slot row their own attempt holds, so a claim's slot steps after its session-row step would not change the order between writers; they come last because the claim's gates decide whether a slot is wanted at all.
+- **The claim** tries the actor's slot advisory lock `agent-slots:<actor>`, then takes a free slot row with `FOR UPDATE SKIP LOCKED` and writes it (the write's foreign key share-locks the attempt it already holds), and only then updates the session row (`setSessionState(…, 'running')`). Both slot steps are only tried, never waited for: the claim holds its job and attempt by then, so a wait there would hold up every writer of those rows, chat to that lot included, behind another batch's claim. A claim that finds the slot lock held throws `SlotLockBusy`, rolls back, releasing its rows, and goes round the claim loop: it tries again every `SLOT_WAIT_MS` (500 ms) up to `SLOT_WAIT_LIMIT_MS` (30 s), as one that found no free slot does, then leaves the session `queued` for the next sweep.
+- **Settlement** updates the session row, then releases the slot row its own attempt holds (`releaseSessionSlot`); it never takes the slot lock or another slot row. Held-slot recovery does the same.
+- **Every other writer** updates the session row and takes no slot.
+
+Nothing but a claim takes the slot lock, and the slot rows a claim locks are free ones while settlement and recovery update only their own attempt's, so neither branch waits on the other.
+
+A wake sets `lock_timeout` to `WAKE_LOCK_TIMEOUT_MS` (1 s), well under the pool's 5 s statement timeout. The sweep runs each wake in its own transaction; a wake that loses to another writer's locks, by a deadlock (`40P01`), a serialization conflict (`40001`), its lock timeout (`55P03`) or a statement timeout (`57014`), rolled back whole and changed nothing, so it is logged (`session_wake_contended`) and its lineage left for the next sweep while the pass goes on. Any other failure ends the pass and the worker: it means the wake's own code or the database is broken, which every later lineage would meet too, and the worker's supervisor restarts it.
 
 | Writer | Takes, in order |
 | --- | --- |
-| Settlement (`runSessionTurn`) | fence; batch shared; `lockSessionAttempt`; session row; its slot row (release) |
+| Settlement (`runSessionTurn`) | fence; batch shared; `lockSessionAttempt`; session row; its own slot row (release) |
 | Claim (`runSessionTurn`) | fence; batch shared; its gates (below); `lockSessionAttempt`; slot advisory lock (tried); a free slot row (`SKIP LOCKED`) and its write; session row |
-| Wake (`queueSessionResume`, the sweep only) | batch shared; `lockSessionAttempt`; session row; `agent_session_resume` |
+| Wake (`queueSessionResume`, the sweep only) | `lock_timeout` 1 s; batch shared; `lockSessionAttempt`; session row; `agent_session_resume` |
 | Start fresh (`replaceSession`), Cancel (`cancelProcessing`) | batch exclusive; lane; job; attempt; session row. The exclusive batch lock orders them wholly before or after every writer that takes the batch |
 | Held-slot recovery (`releaseConfirmedSlot`), idle cancellation (`settleCancelledIdleSessions`) | `lockSessionAttempt` through `setSessionState`; session row; slot row. No batch lock, so they never wait for one |
 | Start sweep (`interruptLeftRunning`) | fence; `lockSessionAttempt`; session row |
 | Instruction delivery (`deliverInstructions`) | batch shared; then per session, an inbox append's steps |
 | Inbox append (`appendSessionInbox`), tool calls, answers, runner envelopes | batch shared where it takes one; the lineage's job; a group's lineage row; the attempt where it takes one |
 
-The sweep runs each wake in its own transaction, and one that loses a deadlock or serialization conflict (`40P01`, `40001`) rolled back whole, so it is logged (`session_wake_contended`) and the sweep goes on; any other failure still ends the pass.
-
-The claim's group gate (`claimGroupLots`) can still write a departing lot's job before `lockSessionAttempt`, when a lot was retired or its identity broke at the claim. That predates this change and is #559; the pairwise test uses one-lot sessions and leaves that path out.
+Two claim exits break the rule and predate this change. The group gate (`claimGroupLots`) can write a departing lot's job before `lockSessionAttempt`, when a lot was retired or its identity broke at the claim (#559). The cancel exit (`claimGate` returning `cancel`) supersedes the attempt before it locks its job, so a stale wake holding the job can deadlock with it (#567). The pairwise test uses one-lot sessions and doesn't reach either.
 
 **Start fresh restarts one lot.** The replacement route moves the lot it is pressed for to a new session: a one-lot session's lot gets a fresh attempt on the same lineage, and a `/7` group's lot leaves the group and waits for the next group, which claims it. Messages sent from the lot are on its own lineage, so its next session is given them; items on the group's own lineage stay with the group. The group keeps its other lots, still crash-limited, and each reads `fresh`, stopped `crashed`, until it is started fresh too; the last lot's Start fresh supersedes the group's attempt. The operator can always finish the recovery this way, so no group-wide replacement is built. The stopped sentence says a fresh session starts with the unread messages. Only a lot group's session adds that the fresh session is for this lot only and each other lot needs its own: the continuation carries `lot_group` for it, since a one-lot session and a batch's Examine lead (whose Start fresh replaces the batch's lead, with no lot selected) have no other lots to name.
 

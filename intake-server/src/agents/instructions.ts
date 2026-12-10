@@ -8,10 +8,11 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { appendSessionInbox } from './tools/inbox.ts'
 import { activeMediaGroups } from '#/media/context.ts'
-import { crashLimitSql } from './session/crash-limit.ts'
+import { resumeOwed } from './session/lot-delivery.ts'
+import { lotGroupOfLineage } from '#/processing/lot-groups.ts'
 
 /** Each live session's instruction destinations. Group members keep their own inboxes. */
-const liveInstructions = `SELECT s.attempt_id, s.session_state, ${crashLimitSql('s')} AS crash_limited,
+const liveInstructions = `SELECT s.attempt_id, s.session_state,
     w.batch_id,
     CASE WHEN w.group_lineage_id IS NULL THEN s.session_lineage_id ELSE w.job_id END AS lineage_id
   FROM public.processing_lot_work w JOIN public.agent_session s ON s.attempt_id=w.attempt_id
@@ -62,47 +63,63 @@ export async function deliverInstructions(
     const { rows: destinations } = await client.query<{
       attempt_id: string
       session_state: string
-      crash_limited: boolean
       lineage_id: string
     }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
     const sessions = new Set<string>()
+    // Sessions this delivery gave a new item; a group's lots share one.
+    const given = new Set<string>()
     for (const destination of destinations) {
       sessions.add(destination.attempt_id)
       const lineage = destination.lineage_id
       const saved = await instructionsFor(client, batchId, lineage, instructions)
-      const given = await client.query<{ id: string }>(
+      const earlier = await client.query<{ id: string }>(
         `SELECT payload->>'instruction_id' AS id FROM public.agent_session_inbox
          WHERE session_lineage_id=$1 AND kind='instruction'
            AND payload->>'instruction_id' = ANY($2::text[])`,
         [lineage, saved.map((instruction) => instruction.id)],
       )
-      const delivered = new Set(given.rows.map((row) => row.id))
-      await appendInstructions(
-        client,
-        config,
-        batchId,
-        lineage,
-        saved.filter((item) => !delivered.has(item.id)),
-      )
+      const delivered = new Set(earlier.rows.map((row) => row.id))
+      const fresh = saved.filter((item) => !delivered.has(item.id))
+      await appendInstructions(client, config, batchId, lineage, fresh)
+      if (fresh.length) {
+        given.add(destination.attempt_id)
+      }
     }
     if (sessions.size && instructions.length) {
       await appendEvent(client, batch.streamId, 'session_inbox_changed', { batch_id: batchId })
     }
-    // Read again under the job locks the appends took, so a turn that settled meanwhile, such as
-    // a crash reaching the limit, is counted as it now stands.
-    const { rows: due } = await client.query<{ attempt_id: string }>(
-      `SELECT attempt_id FROM (${liveInstructions}) live
-       WHERE batch_id=$1 AND session_state = ANY($2::text[]) AND NOT crash_limited`,
-      [batchId, [...WOKEN]],
-    )
-    return {
-      sessions: sessions.size,
-      woken: instructions.length ? due.filter((row) => sessions.has(row.attempt_id)).length : 0,
-    }
+    return { sessions: sessions.size, woken: await wakesDue(client, [...given].sort()) }
   })
 }
 
 type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'>
+
+/**
+ * How many of the sessions given a new item the wake sweep is due to wake, by the gate a wake
+ * itself asks (`resumeOwed`), read under the job locks the appends took: idle, in a batch not
+ * paused, and owed a turn. A turn that settled meanwhile, such as a crash reaching the limit, is
+ * counted as it now stands.
+ */
+async function wakesDue(client: PoolClient, attemptIds: string[]) {
+  let due = 0
+  for (const attemptId of attemptIds) {
+    const { rows } = await client.query<{ lineage_id: string }>(
+      `SELECT s.session_lineage_id AS lineage_id FROM public.agent_session s
+       JOIN public.processing_attempt a ON a.id=s.attempt_id
+       WHERE s.attempt_id=$1 AND s.session_state = ANY($2::text[])
+         AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)`,
+      [attemptId, [...WOKEN]],
+    )
+    const lineageId = rows[0]?.lineage_id
+    if (
+      lineageId &&
+      (await resumeOwed(client, attemptId, lineageId, await lotGroupOfLineage(client, lineageId)))
+    ) {
+      due += 1
+    }
+  }
+  return due
+}
 
 /** The latest version of each instruction: the whole batch's and each evidence group's. */
 /** The batch's latest saved instructions: the whole batch's and each evidence group's. */
