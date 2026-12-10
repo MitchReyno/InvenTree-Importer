@@ -15,8 +15,8 @@ import {
 /** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
 export const RAW_OUTPUT_RETENTION = false
 /**
- * Connections the agent worker keeps for raw output alone, apart from its turns' pool: the store,
- * the startup check and the sweep take turns on it, each within its own deadline.
+ * Raw output's connections: the one `RawOutputConnection`, apart from the turns' pool, which the
+ * store and the sweep take turns on, each within its own deadline.
  */
 export const RAW_OUTPUT_CONNECTIONS = 1
 /** The processing role's connections: the worker's turns' pool, and its raw output connection. */
