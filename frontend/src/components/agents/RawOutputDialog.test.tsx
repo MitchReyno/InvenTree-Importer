@@ -314,6 +314,7 @@ test('a chosen turn the refreshed list no longer holds falls back to the newest'
   // The list holds the newest 50 turns, so turn 51 pushes turn 1 out of it.
   const listed = (newest: number) =>
     Array.from({ length: 50 }, (_, index) => summary(String(newest - index)))
+
   const turns = Object.fromEntries(['1', '50', '51'].map((turn) => [turn, text(turn)]))
   const read = reader({ turn_count: '50', turns: listed(50) }, turns)
   const cache = createServerQueryClient()
