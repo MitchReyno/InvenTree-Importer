@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { basename, join } from 'node:path'
 import {
+  awaitRecordedEnd,
   commandDigest,
   journalTurn,
   journalTurnEnd,
@@ -144,14 +145,44 @@ async function withEvents<T>(run: () => Promise<T>) {
   }
 }
 
-/** What a probe and a replayed command each read for the entry at `path`. */
-async function recovered(path: string, files?: JournalFiles) {
-  const probe = await recordedEnd(path, command, { envelope: claude, files })
-  const replay = await journalTurnEnd(path, command, async () => assert.fail('executed twice'), {
+/** The guest's probe read (guest-turn.ts), with a short wait for an incomplete entry. */
+function probed(path: string, files?: JournalFiles, waitMs = 300) {
+  return awaitRecordedEnd(path, command, {
+    envelope: claude,
+    files,
+    signal: AbortSignal.timeout(waitMs),
+    pollMs: 20,
+  })
+}
+
+/** The guest's read of a replayed command (guest-turn.ts), which must not run the turn again. */
+function replayed(path: string, files?: JournalFiles) {
+  return journalTurnEnd(path, command, async () => assert.fail('executed twice'), {
     envelope: claude,
     files,
   })
+}
+
+/** What a probe and a replayed command each read for the entry at `path`. */
+async function recovered(path: string, files?: JournalFiles) {
+  const probe = await probed(path, files)
+  const replay = await replayed(path, files)
   return { probe, replay }
+}
+
+/** `files` that also list each detail record (not temporary file) opened for reading. */
+function watchingDetail(files: JournalFiles = fs) {
+  const opened: string[] = []
+  const watched: JournalFiles = {
+    ...files,
+    open: async (file, flags, mode) => {
+      if (String(file).endsWith('.detail') && flags === 'r') {
+        opened.push(basename(String(file)))
+      }
+      return files.open(file, flags, mode)
+    },
+  }
+  return { files: watched, opened }
 }
 
 const unavailable = (reason: string) => ({ event: 'journal_detail_unavailable', reason })
@@ -291,11 +322,11 @@ test('a stop after the detail and before the outcome leaves the entry for reconc
     /outcome_line_failed/,
   )
   assert.deepEqual(await entries(root), ['attempt-1', 'attempt-1.detail'])
-  await assert.rejects(recordedEnd(path, command), /turn_requires_reconciliation/)
-  await assert.rejects(
-    journalTurnEnd(path, command, async () => assert.fail('replayed')),
-    /turn_requires_reconciliation/,
-  )
+  // The record is valid, but the entry is incomplete, so neither read opens it.
+  const watched = watchingDetail()
+  await assert.rejects(probed(path, watched.files), /turn_requires_reconciliation/)
+  await assert.rejects(replayed(path, watched.files), /turn_requires_reconciliation/)
+  assert.deepEqual(watched.opened, [])
 })
 
 interface Faults {
@@ -309,6 +340,8 @@ interface Faults {
   holdDetail?: Promise<void>
   /** Called when the detail's temporary file is about to be created. */
   reachedDetail?: () => void
+  /** Closing a detail record opened for reading fails, after the handle is released. */
+  detailClose?: boolean
 }
 
 /** File operations that fail at the given steps, as a full disk or a crash would. */
@@ -336,7 +369,14 @@ function faulty(faults: Faults): JournalFiles {
       }
       const handle = await fs.open(file, flags, mode)
       const directory = flags === 'r' && !name.includes('attempt-1')
+      const readingDetail = flags === 'r' && name.endsWith('.detail')
       return Object.assign(Object.create(handle), {
+        close: async () => {
+          await handle.close()
+          if (readingDetail && faults.detailClose) {
+            fail('close')
+          }
+        },
         writeFile: async (data: string) => {
           if (temporary && faults.detail === 'write') {
             await handle.writeFile(data.slice(0, 5))
@@ -499,11 +539,10 @@ test('a partial outcome line leaves the entry for reconciliation, with or withou
       }),
       /outcome_line_failed/,
     )
-    await assert.rejects(recordedEnd(path, command), /turn_requires_reconciliation/)
-    await assert.rejects(
-      journalTurnEnd(path, command, async () => assert.fail('replayed')),
-      /turn_requires_reconciliation/,
-    )
+    const watched = watchingDetail()
+    await assert.rejects(probed(path, watched.files), /turn_requires_reconciliation/)
+    await assert.rejects(replayed(path, watched.files), /turn_requires_reconciliation/)
+    assert.deepEqual(watched.opened, [])
   }
 })
 
@@ -535,4 +574,158 @@ test('the deployment scripts load the journal with Node type stripping and read 
     { cwd: fileURLToPath(new URL('..', import.meta.url)) },
   )
   assert.equal(stdout, 'agent_turn_failed')
+})
+
+/** A promise to hold a step with, and its release. */
+function gate() {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { held, release }
+}
+
+test('a probe that arrives while the guest publishes its detail waits for the entry, then reads it', async (t) => {
+  const { path } = await journalRoot(t)
+  const hold = gate()
+  const reached = gate()
+  const writing = journalTurnEnd(path, command, async () => memoryKill, {
+    envelope: claude,
+    files: faulty({ holdDetail: hold.held, reachedDetail: reached.release }),
+  })
+  // The entry holds only its digest while the detail is held.
+  await reached.held
+  assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
+  const watched = watchingDetail()
+  let settled = false
+  const probe = awaitRecordedEnd(path, command, {
+    envelope: claude,
+    files: watched.files,
+    signal: AbortSignal.timeout(10_000),
+    pollMs: 20,
+  }).finally(() => {
+    settled = true
+  })
+  // Several reads find the entry incomplete; none opens a record or settles the probe.
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  assert.equal(settled, false)
+  assert.deepEqual(watched.opened, [])
+  hold.release()
+  assert.deepEqual(await writing, memoryKill)
+  assert.deepEqual(await probe, memoryKill)
+  assert.deepEqual(watched.opened, ['attempt-1.detail'])
+})
+
+test('an abandoned entry still requires reconciliation once the probe stops waiting', async (t) => {
+  const digest = commandDigest(command)
+  // The guest stopped after creating its entry, part way through its digest, after its digest,
+  // or after its detail record: nothing completes the entry.
+  const stops: [string, string, boolean][] = [
+    ['an empty entry', '', false],
+    ['part of the digest', digest.slice(0, 20), false],
+    ['the digest', digest + '\n', false],
+    ['the digest and a detail record', digest + '\n', true],
+  ]
+  for (const [name, text, detail] of stops) {
+    const { path } = await journalRoot(t)
+    await writeFile(path, text)
+    if (detail) {
+      await writeFile(path + '.detail', digest + '\n{"cause":"agent_memory_exhausted"}\n')
+    }
+    const watched = watchingDetail()
+    const started = Date.now()
+    await assert.rejects(probed(path, watched.files, 200), /turn_requires_reconciliation/, name)
+    assert.ok(Date.now() - started >= 200, name + ': waited for the bound')
+    assert.deepEqual(watched.opened, [], name)
+    // The probe wrote nothing.
+    assert.equal(await readFile(path, 'utf8'), text, name)
+  }
+})
+
+test('a probe that arrives while the turn still runs reads the entry it completes within the wait', async (t) => {
+  const { path } = await journalRoot(t)
+  const running = gate()
+  const finish = gate()
+  const writing = journalTurnEnd(
+    path,
+    command,
+    async () => {
+      running.release()
+      await finish.held
+      return failedResult
+    },
+    { envelope: claude },
+  )
+  await running.held
+  const probe = awaitRecordedEnd(path, command, {
+    envelope: claude,
+    signal: AbortSignal.timeout(10_000),
+    pollMs: 20,
+  })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  finish.release()
+  assert.deepEqual(await writing, failedResult)
+  assert.deepEqual(await probe, failedResult)
+})
+
+test("another command's entry requires reconciliation at once, without waiting", async (t) => {
+  const { path } = await journalRoot(t)
+  const other = commandDigest({ ...command, text: 'changed' })
+  for (const text of [other + '\n', other + '\nagent_turn_failed\n']) {
+    await writeFile(path, text)
+    const started = Date.now()
+    await assert.rejects(probed(path, undefined, 10_000), /turn_requires_reconciliation/)
+    assert.ok(Date.now() - started < 1000, 'did not wait')
+  }
+})
+
+test('a probe stops waiting when its signal ends, as the closed connection ends it', async (t) => {
+  const { path } = await journalRoot(t)
+  await writeFile(path, commandDigest(command) + '\n')
+  const closed = new AbortController()
+  const probe = awaitRecordedEnd(path, command, {
+    envelope: claude,
+    signal: closed.signal,
+    pollMs: 5_000,
+  })
+  setTimeout(() => closed.abort(), 50)
+  const started = Date.now()
+  await assert.rejects(probe, /turn_requires_reconciliation/)
+  assert.ok(Date.now() - started < 1000, 'ended with the signal, not the poll')
+})
+
+test('a detail record whose close fails gives the outcome alone and logs the drop', async (t) => {
+  const { path } = await journalRoot(t)
+  await journalTurnEnd(path, command, async () => memoryKill, { envelope: claude })
+  const { events, value } = await withEvents(() => recovered(path, faulty({ detailClose: true })))
+  assert.deepEqual(value, { probe: outcomeAlone, replay: outcomeAlone })
+  assert.deepEqual(events, [dropped('unreadable'), dropped('unreadable')])
+})
+
+test('a detail record is read no further than one byte past its bound', async (t) => {
+  const { path } = await journalRoot(t)
+  await journalTurn(path, command, async () => 'agent_turn_failed')
+  await writeFile(path + '.detail', 'x'.repeat(1024 * 1024))
+  let bytesRead = 0
+  const counting: JournalFiles = {
+    ...fs,
+    open: async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode)
+      if (!String(file).endsWith('.detail')) {
+        return handle
+      }
+      return Object.assign(Object.create(handle), {
+        read: async (...args: Parameters<typeof handle.read>) => {
+          const result = await handle.read(...args)
+          bytesRead += result.bytesRead
+          return result
+        },
+        readFile: async () => assert.fail('read the whole record'),
+      })
+    },
+  }
+  const { events, value } = await withEvents(() => probed(path, counting))
+  assert.deepEqual(value, outcomeAlone)
+  assert.deepEqual(events, [dropped('oversized')])
+  assert.equal(bytesRead, MAX_JOURNAL_DETAIL_BYTES + 1)
 })

@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { tmpdir } from 'node:os'
@@ -22,6 +22,7 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -894,7 +895,7 @@ async function pairedGuestSocket(t: TestContext, root: string) {
   }
   const coordinator = wire(accepted[0])
   t.after(() => accepted[0].destroy())
-  return { socket, coordinator }
+  return { socket, coordinator, coordinatorSocket: accepted[0] }
 }
 
 async function guestRoot(t: TestContext) {
@@ -1002,6 +1003,64 @@ test("the guest's final frame and probe answer for each error, as sent", async (
   }
 })
 
+/** A turn command for the real guest handler, and the path of its journal entry. */
+async function journalledCommand(root: string) {
+  const command = {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/1'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+  }
+  const directory = join(root, 'sessions', command.lineage)
+  await mkdir(directory, { recursive: true })
+  return { command, path: join(directory, command.attemptId + '-1') }
+}
+
+test('a probe waits for an entry its original guest is still completing, then answers with its detail', async (t) => {
+  const root = await guestRoot(t)
+  const { command, path } = await journalledCommand(root)
+  const digest = commandDigest(command)
+  // The original guest has synced its digest and is still publishing its detail record.
+  await writeFile(path, digest + '\n')
+  const probe = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(probe.socket, guestOptions(root))
+  assert.equal((await probe.coordinator.frame()).ready, protocol)
+  probe.coordinator.send({ inspectTerminal: command })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  // It then completes the entry as journal.ts does: the detail record, then the outcome line.
+  await writeFile(path + '.detail', digest + '\n{"cause":"agent_memory_exhausted"}\n')
+  await appendFile(path, 'agent_turn_failed\n')
+  assert.deepEqual(await probe.coordinator.frame(), {
+    terminalOutcome: 'agent_turn_failed',
+    cause: 'agent_memory_exhausted',
+  })
+  await probing
+})
+
+test("a probe of an abandoned entry ends with the coordinator's connection, without an answer", async (t) => {
+  const root = await guestRoot(t)
+  const { command, path } = await journalledCommand(root)
+  await writeFile(path, commandDigest(command) + '\n')
+  const probe = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(probe.socket, guestOptions(root)).then(
+    () => 'answered',
+    (error: Error) => error.message,
+  )
+  assert.equal((await probe.coordinator.frame()).ready, protocol)
+  probe.coordinator.send({ inspectTerminal: command })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  // The coordinator's probe budget ends and closes the connection; the guest stops waiting.
+  const closed = Date.now()
+  probe.coordinatorSocket.destroy()
+  assert.equal(await probing, 'turn_requires_reconciliation')
+  assert.ok(Date.now() - closed < 2000, 'stopped with the connection')
+  assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
+})
+
 /** Short waits, so a probe that finds no answer doesn't sit out a turn's full budget. */
 const TIMING = {
   toolWorkerPeerWaitMs: 1500,
@@ -1092,14 +1151,15 @@ async function coordinatorReadsFinal(
 async function coordinatorReadsProbe(
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,
   answer: Record<string, unknown>,
+  provider: Provider = 'claude',
 ) {
-  const peer = await fixture.guest(true)
-  const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext()).then(
+  const peer = await fixture.guest(true, provider)
+  const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext(provider)).then(
     () => undefined,
     (error: unknown) => error,
   )
   const command = await peer.frames.read()
-  const prober = await fixture.guest(true)
+  const prober = await fixture.guest(true, provider)
   peer.socket.destroy()
   assert.deepEqual(await prober.frames.read(), { inspectTerminal: command })
   await prober.frames.send(answer)
@@ -1122,44 +1182,52 @@ test("the coordinator's reading of each final frame", async (t) => {
 
 test("the coordinator's reading of each probe answer", async (t) => {
   const fixture = await bridgeFixture(t)
-  // The first nine are produced by the guest's probe (guest-turn.ts, probeAnswer of the journal's
-  // recorded end): an older guest's outcome alone, then a newer guest's detail records. The rest
-  // are injected: fields no guest records, a removal receipt on a plain probe, an unknown outcome
-  // and an empty answer.
+  // Produced rows are the guest's probe answer (guest-turn.ts, probeAnswer of the journal's
+  // recorded end); each names the code whose end the journal recorded.
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [
+    // Produced: a done turn.
     [{ terminalOutcome: 'done' }, { settled: 'done' }],
+    // Produced: session-adapters.ts:331, which records no detail.
     [
       { terminalOutcome: 'resume_unavailable' },
       { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
     ],
+    // Produced: native-turn.ts:46.
     [
       { terminalOutcome: 'agent_login_required' },
       { type: 'NativeSessionError', code: 'agent_login_required' },
     ],
+    // Produced: an older guest's entry, or one whose detail record was not published.
     [
       { terminalOutcome: 'agent_turn_failed' },
       { type: 'NativeSessionError', code: 'agent_turn_failed' },
     ],
+    // Produced: session-adapters.ts:308.
     [
       { terminalOutcome: 'agent_tool_refused' },
       { type: 'NativeSessionError', code: 'agent_tool_refused' },
     ],
+    // Produced: session-adapters.ts:584.
     [
       { terminalOutcome: 'agent_policy_refused' },
       { type: 'NativeSessionError', code: 'agent_policy_refused' },
     ],
+    // Produced: a tool worker's memory kill (child-lifecycle.ts:531).
     [
       { terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
       { type: 'NativeSessionError', code: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     ],
+    // Produced: Claude's failed result (session-adapters.ts:317–323).
     [
       { terminalOutcome: 'agent_turn_failed', provider_error: listed },
       { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
     ],
+    // Produced: session-adapters.ts:289–291.
     [
       { terminalOutcome: 'agent_login_required', provider_error: login },
       { type: 'NativeSessionError', code: 'agent_login_required', provider_error: login },
     ],
+    // Injected: a supervisor rebuilds a cause only without a provider error.
     [
       { terminalOutcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
       {
@@ -1169,26 +1237,32 @@ test("the coordinator's reading of each probe answer", async (t) => {
         cause: 'agent_timeout',
       },
     ],
+    // Injected: a forged peer.
     [
       { terminalOutcome: 'agent_turn_failed', provider_error: forgedProviderError },
       { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: normalizedForgery },
     ],
+    // Injected: a newer guest's cause this coordinator doesn't know.
     [
       { terminalOutcome: 'agent_turn_failed', cause: 'agent_invented_code' },
       { type: 'NativeSessionError', code: 'agent_turn_failed' },
     ],
+    // Injected: senders send no detail with it.
     [
       { terminalOutcome: 'resume_unavailable', cause: 'agent_timeout' },
       { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
     ],
+    // Injected: a removal receipt answers only a removal probe.
     [
       { terminalOutcome: 'worker_removed' },
       { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' },
     ],
+    // Injected: an outcome no journal records.
     [
       { terminalOutcome: 'agent_timeout' },
       { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' },
     ],
+    // Injected: an empty answer.
     [{}, { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' }],
   ]
   for (const [answer, expected] of cases) {
@@ -1317,6 +1391,21 @@ test('both receiving hops keep a Codex provider error for a Codex turn', async (
   })
   // Injected: a Codex kind on a Claude route.
   assert.deepEqual(decoded(await coordinatorReadsFinal(fixture, final, 'claude')), {
+    type: 'NativeSessionError',
+    code: 'agent_turn_failed',
+    provider_error: codexRateLimitAsClaude,
+  })
+
+  // Produced: the guest's probe answer for the same failure (guest-turn.ts, probeAnswer of the
+  // journal's recorded end).
+  const answer = { terminalOutcome: 'agent_turn_failed', provider_error: codexRateLimit }
+  assert.deepEqual(decoded(await coordinatorReadsProbe(fixture, answer, 'codex')), {
+    type: 'NativeSessionError',
+    code: 'agent_turn_failed',
+    provider_error: codexRateLimit,
+  })
+  // Injected: a Codex kind on a Claude route.
+  assert.deepEqual(decoded(await coordinatorReadsProbe(fixture, answer, 'claude')), {
     type: 'NativeSessionError',
     code: 'agent_turn_failed',
     provider_error: codexRateLimitAsClaude,

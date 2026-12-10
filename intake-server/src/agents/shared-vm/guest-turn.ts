@@ -9,12 +9,19 @@ import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
-import { commandDigest, journalTurnEnd, recordedEnd } from './journal.ts'
+import { awaitRecordedEnd, commandDigest, journalTurnEnd } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, journalEnvelope, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
+
+/**
+ * How long a probe waits for an entry its original guest is still completing, such as a detail
+ * record being synced after that guest's connection dropped. The coordinator's probe budget
+ * (`JOURNAL_PROBE_MS`) closes the connection sooner if it ends first, which ends this wait too.
+ */
+const PROBE_ENTRY_WAIT_MS = 12_000
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 
@@ -154,7 +161,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
-    await frames.send(probeAnswer(await recordedEnd(path, command, journal)))
+    const end = await awaitRecordedEnd(path, command, {
+      ...journal,
+      signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
+    })
+    await frames.send(probeAnswer(end))
     socket.end()
     return
   }
@@ -252,4 +263,15 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const end = await journalTurnEnd(path, command, execute, { ...journal, signal: abort.signal })
   await frames.send(finalFrame(end))
   socket.end()
+}
+
+/** Aborts once `socket` closes, as the coordinator's probe deadline closes it. */
+function closedSignal(socket: TLSSocket) {
+  const closed = new AbortController()
+  if (socket.destroyed) {
+    closed.abort()
+  } else {
+    socket.once('close', () => closed.abort())
+  }
+  return closed.signal
 }

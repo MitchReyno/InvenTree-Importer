@@ -690,3 +690,67 @@ VM runs at `7f301757` on `bench-agent-m1-local`, the `controlled-provider` runne
 - `journal-recovery.sh`, unchanged, inside the VM against the candidate and the previous image (`codec-controlled-fd99270a`, whose `journal.ts` is `main`'s): both pass.
 - `guest-restart.sh` stops and starts its VM, which would restart the personal VM's services, so it was not run there. Its three image steps (candidate writes, previous image reads through `journalTurn`, candidate reads back the cause) ran on the VM without the reboot and passed. The full script needs a dedicated qualification VM; task 6.4 stays open until it has run.
 - The personal `bench-*` containers' names, states and start times were the same before and after; both test images were removed from the VM.
+
+## 2026-12-10T14:02+11:00 — PR-D review round 1 (at 27c701f0)
+
+The round reviewed `27c701f0` and found five blocking findings and one below the bar.
+
+### Findings and fixes
+
+1. **A replacement probe could miss an outcome the original guest was still committing (High).** Publishing the detail record puts a write, two syncs and a rename between the abort check and the outcome line, so a ready replacement peer could read a digest-only entry and leave the slot for reconciliation moments before the original guest completed it. **Fixed.** The probe now reads through `awaitRecordedEnd` (`journal.ts`), which tells a complete entry, an incomplete one (a proper prefix of this command's complete entry) and another command's entry apart. It refuses a conflict at once and rereads an incomplete entry every 100 ms until it completes, for at most 12 s (`PROBE_ENTRY_WAIT_MS`, `guest-turn.ts`), or until the coordinator closes the connection at its 45 s budget (`JOURNAL_PROBE_MS`). It never writes and never runs the turn, so it can't hold the slot past the existing budget. The design gains a paragraph on the wait (a plan change).
+2. **A detail read could lose an already validated outcome (Important).** A rejected `close()` in `finally` replaced both the read and its fallback, so the guest sent no answer. `stat()` then `readFile()` also didn't bound a file that grew. **Fixed.** `boundedRecord` reads at most `MAX_JOURNAL_DETAIL_BYTES + 1` bytes into a buffer, closes the handle with its rejection caught, and treats a failed read or close as `unreadable`: the outcome alone, with the `journal` drop event.
+3. **The crash regressions bypassed the detail reader (Important).** **Fixed.** The post-detail stop and partial-outcome tests now recover through the probe's and the replay's own reads with the Claude envelope, and assert that neither opens the published record while the entry is incomplete.
+4. **Fixtures that their route can't produce, and no Codex probe through the coordinator (Important).** **Fixed.** The process tier's memory-kill row runs on the tool route (`shared-vm-agent/3`, with the tool supervisor's greeting), since only tool workers read the cgroup count (`native-turn.ts:72–74`). The combined row is labelled injected, with the cause-only and provider-error-only rows as its produced controls. The PG admission-timeout probe and replay rows run on a native `shared-vm-agent/1` Claude subscription session. `coordinatorReadsProbe` takes a provider, and the Codex test drives a Codex probe answer through the coordinator on both routes. Every row of the coordinator's probe table, and each touched process and PG row, now names its sender.
+5. **The docs overpromised the fallback and lacked the state table (Important).** **Fixed.** `agents/ARCHITECTURE.md` and the deployment README now say that after a failed directory sync recovery uses whatever is at the final name, so a record the removal couldn't delete gives its cause; that a refused field is dropped on its own; that the probe budget is 45 s, its guest's start included; and that an older coordinator's probe settles from the outcome alone while its replay keeps the detail. `design.md` gains the state table for the temporary record, the published record and the entry.
+
+Below the bar: real-VM qualification stays open, as tasks 6.4 and #531 already track.
+
+### The guest-restart run is held
+
+Running `tooling/deployment/tests/guest-restart.sh` on any VM is held at Mitch's request, since another agent is doing similar work; task 6.4 stays unchecked. When released, run from `tooling/deployment`:
+
+`tests/guest-restart.sh <dedicated-vm> bench-intake-runner:journal-<head-sha>-controlled bench-intake-runner:codec-controlled-fd99270a`
+
+The candidate is the `controlled-provider` runner target built from the PR head; the previous image is the one built from `fc48c0fa`, whose `journal.ts` is `main`'s. The script reboots its VM, so it needs a drained dedicated VM, not `bench-agent-m1-local`.
+
+### Pre-review impact check
+
+- **Readers of the changed state and code.** `git grep -n -E "recordedEnd|recordedOutcome|awaitRecordedEnd|journalTurnEnd|journalTurn\b|boundedRecord|\.detail\b" -- intake-server/src tooling intake-server/tests/support`: the guest's probe (now `awaitRecordedEnd`) and turn (`journalTurnEnd`, whose `EEXIST` path reads through `recordedEnd`), `journalTurn` (through `recordedOutcome`, whose complete-entry rule is unchanged) and `guest-restart.sh`'s candidate step. `journal-recovery.sh` calls `journalTurn`, unchanged.
+- **Siblings.** The replay path (`journalEntry`'s `EEXIST` branch) still refuses an incomplete entry at once rather than waiting. It is reached only by a redelivery of the same command; `git grep -n -E "redeliver|resend|re-sent" -- intake-server/src/agents` finds no sender of one, so it is left as it was. The removal probe (`requireReap`) already waits on its own receipt for 12 s and is unchanged.
+- **What moved.** The record is still opened only after the entry is complete; `awaitRecordedEnd` reads the entry before the record on every pass, so a published record beside an incomplete entry is never opened.
+- **Set and clear across turns.** The probe wait is per connection: it ends with the connection's close, so a coordinator that gave up leaves no guest reading. The record is still set only before the outcome line and removed only inside publication, so once an entry is complete its record no longer changes, apart from a crash bringing back a removed name, which the docs now describe.
+
+### Adversarial pass
+
+The guest's journal calls in a turn: create the entry (`wx`), write and sync the digest, sync the directory, run the turn, check the abort, create, write, sync and close the temporary record, rename it, sync the directory (and on failure remove and sync again), append and sync the outcome line. The reads: the probe (entry, then record once complete) and a replay (entry, then record once complete).
+
+| Gap | Disconnect | Restart | Second peer | Test |
+| --- | --- | --- | --- | --- |
+| After the create, during the digest | the turn is aborted; the entry stays a prefix | the same | a probe waits, then requires reconciliation | abandoned entry: empty and part of the digest |
+| While the turn runs | aborted before the outcome; reconciliation | the same | a probe that sees the turn finish within the wait reads it | the turn completes within the wait |
+| After the abort check, during publication | publication continues and completes the entry | a digest-only entry, perhaps with a temporary or published record | a probe waits and reads the completed entry with its detail | hold-and-release (journal and real guest); abandoned entry with a record |
+| After the rename, before the outcome | — | a published record beside an incomplete entry | neither read opens the record | the stop after the detail, with the envelope |
+| During the outcome append | — | a partial line | the probe waits, then requires reconciliation; the replay refuses | partial outcome, with the envelope |
+| After the append, before its sync | — | the line may survive (#422) | both read it with its detail | unsynced outcome |
+| During the probe's wait | the coordinator closes the connection; the guest stops waiting | the probe guest is gone; the coordinator gets no answer | — | the abandoned probe through the real guest; the signal test |
+
+No gap needed a code change beyond finding 1's.
+
+### RED and mutation evidence
+
+Each mutation was applied to a copy-backed source, the named tests run, and the source restored from the backup and confirmed with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The probe refuses an incomplete entry at once (finding 1) | journal tests: the held-publication probe and the abandoned entry |
+| The guest's probe gives up at once (finding 1) | `shared-vm-turn-end`: the probe that waits for its original guest |
+| The guest's probe ignores the connection's close | `shared-vm-turn-end`: the abandoned probe (it ran for 12 s) |
+| A failed close propagates (finding 2) | journal tests: the close failure |
+| The whole record is read (finding 2) | journal tests: the read bound |
+| `recordedEnd` reads the record before the entry (finding 3) | journal tests: 4, including the stop after the detail and the partial outcome, which passed this mutation before the fix |
+| The probe reads the record before the entry | journal tests: 7 |
+| The coordinator reads every probe answer as Claude's (finding 4) | `shared-vm-turn-end`: the Codex test |
+
+### Checks on the fixes
+
+Run on the working tree that became the round's fix commit: the focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`), 52 of 52; `pnpm test:intake`, 292, 114 and 1269, all passing; `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check`, remark on the changed Markdown and `openspec validate --strict`, all passing. The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900`: 64 of 64.

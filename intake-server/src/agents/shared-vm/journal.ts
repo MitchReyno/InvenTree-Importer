@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as fileSystem from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 // Types only: the deployment scripts load this file with Node's type stripping, which the
 // codec's imports don't support, so the codec's journal envelope is passed in.
 import type { TurnEnd } from './turn-end.ts'
@@ -28,6 +29,9 @@ export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number
  * a code with a provider error's three short values, so anything larger is not a guest's record.
  */
 export const MAX_JOURNAL_DETAIL_BYTES = 4096
+
+/** How often a probe reads an entry its guest is still completing. */
+const ENTRY_POLL_MS = 100
 
 /** The file operations a journal uses, injectable so a test can fail any step. */
 export type JournalFiles = Pick<typeof fileSystem, 'open' | 'rename' | 'unlink'>
@@ -86,26 +90,49 @@ async function syncDirectory(files: JournalFiles, path: string) {
   }
 }
 
+/**
+ * What a journal entry says for one command: its outcome, that it is still being written (a proper
+ * prefix of the command's complete entry), or that it can't settle this command.
+ */
+type EntryState =
+  { kind: 'complete'; outcome: TurnOutcome } | { kind: 'incomplete' } | { kind: 'conflict' }
+
+function entryState(text: string, digest: string): EntryState {
+  let prefix = false
+  for (const outcome of TURN_OUTCOMES) {
+    const complete = digest + '\n' + outcome + '\n'
+    if (text === complete) {
+      return { kind: 'complete', outcome }
+    }
+    if (complete.startsWith(text)) {
+      prefix = true
+    }
+  }
+  return prefix ? { kind: 'incomplete' } : { kind: 'conflict' }
+}
+
+function reconciliationRequired() {
+  return new Error('turn_requires_reconciliation')
+}
+
 // A probe may observe completed work but must never create a journal or run a turn.
 async function recordedOutcome(
   path: string,
   command: Record<string, unknown>,
   files: JournalFiles,
 ): Promise<TurnOutcome> {
-  const digest = commandDigest(command)
-  const recorded = await readText(files, path)
-  for (const outcome of TURN_OUTCOMES) {
-    if (recorded === digest + '\n' + outcome + '\n') {
-      return outcome
-    }
+  const entry = entryState(await readText(files, path), commandDigest(command))
+  if (entry.kind !== 'complete') {
+    throw reconciliationRequired()
   }
-  throw new Error('turn_requires_reconciliation')
+  return entry.outcome
 }
 
 /**
  * A complete entry's turn end: its outcome and, for a failure, the detail record beside it when
  * that is this entry's valid record. A missing record gives the outcome alone, silently, since
- * older guests and failed detail writes leave none.
+ * older guests and failed detail writes leave none. The record is read only once the entry is
+ * complete.
  */
 export async function recordedEnd(
   path: string,
@@ -114,14 +141,58 @@ export async function recordedEnd(
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
   const outcome = await recordedOutcome(path, command, files)
-  if (outcome === 'done' || !options.envelope) {
+  return endWithDetail(path, command, outcome, files, options.envelope)
+}
+
+export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files'> {
+  /** Ends the wait for an entry still being written; the entry then requires reconciliation. */
+  signal: AbortSignal
+  /** How long to wait between reads of an entry still being written. */
+  pollMs?: number
+}
+
+/**
+ * The probe's read: like `recordedEnd`, but an entry this command's guest is still completing is
+ * read again until it completes or `signal` ends the wait. Another command's entry, or one still
+ * incomplete when the wait ends, requires reconciliation. It never writes.
+ */
+export async function awaitRecordedEnd(
+  path: string,
+  command: Record<string, unknown>,
+  options: AwaitOptions,
+): Promise<TurnEnd> {
+  const files = options.files ?? fileSystem
+  const digest = commandDigest(command)
+  for (;;) {
+    const entry = entryState(await readText(files, path), digest)
+    if (entry.kind === 'complete') {
+      return endWithDetail(path, command, entry.outcome, files, options.envelope)
+    }
+    if (entry.kind === 'conflict' || options.signal.aborted) {
+      throw reconciliationRequired()
+    }
+    // An ended wait still reads the entry once more before giving up.
+    await delay(options.pollMs ?? ENTRY_POLL_MS, undefined, { signal: options.signal }).catch(
+      () => {},
+    )
+  }
+}
+
+async function endWithDetail(
+  path: string,
+  command: Record<string, unknown>,
+  outcome: TurnOutcome,
+  files: JournalFiles,
+  envelope: JournalEnvelope | undefined,
+): Promise<TurnEnd> {
+  if (outcome === 'done' || !envelope) {
     return { outcome }
   }
-  const fields = await recordedDetail(path, commandDigest(command), files, options.envelope)
+  const fields = await recordedDetail(path, commandDigest(command), files, envelope)
   if (!fields) {
     return { outcome }
   }
-  return options.envelope.read(outcome, fields)
+  return envelope.read(outcome, fields)
 }
 
 /** The fields of an entry's detail record, or undefined when it has none it can use. */
@@ -167,7 +238,10 @@ type RecordRead =
   | { kind: 'missing' }
   | { kind: 'unusable'; reason: UnusableRecord }
 
-/** A detail record's text within the bound, or that there is none, or why it can't be read. */
+/**
+ * A detail record's text within the bound, or that there is none, or why it can't be read. At
+ * most one byte past the bound is read, so a record that grows while it is read is still refused.
+ */
 async function boundedRecord(files: JournalFiles, path: string): Promise<RecordRead> {
   let handle: fileSystem.FileHandle
   try {
@@ -178,17 +252,33 @@ async function boundedRecord(files: JournalFiles, path: string): Promise<RecordR
     }
     return { kind: 'unusable', reason: 'unreadable' }
   }
-  try {
-    const { size } = await handle.stat()
-    if (size > MAX_JOURNAL_DETAIL_BYTES) {
-      return { kind: 'unusable', reason: 'oversized' }
-    }
-    return { kind: 'text', text: await handle.readFile('utf8') }
-  } catch {
+  const read = await readUpTo(handle, MAX_JOURNAL_DETAIL_BYTES + 1).catch(() => undefined)
+  // A failed close loses the record, not the entry's outcome.
+  const closed = await handle.close().then(
+    () => true,
+    () => false,
+  )
+  if (!read || !closed) {
     return { kind: 'unusable', reason: 'unreadable' }
-  } finally {
-    await handle.close()
   }
+  if (read.length > MAX_JOURNAL_DETAIL_BYTES) {
+    return { kind: 'unusable', reason: 'oversized' }
+  }
+  return { kind: 'text', text: read.toString('utf8') }
+}
+
+/** The file's first `limit` bytes, or all of it when shorter. */
+async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
+  const buffer = Buffer.alloc(limit)
+  let length = 0
+  while (length < limit) {
+    const { bytesRead } = await handle.read(buffer, length, limit - length, length)
+    if (bytesRead === 0) {
+      break
+    }
+    length += bytesRead
+  }
+  return buffer.subarray(0, length)
 }
 
 /**

@@ -163,6 +163,16 @@ Because the recovered error is the same as the final frame's, the runner settles
 
 `journalTurnEnd` takes its file operations through an injectable parameter defaulting to `node:fs/promises`, so tests can fail any publication step, or abort during it.
 
+**A probe waits for an entry its guest is still completing** (added in PR-D review round 1). Publishing the record puts a write, two syncs and a rename between the abort check and the outcome line, so a replacement peer's probe can find a digest-only entry whose original guest completes it moments later. The probe (`awaitRecordedEnd`) tells three states apart: a complete entry; an incomplete one, whose bytes are a proper prefix of this command's complete entry; and a conflict, another command's entry. It answers a complete entry, refuses a conflict at once, and reads an incomplete one again every 100 ms until it completes or the wait ends: 12 s on the guest (`PROBE_ENTRY_WAIT_MS`), or sooner when the coordinator closes the connection at its 45 s budget (`JOURNAL_PROBE_MS`, which includes the probe guest's start). The probe never writes and never runs the turn, so the wait can't hold the slot past the coordinator's existing budget. An entry still incomplete when the wait ends requires reconciliation, as before. A missing entry is not waited for and still fails the probe, as before; this change leaves that case as it was.
+
+**The detail record's state.**
+
+| State | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| Temporary record `<attemptId>-<turn>.detail.tmp-<hex>` | a record being written | `publishDetail` step 1: `open` with `wx`, mode `0o600`, write, `fsync`, close | the rename in step 2; or `removeQuietly` when step 1 or 2 fails, best effort; a crash or a failed removal can leave it | nothing: no reader opens a `.tmp-` name | its bytes reach the final name only through the rename, after the `fsync` succeeded |
+| Published record `<attemptId>-<turn>.detail` | the failed turn's `provider_error` and `cause`, as the final frame sent them, under the entry's digest | `publishDetail` step 2's rename, before the outcome line is appended | `removeQuietly` after a failed directory sync (step 3), best effort; nothing else deletes it, as nothing deletes the journal | `recordedEnd` and `awaitRecordedEnd` (the probe and a replayed command), only after the entry is complete and its outcome is a failure | any file at the final name has bytes that were synced; a reader keeps it only when it is within 4 KiB, its first line is the entry's digest and its JSON line is an object, and keeps each field only when the codec accepts it |
+| Journal entry `<attemptId>-<turn>` (unchanged) | the turn's command digest, then its outcome | `journalEntry`: digest synced before the turn, outcome line after the record | nothing | the probe, a replayed command, the deployment scripts and every older guest | exactly `digest\noutcome\n` when complete; a proper prefix of it while the guest is completing it |
+
 Rejected:
 
 - **A third line in the journal file.** An older guest compares the whole file with exactly two lines (`journal.ts:31`). After a runner image rollback every entry with a cause would need reconciliation, which keeps its slot as a pending reap.

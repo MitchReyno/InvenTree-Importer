@@ -168,24 +168,46 @@ for (const [reported, retained] of [
   )
 }
 
+/**
+ * The plain route (`shared-vm-agent/1`) and the tool route (`shared-vm-agent/3`), each with the
+ * greeting its guest sends (guest-turn.ts; the isolated supervisor adds the tool fields).
+ */
+const ROUTES = {
+  plain: { profile: 'shared-vm-agent/1', greeting: {} },
+  tools: {
+    profile: 'shared-vm-agent/3',
+    greeting: {
+      builtinTools: true,
+      turnPolicy: true,
+      evidenceRelease: 1,
+      evidenceFiles: true,
+      reapProof: true,
+    },
+  },
+} as const
+
 /** A Claude VM session whose turn ends through an inline guest peer, and its stored failure. */
 async function settledFrom(
   t: TestContext,
   end: (guest: InlineGuest) => Promise<void>,
+  route: keyof typeof ROUTES = 'plain',
 ): Promise<{ state: string; diagnostic: Record<string, unknown> | undefined }> {
+  const { profile, greeting } = ROUTES[route]
   const root = await mkdtemp(join(tmpdir(), 'bench-journal-detail-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
-  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+  const fixture = await processingFixture({ profileId: profile })
   t.after(() => fixture.dispose())
   const port = await freePort()
-  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+    protectedHosts: [],
+  })
   t.after(() => bridge.close())
   const capture = await fixture.seedCapture()
   const { attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
     profile: {
-      id: 'shared-vm-agent/1',
+      id: profile,
       agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
       settingsRevision: '1',
     },
@@ -196,7 +218,7 @@ async function settledFrom(
       config: fixture.config,
       host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
       toolUrl: 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/1': bridge.driver },
+      drivers: { [profile]: bridge.driver },
     },
     attempt,
     AbortSignal.timeout(30000),
@@ -211,7 +233,12 @@ async function settledFrom(
     t.after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
-    await frames.send({ ready: protocol, claudeSubscription: true, terminalProbe: true })
+    await frames.send({
+      ready: protocol,
+      claudeSubscription: true,
+      terminalProbe: true,
+      ...greeting,
+    })
     return { socket, frames }
   }
   await end({ peer })
@@ -267,17 +294,21 @@ function retained(diagnostic: Record<string, unknown> | undefined) {
   }
 }
 
-// Produced: the guest's probe answer for an entry with a detail record (guest-turn.ts, probeAnswer
-// of recordedEnd). The rate limit is Claude's failed result's provider error, reduced to the list.
+// The rate limit is Claude's failed result's provider error (session-adapters.ts:317–323),
+// reduced to the list.
 const rateLimit = { kind: 'rate_limit', result: 'error_during_execution', http_status: 429 }
 
 test(
   'a probe answer with a cause stores the turn with that cause',
   { timeout: 60000 },
   async (t) => {
+    // Produced: the guest's probe answer (guest-turn.ts, probeAnswer of the journal's recorded
+    // end) for a tool worker's memory kill (child-lifecycle.ts:531), which only the tool route
+    // reads (native-turn.ts:72–74).
     const { state, diagnostic } = await settledFrom(
       t,
       lostReport({ terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }),
+      'tools',
     )
     assert.equal(state, 'failed')
     assert.deepEqual(retained(diagnostic), {
@@ -293,6 +324,7 @@ test(
   'a probe answer with a provider error stores the turn with it',
   { timeout: 60000 },
   async (t) => {
+    // Produced: the guest's probe answer for Claude's failed result on the plain route.
     const { state, diagnostic } = await settledFrom(
       t,
       lostReport({ terminalOutcome: 'agent_turn_failed', provider_error: rateLimit }),
@@ -311,6 +343,8 @@ test(
   'a probe answer with both fields stores them as the final report would',
   { timeout: 90000 },
   async (t) => {
+    // Injected: no guest records both today, since the adapter reports a failed result and a
+    // frame-capacity error as separate failures. The two rows above are the produced controls.
     const fields = { provider_error: rateLimit, cause: 'agent_frame_capacity' }
     const probed = await settledFrom(
       t,
@@ -332,6 +366,7 @@ test(
   'a probe answer with the outcome alone stores a generic failed turn',
   { timeout: 60000 },
   async (t) => {
+    // Produced: an older guest's probe answer, or one whose detail record was not published.
     const { state, diagnostic } = await settledFrom(
       t,
       lostReport({ terminalOutcome: 'agent_turn_failed' }),
