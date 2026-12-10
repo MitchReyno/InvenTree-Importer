@@ -361,3 +361,25 @@ GPT-6.2 Sol found no critical issues and 8 important ones.
 - **Catalogue identity** (round 7 #5, round 9 #4 and #5). The shared rule: every asynchronous list outcome is stored under the identity it observed and is never compared later against a moving pointer.
 
 Per the review-loop rule, I stopped patching case by case and proposed design changes that remove each class. They are listed in the next entry once Mitch decides.
+
+## 2026-12-11T00:40+11:00 — Design change for the recurring classes
+
+On 2026-12-10, Mitch chose all three proposed changes ("All three") for round 9's findings 1–5.
+
+| Class | Change | Settles |
+| --- | --- | --- |
+| Docker lifecycle | `bench-turn-keeper`, one guest service, makes every create and remove call for every container of a launch and journals each run with `fsync` before calling Docker. Delete asks it to `retire` a version; the refresh helper's `close` and `drain` go through it. A keeper restart with a create in flight restarts Docker before answering. Pins, labels, pending records, the fence file and `admission.lock` are gone. | Round 9 #1; rounds 7 #4 and 8 #3 by construction |
+| Save outcome | A save makes no guest call; `has` is dropped. Expired hold records are kept as `deleted` for seven days, so Save still says "wasn't saved in time". A version lost after its check shows as missing at its first turn and status read. | Round 9 #2 and #3; round 7 #1 and round 8 #6 by construction |
+| Model lists | VM list rows are keyed by paired VM, provider, method and version. Every read outcome goes only to its own version's row. The worker works out the reads due from the in-use rows and hold records, not its scope. | Round 9 #4 and #5; round 7 #5 by construction |
+
+**Impact check:**
+
+- **Searches** for `has`, `pin`, `pinned`, `label`, `pending`, `admission.lock`, `fence`, `held key lost`, `confirm it still`, `publishing transaction` and `scope-keyed` across the proposal, design, tasks, specs and the BI-036 README. The remaining hits are unrelated: the pinned CLI and OAuth refusal, role and label tests, and the bar pinned to the window.
+- **Readers of the keeper's journal:** delete (`retire`), the refresh drain, the keeper's restart, and dispatch resolving `default`. All are in the state table and tasks 2.2.3, 2.2.10, 2.2.12 and 2.2.13. The rollback conversion still runs while admission is closed.
+- **Readers of the hold record's `deleted` state:** save validation and pruning, both covered in the state table and task 5.2.6.
+- **Readers of VM list rows:** the settings and pickers, through the scope's version in use, and the worker's due-read set. The migration now re-keys VM rows. Task 5.2.7 and the Current list verification row cover them.
+- **Specs:**
+  - The shared-vm command requirement and its scenarios say a save needs no guest.
+  - app-settings' "can't confirm the key" scenario became "Saved while the agent VM is offline".
+  - The "outside the app" list scenario is updated.
+  - A new "A launcher dies while its turn starts" scenario is added.

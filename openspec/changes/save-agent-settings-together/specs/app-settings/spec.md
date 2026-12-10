@@ -148,11 +148,11 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **WHEN** this tab chooses Save changes
 - **THEN** nothing is saved. The page shows the other tab's settings with this tab's two edits on top, marks sessions at once as changed in both places, and saves only when the operator chooses Save again.
 
-#### Scenario: The agent VM can't confirm the key
+#### Scenario: Saved while the agent VM is offline
 
-- **GIVEN** a draft with a checked new Claude key
-- **WHEN** the agent VM can't be reached to confirm it still has the key during Save
-- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and Try again can use the same checked key
+- **GIVEN** a draft with a checked new Claude key, and the agent VM stopped since the check
+- **WHEN** the operator saves
+- **THEN** the save succeeds without reaching the agent VM, and sessions use the new key once the VM is back
 
 #### Scenario: Outcome unknown
 
@@ -514,8 +514,8 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 #### Scenario: Sign-in changed outside the app
 
 - **GIVEN** the Codex sign-in changed in the agent VM by one of today's commands, before PR-D removes them, while no page save has chosen a sign-in
-- **WHEN** the worker next checks the list against the sign-in in use
-- **THEN** Codex's list is marked as from an earlier sign-in, because it was read with another version, and a new read is due.
+- **WHEN** a Codex picker opens before a list is read with the new sign-in
+- **THEN** it shows the earlier sign-in's list marked as from an earlier sign-in, because no list exists for the new version yet, and the worker reads one on its next schedule.
 
 #### Scenario: Check again
 

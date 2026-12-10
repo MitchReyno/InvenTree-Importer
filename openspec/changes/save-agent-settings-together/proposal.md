@@ -122,7 +122,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 | --- | --- | --- |
 | Whole-page save with conflict detection | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id` | Reuse. Extend the body with the held credential changes rather than add a second save route. |
 | Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`) | Reuse: one form for the page replaces the per-subsection wrappers and the save queue. |
-| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, `has`, `list` and `delete` commands over credential versions (design decisions 3 and 4). Today's commands stay until PR-D removes them with their last caller. |
+| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, `list` and `delete` commands over credential versions (design decisions 3 and 4). Today's commands stay until PR-D removes them with their last caller. |
 | Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Replace with credential versions, one directory per kind; Postgres records which version is in use, and each turn mounts only its version (design decision 3). Today's store and `account` home are imported as the defaults. |
 | API-key checks | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host | Reuse the request shape in the guest. It needs no new package and starts no model request. |
 | Claude subscription-token check | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens. |
@@ -163,7 +163,9 @@ None. The behaviour extends existing capabilities.
 **Intake server**
 
 - `agents/settings.ts`: whole-page validation, the one-transaction save writing the in-use rows, and the `page_save` marker gate; a clean-up module that deletes unused versions.
-- `agents/credential-commands.ts`: the check, `has`, `list` and `delete` commands.
+- `agents/credential-commands.ts`: the check, `list` and `delete` commands.
+- `model-catalog/store.ts` and `worker.ts`: VM list rows keyed by credential version, and reads due for every version in use, default or held.
+- A new guest service, `bench-turn-keeper`, that creates and removes every turn container and journals each run.
 - `agents/routes.ts`: the readiness route.
 - `agents/environment.ts` and `shared-vm/native-turn.ts`: guest API keys.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
@@ -175,7 +177,7 @@ None. The behaviour extends existing capabilities.
 
 - `tooling/deployment/bridge/guest-egress.py`: Codex API-key hosts.
 - `tooling/deployment/bridge/personal-claude.sh` and the Codex counterpart: new version directories, mounted only into their provider's management container (and the Claude catalogue container, read-only), and the egress socket for Claude's checks.
-- `tooling/deployment/bridge/tool-turn.sh` and the relay's plain turns: each turn mounts only the credential version its start line names, pinned until teardown.
+- `tooling/deployment/bridge/tool-turn.sh` and the relay's plain turns: each turn mounts only the credential version its start line names, through the turn keeper, which holds it until the turn's containers are gone.
 - The guest image and its bridge scripts.
 - A guest image refresh is required, from the same commit as the app; `vm:setup` drains running turns first. The app and guest move to this change together: a mismatched pair refuses credential changes as "Agent VM needs an update", and rolling back across this change rolls back both (decided with Mitch on 2026-12-10, scoped to this change only).
 
@@ -201,6 +203,11 @@ None. The behaviour extends existing capabilities.
 **Saving across the app and the agent VM**
 
 - Decided with Mitch on 2026-12-10: the guest keeps credential versions and Postgres records which one is in use, so a save is one Postgres transaction (design decisions 3 and 4). This replaced first an apply-then-undo design and then a two-phase commit, after review rounds kept finding crash and lost-reply cases in both.
+
+- Decided with Mitch on 2026-12-10, after review rounds 7 to 9 kept finding cases in the same three classes:
+  - one guest service, the turn keeper, creates and removes every turn container and journals each run until Docker answers (design decision 7);
+  - a save makes no guest call (design decision 4);
+  - VM model lists are keyed by credential version (design decision 6).
 
 - Decided with Mitch on 2026-12-10: this change doesn't support mixing app and guest versions across it. Its protocols get new version names, a mismatched pair refuses the new behaviour, and rollback across it moves both sides. This applies only to this change (design decision 10).
 
