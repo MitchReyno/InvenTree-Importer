@@ -1,0 +1,415 @@
+'use strict'
+
+// Static placement check: test locations, tiers and the capabilities support code gives a test.
+// The runtime guard (guard.mjs) decides unit and policy effects; this check covers what the guard
+// cannot see: which tier a file runs in, and misplaced files before their first run.
+// See TESTING.md, "Placement".
+
+const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
+const { dirname, extname, join, relative, resolve, sep } = require('node:path')
+const ts = require('typescript')
+
+const ROOT = resolve(__dirname, '../..')
+
+const CAPABILITY_MODULES = new Map([
+  ['pg', 'db'],
+  ['@dbos-inc/dbos-sdk', 'db'],
+  ['child_process', 'process'],
+  ['worker_threads', 'process'],
+  ['net', 'network'],
+  ['http', 'network'],
+  ['https', 'network'],
+  ['http2', 'network'],
+  ['dgram', 'network'],
+])
+
+const FS_MODULES = new Set(['fs', 'fs/promises'])
+
+const FS_WRITE_NAMES = new Set(
+  [
+    'appendFile',
+    'copyFile',
+    'cp',
+    'createWriteStream',
+    'mkdir',
+    'mkdtemp',
+    'rename',
+    'rm',
+    'rmdir',
+    'symlink',
+    'truncate',
+    'unlink',
+    'writeFile',
+  ].flatMap((name) => [name, `${name}Sync`]),
+)
+
+// Capabilities a unit or policy file must not reach through support code.
+const UNIT_FORBIDDEN = ['db', 'process', 'network', 'fs-write']
+
+// Kinds that exist only in the local tier.
+const LOCAL_ONLY_KINDS = new Set(['unit', 'policy', 'contract'])
+
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js']
+
+const ALLOW_COMMENT = /test-placement-allow:\s*([a-z-]+)\s+(\S.*)$/gm
+
+// Packages whose tests are placed by path. `legacyLayout` lets the unmoved tree pass until the
+// package's move PR turns it off.
+const PACKAGES = [
+  {
+    name: 'intake-server',
+    directory: join(ROOT, 'intake-server'),
+    kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
+    tiers: ['local', 'pg', 'process', 'serial'],
+    legacyLayout: true,
+  },
+  {
+    name: 'contracts',
+    directory: join(ROOT, 'contracts'),
+    kinds: ['contract', 'unit', 'policy', 'integration'],
+    tiers: ['local'],
+    legacyLayout: true,
+  },
+  {
+    name: 'media-decoder',
+    directory: join(ROOT, 'media-decoder'),
+    kinds: ['unit', 'integration'],
+    tiers: ['local'],
+    legacyLayout: true,
+  },
+]
+
+const FRONTEND = join(ROOT, 'frontend')
+const FRONTEND_TEST_NAME =
+  /\.(?:(?:dom|policy)\.test\.ts|(?:feature\.)?test\.tsx)$|(?<!\.(?:dom|policy))\.test\.ts$/
+
+function walk(directory, keep) {
+  if (!existsSync(directory)) {
+    return []
+  }
+  const found = []
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) {
+      continue
+    }
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) {
+      found.push(...walk(path, keep))
+    } else if (keep(path)) {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+function parse(file) {
+  const source = readFileSync(file, 'utf8')
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  return { source, tree: ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind) }
+}
+
+function builtinName(specifier) {
+  return specifier.startsWith('node:') ? specifier.slice(5) : specifier
+}
+
+function importedNames(clause) {
+  const bindings = clause?.namedBindings
+  if (!bindings || !ts.isNamedImports(bindings)) {
+    return []
+  }
+  return bindings.elements
+    .filter((element) => !element.isTypeOnly)
+    .map((element) => (element.propertyName ?? element.name).text)
+}
+
+function namespaceName(clause) {
+  if (!clause) {
+    return null
+  }
+  if (clause.name) {
+    return clause.name.text
+  }
+  const bindings = clause.namedBindings
+  return bindings && ts.isNamespaceImport(bindings) ? bindings.name.text : null
+}
+
+/** Runtime imports of one file, and the capabilities it uses directly. */
+function scanModule(file) {
+  const { source, tree } = parse(file)
+  const imports = []
+  const capabilities = new Set()
+  const fsNamespaces = new Set()
+  let hasJsx = false
+
+  function addRuntimeImport(specifier, names, namespace) {
+    imports.push(specifier)
+    const builtin = builtinName(specifier)
+    const capability = CAPABILITY_MODULES.get(builtin)
+    if (capability) {
+      capabilities.add(capability)
+    }
+    if (FS_MODULES.has(builtin)) {
+      if (names.some((name) => FS_WRITE_NAMES.has(name))) {
+        capabilities.add('fs-write')
+      }
+      if (namespace) {
+        fsNamespaces.add(namespace)
+      }
+    }
+  }
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause
+      const typeOnly = clause?.isTypeOnly ?? false
+      const names = importedNames(clause)
+      const namespace = namespaceName(clause)
+      const onlyTypeSpecifiers =
+        clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)
+          ? clause.namedBindings.elements.length > 0 && names.length === 0
+          : false
+      if (!typeOnly && !onlyTypeSpecifiers) {
+        addRuntimeImport(node.moduleSpecifier.text, names, namespace)
+      }
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      if (!node.isTypeOnly) {
+        addRuntimeImport(node.moduleSpecifier.text, [], null)
+      }
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      addRuntimeImport(node.arguments[0].text, [], null)
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      fsNamespaces.has(node.expression.text) &&
+      FS_WRITE_NAMES.has(node.name.text)
+    ) {
+      capabilities.add('fs-write')
+    } else if (
+      ts.isJsxElement(node) ||
+      ts.isJsxSelfClosingElement(node) ||
+      ts.isJsxFragment(node)
+    ) {
+      hasJsx = true
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(tree)
+  return { source, imports, capabilities, hasJsx }
+}
+
+function resolveRelative(fromFile, specifier) {
+  if (!specifier.startsWith('.')) {
+    return null
+  }
+  const base = resolve(dirname(fromFile), specifier)
+  const candidates = [base, ...SOURCE_EXTENSIONS.map((extension) => base + extension)]
+  candidates.push(...SOURCE_EXTENSIONS.map((extension) => join(base, `index${extension}`)))
+  return (
+    candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) ?? null
+  )
+}
+
+/** Capabilities a module has directly or through the relative modules it imports at runtime. */
+function capabilityMap() {
+  const cache = new Map()
+
+  function capabilitiesOf(file, visiting = new Set()) {
+    if (cache.has(file)) {
+      return cache.get(file)
+    }
+    if (visiting.has(file)) {
+      return { capabilities: new Set(), scanned: null, supportImports: [] }
+    }
+    visiting.add(file)
+    const scanned = scanModule(file)
+    const capabilities = new Set(scanned.capabilities)
+    const supportImports = []
+    for (const specifier of scanned.imports) {
+      const target = resolveRelative(file, specifier)
+      if (!target || !isSupportModule(target)) {
+        continue
+      }
+      supportImports.push(target)
+      for (const capability of capabilitiesOf(target, visiting).capabilities) {
+        capabilities.add(capability)
+      }
+    }
+    visiting.delete(file)
+    const result = { capabilities, scanned, supportImports }
+    cache.set(file, result)
+    return result
+  }
+
+  return (file) => capabilitiesOf(file)
+}
+
+function isSupportModule(file) {
+  const parts = file.split(sep)
+  const tests = parts.lastIndexOf('tests')
+  if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
+    return true
+  }
+  return file.startsWith(join(FRONTEND, 'src', 'test') + sep)
+}
+
+function allowancesIn(source, file) {
+  return [...source.slice(0, 4096).matchAll(ALLOW_COMMENT)].map((match) => ({
+    file,
+    capability: match[1],
+    reason: match[2].trim(),
+  }))
+}
+
+function isNodeTestFile(file) {
+  return /\.test\.(?:ts|mts|mjs|cjs)$/.test(file)
+}
+
+function checkPackage(pkg, capabilitiesOf, report) {
+  const testsDirectory = join(pkg.directory, 'tests')
+  const files = walk(testsDirectory, isNodeTestFile).filter((file) => !isSupportModule(file))
+  for (const file of files) {
+    const relativeFile = relative(pkg.directory, file).split(sep).join('/')
+    const segments = relativeFile.split('/').slice(1)
+    const [first, tier] = segments
+    const { capabilities, scanned, supportImports } = capabilitiesOf(file)
+    report.allowances.push(...allowancesIn(scanned.source, relativeFile))
+
+    if (first === 'qualification') {
+      continue
+    }
+    if (!pkg.kinds.includes(first)) {
+      const looksLikeKind = segments.length > 2 && !pkg.tiers.includes(first) && first !== 'process'
+      if (pkg.legacyLayout && !looksLikeKind) {
+        continue
+      }
+      report.add(looksLikeKind ? 'unknown-kind' : 'legacy-location', relativeFile)
+      continue
+    }
+    if (segments.length < 3 || !pkg.tiers.includes(tier)) {
+      report.add('unknown-tier', relativeFile)
+      continue
+    }
+    if (LOCAL_ONLY_KINDS.has(first) && tier !== 'local') {
+      report.add('unit-outside-local', relativeFile)
+      continue
+    }
+    if (tier === 'local' && capabilities.has('db')) {
+      report.add('local-reaches-db', relativeFile)
+    }
+    if (tier === 'pg' && !capabilities.has('db')) {
+      report.add('pg-without-db', relativeFile)
+    }
+    if (first === 'unit' || first === 'policy') {
+      const effectful = supportImports.some((support) =>
+        UNIT_FORBIDDEN.some((capability) => capabilitiesOf(support).capabilities.has(capability)),
+      )
+      if (effectful) {
+        report.add('unit-imports-effectful-support', relativeFile)
+      }
+    }
+  }
+}
+
+function checkFrontend(capabilitiesOf, report) {
+  const files = walk(join(FRONTEND, 'src'), (file) => /\.test\.[cm]?[jt]sx?$/.test(file))
+  for (const file of files) {
+    const relativeFile = relative(FRONTEND, file).split(sep).join('/')
+    if (!FRONTEND_TEST_NAME.test(file)) {
+      report.add('unknown-test-name', relativeFile)
+      continue
+    }
+    const { scanned, supportImports } = capabilitiesOf(file)
+    report.allowances.push(...allowancesIn(scanned.source, relativeFile))
+    const unitLike = extname(file) === '.ts'
+    if (unitLike && scanned.hasJsx) {
+      report.add('jsx-in-unit-file', relativeFile)
+    }
+    if (unitLike) {
+      const effectful = supportImports.some((support) =>
+        UNIT_FORBIDDEN.some((capability) => capabilitiesOf(support).capabilities.has(capability)),
+      )
+      if (effectful) {
+        report.add('unit-imports-effectful-support', relativeFile)
+      }
+    }
+  }
+}
+
+/** Checks the given packages; the repository's packages and frontend when none are given. */
+function checkPackages(packages = PACKAGES, { frontend = packages === PACKAGES } = {}) {
+  const capabilitiesOf = capabilityMap()
+  const report = {
+    findings: [],
+    allowances: [],
+    add(rule, file) {
+      this.findings.push({ rule, file })
+    },
+  }
+  for (const pkg of packages) {
+    checkPackage(pkg, capabilitiesOf, report)
+  }
+  if (frontend) {
+    checkFrontend(capabilitiesOf, report)
+  }
+  return { findings: report.findings, allowances: report.allowances }
+}
+
+/**
+ * The runner arguments of a package test script with its file arguments replaced, and its
+ * `--import` paths made absolute, so a fixture can run exactly as the script does.
+ */
+function scriptRunnerArguments(script, packageDirectory, files) {
+  const tokens = script.trim().split(/\s+/)
+  if (tokens[0] === 'tsx' || tokens[0] === 'node') {
+    tokens.shift()
+  }
+  const runnerArguments = []
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (token === '--import') {
+      runnerArguments.push(token, absoluteImport(tokens[index + 1], packageDirectory))
+      index += 1
+    } else if (token.startsWith('--import=')) {
+      runnerArguments.push(`--import=${absoluteImport(token.slice(9), packageDirectory)}`)
+    } else if (token.startsWith('-')) {
+      runnerArguments.push(token)
+    }
+  }
+  return [...runnerArguments, ...files]
+}
+
+function absoluteImport(specifier, packageDirectory) {
+  return specifier.startsWith('.') ? resolve(packageDirectory, specifier) : specifier
+}
+
+function main() {
+  const { findings, allowances } = checkPackages()
+  for (const allowance of allowances) {
+    console.log(`allowed: ${allowance.file} ${allowance.capability} (${allowance.reason})`)
+  }
+  for (const finding of findings) {
+    console.error(`${finding.rule}: ${finding.file}`)
+  }
+  if (findings.length > 0) {
+    console.error(`test placement: ${findings.length} finding(s). See TESTING.md, "Placement".`)
+    process.exitCode = 1
+    return
+  }
+  console.log('test placement: ok')
+}
+
+module.exports = { checkPackages, scriptRunnerArguments, scanModule }
+
+if (require.main === module) {
+  main()
+}

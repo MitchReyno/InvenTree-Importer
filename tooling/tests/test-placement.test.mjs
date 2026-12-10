@@ -1,0 +1,345 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { allowedCapabilities } from '../test-placement/guard.mjs'
+
+const require = createRequire(import.meta.url)
+const { checkPackages, scriptRunnerArguments } = require('../test-placement/check.cjs')
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const intake = join(root, 'intake-server')
+const intakeSource = (path) => JSON.stringify(join(intake, 'src', path))
+
+function fixture(files) {
+  const directory = mkdtempSync(join(tmpdir(), 'test-placement-'))
+  for (const [path, source] of Object.entries(files)) {
+    mkdirSync(dirname(join(directory, path)), { recursive: true })
+    writeFileSync(join(directory, path), source)
+  }
+  return directory
+}
+
+// The guard controls, cut from the real seams the design names.
+const GUARD_CONTROLS = {
+  'tests/unit/local/blob-store.test.ts': `
+import test from 'node:test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BlobStore } from ${intakeSource('media/blob-store.ts')}
+
+test('opens a blob store', async () => {
+  await BlobStore.initialize(join(tmpdir(), 'placement-blob-root'), 'store')
+})
+`,
+  'tests/unit/local/probe-default-transport.test.ts': `
+import test from 'node:test'
+import { configureReadTarget } from ${intakeSource('inventory/read-target.ts')}
+
+const config = {
+  origin: 'http://127.0.0.1:45678',
+  actorId: 'actor',
+  targetId: 'target',
+  targetContextId: 'context',
+  credentialRef: 'ref',
+  apiKey: 'key',
+  targetKind: 'configured' as const,
+}
+
+test('probes a candidate token', async () => {
+  const target = configureReadTarget(config, 'http://127.0.0.1:45678', null)
+  await target?.probeWith('candidate')
+})
+`,
+  'tests/unit/local/caught-probe.test.ts': `
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { probeResult } from ${intakeSource('header/connection.ts')}
+
+test('an unreachable server reads as unavailable', async () => {
+  const result = await probeResult(() => fetch('http://127.0.0.1:45678/api/part/?limit=1'))
+  assert.equal(result.state, 'unavailable')
+})
+`,
+  'tests/unit/local/checkpoint-write.test.ts': `
+import test from 'node:test'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('writes and rereads a checkpoint', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'synthetic-lead-'))
+  await writeFile(join(cwd, 'checkpoint.json'), '{}')
+})
+`,
+  'tests/unit/local/real-child.test.ts': `
+import test from 'node:test'
+import { spawn } from 'node:child_process'
+
+test('releases a real child', async () => {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10)'])
+  await new Promise((resolve) => child.once('exit', resolve))
+})
+`,
+  'tests/unit/local/injected-transport.test.ts': `
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { probeResult } from ${intakeSource('header/connection.ts')}
+import { inventoryTransport } from ${intakeSource('inventory/transport.ts')}
+
+const profile = {
+  kind: 'protected-read-only' as const,
+  origin: 'http://inventory.test',
+  targetId: 'target',
+  contextId: 'context',
+  protectedOrigins: ['http://inventory.test'],
+  credential: 'candidate',
+}
+
+test('a fake transport answers the probe', async () => {
+  const send = async () =>
+    new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })
+  const transport = inventoryTransport(profile, send)
+  const result = await probeResult(() =>
+    transport.verifyCandidate({ targetId: 'target', contextId: 'context' }),
+  )
+  assert.equal(result.state, 'reachable')
+})
+`,
+  'tests/unit/local/fake-pool.test.ts': `
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import type { Pool } from 'pg'
+
+test('a fake pool stands in for PostgreSQL', async () => {
+  const pool = { query: async () => ({ rows: [{ ok: true }] }) } as unknown as Pool
+  const result = await pool.query('select true as ok')
+  assert.equal(result.rows[0].ok, true)
+})
+`,
+  'tests/policy/local/reads-source.test.ts': `
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+test('reads source as data', () => {
+  assert.match(readFileSync(${intakeSource('header/connection.ts')}, 'utf8'), /probeResult/)
+})
+`,
+  'tests/unit/local/allowed-write.test.ts': `// test-placement-allow: fs-write writes one scratch file to show the exception path
+import test from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('an allowed write runs', () => {
+  rmSync(mkdtempSync(join(tmpdir(), 'allowed-')), { recursive: true })
+})
+`,
+  'tests/integration/local/writes.test.ts': `
+import test from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+test('integration files keep their effects', () => {
+  rmSync(mkdtempSync(join(tmpdir(), 'integration-')), { recursive: true })
+  spawnSync(process.execPath, ['-e', ''])
+})
+`,
+}
+
+const MUST_FAIL = {
+  'tests/unit/local/blob-store.test.ts': 'fs-write',
+  'tests/unit/local/probe-default-transport.test.ts': 'network',
+  'tests/unit/local/caught-probe.test.ts': 'network',
+  'tests/unit/local/checkpoint-write.test.ts': 'fs-write',
+  'tests/unit/local/real-child.test.ts': 'process',
+}
+
+const MUST_PASS = [
+  'tests/unit/local/injected-transport.test.ts',
+  'tests/unit/local/fake-pool.test.ts',
+  'tests/policy/local/reads-source.test.ts',
+  'tests/unit/local/allowed-write.test.ts',
+  'tests/integration/local/writes.test.ts',
+]
+
+const guardRuns = new Map()
+
+/** Runs one control alone, collected by the intake fast-tier script's own arguments and glob. */
+function runControl(file) {
+  if (guardRuns.has(file)) {
+    return guardRuns.get(file)
+  }
+  const directory = fixture({ [file]: GUARD_CONTROLS[file] })
+  const script = JSON.parse(readFileSync(join(intake, 'package.json'), 'utf8')).scripts.test
+  const args = scriptRunnerArguments(script, intake, ['--test-reporter=tap', 'tests/**/*.test.ts'])
+  const env = { ...process.env }
+  // A nested node:test run skips its files while it sees the parent's context.
+  delete env.NODE_TEST_CONTEXT
+  const run = spawnSync(join(intake, 'node_modules/.bin/tsx'), args, {
+    cwd: directory,
+    env,
+    encoding: 'utf8',
+    timeout: 120_000,
+  })
+  rmSync(directory, { recursive: true, force: true })
+  const output = `${run.stdout}\n${run.stderr}`
+  const count = (label) => Number(output.match(new RegExp(`^# ${label} (\\d+)$`, 'm'))?.[1] ?? 0)
+  const result = { output, status: run.status, tests: count('tests'), passed: count('pass') }
+  guardRuns.set(file, result)
+  return result
+}
+
+test('the intake fast-tier script loads the guard', () => {
+  const script = JSON.parse(readFileSync(join(intake, 'package.json'), 'utf8')).scripts.test
+  assert.match(script, /--import[= ]\S*tooling\/test-placement\/guard\.mjs/)
+})
+
+for (const [file, capability] of Object.entries(MUST_FAIL)) {
+  test(`the guard fails ${file} for ${capability}`, () => {
+    const { output, status, tests } = runControl(file)
+    assert.ok(tests > 0, `${file} was not collected:\n${output}`)
+    assert.match(output, new RegExp(`test_placement_guard: ${capability} in ${file}`))
+    assert.notEqual(status, 0, `${file} was not failed by the runner:\n${output}`)
+  })
+}
+
+for (const file of MUST_PASS) {
+  test(`the guard lets ${file} pass`, () => {
+    const { output, status, tests, passed } = runControl(file)
+    assert.doesNotMatch(output, /test_placement_guard/)
+    assert.equal(status, 0, `${file} failed:\n${output}`)
+    assert.ok(tests > 0 && passed === tests, `${file} did not run and pass:\n${output}`)
+  })
+}
+
+test('allow comments name only guard capabilities', () => {
+  assert.deepEqual(
+    [...allowedCapabilities('// test-placement-allow: network binds a loopback port\n').entries()],
+    [['network', 'binds a loopback port']],
+  )
+  assert.throws(
+    () => allowedCapabilities('// test-placement-allow: db because\n'),
+    /unknown capability "db"/,
+  )
+})
+
+// The static check: tiers, names and support capabilities.
+
+const DATABASE_SUPPORT = {
+  'pkg/tests/support/database.ts': `import { Pool } from 'pg'\nexport function isolatedDatabase() { return new Pool() }\n`,
+  'pkg/tests/support/lot-pipeline.ts': `import { isolatedDatabase } from './database.ts'\nexport function formedBatch() { return isolatedDatabase() }\n`,
+  'pkg/tests/support/capture-process.ts': `import { spawn } from 'node:child_process'\nimport { isolatedDatabase } from './database.ts'\nexport function start() { isolatedDatabase(); return spawn('node') }\n`,
+  'pkg/tests/support/pure.ts': `import type { Pool } from 'pg'\nexport function rows(pool: Pool) { return pool }\n`,
+}
+
+function checkFixture(files, options = {}) {
+  const directory = fixture({ ...DATABASE_SUPPORT, ...files })
+  const packages = [
+    {
+      name: 'pkg',
+      directory: join(directory, 'pkg'),
+      kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
+      tiers: ['local', 'pg', 'process', 'serial'],
+      legacyLayout: options.legacyLayout ?? false,
+    },
+  ]
+  const result = checkPackages(packages)
+  rmSync(directory, { recursive: true, force: true })
+  return result
+}
+
+function rules(result) {
+  return result.findings.map((finding) => `${finding.rule} ${finding.file}`)
+}
+
+test('a local file reaching database support fails', () => {
+  const result = checkFixture({
+    'pkg/tests/integration/local/capture/lots.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch()\n`,
+  })
+  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/capture/lots.test.ts'])
+})
+
+test('a pg file without database support fails', () => {
+  const result = checkFixture({
+    'pkg/tests/functional/pg/capture/routes.test.ts': `import { rows } from '../../../support/pure.ts'\nrows\n`,
+  })
+  assert.deepEqual(rules(result), ['pg-without-db tests/functional/pg/capture/routes.test.ts'])
+})
+
+test('a unit file importing process support fails before it runs', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/capture/start.test.ts': `import { start } from '../../../support/capture-process.ts'\nstart\n`,
+  })
+  assert.deepEqual(rules(result).sort(), [
+    'local-reaches-db tests/unit/local/capture/start.test.ts',
+    'unit-imports-effectful-support tests/unit/local/capture/start.test.ts',
+  ])
+})
+
+test('a type-only pg import keeps a unit file clean', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/db/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../../../support/pure.ts'\nexport type P = Pool\nrows\n`,
+  })
+  assert.deepEqual(rules(result), [])
+})
+
+test('valid controls pass for each location', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/agents/session/continuation.test.ts': `export {}\n`,
+    'pkg/tests/policy/local/event-kinds.test.ts': `export {}\n`,
+    'pkg/tests/integration/local/agents/child.test.ts': `import { spawn } from 'node:child_process'\nspawn\n`,
+    'pkg/tests/functional/pg/capture/routes.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch\n`,
+    'pkg/tests/system/process/workers/recovery.test.ts': `import { start } from '../../../support/capture-process.ts'\nstart\n`,
+    'pkg/tests/system/serial/vm/smoke.test.ts': `export {}\n`,
+  })
+  assert.deepEqual(rules(result), [])
+})
+
+test('unknown kinds and tiers, and unit files outside local, fail', () => {
+  const result = checkFixture({
+    'pkg/tests/acceptance/local/a.test.ts': `export {}\n`,
+    'pkg/tests/integration/remote/b.test.ts': `export {}\n`,
+    'pkg/tests/unit/pg/c.test.ts': `export {}\n`,
+  })
+  assert.deepEqual(rules(result).sort(), [
+    'unit-outside-local tests/unit/pg/c.test.ts',
+    'unknown-kind tests/acceptance/local/a.test.ts',
+    'unknown-tier tests/integration/remote/b.test.ts',
+  ])
+})
+
+test('the legacy layout passes only while the package allows it', () => {
+  const files = { 'pkg/tests/pg/capture-process.test.ts': `export {}\n` }
+  assert.deepEqual(rules(checkFixture(files, { legacyLayout: true })), [])
+  assert.deepEqual(rules(checkFixture(files)), ['legacy-location tests/pg/capture-process.test.ts'])
+})
+
+test('allow comments are listed for review', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/http/port.test.ts': `// test-placement-allow: network binds one loopback port\nexport {}\n`,
+  })
+  assert.deepEqual(result.allowances, [
+    {
+      file: 'tests/unit/local/http/port.test.ts',
+      capability: 'network',
+      reason: 'binds one loopback port',
+    },
+  ])
+})
+
+test('the repository passes its own check', () => {
+  const run = spawnSync(process.execPath, [join(root, 'tooling/test-placement/check.cjs')], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+})
