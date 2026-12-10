@@ -1471,3 +1471,11 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 292 and 114 passing; 1336 of 1337 in the third suite. The failure was `synthetic-lead`'s random-sequence test timing out at 60 s, known issue #484, in a file this change doesn't touch; run alone afterwards, it passed twice (46 s and 21 s) |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+### VM runs at e22a03ed (bundled guest)
+
+The runner was the `controlled-provider` target built from `e22a03ed`. Since #549 it starts the bundled guest (`dist/guest/guest-main.mjs`, which contains `commitTurnEnd`) rather than one run through `tsx`. Its personal-tools base, `codec-fd99270a`, is matched: `tooling/deployment/guest` hasn't changed since. The runs used `bench-agent-m1-local` under the shared VM lock, with forwarding off, the smoke's own isolated pairing directory and synthetic credentials.
+
+- `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
+- `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass. The journal's write order didn't change this round; the script was rerun because the guest now reports before the record finishes publishing.
+- The personal `bench-*` containers' names, states and start times were the same before and after. Both test images were removed from the VM.
