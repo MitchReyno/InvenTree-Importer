@@ -82,7 +82,7 @@ Save SHALL check the page as it would be after the save, counting held credentia
 
 ### Requirement: Credential changes held until the page saves
 
-Each provider card SHALL offer the dialog for its selected sign-in method, on or off. A dialog SHALL have the agent VM check a new credential and hold it unsaved, and Use SHALL add it to the draft. Removal and sign-out SHALL be draft changes, after which the card offers Add or Sign in again. The pill SHALL describe what is in place until Save. The browser SHALL keep only a hold reference. A hold SHALL expire an hour after its check.
+Each provider card SHALL offer the dialog for its selected sign-in method, on or off. A dialog SHALL have the agent VM check a new credential and hold it unsaved, and Use SHALL add it to the draft, releasing any hold it replaces there. Removal and sign-out SHALL be draft changes, after which the card offers Add or Sign in again. The pill SHALL describe what is in place until Save. The browser SHALL keep only a hold reference. A hold SHALL expire an hour after its check.
 
 #### Scenario: A checked key waits for Save
 
@@ -148,6 +148,12 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **WHEN** the save's time runs out
 - **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again finishes or undoes that save under the same save ID, and the page then shows what is in place.
 
+#### Scenario: Another save in progress
+
+- **GIVEN** another tab's save still putting a credential in place
+- **WHEN** this tab chooses Save changes
+- **THEN** nothing is saved, the bar says another save is in progress and offers Try again, and every edit is kept
+
 ### Requirement: Leaving Settings › Agents with unsaved changes
 
 While the page holds unsaved changes, leaving it within the app SHALL ask "Discard N unsaved changes?", naming held credentials that will be thrown away, with Keep editing and Discard and leave. Reloading or closing the tab SHALL show the browser's leave prompt.
@@ -193,7 +199,7 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 
 ### Requirement: Agent readiness strip on every page
 
-Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, or its credential is missing, signed out or refused by a check, or its last session couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
+Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a session started since that credential was saved couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
 
 #### Scenario: The only provider's key is refused
 
@@ -212,6 +218,12 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** the agent VM is unreachable
 - **WHEN** any page renders
 - **THEN** no readiness strip shows for that reason alone
+
+#### Scenario: A saved replacement clears the strip
+
+- **GIVEN** the strip showing that Claude, the only provider on, couldn't sign in at its last session
+- **WHEN** the operator saves a checked replacement token
+- **THEN** the strip clears after the save, before another Claude session runs, and the card may still show the earlier session's sign-in failure
 
 ## MODIFIED Requirements
 
@@ -453,9 +465,15 @@ Closing a sign-in dialog SHALL stop its polling, cancel queued requests that hav
 - **WHEN** the operator closes it without choosing Use this key
 - **THEN** the held key is released and the draft is unchanged
 
+#### Scenario: Closing a second check keeps the first
+
+- **GIVEN** a draft holding Claude key A from an earlier Use
+- **WHEN** the operator opens the dialog again, checks key B and closes without choosing Use
+- **THEN** only B's hold is released, the draft still holds A, and Save commits A
+
 ### Requirement: Models listed from each provider
 
-Each model picker SHALL list the models the provider offers for its current sign-in, read from that provider with the read's time and, for a CLI read, its CLI version, each shown by its name with the exact ID beside it and found by either. Aliases SHALL be folded into the model they stand for, and hidden models left out. Claude models of major version 4 or lower, or below Claude's newest listed major version, SHALL sit in a collapsed "Older models" group.
+Each model picker SHALL list the models the provider offers for its current sign-in (for Codex with an API key, Codex's built-in catalogue marked by the key), read with the read's time and a CLI read's version, each shown by name with its exact ID and found by either. Aliases SHALL be folded into the model they stand for, and hidden models left out. Claude models of major version 4 or lower, or below Claude's newest listed major version, SHALL sit in a collapsed "Older models" group.
 
 #### Scenario: Claude's models by name
 

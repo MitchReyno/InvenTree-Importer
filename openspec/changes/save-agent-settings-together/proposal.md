@@ -45,9 +45,8 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 - Known issues addressed:
   - Fixed: #402, #496 and #502.
   - Fixed because their commands are replaced: #475 and #495.
-  - Fixed because setup-token lists are read from the models endpoint: #405. The `not_listed` path it asks to see live becomes the fallback, covered by tests.
-  - Fixed: #404. The shared VM's API-key routes get real lists, and "Models listed from each provider" is reworded to match the host and Codex API-key reads.
-  - Related, not claimed fixed: #519.
+  - Fixed when the specs sync in PR-Z: #404. The shared VM's API-key routes get real lists, and "Models listed from each provider" is reworded to match the host and Codex API-key reads.
+  - Related, not claimed fixed: #519, and #405. Setup-token lists come from the models endpoint, so the `not_listed` path #405 asks to see live becomes a fallback. It still ships, and no planned check exercises it live, so the issue stays open with its text updated.
 - Builds on BI-035 (`route-frontend-through-intake-api`, Done), which routes credential changes through the intake API and the paired session worker.
 
 ## Current behavior and evidence
@@ -174,7 +173,8 @@ None. The behaviour extends existing capabilities.
 **Deployment**
 
 - `tooling/deployment/bridge/guest-egress.py`: Codex API-key hosts.
-- `tooling/deployment/bridge/personal-claude.sh`: the Claude management container mounts the egress socket, so its checks reach only Anthropic.
+- `tooling/deployment/bridge/personal-claude.sh` and the Codex counterpart: new hold and key directories, mounted only into the management containers, and the egress socket for Claude's checks.
+- `tooling/deployment/bridge/tool-turn.sh`: each turn mounts only its route's credential: the Claude store, a key directory, or its own Codex generation.
 - The guest image and its bridge scripts.
 - A guest image refresh is required. An older guest refuses holds as outdated.
 
@@ -201,7 +201,7 @@ None. The behaviour extends existing capabilities.
 
 - Decided with Mitch on 2026-12-10: a subscription token is used against Anthropic's `GET /v1/models`, both to check it and to list Claude's subscription models, in this change. He parked the idea on 2026-12-04 because Anthropic's terms limit subscription OAuth to "ordinary use of Claude Code and other native Anthropic applications". He has now accepted that grey area for his personal use.
 - He confirmed that a `claude setup-token` token gets the full list. Task 1 confirms the answers the code relies on.
-- Fallbacks he chose, used only when Anthropic answers that the endpoint takes no OAuth tokens:
+- Fallbacks he chose, used only when Anthropic answers that the endpoint takes no OAuth tokens, recognised by an answer pinned from a recorded live reply. If none can be recorded, the fallback ships disabled and every 401 or 403 is a refusal:
   - the list falls back to the CLI `initialize` read, with today's `not_listed` built-in list for a setup token;
   - the check falls back to a shape-only hold, and the dialog says "Checked when a session first uses it".
 

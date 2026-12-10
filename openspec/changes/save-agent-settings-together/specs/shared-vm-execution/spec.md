@@ -2,7 +2,7 @@
 
 ### Requirement: Held credentials in the guest
 
-The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGPT sign-in without using it. Each hold SHALL have an opaque hold ID, its check time and an expiry one hour later. A held credential SHALL NOT reach a turn, a model-list read or a status answer as if in place. The guest SHALL keep at most one hold per kind, remove holds that are released, expired or replaced, and never answer with the secret.
+The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGPT sign-in without using it, where no turn, tool worker or model-list read can read it. Each hold SHALL have an opaque hold ID, its check time and an expiry one hour later. The guest SHALL keep at most four holds per kind, refuse a check beyond that, remove a hold only on its release, expiry or commit, and never answer with the secret.
 
 #### Scenario: A hold isn't used
 
@@ -16,15 +16,27 @@ The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGP
 - **WHEN** a commit names its hold ID
 - **THEN** the guest refuses it as expired, the key in place is unchanged, and the held key is removed
 
-#### Scenario: A newer hold replaces an older one
+#### Scenario: A second check keeps the first hold
 
-- **GIVEN** a held Claude API key
-- **WHEN** another Claude API key is checked and held
-- **THEN** the first hold is removed, and a commit naming it is refused as unknown
+- **GIVEN** a held Claude API key named in a draft
+- **WHEN** another Claude API key is checked, and its hold is released when its dialog closes
+- **THEN** the first hold is unchanged, and a save naming it commits it
+
+#### Scenario: Too many holds
+
+- **GIVEN** four held Claude API keys
+- **WHEN** a fifth is checked
+- **THEN** the check is refused as too many unsaved checks, and no hold is removed
+
+#### Scenario: A turn can't read holds
+
+- **GIVEN** a held Claude token and a held ChatGPT sign-in
+- **WHEN** any Claude or Codex turn runs
+- **THEN** its container mounts neither hold, nor any restore point
 
 ### Requirement: Credentials are checked before they are held
 
-The guest SHALL check a credential with its provider before holding it, with a request that starts no model turn and sends no user content: an API key or a Claude subscription token against its provider's models endpoint, and a ChatGPT sign-in by completing the device flow and reading a ChatGPT account. A refusal SHALL hold nothing. A provider that can't be reached SHALL read as unavailable, never refused.
+The guest SHALL check a credential with its provider before holding it, with a request that starts no model turn and sends no user content: an API key or Claude subscription token against its provider's models endpoint, and a ChatGPT sign-in by completing the device flow and reading its account. A refusal SHALL hold nothing; only Anthropic's pinned refusal of OAuth there SHALL hold a Claude token checked by shape. An unreachable provider SHALL read as unavailable.
 
 #### Scenario: A valid key
 
@@ -58,13 +70,19 @@ The guest SHALL check a credential with its provider before holding it, with a r
 
 #### Scenario: Anthropic takes no OAuth token on the models endpoint
 
-- **GIVEN** Anthropic answers the models endpoint's Bearer request with its refusal of OAuth tokens there
+- **GIVEN** Anthropic answers the models endpoint's Bearer request with the refusal of OAuth tokens pinned from a recorded live answer
 - **WHEN** the guest checks a Claude subscription token of the right shape
 - **THEN** it holds the token checked by shape only, and the dialog says it is checked when a session first uses it
 
+#### Scenario: An unknown 401
+
+- **GIVEN** a 401 or 403 answer that doesn't match the pinned refusal, or no refusal pinned at all
+- **WHEN** the guest checks a Claude subscription token
+- **THEN** it answers refused and holds nothing
+
 ### Requirement: Committing held credentials
 
-Only the intake server SHALL commit, undo or release a hold. A commit SHALL put the held credential, removal or sign-out in place under a new revision and keep the replaced credential as a restore point for that save ID until the save finishes or is undone. A repeated commit SHALL change nothing more, and an undo SHALL restore the restore point. Running turns SHALL keep the credential they started with.
+Only the intake server SHALL commit, undo or release a hold. A commit SHALL put the held credential, removal or sign-out in place under a new revision, and journal it by save ID and step with the replaced credential as restore point until the save's finish or undo is confirmed, however long that takes. Commit and undo SHALL be idempotent by save ID and step, and a save journalled undone SHALL refuse commits. Running turns SHALL keep their credential.
 
 #### Scenario: Commit a held token
 
@@ -88,7 +106,7 @@ Only the intake server SHALL commit, undo or release a hold. A commit SHALL put 
 
 - **GIVEN** a Codex subscription turn running with the current ChatGPT sign-in
 - **WHEN** a held sign-in for another account is committed
-- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in's files are removed once no turn uses them
+- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in's files are removed once the save has finished and no turn uses them
 
 #### Scenario: Stale revision
 
@@ -96,15 +114,33 @@ Only the intake server SHALL commit, undo or release a hold. A commit SHALL put 
 - **WHEN** the commit reaches the guest
 - **THEN** the guest refuses it, the token in place is unchanged, and the hold is kept until it expires
 
+#### Scenario: Undo after a long outage
+
+- **GIVEN** a token committed for save S, and the agent VM unreachable for three hours before its settings write was settled
+- **WHEN** the VM is back and the server undoes save S
+- **THEN** the restore point is still there and goes back in place
+
+#### Scenario: A late commit after undo
+
+- **GIVEN** save S journalled undone
+- **WHEN** a commit for save S arrives from a request that lost ownership
+- **THEN** the guest refuses it and nothing changes
+
 ### Requirement: API keys kept in the guest
 
-For a shared-VM profile, a Claude API key and an OpenAI API key SHALL be kept privately in the guest, set only by committing a checked hold and never readable back. A key SHALL be supplied only to that provider's API-key turns and API-key model-list reads, and never to a subscription turn, the other provider, tool workers, logs or answers. The Codex guest's egress SHALL allow OpenAI's API host only for API-key turns and checks.
+For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately in the guest, set only by committing a checked hold and never readable back. A key SHALL be used only for its check, its provider's API-key model-list reads and API-key turns, never by a subscription turn, the other provider, tool workers, logs or answers. Codex egress SHALL allow OpenAI's API host only for those uses.
 
 #### Scenario: An API-key turn
 
 - **GIVEN** Claude set to API key, with a key committed in the guest
 - **WHEN** a Claude turn starts in the VM
 - **THEN** it runs with that key and no subscription token, and Codex turns receive neither
+
+#### Scenario: A subscription turn can't read the key
+
+- **GIVEN** a Claude API key in the guest
+- **WHEN** a Claude subscription turn or a Codex turn runs
+- **THEN** its container mounts no API key, and a Codex subscription turn's egress refuses OpenAI's API host
 
 #### Scenario: Key absent
 
@@ -122,7 +158,7 @@ For a shared-VM profile, a Claude API key and an OpenAI API key SHALL be kept pr
 
 ### Requirement: Personal Claude subscription token
 
-Only a committed hold from an authorized Settings save SHALL be able to set, replace and remove a masked write-only CLAUDE_CODE_OAUTH_TOKEN in Agent Settings. Reads SHALL expose configuration status only. The credential SHALL be stored privately in the VM and supplied exclusively to Claude subscription execution. Secret material SHALL be excluded from persistent application state, telemetry, error echoes, image layers and client storage.
+Only a committed hold from an authorized Settings save SHALL be able to set, replace and remove a masked write-only CLAUDE_CODE_OAUTH_TOKEN in Agent Settings. Reads SHALL expose configuration status only. The credential SHALL be stored privately in the VM and used only for Claude subscription execution and Anthropic's models endpoint, for its check and model list. Secret material SHALL be excluded from persistent application state, telemetry, error echoes, image layers and client storage.
 
 #### Scenario: Replace or remove a credential
 
@@ -214,9 +250,21 @@ For a shared-VM profile, the session worker SHALL read each sign-in's model list
 - **WHEN** the worker reads Claude's models
 - **THEN** on a host profile the read calls Anthropic's models API with the worker's key; in the shared VM the guest calls Anthropic's models API with the key in place there. An API-key read never sends the subscription token, and a held key that isn't in place is never used.
 
+#### Scenario: Catalogue replies across versions
+
+- **GIVEN** a guest and a worker where either is from before Claude's subscription list moved to the models endpoint
+- **WHEN** the worker reads Claude's subscription models
+- **THEN** the guest does the CLI read and answers in the earlier shape, the worker stores it as a CLI read, and neither side refuses the other.
+
+#### Scenario: Codex with an API key in the guest
+
+- **GIVEN** Codex set to an API key, with a key in the guest
+- **WHEN** the worker reads Codex's models
+- **THEN** the guest lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's models endpoint gives for the key; without a key the read answers signed out.
+
 #### Scenario: Guest without the catalogue read
 
-- **GIVEN** a guest image older than this change
+- **GIVEN** a guest image without the model catalogue read
 - **WHEN** the worker asks it for a model list
 - **THEN** the read is recorded as unavailable from an outdated guest, and Settings shows the last stored or built-in list.
 
