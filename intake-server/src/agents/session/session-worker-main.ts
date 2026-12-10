@@ -572,7 +572,11 @@ async function openRawOutputConnection(
   stillFull: () => boolean,
 ) {
   try {
-    if (!stillFull() || !(await rawOutputConnectionAvailable(checkPool, signal))) {
+    if (!stillFull()) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
+    if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
       return undefined
     }
     const connection = await RawOutputConnection.open(

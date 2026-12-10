@@ -27,6 +27,7 @@ export class RawOutputEvents {
   private writing = false
   private dropped = 0
   private closed = false
+  private lastWritten = true
 
   constructor(private writer: EventWriter = threadPoolWriter) {}
 
@@ -63,14 +64,18 @@ export class RawOutputEvents {
     if (this.writing || this.closed) {
       return
     }
-    const queued = this.queue.shift()
-    const next = queued === undefined ? this.droppedReport() : { line: queued, counts: 1 }
+    // After a write that succeeded, a pending count goes ahead of the queue, so a busy queue
+    // can't hold it back; after one that failed, it waits for a success.
+    const report = this.lastWritten ? this.droppedReport() : undefined
+    const queued = report === undefined ? this.queue.shift() : undefined
+    const next = report ?? (queued === undefined ? undefined : { line: queued, counts: 1 })
     if (next === undefined) {
       return
     }
     this.writing = true
     this.writer(next.line, (written) => {
       this.writing = false
+      this.lastWritten = written
       if (!written) {
         this.dropped += next.counts
         // A refused write isn't retried on its own: the count waits for the next event.

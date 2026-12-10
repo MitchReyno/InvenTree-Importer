@@ -18,6 +18,11 @@ function heldWriter() {
       lines.push(line)
       pending.push(() => done(true))
     },
+    /** Finishes the write in flight, if any. */
+    async drainOne() {
+      pending.shift()?.()
+      await Promise.resolve()
+    },
     /** Finishes the writes in flight, one at a time, until none is left. */
     async drain() {
       while (pending.length) {
@@ -56,7 +61,10 @@ test('past its capacity the sink drops events and reports how many once it has r
   await held.drain()
   const written = events(held.lines)
   assert.equal(written.length, RAW_OUTPUT_EVENT_CAPACITY + 1)
-  assert.deepEqual(written.at(-1), { event: 'raw_output_events_dropped', dropped })
+  assert.deepEqual(
+    written.filter((event) => event.event === 'raw_output_events_dropped'),
+    [{ event: 'raw_output_events_dropped', dropped }],
+  )
 })
 
 test('closing drops what is still queued and writes nothing more', async () => {
@@ -170,4 +178,19 @@ test('once a write succeeds again, the dropped count follows it', async () => {
     { event: 'kept' },
     { event: 'raw_output_events_dropped', dropped: 1 },
   ])
+})
+
+test('after an overflow, a busy but healthy stderr still gets the dropped count promptly', async () => {
+  const held = heldWriter()
+  const sink = new RawOutputEvents(held.writer)
+  const emitted = RAW_OUTPUT_EVENT_CAPACITY + 10
+  for (let index = 0; index < emitted; index += 1) {
+    sink.emit({ event: 'e', index })
+  }
+  // The first write succeeds while the queue is still full: the count goes next.
+  await held.drainOne()
+  assert.deepEqual(events(held.lines)[1], {
+    event: 'raw_output_events_dropped',
+    dropped: emitted - RAW_OUTPUT_EVENT_CAPACITY,
+  })
 })

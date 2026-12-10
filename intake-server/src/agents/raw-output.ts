@@ -486,7 +486,8 @@ export class RawOutputRecorder implements ChildOutputTap {
       return undefined
     }
     const stderr = this.stderrText()
-    const checkedStderr = await this.checked(stderr.text.split('\n'), slice)
+    // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
+    const checkedStderr = await this.checked(stderr.text.split('\n'), slicer(lost))
     if (!checkedStderr) {
       return undefined
     }

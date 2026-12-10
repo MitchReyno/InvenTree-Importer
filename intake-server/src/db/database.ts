@@ -55,15 +55,33 @@ export function database(
 export async function prewarm(pool: Pool, count: number) {
   const held = pool.totalCount - pool.idleCount
   const wanted = Math.max(0, count - held)
-  const opened = await Promise.allSettled(Array.from({ length: wanted }, () => pool.connect()))
+  // Each client is watched from checkout to release: one that drops while the others still dial
+  // fails the warmup instead of raising an unhandled error.
+  let lost: Error | undefined
+
+  const onLost = (error: Error) => {
+    lost ??= error
+  }
+
+  const checkout = async () => {
+    const client = await pool.connect()
+    client.on('error', onLost)
+    return client
+  }
+
+  const opened = await Promise.allSettled(Array.from({ length: wanted }, checkout))
   for (const result of opened) {
     if (result.status === 'fulfilled') {
-      result.value.release()
+      result.value.removeListener('error', onLost)
+      result.value.release(lost !== undefined)
     }
   }
   const failed = opened.find((result) => result.status === 'rejected')
   if (failed) {
     throw failed.reason
+  }
+  if (lost) {
+    throw lost
   }
 }
 

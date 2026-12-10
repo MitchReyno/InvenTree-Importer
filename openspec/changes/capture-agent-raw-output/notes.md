@@ -745,3 +745,12 @@ PR-E code review round 7 (at `361d3d19`): two findings, both fixed.
 2. **P2:** an early pool that lost an idle client while a later pool warmed would leave a slot the check counts as spare. Raw output now checks that every budgeted pool still holds all its connections before the check and again after its dial, and closes its connection if one doesn't.
 
 Suites: unit 342; PG and process 106.
+
+PR-E code review round 8 (at `6d83e65b`): three findings and a low item, all fixed.
+
+1. **P1:** a client that dropped while `prewarm` held it, with other dials still pending, raised an unhandled `error`, since pg-pool removes its idle listener at checkout. `prewarm` now watches each client from checkout to release, and a lost client fails the warmup, which leaves raw output off. Test with a stand-in pool.
+2. **P2:** stderr's final leak scan used stdout's slicer, so it could run in the same turn as the whole-stderr redaction. It now has a slicer of its own, whose first check waits for a unit.
+3. **P2:** the dropped count was reported only when the queue emptied, so a busy, healthy stderr could hold it back indefinitely. After a write that succeeded, a pending count goes ahead of the queue. After a failure it still waits, so round 4's retry loop stays closed. Tests updated and added.
+4. **Low:** the pre-dial refusal when a pool is short now logs `raw_output_connection_unavailable`.
+
+Suites: unit 344; PG and process 106.
