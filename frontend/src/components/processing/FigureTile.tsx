@@ -36,6 +36,7 @@ export function FigureTile({ figure, index, count, src, badge, onOpen }: Props) 
           <FigurePicture figure={figure} src={src} showMarks statusId={statusId} />
         </Cap>
         {figure.state === 'ready' && (
+          // TODO(#617): after FigurePicture retries a failed load, this copy keeps the failed URL.
           <PhotoBackdrop src={src} alt="" aria-hidden="true" data-photo-backdrop decoding="async" />
         )}
         {badge && <Corner aria-hidden="true">{badge}</Corner>}
