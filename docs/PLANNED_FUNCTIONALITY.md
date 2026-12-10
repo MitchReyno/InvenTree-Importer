@@ -141,22 +141,22 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 
 #### BI-042 — Write approved imports to a real InvenTree
 
-Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Add a qualified write profile for a real InvenTree that keeps the executor's guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). The executor's stock barcode attribution works only on the fake, because InvenTree's stock-create API has no writable barcode, so the plan must choose how real creates are attributed and verified. Qualify it on the local development InvenTree before any external server, and check the fake against the real server's behaviour.
+Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: Proposed — captured with a brief; planned in full when picked up.
-- Size: Unknown
-- Prerequisites: Unknown — not assessed. [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree to qualify against. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support) and [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- Status: Planned — proposal, specs, design and tasks written; not started.
+- Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+- Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation and the `/3` cutover) before PR-E, and BI-022's archive before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
 
 #### BI-043 — Import parity with the CLI
 
-The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records: stock batch, tags, packaging, condition, notes and price; category and parameter template creation; datasheets on the ManufacturerPart, with mirroring and page ranges; provenance attachments; the import archive; and parameter changes on existing Parts. Purchase orders stay with BI-005 and descriptions with BI-015.
+The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
 
 - Change: `import-parity-with-cli`
-- Status: Proposed — captured with a brief; planned in full when picked up.
-- Size: Unknown
-- Prerequisites: Unknown — not assessed. Can be built and tested on the fake before [BI-042](#bi-042--write-approved-imports-to-a-real-inventree).
+- Status: Planned — proposal, specs, design and tasks written; not started.
+- Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
+- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) PR-D (`/4` and manifest gating) before PR-E, and PR-E and PR-G (cutover and local qualification) before PR-H. Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
 - OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
 
 ## Fixes
