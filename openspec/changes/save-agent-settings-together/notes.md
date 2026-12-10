@@ -186,3 +186,20 @@ GPT-6.2 Sol found 1 critical and 9 important issues. I checked each against the 
 - **`sent` step state:** read by abort, recovery and the sequence test; written only by phase 1.
 - **The greeting flags:** both new flags go in the subscription greeting, which `coordinator.ts:302-312` already reads optionally; catalogue and command greetings are unchanged.
 - **Presence per profile:** the validator in decision 2 and tasks 5 and 5.2.9. Readiness still uses the guest status only on VM profiles; it already handles the host profile through the provider status.
+
+## 2026-12-10T18:05+11:00 — Plan review round 5 (89d9e2ca): stopped for a decision
+
+GPT-6.2 Sol found 1 critical and 7 important issues. These are not fixed yet: the review loop reached its stopping point (about five rounds for a plan), so I'm asking Mitch how to go on.
+
+| # | Finding | Class |
+| --- | --- | --- |
+| 1 | **Critical.** Turns from an older launcher still mount `codex-state` whole, so they can see a copied generation before the link swap. | Mixed versions during rollout |
+| 2 | Capability flags ride on a turn guest's greeting, which may not exist yet; this would refuse an up-to-date VM. | Mixed versions (invariant 4) |
+| 3 | An abort deletes the only record of which participants must get `forget`. | Recovery (invariants 2 and 4) |
+| 4 | The guest replay identity is the client's `save_id`, not a server-owned operation ID bound to scope and payload. | Recovery |
+| 5 | The catalogue fence compares opaque identities (a Claude revision is a UUID); it needs an ordered epoch. | Recovery |
+| 6 | Readiness status facts with identities have no mixed-version wire contract. | Mixed versions |
+| 7 | Plain Codex API-key turns have no defined path to `api.openai.com`. | Route contract |
+| 8 | "Save the rest" after an expired hold can offer a save that validation would refuse. | Page rules |
+
+**Two classes recur.** Cross-system recovery has come up in rounds 2–5, and support for mixed app and guest versions in rounds 3–5 (catalogue greetings, lane offers, old launchers' mounts, status decoders, capability negotiation). Most of the second class comes from promising rolling upgrades and app-only rollbacks between any app release and any guest image.
