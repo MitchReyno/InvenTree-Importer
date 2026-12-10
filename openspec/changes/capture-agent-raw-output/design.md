@@ -335,6 +335,7 @@ The bar is bounded, not absolute. Capture shares the worker's process, event loo
 **Accepted limits**, recorded in the PR and not filed as defects:
 
 - At full server capacity, a turn or writer connection that must reconnect may find no slot while raw output holds its one connection. Deployments size `max_connections` for the worker's budget; the startup check refuses raw output when they don't.
+- When raw output stays off at startup, the worker returns the connections it opened for the budget before it goes on, waiting up to 10 s for each to end. Past that, it destroys the socket and goes on; PostgreSQL ends that session when it next reads, so for that moment a slot may still be counted.
 - Capture can delay another turn's event handling by one unit at a time: a line, the stderr text, the trailer parse or the serialization, each size-capped.
 - A blocked stderr can keep one libuv thread-pool thread busy with an event write. Turns' own file operations share that pool (four threads by default), so they run with one fewer until the write completes.
 - DBOS recovery at startup may claim work before raw output's connection is open. Those turns are recorded only if the connection opens; otherwise they settle without a record.

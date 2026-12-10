@@ -769,3 +769,10 @@ PR-E code review round 10 (at `814db7ea`): one finding, fixed.
    - Departure: on loopback that test also passes without the wait, since PostgreSQL frees the slot faster than a new login completes, so it checks the boundary but can't catch the race. The fix rests on waiting for `end`.
 
 Suites: unit 346; PG and process 107.
+
+PR-E code review round 11 (at `1c0c4dc4`): one finding, fixed.
+
+1. **P1:** `relax` treated its 2 s timeout as a confirmed close, and a `prewarm` that failed partway released its other clients without waiting for them to end. One helper, `closeClient`, now does both closes: it releases the client as broken and waits for its `end`. Past 10 s it destroys the socket and goes on, which `design.md` now lists as an accepted limit.
+   - Tests: the stand-in pools hold `end` until the test sends it. `relax` doesn't go on, or touch the next connection, until each has ended, and a failed warmup doesn't reject until its clients have ended. Both tests fail with the wait removed, unlike round 10's.
+
+Suites: unit 346; PG and process 107.

@@ -72,12 +72,19 @@ export async function prewarm(pool: Pool, count: number) {
   }
 
   const opened = await Promise.allSettled(Array.from({ length: wanted }, checkout))
+  const closing: Promise<boolean>[] = []
   for (const result of opened) {
     if (result.status === 'fulfilled') {
       result.value.removeListener('error', onLost)
-      result.value.release(lost !== undefined)
+      if (lost) {
+        closing.push(closeClient(result.value))
+      } else {
+        result.value.release()
+      }
     }
   }
+  // A warmup that failed gives its connections back before its caller dials anything else.
+  await Promise.all(closing)
   const failed = opened.find((result) => result.status === 'rejected')
   if (failed) {
     throw failed.reason
@@ -95,17 +102,29 @@ export async function relax(pool: Pool, idleTimeoutMillis: number) {
   pool.options.idleTimeoutMillis = idleTimeoutMillis
   const idle = pool.idleCount
   for (let index = 0; index < idle; index += 1) {
-    const client = await pool.connect()
-    // The pool drops the client at once but ends its socket later: wait for the end, so the
-    // server has the slot back before startup goes on to open others.
-    const ended = once(client as unknown as EventEmitter, 'end')
-    client.release(true)
-    await Promise.race([ended, delay(RELAX_END_WAIT_MS)])
+    await closeClient(await pool.connect())
   }
 }
 
-/** How long `relax` waits for one closed connection to end before going on. */
-const RELAX_END_WAIT_MS = 2000
+/** How long a closed connection is given to end before its socket is destroyed. */
+const CLOSE_END_WAIT_MS = 10_000
+
+/**
+ * Releases a client as broken and waits until its connection has ended, so the server has the
+ * slot back before the caller opens another. The pool drops the client at once but ends its
+ * socket later. Past the wait the socket is destroyed, which ends the server's session when it
+ * next reads; resolves false then, as the slot's release is unconfirmed.
+ */
+export async function closeClient(client: PoolClient) {
+  const ended = once(client as unknown as EventEmitter, 'end').then(() => true)
+  client.release(true)
+  const confirmed = await Promise.race([ended, delay(CLOSE_END_WAIT_MS).then(() => false)])
+  if (!confirmed) {
+    const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
+    socket.connection?.stream?.destroy()
+  }
+  return confirmed
+}
 
 /** Where a protocol cancel finds the server: a pool's options, or a client's. */
 export interface ConnectionOptions {
