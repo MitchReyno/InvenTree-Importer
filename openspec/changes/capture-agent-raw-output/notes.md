@@ -442,3 +442,7 @@ Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on 
 No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
 
 PR-C post-round review (GPT-6.2 Sol, at `6697b1be`: the merge of `main` with #549, the CI flake fix and `d6e60ed1`): no launch regression; one low test finding, fixed. The flake fix ignored every sender error, so a failed fixture write could let a framing case pass as a timeout. The sender now ignores only `ECONNRESET` and `EPIPE` (anything else fails the test), each fixture write is awaited, and each case asserts its drop reason; expecting the wrong reason for one case fails the test.
+
+## PR-D
+
+Plan change (Mitch, 2026-12-11): task 6.4.1 moves to a new PR-E (task 7.1). #532, #533 and #534 are still open, and fixing them with the four retention-on limits is about as large as the reads and UI together. PR-D ships the reads, button and dialog with `RAW_OUTPUT_RETENTION` still off, so a deployed build shows every turn as unavailable until PR-E turns retention on and syncs the main specs. PR-D's demo runs on `pnpm dev` with a local, uncommitted override (Mitch's go-ahead, same date).
