@@ -728,3 +728,22 @@ Merge: `tool-turn.sh` and `test_tool_turn.py` stay deleted. Live references to `
 - `fencedBy` is set where runs are fenced (`recoverDocker`), read in `finishRemoval`, and cleared in `removeRun`. A completed restart's promise resolves at once. Startup recovery passes `dockerRestarted` and doesn't read the map.
 - `inspectImage` is called only by `createToolTurn`, before any container. `launch` records take the image from the launch spec, which defaults to the entry's tag for plain turns. `check-launches.cjs` finds the record's image in its arguments, and both now name the ID.
 - Every test fake now answers `image inspect`: the process test's Docker and the sequence engine.
+
+## 2026-12-11T11:30+11:00 — PR-A0 review round 10 (GPT-6.2 Sol, 6734fd30)
+
+Round 10 confirmed round 9's `fencedBy` fix.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A Docker that stalls during an ordinary teardown, with no create lost, left removal retrying forever, so every refresh's drain timed out. | The same restart as a lost create: when a removal attempt gets no answer from either `rm` or `ps`, the keeper fences and restarts Docker (`docker_stalled_docker_restart`). The installer's drain may now take up to 300 s. Model: a stall now lasts until a restart (or a random `recover` event) and never clears in the final phase, and a restart needs a lost create or a stall. Without the stall restart, seed 5 leaves a run never ended; with it, seeds 1–300 pass. |
+| 2 | A create CLI that exits nonzero after its request reached Docker is taken as a definite rejection. | **Known issue #577** (Medium), with `TODO(#577)` in `launch`. Treating every nonzero create as uncertain would restart Docker for ordinary rejections such as a missing image, and no routine trigger is known on the local socket. |
+| 3 | The handshake port took the label's first word, so `1 preview` enabled it. | The inspection prints the label as JSON and compares the whole value; `1 ` and `1 preview` are added to the label tests. |
+| 4 | A listing cut at the 64 KiB output cap could pass as proof of removal. | `dockerCommand` reports `truncated`, and a truncated listing fails the attempt. Test: a removal retries past a truncated listing. |
+
+VM: the redeploy of 6734fd30 failed at "Runner image in the VM": the containerd error was `lease does not exist`. Another session's `pnpm dev` (the `capture-agent-raw-output` worktree, a `main` checkout without the keeper) started meanwhile and loaded images into the VM at the same time. Its relays launch through the old path and don't use the keeper. VM checks wait until it stops; until then the VM runs this branch's keeper with admission closed.
+
+**Impact check before round 11:**
+
+- `recoverDocker` now has two causes. Both fence every admitted run and kill running calls before the restart. The stall cause comes from inside a removal, whose own run is fenced too, and its stop after the restart joins that removal.
+- A stall restart is triggered only when both calls give no answer (code null). A refusal or an error code is retried as before.
+- `truncated` is set by `dockerCommand` and read only by `removeContainers`. The other callers ignore it.

@@ -301,6 +301,7 @@ export class TurnKeeper {
     this.log({ event: 'guest_launch', run_id: run.entry.run_id, ...record })
     run.progress({ launch: record })
     const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
+    // TODO(#577): a nonzero exit after the request reached Docker is taken as a definite rejection.
     if (result.code === null) {
       run.entry.uncertain = true
       await this.untilWritten(() => this.journal.write(run.entry))
@@ -320,13 +321,21 @@ export class TurnKeeper {
         'image',
         'inspect',
         '--format',
-        `{{.Id}} {{index .Config.Labels "${HANDSHAKE_LABEL}"}}`,
+        `{{.Id}} {{json (index .Config.Labels "${HANDSHAKE_LABEL}")}}`,
         image,
       ],
       { timeoutMs: LIST_TIMEOUT_MS },
     )
-    const [id = '', label = ''] = result.stdout.trim().split(' ')
-    if (result.code !== 0 || !/^sha256:[0-9a-f]+$/.test(id)) {
+    const output = result.stdout.trim()
+    const id = output.split(' ', 1)[0]
+    let label
+    try {
+      // The whole label, quoted by Docker, so `1 preview` or `1 ` is not `1`; null when absent.
+      label = JSON.parse(output.slice(id.length + 1))
+    } catch {
+      label = undefined
+    }
+    if (result.code !== 0 || !/^sha256:[0-9a-f]+$/.test(id) || label === undefined) {
       throw new Error('image_inspect_failed')
     }
     return { id, handshake: label === '1' }
@@ -410,13 +419,14 @@ export class TurnKeeper {
   }
 
   /**
-   * Restarts Docker for an uncertain create, so it can't still register a container. Like a keeper
+   * Restarts Docker for an uncertain create, so it can't still register a container, or for a
+   * Docker that answers neither a removal nor a listing, so a stalled teardown can finish. Like a keeper
    * crash, this ends every turn on the VM; their launchers stop them and each settles through the
    * exact-journal probe as interrupted. Starts are refused until it is done, and uncertain creates
    * that overlap share one restart.
    */
-  recoverDocker(runId) {
-    this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
+  recoverDocker(runId, reason = 'uncertain_create') {
+    this.log({ event: `${reason}_docker_restart`, run_id: runId })
     if (this.dockerRecovery) {
       return this.dockerRecovery
     }
@@ -487,13 +497,21 @@ export class TurnKeeper {
   async removeContainers(entry) {
     const names = entryContainers(entry)
     await this.untilSucceeded('removal', async () => {
-      await this.docker(['rm', '-f', ...names], { timeoutMs: REMOVE_TIMEOUT_MS })
+      const removed = await this.docker(['rm', '-f', ...names], { timeoutMs: REMOVE_TIMEOUT_MS })
       const listed = await this.docker(
         ['ps', '-a', '--no-trunc', '--format', '{{.Names}}', '--filter', 'name=bench-t'],
         { timeoutMs: LIST_TIMEOUT_MS },
       )
+      // Neither call answered: Docker has stalled, and only a restart can be trusted to end it.
+      if (removed.code === null && listed.code === null) {
+        await this.recoverDocker(entry.run_id, 'docker_stalled')
+        return { code: null, stderr: 'docker stalled; restarted' }
+      }
       if (listed.code !== 0) {
         return listed
+      }
+      if (listed.truncated) {
+        return { code: 1, stderr: 'listing truncated' }
       }
       const present = new Set(listed.stdout.split('\n'))
       const left = names.filter((name) => present.has(name))

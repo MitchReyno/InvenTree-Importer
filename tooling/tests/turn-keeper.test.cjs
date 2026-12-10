@@ -87,7 +87,7 @@ switch (args[0]) {
   case 'image':
     if (process.env.FAKE_IMAGE_INSPECT_FAILS) process.exit(1)
     // The tag's image ID and its handshake label, which FAKE_LABEL sets; unset is no label.
-    process.stdout.write(FAKE_IMAGE_ID + ' ' + (process.env.FAKE_LABEL ?? '') + '\\n')
+    process.stdout.write(FAKE_IMAGE_ID + ' ' + JSON.stringify(process.env.FAKE_LABEL ?? null) + '\\n')
     process.exit(0)
   case 'ps':
     process.stdout.write(fs.readdirSync(containers).join('\\n') + '\\n')
@@ -646,6 +646,8 @@ test("every tool container runs the inspected image ID, and the handshake follow
     ['0', '0'],
     [undefined, '0'],
     ['yes', '0'],
+    ['1 ', '0'],
+    ['1 preview', '0'],
   ]) {
     const w = await openWorld(t, { env: label === undefined ? {} : { FAKE_LABEL: label } })
     const id = runId(46)

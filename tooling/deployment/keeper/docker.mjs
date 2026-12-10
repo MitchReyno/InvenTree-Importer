@@ -14,11 +14,14 @@ export function dockerCommand(bin = 'docker') {
       const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
+      // Output past the cap is cut, so a listing that reached it proves nothing about what's absent.
+      let truncated = false
       const timer = setTimeout(() => {
         child.kill('SIGKILL')
         resolve({ code: null, stdout, stderr: stderr + `\ntimed out after ${timeoutMs} ms` })
       }, timeoutMs)
       child.stdout.on('data', (bytes) => {
+        truncated ||= stdout.length + bytes.length > MAX_OUTPUT_CHARS
         stdout = (stdout + bytes).slice(0, MAX_OUTPUT_CHARS)
       })
       child.stderr.on('data', (bytes) => {
@@ -30,7 +33,7 @@ export function dockerCommand(bin = 'docker') {
       })
       child.once('close', (code) => {
         clearTimeout(timer)
-        resolve({ code, stdout, stderr })
+        resolve({ code, stdout, stderr, truncated })
       })
     })
 }

@@ -38,7 +38,7 @@ const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
  * - a started tool worker opens its socket under the run's `rpc` directory (`waitForSocket`) some
  *   time after its `run -d` answers;
  * - a launcher's `docker start` runs any existing container, even one created before a restart;
- * - while stalled, `rm` and `ps` time out (code null);
+ * - while stalled, `rm` and `ps` time out (code null), until a restart or a `recover` event;
  * - `rm -f` removes what exists and `ps` lists what exists;
  * - a restart takes time: when it begins, the old engine's requests and every container's process
  *   end, so every attached launcher exits, and the containers remain; it returns on its own event,
@@ -97,7 +97,7 @@ class Engine {
         }
         return ok()
       case 'image':
-        return ok('sha256:0123abcd 1\n')
+        return ok('sha256:0123abcd "1"\n')
       case 'ps':
         if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
         return ok([...this.containers].join('\n') + '\n')
@@ -139,9 +139,12 @@ class Engine {
   }
 
   async restart() {
-    // Each restart needs a create lost since the last one began; one already covered needs none.
-    if (this.lost.size === 0) {
-      this.violations.push('Docker restarted with no create lost since the last restart')
+    // Each restart needs a cause: a create lost since the last one began (one already covered
+    // needs none), or an engine that has stalled.
+    if (this.lost.size === 0 && !this.stalled) {
+      this.violations.push(
+        'Docker restarted with no create lost since the last restart, nor a stall',
+      )
     }
     this.lost.clear()
     this.restarts += 1
@@ -468,17 +471,14 @@ async function scenario(seed) {
       await quiesce()
       if (violations.length > 0) fail(violations.join('; '))
     }
-    // Docker answers, and keeps any stall only while a restart is due: while a lost create could
-    // still register. Every run admitted before
+    // Docker answers, except that a stall lasts until the keeper restarts it: a stalled engine
+    // never recovers on its own here, so the keeper must. Every run admitted before
     // a restart must then be ended by it, with no launcher stopping it.
     const answerAll = async () => {
       if (!engine.stalled) {
         while (engine.pending.length > 0) engine.succeed(engine.take(0))
       } else if (engine.pending.length > 0) {
         while (engine.pending.length > 0) timeOut(engine.take(0))
-      } else if (engine.late.length === 0) {
-        // No lost create is left unfenced, so no restart is due: the engine recovers on its own.
-        engine.stalled = false
       }
       for (const worker of engine.workers.splice(0)) await engine.workerReady(worker)
       while (engine.restartDone());
@@ -496,8 +496,8 @@ async function scenario(seed) {
       await delay(10)
     }
     // Every launcher exits without a stop, so each run must settle through its owner's departure
-    // alone. A stalled engine stays stalled while a restart is due: its pending creates time out,
-    // and only the keeper's restart can unstall it. With no restart due, it recovers on its own.
+    // alone. A stalled engine stays stalled: its pending creates time out, and only the keeper's
+    // restart can unstall it.
     trace.push('-- every launcher exits')
     for (const run of started.values()) keeper.ownerGone(run.owner)
     const deadline = Date.now() + 20_000
@@ -584,6 +584,38 @@ test("a journal entry that can't be read at first is retried, not replaced by it
     await recovered
     // The entry as written, not a stand-in: its kind alone names the containers removed.
     assert.deepEqual(removed, [`bench-turn-${id}`])
+    assert.ok(await journal.removed(id))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a listing cut at the output cap is no proof of removal, so the removal is retried', async () => {
+  const [{ TurnKeeper }, { Journal }] = await Promise.all([
+    import(join(KEEPER_DIR, 'keeper.mjs')),
+    import(join(KEEPER_DIR, 'journal.mjs')),
+  ])
+  const root = await mkdtemp(join(tmpdir(), 'keeper-cut-'))
+  try {
+    const journal = new Journal(join(root, 'state'))
+    await journal.prepare()
+    const id = '00000000-0000-4000-8000-000000000001'
+    await journal.write({ run_id: id, kind: 'plain', route: 'claude', phase: 'running' })
+    let listings = 0
+    const keeper = new TurnKeeper({
+      journal,
+      docker: async (args) => {
+        if (args[0] !== 'ps') return { code: 0, stdout: '', stderr: '' }
+        listings += 1
+        // The first listing reached the cap, so the run's container may be past its end.
+        return { code: 0, stdout: 'bench-turn-other\n', stderr: '', truncated: listings === 1 }
+      },
+      restartDocker: async () => ({ code: 0 }),
+      turnsDir: join(root, 'turns'),
+      ownsGuestFiles: false,
+    })
+    await keeper.recover()
+    assert.equal(listings, 2)
     assert.ok(await journal.removed(id))
   } finally {
     await rm(root, { recursive: true, force: true })
