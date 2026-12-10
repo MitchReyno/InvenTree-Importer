@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planned in PR-0. PR-1 (#549) delivered prebuilt guest bundles and PR-2 (#555) kept the database layer out of them; PR-Z archived the change. The entries below are in the order they were written.
+Planned in PR-0. PR-1 (#549) delivered prebuilt guest bundles and PR-2 (#555) kept the database layer out of them; PR-Z archived the change. Implementation and archive notes come first, followed by the plan review and the remaining open items.
 
 ## Changes to the plan
 
