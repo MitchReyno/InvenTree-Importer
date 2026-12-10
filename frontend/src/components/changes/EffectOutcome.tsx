@@ -20,8 +20,43 @@ const CONFLICTS: Record<Conflict, string> = {
     'the empty parameter it was to fill is gone from InvenTree, or now has another template',
   attribution_key_taken:
     'another stock item already carried this line’s intake barcode, so no stock was created',
-  attribution_conflict:
-    'the stock item or its intake barcode belonged to another barcode or item in InvenTree',
+  attribution_conflict: 'another stock item carries this line’s intake barcode',
+}
+
+/** Why the conflict stopped the effect, naming the item InvenTree showed. */
+function conflictReason(effect: SupportedEffectResultDto, conflict: Conflict) {
+  // The line's own item read back with another barcode, rather than our key on another item.
+  const ownItemRelabelled =
+    conflict === 'attribution_conflict' &&
+    effect.key_owner !== undefined &&
+    effect.key_owner === effect.stock_item
+  if (ownItemRelabelled) {
+    return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
+  }
+  const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
+  return `${CONFLICTS[conflict]}${owner}`
+}
+
+/** The record an inspection asks the operator to look at in InvenTree. */
+function inspectionTarget(effect: SupportedEffectResultDto) {
+  if (effect.stock_item) {
+    return `stock item #${effect.stock_item}`
+  }
+  if (effect.inputs.part) {
+    return `Part ${effect.inputs.part}`
+  }
+  return 'the Part'
+}
+
+/** The new record kind a create names, if it creates one the operator chose to add. */
+function createdRecord(effect: SupportedEffectResultDto) {
+  if (effect.kind === 'create_location') {
+    return 'location'
+  }
+  if (effect.kind === 'create_company') {
+    return 'supplier'
+  }
+  return null
 }
 
 const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, string> = {
@@ -46,12 +81,7 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
     effect.remote_pks.length === 0 &&
     effect.verification === null &&
     effect.recovery_action !== 'verify_effect'
-  const record =
-    effect.kind === 'create_location'
-      ? 'location'
-      : effect.kind === 'create_company'
-        ? 'supplier'
-        : null
+  const record = createdRecord(effect)
   let status = 'No effect confirmed'
   if (planned) {
     status = 'Planned effect · not queued'
@@ -60,18 +90,12 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       ? `Created new ${record} #${effect.remote_pks[0]}`
       : 'Historical effect confirmed'
   } else if (effect.conflict) {
-    const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
-    status = `Not written: ${CONFLICTS[effect.conflict]}${owner}. Nothing was changed, and it isn’t sent again.`
+    status = `Not written: ${conflictReason(effect, effect.conflict)}. Nothing was changed, and it isn’t sent again.`
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'
   } else if (effect.manual_inspection) {
-    const part = effect.stock_item
-      ? `stock item #${effect.stock_item}`
-      : effect.inputs.part
-        ? `Part ${effect.inputs.part}`
-        : 'the Part'
-    status = `It isn’t known whether this was written, and nothing here can check it. Look at ${part} in InvenTree. It is never sent again.`
+    status = `It isn’t known whether this was written, and nothing here can check it. Look at ${inspectionTarget(effect)} in InvenTree. It is never sent again.`
   } else if (effect.rejected) {
     status =
       'InvenTree refused this value, so nothing was created. The round stays open, so a corrected value cannot be sent yet.'

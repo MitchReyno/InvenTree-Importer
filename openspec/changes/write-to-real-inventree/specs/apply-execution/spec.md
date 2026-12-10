@@ -99,7 +99,7 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 ### Requirement: Apply original-run recovery
 
-Recovery SHALL be a selected action under the original run and approval: resume operations proven not sent, verify a known output, verify or repair a selected attachment, assess an attributed effect, or resend a sent request whose plan version marks it resendable. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent only after its own read shows no effect, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
+Recovery SHALL be a selected action under the original run and approval: resume operations proven not sent, verify a known output, verify or repair a selected attachment, assess an attributed effect, or resend a sent request whose plan version marks it resendable. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent at most once, only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
 
 #### Scenario: Resume proven-not-sent work
 
@@ -124,6 +124,12 @@ Recovery SHALL be a selected action under the original run and approval: resume 
 - **GIVEN** a link whose response was lost, a scan showing no owner, and the operator's `resend_link`
 - **WHEN** the first link commits before the resend arrives
 - **THEN** InvenTree refuses the resend as already linked, the confirming scan names the created item, and the link is confirmed with one key on one item.
+
+#### Scenario: Link resent once
+
+- **GIVEN** a link that was resent once and whose read-back after the resend found no owner or was lost
+- **WHEN** the operator next chooses a recovery
+- **THEN** only `verify_effect` is offered for the link, and a further `resend_link` is refused.
 
 ## ADDED Requirements
 
@@ -157,19 +163,31 @@ Under `bench-effects-plan/4`, each stock line SHALL run four separately committe
 
 ### Requirement: Apply links only to unkeyed items
 
-Every stock barcode link and resend SHALL first read the item. It SHALL send only when the item has no barcode, because InvenTree replaces an item's existing barcode on link. When the item already carries the run's own key, it SHALL send nothing and confirm by the read-back scan.
+Every stock barcode link and resend SHALL first read the item, and SHALL send only when the item has no barcode, because InvenTree replaces an item's existing barcode on link. A barcode found there SHALL settle the step as `attribution_conflict` only when this run has sent no link that could still commit; otherwise the step SHALL send nothing and wait for its read-back or verification.
 
 #### Scenario: Item keyed before the link
 
-- **GIVEN** a confirmed stock create whose item now carries another barcode
+- **GIVEN** a confirmed stock create whose item now carries another barcode, and no link of this run sent for it
 - **WHEN** the link step runs
 - **THEN** no link is sent, and the line settles as `attribution_conflict` naming the item.
+
+#### Scenario: Item keyed after a lost link
+
+- **GIVEN** a link whose response was lost, a read-back that found no owner, and another barcode put on the item before the operator's `resend_link`
+- **WHEN** the resend reads the item
+- **THEN** no link is sent, the link stays unknown rather than settling unwritten, and `verify_effect` is offered, so a late commit of the first link is confirmed by its read-back.
 
 #### Scenario: Own key already on the item
 
 - **GIVEN** a lost link that committed after the scan showed no owner, so the item now carries the run's own key
 - **WHEN** the link step runs again
 - **THEN** no link is sent, and the read-back scan confirms the item.
+
+#### Scenario: Own key on the item with no link sent
+
+- **GIVEN** a confirmed stock create whose item carries the run's own key, though this run sent no link for it
+- **WHEN** the link step runs
+- **THEN** no link is sent, and the line settles as `attribution_conflict`, because something other than this run put the key there.
 
 ### Requirement: Apply real response shapes
 

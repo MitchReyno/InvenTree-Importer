@@ -14,7 +14,7 @@ A gaps fill for a key parameter SHALL create the value when the Part has no row 
 
 ### Requirement: Attachments within the server's upload limit
 
-Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part attachment, Part image or datasheet larger than 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses larger uploads.
+Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part attachment, Part image, datasheet or new supplier's logo larger than 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses larger uploads.
 
 #### Scenario: Photo over the limit
 

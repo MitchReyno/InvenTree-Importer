@@ -39,7 +39,7 @@ import { blockedPreparation } from './preparation-issues.ts'
 import { retainedPreparation } from './runs.ts'
 import { matchValidationDigest } from './match-receipts.ts'
 import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import {
   validate,
   type ManualEffectDto,
@@ -307,12 +307,11 @@ async function observePreparation(
   return issues
 }
 
-/** `/4` blocks each file InvenTree 1.5.0 would refuse as too large, naming it (design D6). */
-async function oversizedUploadIssues(
-  client: Parameters<typeof queryDatabase>[0],
-  batchId: string,
-  plan: ExecutablePlan,
-) {
+/**
+ * `/4` blocks each file InvenTree 1.5.0 would refuse as too large, naming it (design D6). A reused
+ * Part file or logo may come from another batch, so its label is looked up wherever it is.
+ */
+async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
   if (plan.version !== FOURTH_EFFECTS_VERSION) {
     return []
   }
@@ -325,17 +324,15 @@ async function oversizedUploadIssues(
       .select({ id: mediaEvidence.id, label: mediaEvidence.label })
       .from(mediaEvidence)
       .where(
-        and(
-          eq(mediaEvidence.batchId, batchId),
-          inArray(
-            mediaEvidence.id,
-            oversized.map((file) => file.version.evidenceId),
-          ),
+        inArray(
+          mediaEvidence.id,
+          oversized.map((file) => file.version.evidenceId),
         ),
       ),
   )
   return oversized.map((file) => {
-    const label = labels.find((row) => row.id === file.version.evidenceId)?.label ?? 'A file'
+    const evidence = labels.find((row) => row.id === file.version.evidenceId)
+    const label = evidence?.label ?? `File version ${file.version.versionId}`
     const size = (Number(file.version.byteSize) / (1024 * 1024)).toFixed(1)
     return issue(
       'attachment_exceeds_server_limit',
@@ -633,7 +630,7 @@ export async function prepareSelection(
       if (capacity) {
         issues.push(capacity)
       }
-      issues.push(...(await oversizedUploadIssues(client, batchId, plan)))
+      issues.push(...(await oversizedUploadIssues(client, plan)))
     }
     let response: ManualPreparationResultDto
     if (issues.length || !plan) {

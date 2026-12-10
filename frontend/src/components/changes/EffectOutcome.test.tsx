@@ -108,27 +108,34 @@ test('a link whose read-back found no owner offers its one resend', () => {
   ).toBeVisible()
 })
 
+const conflicted = (keyOwner: string) =>
+  line({
+    certainty: 'none',
+    remote_pks: [],
+    verification: null,
+    recovery_action: null,
+    conflict: 'attribution_conflict',
+    key_owner: keyOwner,
+    stock_item: '7101',
+  })
+
 test('a key owned by another item names it and offers nothing', () => {
-  render(
-    <EffectOutcome
-      effect={line({
-        certainty: 'none',
-        remote_pks: [],
-        verification: null,
-        recovery_action: null,
-        conflict: 'attribution_conflict',
-        key_owner: '7105',
-      })}
-      busy={false}
-      recover={() => {}}
-    />,
-  )
+  render(<EffectOutcome effect={conflicted('7105')} busy={false} recover={() => {}} />)
   expect(
     screen.getByText(
-      'Not written: the stock item or its intake barcode belonged to another barcode or item in InvenTree (stock item #7105). Nothing was changed, and it isn’t sent again.',
+      'Not written: another stock item carries this line’s intake barcode (stock item #7105). Nothing was changed, and it isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('the line’s own item carrying another barcode is told apart from a taken key', () => {
+  render(<EffectOutcome effect={conflicted('7101')} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByText(
+      'Not written: the stock item this line created (#7101) already carries another barcode. Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
 })
 
 test('a lost stock photo upload names the stock item to inspect', () => {

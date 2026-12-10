@@ -62,10 +62,13 @@ export function isFourthEffectKind(kind: string): kind is FourthEffectKind {
 
 /**
  * Each file a `/4` plan would upload that InvenTree 1.5.0 would refuse: stock attachments, Part
- * attachments, Part images and datasheets. A stock attachment names its lot.
+ * attachments, Part images, datasheets and new suppliers' logos. A stock attachment names its lot.
  */
 export function uploadsOverServerLimit(
-  plan: Pick<EffectsPlan, 'attachments' | 'partAttachments' | 'partImages' | 'gapsFills'>,
+  plan: Pick<
+    EffectsPlan,
+    'attachments' | 'partAttachments' | 'partImages' | 'gapsFills' | 'companies'
+  >,
 ) {
   const files = [
     ...plan.attachments.map((item) => ({ version: item, lotId: item.stockOperationKey })),
@@ -73,6 +76,9 @@ export function uploadsOverServerLimit(
     ...(plan.partImages ?? []).map((item) => ({ version: item.version, lotId: null })),
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [{ version: fill.version, lotId: null }] : [],
+    ),
+    ...(plan.companies ?? []).flatMap((company) =>
+      company.spec.logo ? [{ version: company.spec.logo, lotId: null }] : [],
     ),
   ]
   return files.filter((file) => Number(file.version.byteSize) > SERVER_UPLOAD_LIMIT_BYTES)

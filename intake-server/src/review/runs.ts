@@ -640,12 +640,13 @@ export async function manualRunSnapshot(
 
   // A `/4` link or stock attachment names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
+    const attributionStep = item.kind === 'link_stock_barcode' || item.kind === 'stock_attachment'
     const line = supported?.find((state) => state.operationKey === stockKey)
-    return (item.kind === 'link_stock_barcode' || item.kind === 'stock_attachment') &&
-      line?.certainty === 'confirmed' &&
-      line.remotePks.length === 1
-      ? { stock_item: line.remotePks[0] }
-      : {}
+    const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1
+    if (!attributionStep || !lineCreatedOneItem) {
+      return {}
+    }
+    return { stock_item: line.remotePks[0] }
   }
 
   const supportedEffects = supported?.map((item) => {
@@ -670,10 +671,11 @@ export async function manualRunSnapshot(
       verification: item.verification,
       ...(item.rejected ? { rejected: true as const } : {}),
       ...lineItem(item, effect?.dependencies[0]),
-      ...supportedEffectResultState(item, {
-        inactive,
-        recoveryRequired: journal.state === 'recovery_required',
-      }),
+      ...supportedEffectResultState(
+        item,
+        { inactive, recoveryRequired: journal.state === 'recovery_required' },
+        supported,
+      ),
     }
   })
   const result: ManualRunDto = {

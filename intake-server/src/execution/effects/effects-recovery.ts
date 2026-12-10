@@ -12,6 +12,7 @@ import {
 } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedStates } from './effects-state.ts'
+import { linkResendOffered } from './link-resend.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.ts'
 
 export async function selectSupportedRecovery(
@@ -37,13 +38,7 @@ export async function selectSupportedRecovery(
     throw new Error('effect_conflict_recorded')
   }
   if (kind === 'resend_link') {
-    // Only a link whose latest read-back proved the key unowned, with nothing else unknown.
-    if (
-      state.kind !== 'link_stock_barcode' ||
-      state.certainty !== 'unknown' ||
-      state.verification !== 'missing_or_changed' ||
-      states.some((item) => item.certainty === 'unknown' && item !== state)
-    ) {
+    if (!linkResendOffered(state, states)) {
       throw new Error('link_not_resendable')
     }
   } else if (kind === 'verify_effect') {
@@ -52,6 +47,7 @@ export async function selectSupportedRecovery(
     }
   } else if (
     state.certainty !== 'none' ||
+    state.dependencyUnconfirmed ||
     (await snapshot(client, runId)).state === 'recovery_required'
   ) {
     throw new Error('effect_create_not_recoverable')

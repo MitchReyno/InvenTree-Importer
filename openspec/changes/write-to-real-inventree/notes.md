@@ -65,7 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
-- A barcode applied between the item read and the link is overwritten (deferred limit; design "Risks and open decisions").
+- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions").
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 
@@ -151,3 +151,37 @@ No blocking findings. Two minor points, both fixed:
 - **N2: 5.3.6 sat between 5.3.1 and 5.3.2 in `tasks.md`.** Moved to the end of 5.3.
 
 Impact check: `recorded` is the fake's only fixture reader; the shared loader is the one the replay and recordings tests already use. Checks: the replay test with `stage-effects` and `record-effects` 49/49, the recordings test 15/15; typecheck, `lint:readability` and `format:check` clean.
+
+### Round 1 (PR-D, reviewed head `15178766`), 2026-12-11T09:15+11:00
+
+Blocking findings and fixes:
+
+- **E-B1: a label found by a resend's item read settled a sent link as unwritten.** A late commit of the first link then replaced the label while the journal said nothing was written. Fix: `stock-attribution.ts` records `attribution_conflict` from the item read only when this run has sent no link for the step; with a link sent, a foreign barcode stops the step with the link unknown, offering `verify_effect`. `effects-state.ts` settles a link conflict only when it came from the read-back or no link was sent. Regression: "a label found by the resend read leaves the sent link unknown, and its late commit confirms it".
+- **E-B2: `resend_link` could be selected without limit, and a lost read-back after a resend offered another resend.** Fix: one predicate in `effects/link-resend.ts`, used by Review's offer, recovery selection and the journal's authorisation. A link may be resent only when unknown, `missing_or_changed`, without a conflict, never resent before (no earlier link intent carries a `resend_link` recovery), with nothing else unknown; it is offered only while its latest receipt is newer than every resend request. `SupportedState.linkResend` carries the facts. Regression: "a link is resent once; a resend whose read-back was lost offers verification".
+- **E-B3: sequence test gaps.** Added the `response_received` checkpoint after a supported send and before its result is retained; idle events between attempts; the invariants "while the run's key names the line's item, its link is unknown or confirmed" and "a link is sent once and resent at most once"; a check that a run needing recovery offers something unless each unknown has no single attributed record; and a final commit of every deferred link. The generator was reweighted (fewer crashes and cancels, a deferred link and a label often land while idle, unsettled steps chosen more often), since 150 seeds at the old weights never selected a resend. `FOURTH_SEQUENCE_FIRST_SEED` lets a search run as several processes. Regression: "a link that committed but crashed before its result is closed as lost and confirmed by verification".
+- **P-B1: a company logo over 10 MiB still planned.** `uploadsOverServerLimit` includes new suppliers' logos; spec, D6 and a preparation test ("a /4 new supplier with a 12 MiB logo is blocked naming it").
+- **P-B2: verification's transport spread the writable transport.** `readOnlyTransport` now keeps an allow-list of reads and refuses every other method; a unit test checks every `send*` key refuses without a request. ARCHITECTURE updated.
+- **P-B3: nested ternary in `EffectOutcome.tsx`.** Replaced by `createdRecord`, `inspectionTarget` and `conflictReason`.
+
+Minor findings, all fixed:
+
+- **E-M1:** the spec now says the own key with no link sent settles as `attribution_conflict`, with a scenario, plus scenarios for a label after a lost link and the one-resend rule.
+- **E-M2:** ARCHITECTURE no longer claims each line is attributed before the next starts.
+- **E-M3:** a `/4` link or stock attachment whose line or link is not confirmed (`dependencyUnconfirmed`, derived) offers no resume; selection refuses it and the cutover check doesn't count it as a pending write. This covers the conflict cases named and a dependency that is merely unrun, which the sequence trace showed offering resumes that sent nothing. Test: "a key-taken line offers nothing for its link and stock photo".
+- **E-M4 and P-M1:** the shared predicate above.
+- **P-M2:** the final return keeps `...unreadable`.
+- **P-M3:** a preparation test reads `stock_item` for a lost stock photo and `key_owner` for a taken key through `GET /runs/<id>`; `lineItem`'s check is named.
+- **P-M4:** `/1`–`/3` manifest digests and one `/3` plan digest are pinned as literals, taken from `447ec315` (before `/4`), where they equal HEAD's.
+- **P-M5:** `PoolClient`, `ManualRunDto` and `requireResumableAction` replace the indirect types and the non-null assertion.
+- **P-M6:** the conflict sentence tells an item carrying another barcode from a key on another item; the oversize label lookup no longer filters by batch; a test checks a 12 MiB photo still plans under `/3`; ARCHITECTURE's send gate names `/3` or a `/4` capability.
+
+Pre-review impact check:
+
+- **Readers of the link state, offer and guard.** Searched `supportedStates(` (21 call sites) and `.conflict` in `src`. The link conflict rule changes only `link_stock_barcode` states; `effects-apply.ts`, `stock-attribution.ts`, `effects-recovery.ts`, `supported-effect-result.ts` and `cutover.ts` read `conflict` and see the same settled conflicts as before, since an item-read conflict after a sent link is no longer recorded. `linkResend` is read only through `link-resend.ts` (offer, selection, journal). `dependencyUnconfirmed` is read by the offer, selection and cutover; `/1`–`/3` states always have it false.
+- **Sibling sends.** Searched `send[A-Z]` methods in `transport.ts`: `sendStock`, `sendPartAttachment`, `sendStockLink`, `sendStockAttachment`, `sendCompanyWithImage`, `sendPartImage`, `sendDatasheet`, `sendParameterFill`, `sendSupported`, `sendAttachment`. All refuse in `readOnlyTransport` because it allow-lists reads. The scope check's uploads are stock attachments, Part attachments, Part images, datasheets and now logos; `sendCompanyWithImage` was the one upload missing.
+- **The new checkpoint.** `response_received` runs after `send()` returns or throws and before `retain` commits the result; nothing else moved. Only tests pass a checkpoint hook.
+- **Set and cleared state.** No new stored state; `linkResend` and `dependencyUnconfirmed` are derived on every read.
+
+Seed searches: with the E-B1 fix reverted, the reshaped generator fails at seeds 2, 56 and 104 of 150 ("a link that keyed the line item is never unwritten"). With only the once-only rule reverted, 90 seeds pass: the generator rarely defers two links in one run, so the two E-B2 regressions carry that case (both fail with it reverted). With every fix in place, 150 seeds (1–150, three processes of 50) pass.
+
+Checks after the fixes: the E-B1 and E-B2 regressions failed with their fixes disabled, and the logo test without the logo rule. The ten PG files run before passed 182/182 (the logo test after a fix to its edit revision), the fast suite 1365/1365 and the frontend 2878/2878. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.

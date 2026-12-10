@@ -89,6 +89,7 @@ export async function performSupportedRequest(
   } catch {
     outcome = 'transport_loss'
   }
+  await deps.checkpoint?.('response_received', kind, intent.intentId)
   await retain(outcome, received)
   return received ? { ...received, intentId: intent.intentId } : null
 

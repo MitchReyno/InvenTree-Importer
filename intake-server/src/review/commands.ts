@@ -7,6 +7,7 @@ import { publishManualRun } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
+import type { ManualRunDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent, sha256 } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
@@ -135,7 +136,7 @@ export async function runCommand(
               runId,
               effectKey,
               config.actorId,
-              resumableAction(current, effectKey)!,
+              requireResumableAction(current, effectKey),
             ),
           )
         }
@@ -207,7 +208,16 @@ export async function runCommand(
 }
 
 /** The write recovery an effect offers, if any: a resume, or a `/4` link's one resend. */
-function resumableAction(current: Awaited<ReturnType<typeof manualRunSnapshot>>, key: string) {
+/** The action a validated `effect_keys` entry selects; the check above already refused others. */
+function requireResumableAction(current: ManualRunDto, key: string) {
+  const action = resumableAction(current, key)
+  if (!action) {
+    fail('create_not_recoverable', 409)
+  }
+  return action
+}
+
+function resumableAction(current: ManualRunDto, key: string) {
   const action = current.supported_effects?.find(
     (effect) => effect.operation_key === key,
   )?.recovery_action

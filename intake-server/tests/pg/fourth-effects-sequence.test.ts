@@ -9,14 +9,16 @@ import { fourthEffectsFixture, keyHash, type FourthEffects } from '../support/fo
 
 /**
  * What can land between any two calls one `/4` attempt makes (before an intent, after it commits,
- * after its result commits): a changed fake fault, a lost link committing late, an operator
- * cancel, another label keying the created item, or a crash of the apply child.
+ * after its send and before its result is retained, after its result commits): a changed fake
+ * fault, a lost link committing late, an operator cancel, another label keying the created item,
+ * or a crash of the apply child.
  */
 const FAULTS = [
   '',
   '',
   'scan_unreadable',
   'link_lost',
+  'link_deferred',
   'link_deferred',
   'drop_response',
   'read_unavailable',
@@ -31,7 +33,9 @@ type Event =
   | { kind: 'crash' }
 
 const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? 12)
-const ATTEMPTS = 6
+// A wide search runs as several processes, each from its own first seed.
+const FIRST_SEED = Number(process.env.FOURTH_SEQUENCE_FIRST_SEED ?? 1)
+const ATTEMPTS = 10
 
 /** mulberry32: a fixed seed gives the same sequence on every run. */
 function random(seed: number) {
@@ -50,22 +54,45 @@ function pick<T>(next: () => number, values: readonly T[]) {
 
 function event(next: () => number): Event | null {
   const roll = next()
-  if (roll < 0.62) {
+  // An attempt passes some 25 checkpoints, so crashes and cancels stay rare enough to get far.
+  if (roll < 0.74) {
     return null
   }
-  if (roll < 0.84) {
+  if (roll < 0.9) {
     return { kind: 'fault', value: pick(next, FAULTS) }
   }
-  if (roll < 0.9) {
+  if (roll < 0.93) {
     return { kind: 'commit_late_link' }
   }
-  if (roll < 0.93) {
+  if (roll < 0.94) {
     return { kind: 'cancel' }
   }
-  if (roll < 0.96) {
+  if (roll < 0.985) {
     return { kind: 'foreign_key' }
   }
   return { kind: 'crash' }
+}
+
+/**
+ * What lands while the run is idle between attempts: mostly a label or a late link, the events
+ * a recovery choice was made without seeing.
+ */
+function idleEvent(next: () => number): Event | null {
+  const roll = next()
+  if (roll < 0.3) {
+    return null
+  }
+  if (roll < 0.6) {
+    return { kind: 'foreign_key' }
+  }
+  if (roll < 0.7) {
+    return { kind: 'commit_late_link' }
+  }
+  // A link lost before it commits is what offers a resend; it is otherwise rare in a run.
+  if (roll < 0.85) {
+    return { kind: 'fault', value: 'link_deferred' }
+  }
+  return { kind: 'fault', value: pick(next, FAULTS) }
 }
 
 class Crash extends Error {}
@@ -95,16 +122,19 @@ async function land(f: FourthEffects, runId: string, step: Event, foreign: Forei
 
 /**
  * The invariants after every step:
- * - the line's stock is created at most once;
+ * - the line's stock is created at most once, and its link sent once and resent at most once;
  * - the run's key names at most one item, and a confirmed link names the confirmed item;
  * - no link is sent to an item whose read before it showed another label. InvenTree has no
  *   conditional link, so a label applied between that read and the link is overwritten (a
  *   recorded limit of design D4); the test allows only that window.
+ * - while the run's key names the line's item, its link is unknown or confirmed, never `none`;
  * - an unknown create leaves the run requiring recovery.
  */
 async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
   const creates = await f.requests('POST', '/api/stock/')
   assert.ok(creates.length <= 1, 'the line is created at most once')
+  const links = await f.requests('POST', '/api/barcode/link/')
+  assert.ok(links.length <= 2, 'a link is sent once and resent at most once')
   const key = keyHash(f.stock('a').barcode)
   const items = await f.fixture.fake.items()
   const keyed = items.filter((item) => item.barcode_hash === key)
@@ -112,6 +142,10 @@ async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
   const states = await f.states(runId)
   const stock = states.find((state) => state.operationKey === f.capture.a.id)!
   const link = states.find((state) => state.operationKey === linkEffectKey(f.capture.a.id))!
+  const keyedLineItem = keyed.some((item) => stock.remotePks.includes(item.pk))
+  if (keyedLineItem) {
+    assert.notEqual(link.certainty, 'none', 'a link that keyed the line item is never unwritten')
+  }
   if (link.certainty === 'confirmed') {
     assert.equal(stock.certainty, 'confirmed')
     assert.deepEqual(
@@ -144,12 +178,30 @@ async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
 
 function offered(states: SupportedState[], recoveryRequired: boolean) {
   return states.flatMap((state) => {
-    const action = supportedEffectResultState(state, {
-      inactive: true,
-      recoveryRequired,
-    }).recovery_action
+    const action = supportedEffectResultState(
+      state,
+      { inactive: true, recoveryRequired },
+      states,
+    ).recovery_action
     return action ? [{ key: state.operationKey, action }] : []
   })
+}
+
+/**
+ * A run needing recovery offers something unless each unknown is one only InvenTree can settle:
+ * no attributed record, or several (design D4's lost create and two-row reply).
+ */
+function onlyManualInspection(states: SupportedState[]) {
+  return states
+    .filter((state) => state.certainty === 'unknown')
+    .every((state) => state.remotePks.length !== 1)
+}
+
+/** Each step's state, for a failing seed's log. */
+function describe(states: SupportedState[]) {
+  return states
+    .map((state) => `${state.kind}:${state.certainty}/${state.verification}/${state.conflict}`)
+    .join(' ')
 }
 
 async function sequence(seed: number) {
@@ -167,12 +219,21 @@ async function sequence(seed: number) {
       let recoveryIds: string[] = []
       if (attempt > 0) {
         const snapshot = await f.snapshot(runId)
-        const choices = offered(await f.states(runId), snapshot.state === 'recovery_required')
+        const states = await f.states(runId)
+        const choices = offered(states, snapshot.state === 'recovery_required')
         if (!choices.length) {
           log.push(`attempt ${attempt}: nothing offered (${snapshot.state})`)
+          if (snapshot.state === 'recovery_required') {
+            assert.ok(onlyManualInspection(states), 'a run needing recovery offers a recovery')
+          }
           break
         }
-        const choice = pick(next, choices)
+        // Verifying a confirmed step changes little, so unsettled steps are chosen more often.
+        const unsettled = choices.filter(
+          (choice) =>
+            states.find((state) => state.operationKey === choice.key)?.certainty !== 'confirmed',
+        )
+        const choice = pick(next, unsettled.length && next() < 0.85 ? unsettled : choices)
         log.push(`attempt ${attempt}: select ${choice.action} ${choice.key.slice(0, 8)}`)
         try {
           recoveryIds = [await f.recover(runId, choice.key, choice.action)]
@@ -182,6 +243,11 @@ async function sequence(seed: number) {
         }
       } else {
         log.push('attempt 0: apply')
+      }
+      const idle = idleEvent(next)
+      if (idle) {
+        log.push(`  idle: ${idle.kind}${'value' in idle ? `=${idle.value}` : ''}`)
+        await land(f, runId, idle, foreign)
       }
       try {
         await f.apply(runId, {
@@ -200,7 +266,10 @@ async function sequence(seed: number) {
       }
       await f.fixture.fake.fault('')
       await invariants(f, runId, foreign)
+      log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
     }
+    // Every lost link has landed or been refused by now, whatever the journal concluded.
+    log.push(`late links committed: ${await f.fixture.fake.commitDeferredLinks()}`)
     const { stock } = await invariants(f, runId, foreign)
     if (stock.certainty === 'unknown') {
       await assert.rejects(f.reserve({ operations: [f.stock('b')] }), 'a later round is refused')
@@ -217,7 +286,7 @@ test(
   'seeded /4 attribution sequences keep one create, one key on one item, and block on unknowns',
   { timeout: 900000 },
   async () => {
-    for (let seed = 1; seed <= SEEDS; seed += 1) {
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
       await sequence(seed)
     }
   },

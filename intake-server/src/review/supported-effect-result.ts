@@ -1,5 +1,6 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
+import { linkResendOffered, type ResendState } from '#/execution/effects/link-resend.ts'
 import {
   STAGE_EFFECT_KINDS,
   type StageEffectKind,
@@ -26,8 +27,13 @@ export function supportedEffectResultState(
     | 'keyOwner'
     | 'attributionUnreadable'
     | 'verification'
+    | 'operationKey'
+    | 'linkResend'
+    | 'dependencyUnconfirmed'
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
+  /** Every effect of the run: a resend is offered only while nothing else is unknown. */
+  states: readonly ResendState[],
 ): ResultState {
   if (state.conflict) {
     return {
@@ -47,18 +53,16 @@ export function supportedEffectResultState(
   if (!run.inactive) {
     return { recovery_action: null, ...inspection, ...unreadable }
   }
-  if (
-    state.kind === 'link_stock_barcode' &&
-    state.certainty === 'unknown' &&
-    state.verification === 'missing_or_changed'
-  ) {
+  if (linkResendOffered(state, states)) {
     return { recovery_action: 'resend_link' }
   }
   if (state.certainty !== 'none' && state.remotePks.length === 1) {
     return { recovery_action: 'verify_effect' }
   }
-  if (state.certainty === 'none' && !run.recoveryRequired) {
+  // A `/4` step runs only after its line and link are confirmed, so until then it offers no resume.
+  const resumable = state.certainty === 'none' && !state.dependencyUnconfirmed
+  if (resumable && !run.recoveryRequired) {
     return { recovery_action: 'resume_effect', ...unreadable }
   }
-  return { recovery_action: null, ...inspection }
+  return { recovery_action: null, ...inspection, ...unreadable }
 }

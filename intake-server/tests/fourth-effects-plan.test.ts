@@ -110,11 +110,22 @@ test('a /4 plan with a changed derived step or another capability digest is refu
   }
 })
 
-test('/3 plan bytes are unchanged by /4', () => {
+// Taken from the build before `/4` existed, so a change to an earlier plan's bytes fails here.
+const EARLIER_MANIFEST_DIGESTS = {
+  'bench-effects-plan/1': '0032564a91f4ee6fac1a630b72290079a7b8c447c0b26be49a55ae26082548ef',
+  'bench-effects-plan/2': '900de23abbbf82ebff553f20ad1f500147cbb4e4c4d3bdb0d4f301835517436d',
+  'bench-effects-plan/3': 'e4b265c44b72ff70936cf646bd4cfc9a710d4185fa0f55e8604bc87eb207351c',
+} as const
+const THIRD_PLAN_DIGEST = 'f6b5bf5d90b2f493aa75d4b4609292713ab2d2ede0082c3fe22338170e8ac301'
+
+test('/1–/3 manifests and /3 plan bytes are unchanged by /4', () => {
+  for (const [version, digest] of Object.entries(EARLIER_MANIFEST_DIGESTS)) {
+    assert.equal(effectsManifestDigestFor(version as keyof typeof EARLIER_MANIFEST_DIGESTS), digest)
+  }
   const built = buildStageEffectsPlan(input())
   assert.equal(built.plan.version, 'bench-effects-plan/3')
   assert.equal(built.plan.effects.length, 0)
-  assert.equal(built.plan.manifestDigest, effectsManifestDigestFor('bench-effects-plan/3'))
+  assert.equal(sha256(canonical(built.plan)).toString('hex'), THIRD_PLAN_DIGEST)
 })
 
 test('derived /4 steps do not use the catalogue effect budget', () => {

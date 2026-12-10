@@ -29,7 +29,12 @@ import type { ExecutablePlan } from './media-plan.ts'
 import { ExternalGate, WriterConnection } from './ownership.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 
-export type Checkpoint = 'before_authorize' | 'intent_committed' | 'result_committed'
+/**
+ * Test hooks between the journal's steps. `response_received` follows a supported effect's send,
+ * before its result is retained: a crash there leaves a sent request with no result.
+ */
+export type Checkpoint =
+  'before_authorize' | 'intent_committed' | 'response_received' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
   /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */

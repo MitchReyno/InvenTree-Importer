@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNotNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
@@ -9,9 +9,11 @@ import {
   supportedConflicts,
   supportedEffects,
   supportedIntents,
+  supportedRecoveries,
   supportedResults,
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
+import type { LinkResendFacts } from './link-resend.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 import { stockAttachmentKey } from './fourth-effects-scope.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
@@ -35,6 +37,10 @@ export interface SupportedState {
   keyOwner: string | null
   /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean
+  /** A `/4` link's resend facts; null for every other kind. */
+  linkResend: LinkResendFacts | null
+  /** A `/4` link or stock attachment whose line or link is not confirmed, so resuming it sends nothing. */
+  dependencyUnconfirmed: boolean
 }
 
 /** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
@@ -122,10 +128,36 @@ export async function supportedStates(
         operationKey: supportedConflicts.operationKey,
         reason: supportedConflicts.reason,
         responseBytes: supportedResults.responseBytes,
+        intentKind: supportedIntents.kind,
       })
       .from(supportedConflicts)
       .leftJoin(supportedResults, eq(supportedResults.intentId, supportedConflicts.intentId))
+      .leftJoin(supportedIntents, eq(supportedIntents.id, supportedConflicts.intentId))
       .where(eq(supportedConflicts.runId, runId)),
+  )
+  const resendRequests = await executeDatabaseQuery(
+    db
+      .select({
+        operationKey: supportedIntents.operationKey,
+        kind: supportedIntents.kind,
+        createdAt: supportedIntents.createdAt,
+      })
+      .from(supportedIntents)
+      .innerJoin(supportedRecoveries, eq(supportedRecoveries.id, supportedIntents.recoveryId))
+      .where(
+        and(
+          eq(supportedIntents.runId, runId),
+          isNotNull(supportedIntents.recoveryId),
+          eq(supportedRecoveries.kind, 'resend_link'),
+        ),
+      ),
+  )
+  const receiptTimes = await executeDatabaseQuery(
+    db
+      .select({ id: supportedIntents.id, createdAt: supportedIntents.createdAt })
+      .from(supportedIntents)
+      .innerJoin(supportedAssessments, eq(supportedAssessments.intentId, supportedIntents.id))
+      .where(eq(supportedIntents.runId, runId)),
   )
   const scans =
     plan.version === 'bench-effects-plan/4'
@@ -189,8 +221,12 @@ export async function supportedStates(
         )
       })
 
-    const conflict = conflicts.find((item) => item.operationKey === operation.operationKey)
-    // A link whose key or item another barcode holds has no effect: a late commit is refused.
+    const recorded = conflicts.find((item) => item.operationKey === operation.operationKey)
+    const sentLink = rows.some((row) => row.certainty !== 'none')
+    // A link's conflict settles it only when no link of this run could still have keyed the
+    // item: a read-back found another owner, or no link was ever sent.
+    const settledLink = recorded?.intentKind === 'verify' || !sentLink
+    const conflict = link && !settledLink ? undefined : recorded
     const settled = link && conflict?.reason === 'attribution_conflict'
     const unresolved =
       !settled &&
@@ -229,9 +265,46 @@ export async function supportedStates(
       remotePks,
       createIntentId: rows.find((row) => row.certainty !== 'none')?.id ?? null,
       verification: receipts.at(-1)?.outcome ?? null,
+      linkResend: link
+        ? resendFacts(
+            resendRequests.filter((row) => row.operationKey === operation.operationKey),
+            receiptTimes.find((row) => row.id === receipts.at(-1)?.intentId)?.createdAt ?? null,
+          )
+        : null,
+      dependencyUnconfirmed: false,
     }
   })
-  return withLinkedItems(plan, states)
+  return withUnconfirmedDependencies(plan, withLinkedItems(plan, states))
+}
+
+function resendFacts(
+  requests: { kind: string; createdAt: Date }[],
+  receiptAt: Date | null,
+): LinkResendFacts {
+  const resent = requests.some((request) => request.kind === 'create')
+  const receiptCurrent =
+    receiptAt !== null && requests.every((request) => request.createdAt < receiptAt)
+  return { resent, receiptCurrent }
+}
+
+/**
+ * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
+ * those are confirmed the step is never sent, so resuming it would do nothing.
+ */
+function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
+  if (plan.version !== 'bench-effects-plan/4') {
+    return states
+  }
+  return states.map((state) => {
+    if (state.kind !== 'link_stock_barcode' && state.kind !== 'stock_attachment') {
+      return state
+    }
+    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+    const unconfirmed = (effect?.dependencies ?? []).some(
+      (key) => states.find((item) => item.operationKey === key)?.certainty !== 'confirmed',
+    )
+    return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
+  })
 }
 
 /**

@@ -275,7 +275,7 @@ test(
         'a recorded conflict is not resumable',
       )
       assert.deepEqual(
-        supportedEffectResultState(effect, { inactive: true, recoveryRequired: false }),
+        supportedEffectResultState(effect, { inactive: true, recoveryRequired: false }, [effect]),
         { recovery_action: null, conflict: 'image_present' },
       )
       const conflicts = await stage.fixture.db.pool.query(
@@ -882,7 +882,7 @@ test(
         'unknown blocks the stock',
       )
       assert.deepEqual(
-        supportedEffectResultState(effect, { inactive: true, recoveryRequired: true }),
+        supportedEffectResultState(effect, { inactive: true, recoveryRequired: true }, [effect]),
         { recovery_action: null, manual_inspection: true },
       )
       await assert.rejects(

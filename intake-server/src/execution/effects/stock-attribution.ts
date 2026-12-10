@@ -14,6 +14,7 @@ import {
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.ts'
 import type { SupportedState } from './effects-state.ts'
+import { linkResendAuthorised } from './link-resend.ts'
 import { classifyScan, keyHash, type ScanSpecification } from './stock-scan.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
@@ -87,6 +88,9 @@ export async function applyStockLink(
     return 'continue'
   }
   const resend = recovery?.kind === 'resend_link'
+  if (resend && !linkResendAuthorised(current, states)) {
+    return 'stop'
+  }
   const otherUnknown = states.some(
     (state) => state.certainty === 'unknown' && state.operationKey !== step.operationKey,
   )
@@ -120,8 +124,15 @@ export async function applyStockLink(
     return 'continue'
   }
   const own = hash === keyHash(barcode)
+  const linkSent = current.createIntentId !== null
+  const foreign = hash !== '' && !own
+  // An earlier link of this run may still commit and replace that barcode, so the link stays
+  // unknown for a read-back rather than settling as a conflict.
+  if (foreign && linkSent) {
+    return 'stop'
+  }
   // The run's own key reaches an item only through this link, so without one it is not ours.
-  if ((hash !== '' && !own) || (own && !current.createIntentId)) {
+  if (foreign || (own && !linkSent)) {
     await recordSupportedConflict(
       context.pool,
       context.runId,

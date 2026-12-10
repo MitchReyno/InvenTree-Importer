@@ -100,3 +100,16 @@ test('a link names the run’s key and the item as a number, and nothing else', 
   await assert.rejects(transport.sendStockLink(binding, 'ABC', '5'), /barcode_link_refused/)
   assert.equal(calls.length, 1)
 })
+
+test('verification’s transport refuses every send before any request', async () => {
+  const { readOnlyTransport } = await import('#/execution/verification-entry.ts')
+  const { calls, send } = recordingSend()
+  const transport = readOnlyTransport(inventoryTransport(owned('owned-fake-effects/4'), send))
+  const sends = Object.keys(transport).filter((name) => name.startsWith('send'))
+  assert.ok(sends.includes('sendStockLink') && sends.includes('sendStockAttachment'))
+  for (const name of sends) {
+    const method = transport[name as keyof typeof transport] as () => Promise<unknown>
+    await assert.rejects(method(), /verification_is_read_only/, name)
+  }
+  assert.deepEqual(calls, [])
+})
