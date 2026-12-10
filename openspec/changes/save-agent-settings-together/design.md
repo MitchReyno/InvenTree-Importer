@@ -482,6 +482,7 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Save with the agent VM offline | Saved | A save makes no guest call; turns wait for the VM |
 | A chosen version the guest lost after its check (VM reset) | Saved; its first turn waits for login, and the strip shows the credential missing | The status read names the version in use and the guest reports it missing |
 | Turn keeper restarted with any run journaled | Turns on the VM end and settle through the exact-journal probe, never retried blindly | The keeper restarts Docker, confirms removal, writes reap receipts and clears runs before answering |
+| A Docker create's answer lost at its deadline (a stalled Docker) | As for a keeper restart: turns on the VM end and settle through the exact-journal probe | The keeper refuses starts, restarts Docker at once so the create can't register later, then removes and records every run |
 | A launcher killed after `start` | Its turn ends | The keeper sees its connection close and stops the run |
 
 ### Compatibility

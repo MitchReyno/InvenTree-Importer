@@ -637,3 +637,28 @@ Real VM, `bench-agent-m1-local`, on 85c95697:
 - Waiters: `rg -n "runWaiters|idleWaiters|notifyIdle|untilRuns|runsChanged" tooling/deployment/keeper` shows `untilRuns` used by `recoverDocker` and `idle`, `runsChanged` called from `start` (admitted), `launch` (uncertain), `removeRun` (removed) and the idle timer. `idleWaiters` and `notifyIdle` are gone.
 - `idle`'s timeout now wakes every waiter; each rechecks its own condition, so an early wake only costs a check.
 - `Journal.entries` has two callers: `recover` (now retried) and `drain`'s final check, where a read error rejects the drain as retryable rather than reporting drained.
+
+## 2026-12-11T00:30+11:00 — PR-A0 review round 6 (GPT-6.2 Sol, 048ee917), Docker restart decision
+
+Real VM, `bench-agent-m1-local`, on 048ee917: `vm:setup` upgraded the keeper. With runners built from this checkout, `tests/dispatch/smoke.sh` passed in two modes:
+
+- `capacity` with `controlled-lifecycle`: all four queueing and requeueing assertions, plus the launch check;
+- `controlled` with `controlled-lifecycle` and this checkout's app image: a cancelled browser tool worker's removal confirmed while its sibling stayed live, plus the launch check.
+
+The keeper refused no reap receipt and was idle and open afterwards.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A detached `docker run -d` forwards the timeout's SIGTERM to its container instead of exiting, so a stalled create waits forever. | `dockerCommand` kills with SIGKILL at the deadline and answers code null (uncertain) then, without waiting for the process to close. Test: a CLI that ignores SIGTERM answers at its deadline; on the old wrapper it hangs. |
+| 2 | A stopped sibling whose `rm`/`ps` fail during a Docker stall can't leave, and the restart waited for it. This is the third round running in this class (rounds 4–6). | **Mitch decided (2026-12-11): restart at once.** A create that loses its answer is handled like a keeper crash. Starts are refused, Docker restarts at once and ends every turn on the VM, and each settles through the exact-journal probe as interrupted. That takes away the wait on the other runs, which was what deadlocked. `recoverDocker` is now one shared restart. The task 13 risk line and the design's failure table record this, and so does the README. |
+| 3 | The sequence test didn't model tool launches, stalls, stops before attachment, out-of-order replies, or owner-death cleanup without forced stops. | Added to the model: tool launches (detached `run`, the worker's socket opening under `rpc`), any pending call answered, failed or timed out in any order, a stall that makes `rm` and `ps` time out until the restart, stops at any time, and restarts ending every attached launcher. The final phase stops nothing: every launcher exits, and while a restart is due the engine stays stalled, so only the keeper's restart can unstall it. Retries in the test run every 5 ms instead of backing off. |
+
+The sequence test now fails on 048ee917's keeper with finding 2 (seed 7, stuck) and on a keeper with the restart removed (a late create leaks). On the fix it passes the 40 seeds in `test:dev` and a search of seeds 41–340.
+
+One full `test:dev` run overlapped that search: `relay-turns.test.cjs` took 20 minutes and failed one test removing its temporary directory (`ENOTEMPTY`). Run alone, it passed 17 of 17 in 14 s; earlier full runs passed it too. Taken as load, not a defect, but noted in case it recurs.
+
+**Impact check before round 7:**
+
+- `recoverDocker` has one caller, `finishRemoval`, for uncertain entries outside startup recovery. `untilRuns` now serves only `idle`, and `runsChanged` is called where runs are added and removed and from `idle`'s timer. `rg -n "untilRuns|runsChanged|dockerRecovery" tooling/deployment/keeper` lists every use.
+- `dockerCommand` is used by every Docker call and by the Docker restart (`fixedCommand`). The restart's two-minute bound is now a hard SIGKILL as well. A killed `rc-service docker restart` leaves OpenRC to finish what it started, and the keeper retries.
+- The process test's fake restart now also ends attached `docker start` processes, as a real restart ends container processes. Only the rewritten restart test relies on that.

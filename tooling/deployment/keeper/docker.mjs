@@ -4,21 +4,34 @@ import { spawn } from 'node:child_process'
 /** The output kept from one call; turn containers print nothing larger to these commands. */
 const MAX_OUTPUT_CHARS = 64 * 1024
 
-/** Resolves `{ code, stdout, stderr }`; a call over `timeoutMs` is killed and resolves code null. */
+/**
+ * Resolves `{ code, stdout, stderr }`. A call over `timeoutMs` is killed with SIGKILL and resolves
+ * code null at its deadline: `docker run -d` forwards SIGTERM to its container instead of exiting.
+ */
 export function dockerCommand(bin = 'docker') {
   return (args, { timeoutMs }) =>
     new Promise((resolve) => {
-      const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs })
+      const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        resolve({ code: null, stdout, stderr: stderr + `\ntimed out after ${timeoutMs} ms` })
+      }, timeoutMs)
       child.stdout.on('data', (bytes) => {
         stdout = (stdout + bytes).slice(0, MAX_OUTPUT_CHARS)
       })
       child.stderr.on('data', (bytes) => {
         stderr = (stderr + bytes).slice(0, MAX_OUTPUT_CHARS)
       })
-      child.once('error', (error) => resolve({ code: null, stdout, stderr: String(error) }))
-      child.once('close', (code) => resolve({ code, stdout, stderr }))
+      child.once('error', (error) => {
+        clearTimeout(timer)
+        resolve({ code: null, stdout, stderr: String(error) })
+      })
+      child.once('close', (code) => {
+        clearTimeout(timer)
+        resolve({ code, stdout, stderr })
+      })
     })
 }
 

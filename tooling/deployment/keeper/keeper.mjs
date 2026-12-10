@@ -121,11 +121,11 @@ export class TurnKeeper {
     this.log = log ?? (() => {})
     this.ownsGuestFiles = ownsGuestFiles
     this.runs = new Map()
-    // Woken by `runsChanged` whenever a run is added, removed or becomes uncertain.
+    // Woken by `runsChanged` whenever a run is added or removed.
     this.runWaiters = new Set()
     this.admission = { open: false }
     this.config = undefined
-    // Set while an uncertain create waits for the other turns to end before Docker restarts.
+    // Set while Docker restarts for an uncertain create; starts are refused meanwhile.
     this.dockerRecovery = undefined
   }
 
@@ -211,7 +211,7 @@ export class TurnKeeper {
       attach = await run.created
     } catch (error) {
       this.log({ event: 'start_failed', run_id: entry.run_id, error: error.message })
-      // Answered now: an uncertain create's removal can wait a long time for other turns to end.
+      // Answered now: an uncertain create's removal waits for a Docker restart.
       this.stopInBackground(entry.run_id)
       throw new KeeperError('start_failed')
     }
@@ -287,7 +287,6 @@ export class TurnKeeper {
     const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
     if (result.code === null) {
       run.entry.uncertain = true
-      this.runsChanged()
       await this.untilWritten(() => this.journal.write(run.entry))
     }
     if (result.code !== 0) {
@@ -372,18 +371,16 @@ export class TurnKeeper {
   }
 
   /**
-   * Restarts Docker once for every uncertain create, so none of them can still register a
-   * container. New starts are refused meanwhile, and the restart waits until every other run has
-   * ended, so it interrupts no live turn.
+   * Restarts Docker for an uncertain create, so it can't still register a container. Like a keeper
+   * crash, this ends every turn on the VM; their launchers stop them and each settles through the
+   * exact-journal probe as interrupted. Starts are refused until it is done, and uncertain creates
+   * that overlap share one restart.
    */
   recoverDocker(runId) {
     this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
-    this.dockerRecovery ??= (async () => {
-      await this.untilRuns(() => [...this.runs.values()].every((run) => run.entry.uncertain))
-      await this.untilSucceeded('docker_restart', () =>
-        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
-      )
-    })().finally(() => {
+    this.dockerRecovery ??= this.untilSucceeded('docker_restart', () =>
+      this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
+    ).finally(() => {
       this.dockerRecovery = undefined
     })
     return this.dockerRecovery

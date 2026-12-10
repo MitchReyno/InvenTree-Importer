@@ -36,6 +36,7 @@ const root = process.env.FAKE_DOCKER_ROOT
 const containers = path.join(root, 'containers')
 fs.mkdirSync(containers, { recursive: true })
 fs.mkdirSync(path.join(root, 'inflight'), { recursive: true })
+fs.mkdirSync(path.join(root, 'attached'), { recursive: true })
 const args = process.argv.slice(2)
 fs.appendFileSync(path.join(root, 'calls.log'), JSON.stringify(args) + '\\n')
 const name = () => args[args.indexOf('--name') + 1]
@@ -86,6 +87,8 @@ switch (args[0]) {
   case 'start': {
     const file = path.join(containers, args[2])
     if (!fs.existsSync(file)) process.exit(1)
+    // Registered so an engine restart can end it, as a real one ends every container's process.
+    fs.writeFileSync(path.join(root, 'attached', String(process.pid)), '')
     process.stdin.on('data', (b) => process.stdout.write(b))
     process.stdin.on('end', () => process.exit(0))
     setInterval(() => fs.existsSync(file) || process.exit(137), 50)
@@ -96,10 +99,11 @@ switch (args[0]) {
 }
 `
 
-// An engine restart: ends every create in flight, leaving the containers that exist.
+// An engine restart: ends every create in flight and every attached container process, leaving
+// the containers that exist.
 const FAKE_RESTART = `#!/bin/sh
 echo restart >> "$FAKE_DOCKER_ROOT/restarts.log" || exit 1
-for f in "$FAKE_DOCKER_ROOT"/inflight/*; do [ -e "$f" ] && kill -9 "$(basename "$f")" 2>/dev/null; rm -f "$f"; done
+for f in "$FAKE_DOCKER_ROOT"/inflight/* "$FAKE_DOCKER_ROOT"/attached/*; do [ -e "$f" ] && kill -9 "$(basename "$f")" 2>/dev/null; rm -f "$f"; done
 exit 0
 `
 
@@ -120,6 +124,7 @@ async function world(t, options = {}) {
   // Made here, so a fake call killed before it starts still leaves the engine's state readable.
   await mkdir(join(root, 'docker/containers'), { recursive: true })
   await mkdir(join(root, 'docker/inflight'), { recursive: true })
+  await mkdir(join(root, 'docker/attached'), { recursive: true })
   await writeFile(join(bin, 'docker'), FAKE_DOCKER)
   await writeFile(join(bin, 'restart-docker'), FAKE_RESTART)
   await chmod(join(bin, 'docker'), 0o755)
@@ -556,7 +561,7 @@ test("a container's launch record reaches the launcher and the keeper's log befo
   await launch.done
 })
 
-test("one run's uncertain create restarts Docker only once the live turns have ended", async (t) => {
+test("one run's uncertain create restarts Docker at once, ending the other live turns", async (t) => {
   const w = await openWorld(t, { createTimeoutMs: 1500, env: { FAKE_DOCKER_LATE_MS: '3000' } })
   await writeFile(join(w.root, 'docker/late-creates'), '0')
   const live = runId(40)
@@ -565,17 +570,11 @@ test("one run's uncertain create restarts Docker only once the live turns have e
   await writeFile(join(w.root, 'docker/late-creates'), '1')
   const uncertain = runId(41)
   assert.match((await w.launch(uncertain, { input: '' }).done).stderr, /start_failed/)
-  const refused = await w.launch(runId(42), { input: '' }).done
-  assert.equal(refused.code, EXIT_REFUSED)
-  assert.match(refused.stderr, /docker_recovering/)
-  await delay(500)
-  const restarts = () => readFile(join(w.root, 'docker/restarts.log'), 'utf8').catch(() => '')
-  assert.equal(await restarts(), '')
-  assert.ok((await w.containers()).includes(`bench-turn-${live}`), 'the live turn kept running')
-  attached.stdin.end()
-  assert.equal((await attached.done).code, 0)
-  await w.until(() => w.removed(uncertain), 'the uncertain run removed')
-  assert.equal((await restarts()).trim(), 'restart')
+  // The restart ends the live turn's process, as a real one does; its launcher then stops it.
+  assert.notEqual((await attached.done).code, 0)
+  await w.until(async () => (await w.removed(uncertain)) && (await w.removed(live)), 'both removed')
+  const restarts = await readFile(join(w.root, 'docker/restarts.log'), 'utf8')
+  assert.equal(restarts.trim(), 'restart')
   await delay(3500)
   assert.deepEqual(await w.containers(), [])
   assert.equal((await w.launch(runId(43), { input: '' }).done).code, 0)
@@ -597,4 +596,18 @@ test("a turn directory that can't be removed at first is retried, and the drain 
   await chmod(w.turns, 0o700)
   assert.deepEqual((await drain).answer, { ok: true, drained: true })
   assert.ok(await w.removed(id))
+})
+
+test('a Docker call that ignores SIGTERM still ends at its deadline, as uncertain', async (t) => {
+  const { dockerCommand } = await import(join(__dirname, '../deployment/keeper/docker.mjs'))
+  const dir = await mkdtemp(join(tmpdir(), 'docker-term-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  // Like `docker run -d`, which forwards SIGTERM to its container instead of exiting.
+  const bin = join(dir, 'docker')
+  await writeFile(bin, "#!/bin/sh\ntrap '' TERM\nsleep 30\n")
+  await chmod(bin, 0o755)
+  const began = Date.now()
+  const result = await dockerCommand(bin)(['run', '-d'], { timeoutMs: 300 })
+  assert.equal(result.code, null)
+  assert.ok(Date.now() - began < 3000, 'it answered at its deadline')
 })

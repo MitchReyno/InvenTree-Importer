@@ -1,10 +1,10 @@
-// Random sequences of the events a keeper sees (starts, Docker answers, timeouts and late
-// registrations, stops, launcher deaths, removal failures, close and drain), from fixed seeds,
-// with the keeper's invariants checked after every step. The keeper runs in this process against
-// a modelled Docker engine, so events can land between any two of its Docker calls.
+// Random sequences of the events a keeper sees, from fixed seeds, with its invariants checked after
+// every step. The keeper and its journal run in this process against a modelled Docker engine, so
+// an event can land between any two of the keeper's Docker calls, including within a tool launch.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { createServer } = require('node:net')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -26,56 +26,88 @@ function generator(seed) {
   }
 }
 
+const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
+
 /**
- * The engine as the keeper relies on it (`keeper.mjs`, `docker.mjs`): a create the CLI gave up
- * on may still register its container later, until the engine restarts; `rm -f` removes what
- * exists; `ps` lists what exists; a restart ends every container's process and every create in
- * flight, and keeps the containers.
+ * The engine as the keeper relies on it (`keeper.mjs`, `docker.mjs`):
+ * - `create` and `run -d` answer when the test says; a call the CLI gave up on (code null) may
+ *   still register its container later, until the engine restarts;
+ * - a started tool worker opens its socket under the run's `rpc` directory (`waitForSocket`);
+ * - while stalled, `rm` and `ps` time out (code null);
+ * - `rm -f` removes what exists and `ps` lists what exists;
+ * - a restart unstalls it, fails every call in flight and ends every container's process, so every
+ *   attached launcher exits; the containers themselves remain.
  */
 class Engine {
-  constructor(violations, keeper) {
+  constructor({ violations, keeper, onRestart }) {
     this.violations = violations
     this.keeper = keeper
+    this.onRestart = onRestart
     this.containers = new Set()
     this.pending = []
     this.late = []
+    this.sockets = []
+    this.stalled = false
     this.restarts = 0
     this.rmFailures = 0
   }
 
   async docker(args) {
-    const name = args[args.indexOf('--name') + 1]
     switch (args[0]) {
       case 'create':
-        return new Promise((answer) => this.pending.push({ name, answer }))
+      case 'run':
+        return new Promise((answer) =>
+          this.pending.push({ name: args[args.indexOf('--name') + 1], args, answer }),
+        )
       case 'rm':
+        if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
         if (this.rmFailures > 0) {
           this.rmFailures -= 1
           return { code: 1, stdout: '', stderr: 'injected' }
         }
-        for (const removed of args.slice(2)) {
-          this.containers.delete(removed)
-        }
-        return { code: 0, stdout: '', stderr: '' }
+        for (const removed of args.slice(2)) this.containers.delete(removed)
+        return ok()
       case 'ps':
-        return { code: 0, stdout: [...this.containers].join('\n') + '\n', stderr: '' }
+        if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
+        return ok([...this.containers].join('\n') + '\n')
       default:
         return { code: 2, stdout: '', stderr: `unmodelled ${args[0]}` }
     }
   }
 
+  take(index) {
+    return this.pending.splice(index, 1)[0]
+  }
+
+  async succeed(create) {
+    this.containers.add(create.name)
+    const rpc = create.args.find((arg) => arg.endsWith(':/run/turn'))
+    if (create.args.includes('dist/guest/tool-worker.mjs') && rpc) {
+      const server = createServer()
+      this.sockets.push(server)
+      await new Promise((listening) =>
+        server.listen(join(rpc.split(':')[0], 'worker.sock'), listening),
+      )
+    }
+    create.answer(ok())
+  }
+
   async restart() {
-    for (const run of this.keeper().runs.values()) {
-      if (!run.entry.uncertain) {
-        this.violations.push(`Docker restarted with ${run.entry.run_id} not uncertain`)
-      }
+    if (![...this.keeper().runs.values()].some((run) => run.entry.uncertain)) {
+      this.violations.push('Docker restarted with no uncertain create')
     }
     this.restarts += 1
+    this.stalled = false
+    this.late = []
     for (const create of this.pending.splice(0)) {
       create.answer({ code: 1, stdout: '', stderr: 'engine restarted' })
     }
-    this.late = []
-    return { code: 0, stdout: '', stderr: '' }
+    this.onRestart()
+    return ok()
+  }
+
+  close() {
+    for (const server of this.sockets) server.close()
   }
 }
 
@@ -85,12 +117,24 @@ async function scenario(seed) {
     import(join(KEEPER_DIR, 'journal.mjs')),
   ])
   const root = await mkdtemp(join(tmpdir(), 'keeper-seq-'))
+  // Short, so a worker socket's path stays within the Unix limit.
+  const turnsDir = await mkdtemp('/tmp/ks-')
   const violations = []
   const trace = []
   const random = generator(seed)
   const pick = (items) => items[Math.floor(random() * items.length)]
+  const started = new Map()
   let keeper
-  const engine = new Engine(violations, () => keeper)
+  const engine = new Engine({
+    violations,
+    keeper: () => keeper,
+    // Every attached launcher's container process ended; its launcher exits.
+    onRestart: () => {
+      for (const run of started.values()) {
+        if (run.outcome === 'attached') keeper.ownerGone(run.owner)
+      }
+    },
+  })
   // A run settled while a create it gave up on could still register would leak that container.
   class CheckedJournal extends Journal {
     async settle(runId) {
@@ -100,40 +144,51 @@ async function scenario(seed) {
       return super.settle(runId)
     }
   }
+  // Retries every few milliseconds rather than backing off to seconds; the schedule is all it changes.
+  class QuickKeeper extends TurnKeeper {
+    async untilSucceeded(event, action) {
+      for (;;) {
+        const result = await action()
+        if (result.code === 0) return result
+        await delay(5)
+      }
+    }
+  }
   const journal = new CheckedJournal(join(root, 'state'))
-  keeper = new TurnKeeper({
+  keeper = new QuickKeeper({
     journal,
     docker: (args) => engine.docker(args),
     restartDocker: () => engine.restart(),
-    turnsDir: join(root, 'turns'),
+    turnsDir,
     ownsGuestFiles: false,
   })
   await keeper.recover()
   await writeFile(join(root, 'state/config.json'), JSON.stringify({ digest: DIGEST }))
   await keeper.open(DIGEST)
 
-  const started = new Map()
   const drains = []
   let next = 1
   const runId = () => `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`
-  const settleTicks = async () => {
-    for (let i = 0; i < 4; i += 1) {
-      await delay(2)
-    }
+  const settled = (id) => !keeper.runs.has(id)
+  const pendingIndex = () => Math.floor(random() * engine.pending.length)
+  // The CLI gives up; the engine may still register the container until it restarts.
+  const timeOut = (create) => {
+    engine.late.push({ name: create.name, runId: create.name.match(/[0-9a-f-]{36}/)[0] })
+    create.answer({ code: null, stdout: '', stderr: 'timed out' })
   }
 
   const events = {
     start() {
       const id = runId()
       const owner = { gone: false }
-      const run = { owner, outcome: 'pending' }
+      const run = { owner, outcome: 'pending', kind: random() < 0.4 ? 'tools' : 'plain' }
       started.set(id, run)
       keeper
         .start(
           {
             run_id: id,
             route: 'claude',
-            kind: 'plain',
+            kind: run.kind,
             delivery: 'file',
             guest_dir: join(root, 'guest'),
             image: 'bench-intake-runner:test',
@@ -144,27 +199,24 @@ async function scenario(seed) {
           () => (run.outcome = 'attached'),
           (error) => (run.outcome = error.code ?? error.message),
         )
-      return id
+      return `${id} ${run.kind}`
     },
-    answer() {
-      const create = engine.pending.shift()
-      if (!create) return 'none'
-      engine.containers.add(create.name)
-      create.answer({ code: 0, stdout: '', stderr: '' })
+    async answer() {
+      if (engine.pending.length === 0) return 'none'
+      const create = engine.take(pendingIndex())
+      await engine.succeed(create)
       return create.name
     },
     fail() {
-      const create = engine.pending.shift()
-      if (!create) return 'none'
+      if (engine.pending.length === 0) return 'none'
+      const create = engine.take(pendingIndex())
       create.answer({ code: 1, stdout: '', stderr: 'create failed' })
       return create.name
     },
     timeout() {
-      const create = engine.pending.shift()
-      if (!create) return 'none'
-      const id = create.name.replace(/^bench-turn-/, '')
-      engine.late.push({ name: create.name, runId: id })
-      create.answer({ code: null, stdout: '', stderr: 'timed out' })
+      if (engine.pending.length === 0) return 'none'
+      const create = engine.take(pendingIndex())
+      timeOut(create)
       return create.name
     },
     lateRegistration() {
@@ -173,10 +225,18 @@ async function scenario(seed) {
       engine.containers.add(late.name)
       return late.name
     },
+    stall() {
+      engine.stalled = true
+      return 'Docker stalls'
+    },
+    recover() {
+      engine.stalled = false
+      return 'Docker recovers'
+    },
     stop() {
-      const live = [...started].filter(([, run]) => run.outcome === 'attached')
+      const live = [...started.keys()].filter((id) => !settled(id))
       if (live.length === 0) return 'none'
-      const [id] = pick(live)
+      const id = pick(live)
       keeper.stop(id).catch((error) => violations.push(`stop ${id}: ${error.message}`))
       return id
     },
@@ -203,10 +263,12 @@ async function scenario(seed) {
   }
   const weights = [
     ['start', 5],
-    ['answer', 5],
+    ['answer', 6],
     ['fail', 1],
     ['timeout', 2],
     ['lateRegistration', 2],
+    ['stall', 1],
+    ['recover', 1],
     ['stop', 3],
     ['ownerGone', 2],
     ['rmFailure', 1],
@@ -229,27 +291,30 @@ async function scenario(seed) {
     for (let step = 0; step < STEPS; step += 1) {
       const name = choose()
       trace.push(`${name} ${await events[name]()}`)
-      await settleTicks()
+      await delay(3)
       if (violations.length > 0) fail(violations.join('; '))
     }
-    // Quiesce: every create answered, every run stopped, then a drain must settle.
-    trace.push('-- settle')
+    // Every launcher exits without a stop, so each run must settle through its owner's departure
+    // alone. A stalled engine stays stalled while a restart is due: its pending creates time out,
+    // and only the keeper's restart can unstall it. With no restart due, it recovers on its own.
+    trace.push('-- every launcher exits')
+    for (const run of started.values()) keeper.ownerGone(run.owner)
     const deadline = Date.now() + 20_000
     while (keeper.runs.size > 0 || engine.pending.length > 0) {
       if (Date.now() > deadline) {
         fail(
           `stuck: runs ${JSON.stringify([...keeper.runs.values()].map((run) => run.entry))}, ` +
-            `pending ${engine.pending.length}, restarts ${engine.restarts}`,
+            `pending ${engine.pending.length}, stalled ${engine.stalled}, restarts ${engine.restarts}`,
         )
       }
-      for (const create of engine.pending.splice(0)) {
-        engine.containers.add(create.name)
-        create.answer({ code: 0, stdout: '', stderr: '' })
+      if (!engine.stalled) {
+        while (engine.pending.length > 0) await engine.succeed(engine.take(0))
+      } else if (engine.pending.length > 0) {
+        while (engine.pending.length > 0) timeOut(engine.take(0))
+      } else if (![...keeper.runs.values()].some((run) => run.entry.uncertain)) {
+        engine.stalled = false
       }
-      for (const [id] of started) {
-        if (keeper.runs.has(id)) keeper.stop(id).catch(() => {})
-      }
-      await delay(20)
+      await delay(10)
     }
     await keeper.close()
     assert.deepEqual(await keeper.drain(0), { drained: true }, 'final drain')
@@ -260,9 +325,6 @@ async function scenario(seed) {
     }
     if (violations.length > 0) fail(violations.join('; '))
     if ((await journal.entries()).length > 0) fail('journal entries left')
-    for (const late of engine.late) {
-      engine.containers.add(late.name)
-    }
     if (engine.late.length > 0) fail(`late creates never fenced: ${engine.late.map((l) => l.name)}`)
     if (engine.containers.size > 0) fail(`containers left: ${[...engine.containers]}`)
     for (const [id, run] of started) {
@@ -271,7 +333,9 @@ async function scenario(seed) {
       if (admitted && !(await journal.removed(id))) fail(`${id} has no removal record`)
     }
   } finally {
+    engine.close()
     await rm(root, { recursive: true, force: true })
+    await rm(turnsDir, { recursive: true, force: true })
   }
 }
 

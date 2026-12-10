@@ -513,7 +513,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the bridge and tooling test suites, `pnpm lint:readability`, typecheck, and a real-VM refresh of `bench-agent-m1-local` from the current release.
 
-- Risks and decisions: a keeper restart with runs journaled ends every turn on the VM. That path is only for a keeper crash. A create that ends without Docker's answer also needs a Docker restart, but it waits for the other runs to end and refuses new starts meanwhile.
+- Risks and decisions: a keeper restart with runs journaled ends every turn on the VM. That path is only for a keeper crash. A create that ends without Docker's answer is handled the same way. Docker restarts at once and ends every turn, and starts are refused until the restart is done. Waiting for the other turns first deadlocked in review, and a stalled Docker breaks them anyway.
 
 - [x] 13.1 Confirm the relay's plain launch and overdue path, `tool-turn.sh`'s cleanup and reap receipt, and both refresh entry points against design decisions 7 and 10.
 - [x] 13.2 RED: add failing tests:
