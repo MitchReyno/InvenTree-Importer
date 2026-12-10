@@ -140,6 +140,22 @@ None yet.
   - **Decision: the old modules re-export the moved helpers.** `db/authority.ts` re-exports `sha256` and `verifyBytes`, `media/inputs.ts` re-exports `decodeMediaInputs` and the two types other files import, and `media/encoding.ts` re-exports `canonicalMedia`. About 100 files import them from the old paths, many of them BI-022's. Repointing them all would turn a mechanical move into a wide diff that conflicts on every rebase, and the guard test stops a guest file from taking the old path back. The design's "re-exports nothing new" rule is about `session-runner.ts`, which keeps it.
   - **GREEN.** The guard test passes for all four entries. The bundles are now built from 83 inputs (`guest-main`), 70 (`tool-worker`), 59 (`credential-main`) and 52 (`catalog-main`); the plan's probe counted 165 for the worker before.
   - `src/agents/ARCHITECTURE.md` says the guest bundles load no database code and names the three modules and the guard.
+- **2026-12-10T20:22+11:00, PR-2 verification and timings (tasks 2.4 and 2.5).** On ffbbe47f.
+  - **Local:** the fast intake suite (1271), `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` pass. The PostgreSQL files `media-input-scopes`, `processing-media` and `agent-effort`, and the process file `sessions` (native-agent turns through `builtInDriver`), pass: 63 tests. The full tiers are left to CI.
+  - **Images:** a "before" runner from `main` at bf35adf0 (`git archive`, so only the guest image differs), and this branch's runner and fixture targets, loaded into the VM. Relays and tests ran from this checkout for both.
+  - **O rows:** O1, O2, O3-capacity, O3-admission and O3-greeting-cancel passed on this branch's fixtures. O3-gate-cancel passed its normal half, then failed its control half once: the cancel landed just after the bypassed guest started, both probes for the turn's end answered `guest_turn_refused`, and the turn failed with `research_reap_unconfirmed`. The row passed on rerun. PR-2 touches neither path, so this is filed as [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554) (Medium), linked to #441 and #443.
+  - **L1 and L2:** each case ran on main's image and then on this branch's, alternately, so both saw the same VM load. All passed with launch checks and no leftovers. One L2 Codex web-off case on main's image got a wrong image answer from the model; the pair was rerun and both passed, and the failed run is left out of the timings.
+  - **L3 not rerun (departure).** The management and catalogue services run `credential-main` and `catalog-main`. Their bundles' code is identical before and after PR-2: only path comments differ, from the local copy's linked `node_modules`. So L3 would retest PR-1's services. `guest-main` and `tool-worker`, the bundles that changed, are what L1 and L2 run.
+  - **Timings** (milliseconds, from the coordinator's `at_ms` events; three runs per route and side):
+
+    | Route | go→greeted before | after | acquiring→admitted before | after |
+    | --- | --- | --- | --- | --- |
+    | Claude plain | 1050–2188 | 367–938 | 3311–6016 | 2806–5750 |
+    | Codex plain | 1076–1735 | 469–1231 | 3955–5148 | 2809–4655 |
+    | Claude tools | 1992–2078 | 808–1127 | 5071–5584 | 3817–4448 |
+    | Codex tools | 1871–2109 | 823–2120 | 4533–5812 | 3521–5308 |
+
+    Guest start-up fell by about 1 s on every route; one Codex tools run after the move (2120) was as slow as before. Admission moved less and overlaps, because it also includes the provider CLI's own start. The VM was busier than during PR-1's measurements: main's plain routes greeted in 1.05–2.19 s here, against 0.77–0.88 s then.
 
 ## Plan review
 
@@ -427,5 +443,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
 - **Two checkouts on one VM:** deferred limit; enforcement owned by `vm-checkout-ownership` (BI-039).
+- **Known issue from PR-2:** [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554) (a turn cancelled just after its guest starts can end as an unconfirmed reap; no `TODO`, since the cause is not yet located at one code site).
 - **Known issues from PR-1:** [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539) (a relay once stayed running after `SIGTERM`), [#540](https://github.com/MitchReyno/InvenTree-Importer/issues/540) (the status pump treats a Lima multiplexing warning as a failed start; `TODO(#540)` in `relay.mjs`), [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546) (qualification witness or marker left after an interrupted row; `TODO(#546)` in `witness.sh`), [#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548) (a computed dynamic import of a `.ts` file passes the bundle build; `TODO(#548)` in `build-guest.cjs`).
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
