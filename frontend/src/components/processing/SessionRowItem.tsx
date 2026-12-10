@@ -92,6 +92,7 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
             <SessionFailureDetails
               key={`${session.attemptId}:${session.failure?.id ?? 'legacy'}`}
               attemptId={session.attemptId}
+              jobId={session.jobId}
               failure={session.failure}
               load={recovery?.loadFailure}
             />

@@ -136,7 +136,10 @@ export function registerAgents(
         return deliverInstructions(pool, config, request.params.id)
       },
     )
-    scope.get<{ Params: { attemptId: string; failureId: string } }>(
+    scope.get<{
+      Params: { attemptId: string; failureId: string }
+      Querystring: { job_id?: string }
+    }>(
       '/api/v1/agent-sessions/:attemptId/failures/:failureId',
       {
         schema: {
@@ -151,7 +154,17 @@ export function registerAgents(
         ) {
           throw new ProcessingError('invalid_session_failure_id', 400)
         }
-        return readSessionFailure(pool, config, request.params.attemptId, request.params.failureId)
+        const jobId = request.query.job_id
+        if (jobId !== undefined && !new RegExp(Id.pattern!).test(jobId)) {
+          throw new ProcessingError('invalid_session_failure_id', 400)
+        }
+        return readSessionFailure(
+          pool,
+          config,
+          request.params.attemptId,
+          request.params.failureId,
+          jobId,
+        )
       },
     )
     scope.get<{ Querystring: Record<string, unknown> }>(

@@ -1393,7 +1393,10 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The lot whose view of the session the recovery is for: the attempt's own job by default, or a lot of its group. */
+                    job_id?: string;
+                };
                 header?: never;
                 path: {
                     attemptId: string;

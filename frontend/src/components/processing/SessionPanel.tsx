@@ -89,6 +89,7 @@ export function SessionPanel({
         <SessionFailureDetails
           key={`${current.id}:${current.failure?.id ?? 'legacy'}`}
           attemptId={current.id}
+          jobId={job.id}
           failure={current.failure}
           load={client.failure}
         />

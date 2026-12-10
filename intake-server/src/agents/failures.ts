@@ -11,6 +11,7 @@ import {
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { recoveryFor } from '#/agents/failure-model.ts'
 import { readContinuations, viewKey, type ContinuationView } from '#/agents/session/continuation.ts'
+import { groupMembers } from '#/agents/session/group-members.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
@@ -120,15 +121,19 @@ export async function latestSessionFailures(
 
 /**
  * Read authority is the retained command's actor and complete target binding. Its advice is the
- * session's continuation from the attempt's own job, which a page without a lot opens it through.
+ * session's continuation as `jobId` sees it, as the history read gives it for that lot: the
+ * attempt's own job by default, or a lot of its group; any other job is not found. It reads one
+ * snapshot, as the history and the list do.
  */
 export async function readSessionFailure(
   pool: Pool,
   binding: ProcessingConfig,
   attemptId: string,
   failureId: string,
+  jobId?: string,
 ): Promise<SessionFailureDto> {
   return transaction(pool, async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const result = await client.query<{ diagnostic: SessionFailureDto; job_id: string }>(
       `
       SELECT failure.diagnostic, attempt.job_id
@@ -141,8 +146,15 @@ export async function readSessionFailure(
     )
     const row = result.rows[0] ?? fail('session_failure_not_found', 404)
     validate('SessionFailure', row.diagnostic)
+    const viewing = jobId ?? row.job_id
+    if (viewing !== row.job_id) {
+      const lots = (await groupMembers(client, [attemptId])).get(attemptId) ?? []
+      if (!lots.some((lot) => lot.jobId === viewing)) {
+        fail('session_failure_not_found', 404)
+      }
+    }
     // Any turn's failure, as the details of an earlier one are read too, gets today's advice.
-    const view = { attemptId, jobId: row.job_id }
+    const view = { attemptId, jobId: viewing }
     const continuations = await readContinuations(client, binding, [view])
     return {
       ...row.diagnostic,

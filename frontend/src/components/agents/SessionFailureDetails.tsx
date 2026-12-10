@@ -9,7 +9,12 @@ import { useServerScope } from '#/context'
 import { useDebugMode } from '#/debug/debug-mode'
 import { FailureSummary } from './FailureSummary'
 
-export type FailureLoader = (attemptId: string, failureId: string) => Promise<SessionFailureDto>
+/** Reads a failure's details; `jobId` is the lot whose view of the session its recovery is for. */
+export type FailureLoader = (
+  attemptId: string,
+  failureId: string,
+  jobId?: string,
+) => Promise<SessionFailureDto>
 
 /** The provider's own error, kind first, then its result type or HTTP status when given. */
 function providerErrorText(error: SessionFailureDto['provider_error']) {
@@ -56,11 +61,14 @@ export const FAILED_SESSION_STATES = new Set([
  */
 export function SessionFailureDetails({
   attemptId,
+  jobId,
   failure,
   load,
   sessionHref,
 }: {
   attemptId: string
+  /** The lot the failure is shown for, so its details give that lot's advice, as its history does. */
+  jobId?: string
   failure?: SessionFailureSummaryDto
   load?: FailureLoader
   /** The session page, where the failure sits in its history; absent on that page itself. */
@@ -76,8 +84,9 @@ export function SessionFailureDetails({
       'agent-session-failure',
       attemptId,
       failure?.id ?? 'unavailable',
+      jobId ?? 'own',
     ),
-    queryFn: () => load!(attemptId, failure!.id),
+    queryFn: () => load!(attemptId, failure!.id, jobId),
     enabled: debug && expanded && Boolean(load && failure?.details_available),
     retry: false,
     staleTime: Infinity,

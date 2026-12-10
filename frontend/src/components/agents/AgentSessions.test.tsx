@@ -384,7 +384,9 @@ test('opening failure details reads only, shows the advice behind help and never
   expect(await screen.findByText(/Claude was busy or unreachable/)).toBeVisible()
   expect(within(failure).getByText(/provider_network · agent_turn_failed/)).toBeVisible()
   fireEvent.click(within(failure).getByRole('button', { name: 'Show details' }))
-  await waitFor(() => expect(api.failure).toHaveBeenCalledWith(S.attempt(1), S.failure(1)))
+  await waitFor(() =>
+    expect(api.failure).toHaveBeenCalledWith(S.attempt(1), S.failure(1), S.job(1)),
+  )
   // Only reads: the page has no command to send, and the list is not re-read by opening it.
   expect(api.sessions.mock.calls.length - before).toBe(1)
 })
