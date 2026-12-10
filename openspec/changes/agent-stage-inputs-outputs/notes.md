@@ -901,6 +901,20 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Registered — #516 (Medium):** the gate doesn't repeat the claim's Inventory prerequisite check (`successorsCurrent`), so a `/3` Inventory turn waiting for a VM peer can be sent after a photo removal made its Research input stale. `TODO(#516)` at `sendGate`.
 - **Fixed here — #517 (Medium):** the design's release paragraph overstated the bound (it is the relay's own wait for a pending release commit, not one over the acknowledgement and commit together) and described the write-failure test as failing after staging; it is a client disconnect before the reply is written. The after-staging case stays in #499.
 
+### PR-G2b review scope and bar (2026-12-10)
+
+- **Scope:** a `/7` batch's Match work in the header read (`batch_steps[].match_work`) and the attention read (`processing.match_work`), counted by `matchWork` in `processing/match/work.ts`; the popover and masthead bar giving such a batch Examine, Research and Images; the owning row's state (a running agent turn, then a match question or failed search, then searching), its pill, reason and link to Processing › Match; Research and Images queued on held lots; Examine's fraction and done state; the heading's question count. Earlier batches keep four rows and their links.
+- **Non-goals:** Processing › Match itself, the Overview's bars, M2 "Match with Examine", live capture.
+- **Bar:** blocking is a wrong state, count, link or reason a real operator sees in normal use, or a read that fails or disagrees between the two sources. Wording and style findings are non-blocking.
+
+### PR-G2b pre-review impact check (round 1)
+
+- **Readers of the new field:** `match_work` is read only by `batchStepCounts` (searched `match_work` in `frontend/src`), which feeds `ActivityPopover` and `ActivityIndicator`. The masthead bar now draws three segments for a Match batch, as the popover does.
+- **Siblings of the changed helpers:** searched `processingSegments|stageSegment|batchStepCounts|stagePillWord|stageReason|PLANNED` in `frontend/src`. `ProcessingOverview` calls `stageSegment` with no Match argument and is unchanged; `workSummary` reads `PLANNED` only for job labels, which still include Inventory for earlier batches.
+- **Ordering:** the attention projection's `processing.questions` already counts Match questions (`matchQuestionItems`); the header-only heading now adds them through `batchQuestions`, so both sources agree.
+- **Set and cleared:** `match_work` is derived on every read from the Match rows, the batch's jobs and its live lots; nothing is stored.
+- **Known limit:** the header counts at most `MAX_HEADER_BATCH_STEPS` batches; an uncounted `/7` batch falls back to retained jobs and four rows until it is counted.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
