@@ -609,7 +609,9 @@ describe('ActivityPopover Resume', () => {
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
 
     expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
-    expect(group).toHaveTextContent('Resume archived batch from its page')
+    expect(group).toHaveTextContent(
+      'Resume archived batch from its page, then resume its agents here',
+    )
   })
 
   it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
@@ -617,7 +619,7 @@ describe('ActivityPopover Resume', () => {
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
 
     expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
-    expect(group).toHaveTextContent('Resume waits for a current workflow read.')
+    expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
   })
 
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {

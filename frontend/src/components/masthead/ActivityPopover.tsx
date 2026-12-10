@@ -159,7 +159,8 @@ export function ActivityPopover({
               resumeUnavailable ??
               (paused.some((entry) => entry.batch_id === batch)
                 ? undefined
-                : 'Resume waits for a current workflow read.')
+                : // TODO(#579): only Match work says a batch is archived, so this can't tell one apart.
+                  'The workflow read doesn’t list this batch as paused. If it is archived, resume the archived batch from its page first.')
             }
           />
         )
@@ -273,8 +274,11 @@ function ProcessingJob({
         <PausedRow>
           <StatePill state="paused" />
           {counts?.match?.archived_batch ? (
-            // An archived batch resumes from its own page, which restores it first.
-            <span>Resume archived batch from its page before any session starts new work.</span>
+            // Restoring an archived batch leaves its agents paused, so both steps are needed.
+            <span>
+              Resume archived batch from its page, then resume its agents here before any session
+              starts new work.
+            </span>
           ) : (
             <>
               <span>No session starts new work until you resume.</span>

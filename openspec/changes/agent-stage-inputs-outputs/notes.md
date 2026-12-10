@@ -1163,6 +1163,13 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 
 - **Resume:** only the popover's paused row renders `ResumeBatch`; the session drawer's pause control is separate and unchanged.
 
+### PR-G2b review round 19 (Codex gpt-6.2-sol, `cd225e15`, 2026-12-11)
+
+- **One blocking: the archived-and-paused reasons weren't truthful.**
+  - **Fixed — an archived Match batch's notice left out the agents' Resume** that restoring the batch doesn't lift. It now says to resume the archived batch from its page, then its agents here.
+  - **Fixed — an unlisted paused batch's reason said to wait for a read**, which never clears for an archived batch. It now says the read doesn't list the batch as paused and that an archived batch is restored from its page first.
+  - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. `TODO(#579)` at the reason.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
