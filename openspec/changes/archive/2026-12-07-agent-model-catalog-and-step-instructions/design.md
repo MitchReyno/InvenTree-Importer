@@ -65,7 +65,7 @@ How they appear:
   - `instruction` items are bound by migration `0030_instruction_inbox.sql`'s trigger to a saved `capture_instruction` row of the batch, and the opening tells the agent an instruction item is "the operator's saved instruction for the batch, or for one evidence group"; per-step guidance would need a new kind, a source table and new wording.
   - Settings are global, so one edit would fan out to every live session of that step in every batch, and the wake sweep resumes `waiting_input`, `finished` and `interrupted` sessions for an unread item (`agents/instructions.ts`), restarting finished work across all batches.
   - The board and the existing settings rule say running sessions keep their settings.
-  - If Mitch later wants edits delivered, a new `step_guidance` inbox kind for sessions of that step in non-ended states, without waking finished ones, is the shape to plan; it is recorded as an open decision.
+  - If Mitch later wants edits delivered, a new `step_guidance` inbox kind for sessions of that step in non-ended states, without waking finished ones, would have been the shape to plan. Mitch decided on 2026-12-10 not to deliver edits, so none is planned.
 - **Rejected:** appending the text to the profile or stage instruction bytes. It would change a digest-verified authority with operator data.
 
 ### The model catalogue
@@ -183,5 +183,5 @@ The API writes `refresh_requested_at` and sends `NOTIFY bench_model_catalog` wit
 
 - **Pinned versions may lack a field.** If 2.1.319 or 0.166.0 lacks `--effort`, `turn/start.effort`, `models[]` effort levels or `model/list`, the affected task stops and asks Mitch whether to move the pin, which needs a requalification.
 - **Claude's `initialize` might call the network.** If so, the read runs with the turn's Anthropic-only egress; it is still not a paid request, which task 3.1 confirms.
-- **Open for Mitch, not blocking:** whether a step instruction edit should also reach running sessions as a new inbox kind (rejected for now; see "Where step instructions reach the agent").
+- **Decided by Mitch (2026-12-10):** a step instruction edit does not reach running sessions; no new inbox kind is planned (see "Where step instructions reach the agent" and the resolved planning item in `notes.md`).
 - **Live checks** need Mitch's go-ahead (task 6).

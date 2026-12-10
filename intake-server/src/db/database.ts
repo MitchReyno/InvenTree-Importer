@@ -20,9 +20,16 @@ export async function executeDatabaseQuery<T>(query: PromiseLike<T>): Promise<T>
   }
 }
 
+/** A pool's connections unless its caller asks for another number. */
+export const DEFAULT_POOL_CONNECTIONS = 4
+
 /** Explicit database only; no default connection, secret discovery or import-time work. */
 /** `applicationName` labels the pool's sessions in `pg_stat_activity`. */
-export function database(connectionString: string, maxConnections = 4, applicationName?: string) {
+export function database(
+  connectionString: string,
+  maxConnections = DEFAULT_POOL_CONNECTIONS,
+  applicationName?: string,
+) {
   const pool = new Pool({
     connectionString,
     max: maxConnections,

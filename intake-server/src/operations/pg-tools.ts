@@ -78,15 +78,21 @@ async function run(tool: string, args: string[], databaseUrl: string, output?: s
   }
 }
 
+/** `pg_dump`'s arguments, shared with the test tools so both dump the same data. */
+export function dumpArguments(snapshot: string) {
+  return [
+    '--format=custom',
+    '--no-owner',
+    '--no-acl',
+    '--snapshot=' + snapshot,
+    // Raw provider output stays out of archives; the table is kept, empty.
+    '--exclude-table-data=public.agent_session_raw_output',
+  ]
+}
+
 /** Native tools use private environment injection; credentials never enter argv, logs or archives. */
 export const nativePgTools: PgTools = {
-  dump: (url, snapshot, destination) =>
-    run(
-      'pg_dump',
-      ['--format=custom', '--no-owner', '--no-acl', '--snapshot=' + snapshot],
-      url,
-      destination,
-    ),
+  dump: (url, snapshot, destination) => run('pg_dump', dumpArguments(snapshot), url, destination),
   restore: (url, source) =>
     run(
       'pg_restore',

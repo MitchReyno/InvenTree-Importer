@@ -216,22 +216,24 @@ Before sending the trailing frame, the tool worker and the guest check the recor
 
 Rejected: a separate bounded delivery for cancelled VM turns. It would need its own channel and acknowledgement, which is outside this change.
 
-### A table of its own, written in a savepoint at settlement
+### A table of its own, written just after settlement
 
 A new migration, `NNNN_agent_session_raw_output.sql` with the next free number chosen when PR-B is written (`0067` at the time of planning; `tests/migration-names.test.ts` refuses a shared number), adds `agent_session_raw_output`:
 
-- key: `attempt_id` (foreign key to `agent_session`) and `turn_count`;
+- key: `attempt_id` and `turn_count`. No foreign key to `agent_session`: its key-share lock on the session row, held until the store commits, would make the next turn's settlement (`FOR UPDATE` on that row) wait on a store. The insert checks the session exists instead, sessions are never deleted, and the sweep removes every row after 14 days;
 - `provider`;
 - `settled_state`, as text;
 - `meta`, as text holding the small, validated metadata: totals, flags (`incomplete`, `withheld`) and line counts, at most 4 KiB;
 - `capture`, as text holding the serialized stdout and stderr;
 - `captured_at`, with an index.
 
-`retainRawOutput(client, attemptId, turn, state, capture)` checks the serialized size and shape in the app first, so predictable refusals never reach the database. It then inserts with `ON CONFLICT DO NOTHING` inside a savepoint, as `retainSessionFailure` does. A refusal logs a fixed event and leaves settlement unaffected.
+The record is finalized only after settlement commits (see the boundary table), so it can't be written inside settlement's transaction. Once settlement has committed, the runner starts taking the record and, on a path that stores one, hands the pending record to the worker's raw output writer (`startRawOutputWriter`) and returns without waiting for either. The writer stores records one at a time with `retainRawOutput`, each in a short transaction of its own. Storage therefore can never delay, block or roll back settlement, and a turn's workflow never waits on it, so a store can't hold one of the session queue's eight workflow slots. The writer holds at most 8 records; past that a record is dropped with `raw_output_queue_full`, and shutdown drops what is queued. A worker that stops between the two commits leaves that turn without a record; that is accepted, like any capture lost at shutdown.
 
-PostgreSQL quotes the whole failing row in the detail of a `CHECK` or `NOT NULL` violation, and parses `jsonb` with errors that quote the input, and the server can log either. So the table has no `CHECK` constraints and `capture` is `text`, not `jsonb`: size, state and non-null are checked in the app, and the only errors the insert can still raise are a foreign-key violation (whose detail names only the key), connection loss and resource errors. The insert is parameterized. Bound values must not be logged on success either: the grants step runs `ALTER ROLE <runner> SET log_parameter_max_length = 0` (a superuser setting, so it is set by the role setup, not the worker) and `log_parameter_max_length_on_error = 0`. Before binding a capture, `retainRawOutput` reads both with `current_setting`, and skips the insert with a fixed event if either is not `0`. The app logs only the SQLSTATE, never the error message or detail. Reads parse `meta` and `capture` in the app.
+`retainRawOutput` checks the serialized size and shape in the app first, so predictable refusals never reach the database. It then inserts with `ON CONFLICT DO NOTHING`, guarded by the session existing and having reached the turn (`agent_session.turn_count >= turn`). It takes no lock on the session row at all, so neither a claim nor a later settlement ever waits on a store. A claim that moves the session on before or during the store leaves the record under the turn that ran, which is the turn it describes; the paths that could store for a turn that never ran (a stale settlement, a requeue without starting) don't store at all. A refusal or failure logs a fixed event and nothing else.
 
-When each path stores a record:
+PostgreSQL quotes the whole failing row in the detail of a `CHECK` or `NOT NULL` violation, and parses `jsonb` with errors that quote the input, and the server can log either. So the table has no `CHECK` constraints and `capture` is `text`, not `jsonb`: size, state and non-null are checked in the app, and the only errors the insert can still raise are a duplicate key (whose detail names only the key), connection loss and resource errors. A text value the database's encoding can't represent fails the bind with the character's bytes in the error, so the check below also requires both the server and client encodings to be UTF-8. The insert is parameterized. Bound values must not be logged on success either: the grants step runs `ALTER ROLE <runner> SET log_parameter_max_length = 0` (a superuser setting, so it is set by the role setup, not the worker) and `log_parameter_max_length_on_error = 0`. These are set in a step of their own after the grants, so a provisioner without the right still grants the rest and logs `raw_output_parameter_logging_unset`. Before binding a capture, `retainRawOutput` checks that the session can't log a bound value for as long as it lasts, and skips the insert with a fixed event otherwise: both limits must be `0` and come from the role or database (`pg_settings.source`), which a configuration reload doesn't override in a running session, neither `auto_explain` nor pgAudit may be loaded in the session at all, whatever its settings, since a reload can't load a module into a running session; and the server and client encodings must both be `UTF8`. It also forces generic plans for the transaction, so no plan is built with the values in it. The worker runs the same check once at startup, on a bounded connection that gives up after 2 seconds or at shutdown, and if it fails or times out, logs `raw_output_logging_unsafe` and stores nothing; a server that loads either module, or sets the limits only in its configuration file, therefore never stores a record. A superuser can still change the role's settings or the server's logging hooks; that is outside this design. The app logs only the SQLSTATE, never the error message or detail. Reads parse `meta` and `capture` in the app.
+
+The runner learns from settlement which path it took. When each path stores a record:
 
 | Path                                                                                                                                                                           | Record                        |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
@@ -243,22 +245,33 @@ When each path stores a record:
 | `interruptSessionState`                                                                                                                                                        | none                          |
 | A stale settlement: the turn count moved on, or the turn's slot was already released                                                                                           | none                          |
 
-The settlement runs inside `retryFenceRefusal`. A settlement refused by the supervisor fence is replayed, and the replay's `ON CONFLICT DO NOTHING` keeps one row. No other database error is retried, because retrying after an uncertain commit could settle the turn twice.
+The settlement runs inside `retryFenceRefusal`, and a refused settlement is replayed; the record is stored once, after the replay commits. No other database error is retried, because retrying after an uncertain commit could settle the turn twice. If settlement throws, the capture is discarded.
 
-Capture storage has an aggregate 2-second deadline, started when the savepoint opens. Before each statement inside it (the parameter-logging check, then the insert), `SET LOCAL statement_timeout` and `lock_timeout` are set to the time remaining, the lock limit capped at 1 second. Both are restored after the savepoint, so a blocked capture table delays settlement by at most about two seconds in all. The savepoint covers statement failures only. A lost connection takes the whole settlement with it and goes through the runner's existing uncertain-transaction handling, as any settlement statement would.
+The storage transaction has an aggregate 2-second deadline, from checkout to commit. The app holds it: every statement goes through one guard that, just before sending, refuses once the deadline has passed or the worker's shutdown has begun, whether or not a timer has run yet; past the deadline the running statement is cancelled, the connection destroyed and the record dropped, so an unanswered statement or an uncertain commit never holds the turn, and a commit is never retried. The sweep's batches go through the same guard. Before each statement (the parameter-logging check, the insert, the commit), `SET LOCAL statement_timeout` and `lock_timeout` are also set to the time remaining, the lock limit capped at 1 second. A blocked capture table therefore holds the worker's turn for at most about two seconds after settlement, and never the settlement itself. A lost connection, or a socket error while the store holds it, loses only the record.
 
-The insert is `INSERT … SELECT … WHERE (SELECT count(*) FROM agent_session_raw_output) < 5000`. The sweep releases that budget as it deletes rows. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged, so settlement never waits on storage. A row is at most about 770 KiB, so the live data stays under about 3.8 GiB, and concurrent settlements can overshoot by one row each. This is a budget on live rows, not a disk ceiling: Postgres reuses the space deleted rows free, and no extra physical reclamation is planned.
+One rule covers every piece of raw output work after settlement: it never runs on a turn's path and never competes for anything a turn needs, and it drops the record rather than wait for one. The writer keeps it off the turn's path. The store, the worker's startup check and the sweep share one connection of their own (`RAW_OUTPUT_CONNECTIONS`), in a pool apart from the one the worker's claims, settlements and dispatch use. A slow store or a stalled sweep batch therefore never holds a connection a turn needs: in the turns' pool of four, the supervisor lock and the status listener already hold two for the worker's life. The processing role's connection limit is that pool's four plus this one. Dev setup creates the role with five and raises an existing role's limit at its next start, never lowering a higher one; the deployment guide asks the same of a provisioned coordinator role. The three take turns on the connection, each within its own deadline, so a store that finds it busy waits at most its 2 seconds and then loses only its record. A store during a slow sweep batch, or behind another turn's store, can be lost that way; that is accepted, as a sweep batch normally takes milliseconds. With retention off, none of this runs and the connection is never opened. With it on, before opening it, the worker reads its role's connection limit, the one bound the deployment sets for that role: unless it is unlimited or at least five, the worker logs `raw_output_connection_unavailable` and runs no raw output work at all, neither store nor sweep, so a role still limited to four can't lose a turn's connection to it. The server's and database's connection limits are shared with other roles and can't be proved by such a check.
+
+The insert is `INSERT … SELECT … WHERE (SELECT count(*) FROM agent_session_raw_output) < 5000`, with the turn guard above. The sweep releases that budget as it deletes rows. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged. A row is at most about 770 KiB, so the live data stays under about 3.8 GiB, and concurrent stores can overshoot by one row each. This is a budget on live rows, not a disk ceiling: Postgres reuses the space deleted rows free, and no extra physical reclamation is planned.
 
 Grants:
 
 - the runner role gets INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE: enough to insert, find expired keys and delete them, without reading text; the same step sets its two parameter-logging limits to `0`;
 - the API role gets SELECT.
 
-Rejected: keeping the record in the `agent_session_failure` diagnostic, which is 16 KiB, built from fixed lists, and kept for failures only.
+State of a stored record:
+
+| Field                                         | Meaning                                                       | Set by                                                          | Cleared by                                                  | Read by                                                                          | Invariant                                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `attempt_id`, `turn_count`                    | the turn the record belongs to                                | `retainRawOutput` through the writer, once, after that turn's settlement committed | the sweep, 14 days after `captured_at`                      | the sweep (keys only); the API reads (PR-D), within the session's read scope      | at most one row per attempt and turn; written only for a turn the session has reached                      |
+| `provider`, `settled_state`                   | the CLI, and the state settlement committed                   | as above                                                        | as above                                                    | the API reads                                                                    | `settled_state` is a state the turn actually settled to on a path that stores a record                                       |
+| `meta`, `capture`                             | the totals and flags, and the redacted stdout and stderr      | as above, from the record finalized after settlement            | as above                                                    | the API reads only; the runner role can't select them                            | passed the recorder's last check and the app's size and shape checks; never logged                                           |
+| `captured_at`                                 | when the record was stored                                    | as above                                                        | as above                                                    | the sweep; the API reads, which treat a row older than 14 days as unavailable     | indexed; no reader returns a row older than 14 days                                                                          |
+
+Rejected: keeping the record in the `agent_session_failure` diagnostic, which is 16 KiB, built from fixed lists, and kept for failures only. Rejected (2026-12-09): writing the record in a savepoint inside settlement, as first planned. It would need the record finalized before settlement, which lets capture work delay settlement; PR-A's review rounds 9 and 10 removed exactly that.
 
 ### Retention by the agent worker, with expiry checked on read
 
-`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
+`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role, on the raw output connection above. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
 
 Reads apply the same cutoff, so a late sweep can't extend access.
 
@@ -299,7 +312,7 @@ The dialog:
 CLI ─stdout/stderr─▶ AgentChild (lines + refusal markers) ─▶ RawOutputRecorder (bound, redact, credentials)
   host: adapter ─▶ runner
   VM:   adapter ─▶ nativeTurn ─▶ [tool worker ─▶ isolatedToolTurnAt] ─▶ nativeTurnOutcome ─▶ guest finalFrame ─▶ coordinator (check)
-runner settlement tx ─ savepoint ─▶ agent_session_raw_output ◀─ API reads (actor + target, 14-day cutoff)
+runner, after settlement commits ─▶ agent_session_raw_output ◀─ API reads (actor + target, 14-day cutoff)
                                                     ▲
                                     agent worker sweep (hourly, 14 days)
 ```
@@ -321,7 +334,8 @@ The record stays within its session's read scope, never enters logs or archives,
 - **Adapter and hand-off tests** for each row of the boundary table: success, failure, a proxy error after the CLI, `resume_unavailable`, the direct and tool-worker routes, and mixed-version frames in both directions.
 - **PG-tier tests** for each row of the path table:
   - one row per settled state, and one row after a replay following a fence refusal;
-  - a refused insert while settlement still commits;
+  - a claim moving the session on before or during the store neither waits for it nor loses the record of the turn that ran;
+  - a refused or blocked insert after settlement has committed, giving up within its deadline;
   - grants;
   - the sweep's cutoff, run as the real runner role;
   - the archive dump leaving out the rows.
@@ -350,7 +364,7 @@ Rolling out the migration (PR-B) follows `tooling/deployment/README.md`:
 
 1. Drain and stop every process of the old build. Stop the coordinator before its relays.
 2. Take a backup.
-3. Apply the raw-output migration and run the grants again.
+3. Apply the raw-output migration and run the grants again. Raise the coordinator role's connection limit to at least five, for the raw output connection.
 4. Start the matching build.
 
 An older build refuses to start on the migrated database. Rolling back across the raw-output migration needs that pre-migration backup.
@@ -361,6 +375,7 @@ Storage is bounded by the 5,000-row cap, and the sweep normally keeps it far low
 
 ## Risks and open decisions
 
+- **Raw output work while retention is on (deferred to PR-D).** While `RAW_OUTPUT_RETENTION` is off, the worker runs no raw output work and opens no raw output connection: no connection-limit check, no writer, no sweep. Four limits remain for when it is switched on, and task 6.4.1 settles them first: the role-limit check can't see the database's or server's connection limits, so on a connection-capped deployment the writer or sweep could take the last server connection a dispatch needs; an admitted record's parsing and redaction run on the worker's event loop, where a synchronous frame walk can't yield (the class #533 tracks); and a store cut at its deadline discards its client, so the pool may open a replacement before PostgreSQL has removed the old backend, and both count against the login role's limit of five while a turn needs its fourth connection (a separate diagnostic login with its own limit, or no raw work until the old backend is gone, would close it); and the writer's drop report and the store's other events write to stderr on the worker's event loop, which a slow terminal or file can block (a bounded, nonblocking event sink would close it). Deferred because none of them can happen until retention is on, and their fixes belong with turning it on.
 - **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
 - **A known value printed in pieces shorter than 10 characters, in separate strings or with other text between them.** Matching is by whole value, and the record's last check by any 10-character run of one, so a tool that reformats a secret into short groups can't be caught. Recorded as #431. Accepted.
 - **Typical turn sizes are unmeasured.** The budgets and the cap are constants in one module.
