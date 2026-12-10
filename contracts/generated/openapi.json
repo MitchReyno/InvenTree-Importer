@@ -112852,6 +112852,28 @@
                   ]
                 }
               },
+              "waits_for": {
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "match",
+                      "type": "string"
+                    },
+                    {
+                      "const": "identity",
+                      "type": "string"
+                    },
+                    {
+                      "const": "inventory",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
               "stopped": {
                 "anyOf": [
                   {
@@ -123155,6 +123177,28 @@
                           },
                           {
                             "const": "sign_in",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "waits_for": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "match",
+                            "type": "string"
+                          },
+                          {
+                            "const": "identity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "inventory",
                             "type": "string"
                           }
                         ]
@@ -141715,6 +141759,28 @@
                         ]
                       }
                     },
+                    "waits_for": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "match",
+                            "type": "string"
+                          },
+                          {
+                            "const": "identity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "inventory",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
                     "stopped": {
                       "anyOf": [
                         {
@@ -142847,6 +142913,28 @@
                                 },
                                 {
                                   "const": "sign_in",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "waits_for": {
+                            "minItems": 1,
+                            "maxItems": 3,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "const": "match",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "identity",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "inventory",
                                   "type": "string"
                                 }
                               ]
@@ -167185,6 +167273,28 @@
                             ]
                           }
                         },
+                        "waits_for": {
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "const": "match",
+                                "type": "string"
+                              },
+                              {
+                                "const": "identity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "inventory",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
                         "stopped": {
                           "anyOf": [
                             {
@@ -167492,6 +167602,28 @@
                                     },
                                     {
                                       "const": "sign_in",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "waits_for": {
+                                "minItems": 1,
+                                "maxItems": 3,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "match",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "identity",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "inventory",
                                       "type": "string"
                                     }
                                   ]

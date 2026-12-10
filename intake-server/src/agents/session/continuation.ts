@@ -3,6 +3,7 @@ import type {
   ProcessingStateDto,
   SessionContinuationDto,
   SessionContinuationStep,
+  SessionContinuationWait,
   SessionStateDto,
   StartFreshEligibilityDto,
   StartFreshRefusal,
@@ -11,7 +12,18 @@ import type {
 import { captureInTransaction } from '#/capture/repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import { and, eq, sql } from 'drizzle-orm'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { inboxRefusal } from '#/agents/tools/inbox.ts'
+import { agentSessions } from '#/agents/schema.ts'
+import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { attemptNotHeld } from '#/processing/match/held.ts'
+import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { claimGate } from './claim-gate.ts'
 import { groupMembers, type GroupMember } from './group-members.ts'
+import { lookAtPin, memberBlock, memberClaim, memberWork } from './group-turn.ts'
+import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.ts'
 
 /**
  * Where the viewing job stands with the attempt: it is the job's current attempt, a newer attempt
@@ -35,6 +47,44 @@ export interface ContinuationFacts {
    * would be accepted or wasn't asked; read only for a session a fresh one replaces.
    */
   freshRefusal: StartFreshRefusal | null
+  /**
+   * What the runner's own gates say past the batch's pause and archive, read for a session a
+   * message or the queue continues; null for any other.
+   */
+  gates: ContinuationGates | null
+}
+
+/** One lot a message can name: whether the inbox takes it, and what parks its items. */
+export interface LotGate {
+  jobId: string
+  lotId: string | null
+  /** The inbox takes a send from this lot naming the session (`inboxRefusal`, unarchived). */
+  reads: boolean
+  /**
+   * What stops its items waking a turn: for a group, why `deliveryLineages` leaves it out
+   * (`memberBlock`); for one lot's session, the queued scan and the claim (`claimGate`).
+   */
+  waits: SessionContinuationWait[]
+}
+
+export interface ContinuationGates {
+  /** The viewing job's lot first, then the group's other lots. */
+  lots: LotGate[]
+  /**
+   * What stops a queued turn starting: the queued scan's Match filter (`attemptNotHeld`) and the
+   * claim (`claimGate`, or `memberClaim` for each group lot); `settles` when the claim would
+   * settle the session without a turn.
+   */
+  claim: SessionContinuationWait[] | 'settles'
+  /**
+   * The wake sweep queues the idle session with no new message (`resumeOwed`).
+   */
+  wakes: boolean
+  /**
+   * A queued resume has nothing left to do, so its claim puts the session back as its last turn
+   * left it, without a turn (`resumeWithdrawn`).
+   */
+  idles: boolean
 }
 
 type Action = SessionContinuationDto['action']
@@ -100,30 +150,94 @@ function prerequisites(action: Action, state: SessionStateDto, facts: Continuati
   return needs
 }
 
-/** Whether a lot's own messages reach the group's session now (`inbox.ts` `readsLot`). */
-function reaches(member: GroupMember) {
-  return member.membership === 'active' && !member.held && member.current
+/**
+ * Where the viewing lot stands with a group's session: whether the inbox takes its own sends, and
+ * if not, why, and a lot whose send it takes instead, one whose items wake a turn first.
+ */
+function groupRoute(
+  group: NonNullable<ContinuationFacts['group']>,
+  gates: ContinuationGates,
+): { own: LotGate | null; standing?: 'held' | 'departed'; peer?: LotGate | null } {
+  const own = gates.lots.find((lot) => lot.jobId === group.viewerJobId)
+  if (!own || own.reads) {
+    return { own: own ?? null }
+  }
+  const viewer = group.members.find((member) => member.jobId === group.viewerJobId)
+  const standing: 'held' | 'departed' = viewer?.membership === 'active' ? 'held' : 'departed'
+  const peers = gates.lots.filter((lot) => lot.jobId !== group.viewerJobId && lot.reads)
+  const peer = peers.find((lot) => lot.waits.length === 0) ?? peers[0] ?? null
+  return { own, standing, peer }
 }
 
+const via = (peer: LotGate | null) => (peer ? { job_id: peer.jobId, lot_id: peer.lotId! } : null)
+
 /**
- * A group's message from a lot that can't send one: through a lot still working in the session,
- * or, when none can take one, nothing until Match clears a lot. The group wake reads only active,
- * unheld lots' items (`lot-delivery.ts`).
+ * A group's message from the viewing lot, or, when the inbox refuses the lot's own, through a
+ * peer. When none takes one, nothing until Match clears a lot.
  */
 function throughPeer(
   continuation: SessionContinuationDto,
   group: NonNullable<ContinuationFacts['group']>,
+  gates: ContinuationGates,
 ): SessionContinuationDto {
-  const viewer = group.members.find((member) => member.jobId === group.viewerJobId)
-  if (!viewer || reaches(viewer)) {
-    return continuation
+  const route = groupRoute(group, gates)
+  if (!route.standing) {
+    return withWaits(continuation, route.own?.waits ?? [])
   }
-  const standing = viewer.membership === 'active' ? 'held' : 'departed'
-  const peer = group.members.find(reaches)
-  if (!peer) {
-    return { action: 'none', needs: [], lot: { standing, via: null } }
+  if (!route.peer) {
+    return withWaits(
+      { action: 'none', needs: continuation.needs, lot: { standing: route.standing, via: null } },
+      group.members.some((member) => member.held) ? ['match'] : [],
+    )
   }
-  return { ...continuation, lot: { standing, via: { job_id: peer.jobId, lot_id: peer.lotId } } }
+  return withWaits(
+    { ...continuation, lot: { standing: route.standing, via: via(route.peer) } },
+    route.peer.waits,
+  )
+}
+
+/**
+ * A queued group's turn, parked by the claim's gates; a lot whose sends the inbox refuses says so,
+ * since the turn doesn't read its items either.
+ */
+function queuedGroup(
+  continuation: SessionContinuationDto,
+  group: NonNullable<ContinuationFacts['group']>,
+  gates: ContinuationGates,
+): SessionContinuationDto {
+  const route = groupRoute(group, gates)
+  return route.standing
+    ? { ...continuation, lot: { standing: route.standing, via: via(route.peer ?? null) } }
+    : continuation
+}
+
+function withWaits(
+  continuation: SessionContinuationDto,
+  waits: readonly SessionContinuationWait[],
+): SessionContinuationDto {
+  return waits.length ? { ...continuation, waits_for: [...new Set(waits)] } : continuation
+}
+
+const SETTLED: SessionContinuationDto = { action: 'history', needs: [] }
+
+/** The action a session's state and standing give, before the runner's gates are read. */
+function stateAction(facts: ContinuationFacts): Action {
+  if (facts.sessionState === null) {
+    return 'none'
+  }
+  if (facts.job === 'moved_on') {
+    return 'replaced'
+  }
+  if (facts.job === 'unclaimed' || facts.attemptState === 'superseded') {
+    return 'history'
+  }
+  return BY_STATE[committedState({ ...facts, sessionState: facts.sessionState })]
+}
+
+/** Whether a view's decision reads the runner's gates: a message or the queue continues it. */
+export const readsGates = (facts: ContinuationFacts) => {
+  const action = stateAction(facts)
+  return action === 'message' || action === 'queued'
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
@@ -149,10 +263,29 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     ...(action === 'fresh' && stopped ? { stopped } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
   }
-  if (action === 'message' && facts.group) {
-    return throughPeer(continuation, facts.group)
+  if (action !== 'message' && action !== 'queued') {
+    return continuation
   }
-  return continuation
+  const gates = facts.gates
+  if (!gates) {
+    throw new Error('continuation_gates_unread')
+  }
+  // A claim that settles the session (a retired lot, a first turn whose identity broke) ends it.
+  if (gates.claim === 'settles') {
+    return SETTLED
+  }
+  // A queued resume the claim puts back reads as the idle session it becomes; an idle session the
+  // sweep wakes by itself is as good as queued.
+  const idles = action === 'queued' && gates.claim.length === 0 && gates.idles
+  if (!idles && (action === 'queued' || gates.wakes)) {
+    const queued = withWaits({ ...continuation, action: 'queued' }, gates.claim)
+    return facts.group ? queuedGroup(queued, facts.group, gates) : queued
+  }
+  const idle = idles ? { ...continuation, action: 'message' as const } : continuation
+  if (facts.group) {
+    return throughPeer(idle, facts.group, gates)
+  }
+  return withWaits(idle, gates.lots[0]?.waits ?? [])
 }
 
 /** One job's view of one attempt. */
@@ -179,6 +312,11 @@ export async function readContinuations(
     return continuations
   }
   const facts = await readFacts(client, views)
+  for (const fact of facts) {
+    if (readsGates(fact)) {
+      fact.gates = await readGates(client, fact)
+    }
+  }
   const read = await unarchivedEligibility(client, config, facts, eligibility)
   for (const fact of facts) {
     const known = read.get(fact.view.jobId) ?? eligibility.get(fact.view.jobId)
@@ -200,7 +338,7 @@ async function unarchivedEligibility(
   eligibility: ReadonlyMap<string, StartFreshEligibilityDto>,
 ) {
   const unread = facts.filter((fact) => {
-    if (decideContinuation(fact).action !== 'fresh') {
+    if (stateAction(fact) !== 'fresh') {
       return false
     }
     const known = eligibility.get(fact.view.jobId)
@@ -218,7 +356,11 @@ async function unarchivedEligibility(
   return startFreshEligibility(client, config, jobIds, { captures })
 }
 
-type ViewFacts = ContinuationFacts & { view: ContinuationView; batchId: string }
+type ViewFacts = ContinuationFacts & {
+  view: ContinuationView
+  batchId: string
+  turnCount: bigint
+}
 
 /** The facts each view's decision reads, before Start fresh's eligibility. */
 async function readFacts(client: PoolClient, views: readonly ContinuationView[]) {
@@ -227,12 +369,13 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
     job_id: string
     batch_id: string
     session_state: SessionStateDto | null
+    turn_count: string | null
     attempt_state: ProcessingStateDto
     current_attempt_id: string | null
     paused: boolean
     archived: boolean
   }>(
-    `SELECT v.attempt_id, v.job_id, a.batch_id, s.session_state, a.state AS attempt_state,
+    `SELECT v.attempt_id, v.job_id, a.batch_id, s.session_state, s.turn_count::text, a.state AS attempt_state,
             j.current_attempt_id, b.archived,
             EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id = a.batch_id) AS paused
        FROM unnest($1::uuid[], $2::uuid[]) AS v(attempt_id, job_id)
@@ -249,13 +392,15 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
       view: { attemptId: row.attempt_id, jobId: row.job_id },
       batchId: row.batch_id,
       sessionState: row.session_state,
+      turnCount: BigInt(row.turn_count ?? 0),
       attemptState: row.attempt_state,
       job: jobStanding(row.current_attempt_id, row.attempt_id),
       paused: row.paused,
       archived: row.archived,
       group: group ? { viewerJobId: row.job_id, members: group } : null,
       freshRefusal: null,
-    } satisfies ViewFacts
+      gates: null,
+    } satisfies ViewFacts as ViewFacts
   })
 }
 
@@ -264,4 +409,133 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
     return 'current'
   }
   return currentAttemptId === null ? 'unclaimed' : 'moved_on'
+}
+
+/**
+ * The runner's own gates for one view, past the batch's pause and archive (the steps in `needs`):
+ * whether the inbox takes each lot's send, what keeps its items from waking a turn, and what the
+ * queued scan and the claim would do with a queued turn. Reads only; the claim's pin repair is
+ * left to the claim.
+ */
+async function readGates(client: PoolClient, fact: ViewFacts): Promise<ContinuationGates> {
+  const { attemptId } = fact.view
+
+  const reads = async (jobId: string) =>
+    (await inboxRefusal(client, jobId, attemptId, false)) === null
+
+  const scanned = await queuedScanTakes(client, attemptId)
+  const group = await lotGroupOf(client, attemptId)
+  if (!group) {
+    const gate = await claimGate(
+      client,
+      {
+        manifest: await sealedInput(client, attemptId),
+        grouped: false,
+        turnCount: fact.turnCount,
+        attemptId,
+        jobId: fact.view.jobId,
+        batchId: fact.batchId,
+      },
+      lookAtPin,
+    )
+    if (gate.kind === 'cancel') {
+      return { lots: [], claim: 'settles', wakes: false, idles: false }
+    }
+    const waits: SessionContinuationWait[] = [
+      ...(scanned ? [] : ['match' as const]),
+      ...(gate.kind === 'wait' ? [gate.block] : []),
+    ]
+    return {
+      lots: [{ jobId: fact.view.jobId, lotId: null, reads: await reads(fact.view.jobId), waits }],
+      claim: [...new Set(waits)],
+      wakes: await resumeOwed(client, attemptId, fact.view.jobId, undefined),
+      idles: await resumeWithdrawn(client, await resumeFacts(client, fact), undefined),
+    }
+  }
+  const work = await memberWork(client, attemptId)
+  // The lots whose items wake the group (`groupPendingInbox`), and why each other one doesn't.
+  const delivered = new Set(await deliveryLineages(client, group, true))
+  const lots: LotGate[] = []
+  for (const member of fact.group?.members ?? []) {
+    const lot = work.find((item) => item.jobId === member.jobId)
+    const block =
+      lot && !delivered.has(member.jobId)
+        ? await memberBlock(client, attemptId, lot, { started: true })
+        : null
+    lots.push({
+      jobId: member.jobId,
+      lotId: member.lotId,
+      reads: await reads(member.jobId),
+      // A lot that has left isn't delivered; the inbox refuses its sends as well.
+      waits: block ? [block] : [],
+    })
+  }
+  const viewer = fact.view.jobId
+  lots.sort((left, right) => Number(right.jobId === viewer) - Number(left.jobId === viewer))
+  // The claim runs while any lot is runnable, and settles a group none remains in (`claimGroupLots`).
+  const claims = []
+  for (const lot of work) {
+    claims.push(await memberClaim(client, attemptId, lot, fact.turnCount, lookAtPin))
+  }
+  const remaining = claims.filter(
+    (claim) => claim.outcome !== 'retired' && claim.outcome !== 'released',
+  )
+  if (!remaining.length) {
+    return { lots, claim: 'settles', wakes: false, idles: false }
+  }
+  const runs = scanned && claims.some((claim) => claim.outcome === 'runnable')
+  const waits = runs
+    ? []
+    : [
+        ...(scanned ? [] : ['match' as const]),
+        ...claims.flatMap((claim) => (claim.block ? [claim.block] : [])),
+      ]
+  return {
+    lots,
+    claim: [...new Set(waits)],
+    wakes: await resumeOwed(client, attemptId, group.lineageId, group),
+    idles: await resumeWithdrawn(client, await resumeFacts(client, fact), group),
+  }
+}
+
+/** What `resumeWithdrawn` reads of the session row, as the claim reads it. */
+async function resumeFacts(client: PoolClient, fact: ViewFacts) {
+  const [row] = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        startupTimeouts: agentSessions.startupTimeouts,
+        providerSessionId: agentSessions.nativeSessionId,
+        jobId: processingAttempts.jobId,
+      })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .where(eq(agentSessions.attemptId, fact.view.attemptId)),
+  )
+  return { ...row, attemptId: fact.view.attemptId, turnCount: fact.turnCount }
+}
+
+/** Whether the wake sweep's queued scan takes the attempt past Match (`attemptNotHeld`). */
+async function queuedScanTakes(client: PoolClient, attemptId: string) {
+  const db = queryDatabase(client)
+  const rows = await executeDatabaseQuery(
+    db
+      .select({ takes: sql<boolean>`${attemptNotHeld(db)}` })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
+      .where(and(eq(agentSessions.attemptId, attemptId))),
+  )
+  return rows[0]?.takes ?? false
+}
+
+async function sealedInput(client: PoolClient, attemptId: string) {
+  const db = queryDatabase(client)
+  const [row] = await executeDatabaseQuery(
+    db
+      .select({ bytes: processingInputs.manifestBytes, digest: processingInputs.manifestDigest })
+      .from(processingAttempts)
+      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
+      .where(eq(processingAttempts.id, attemptId)),
+  )
+  return decodeSessionInput(row.bytes, row.digest)
 }

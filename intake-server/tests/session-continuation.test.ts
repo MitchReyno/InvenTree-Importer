@@ -1,7 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
-import { decideContinuation, type ContinuationFacts } from '#/agents/session/continuation.ts'
+import {
+  decideContinuation,
+  type ContinuationFacts,
+  type ContinuationGates,
+  type LotGate,
+} from '#/agents/session/continuation.ts'
 import type { GroupMember } from '#/agents/session/group-members.ts'
 
 /**
@@ -34,8 +39,16 @@ function facts(state: SessionStateDto | null, change: Partial<ContinuationFacts>
     archived: false,
     group: null,
     freshRefusal: null,
+    gates: OPEN,
     ...change,
   } satisfies ContinuationFacts
+}
+
+/** Gates that pass: the inbox takes the lot's send and nothing parks it. */
+const OPEN: ContinuationGates = { lots: [lot('a')], claim: [], wakes: false, idles: false }
+
+function lot(jobId: string, change: Partial<LotGate> = {}): LotGate {
+  return { jobId, lotId: `lot-${jobId}`, reads: true, waits: [], ...change }
 }
 
 function member(jobId: string, change: Partial<GroupMember> = {}): GroupMember {
@@ -118,8 +131,20 @@ test('a committed cancel is final before the worker settles the session row', ()
 })
 
 test('a group lot that Match holds or that left is sent through a peer, or waits when none can take it', () => {
+  // The inbox takes an active, unheld lot's send (`readsLot`); a held or departed lot's it refuses.
   const group = (viewer: string, members: GroupMember[]) => ({
     group: { viewerJobId: viewer, members },
+    gates: {
+      lots: members.map((item) =>
+        lot(item.jobId, {
+          reads: item.membership === 'active' && !item.held,
+          waits: item.held ? ['match' as const] : [],
+        }),
+      ),
+      claim: [],
+      wakes: false,
+      idles: false,
+    },
   })
   const active = member('a')
   const held = member('b', { held: true })
@@ -146,7 +171,18 @@ test('a group lot that Match holds or that left is sent through a peer, or waits
     action: 'none',
     needs: [],
     lot: { standing: 'held', via: null },
+    waits_for: ['match'],
   })
+  // With no lot to message, the batch's steps still stand in front of Match clearing one.
+  assert.deepEqual(
+    decideContinuation(facts('interrupted', { ...group('b', [held]), paused: true })),
+    {
+      action: 'none',
+      needs: ['resume_agents'],
+      lot: { standing: 'held', via: null },
+      waits_for: ['match'],
+    },
+  )
   // A group every lot left is over, whatever its session row says.
   assert.deepEqual(
     decideContinuation(
@@ -174,4 +210,114 @@ test('Start fresh refused for a reason no step clears says so; an archived batch
     action: 'message',
     needs: [],
   })
+})
+
+test("a message the inbox takes but no turn reads yet is queued until the runner's gate clears", () => {
+  const sealed = decideContinuation(
+    facts('interrupted', {
+      gates: {
+        lots: [lot('a', { waits: ['identity'] })],
+        claim: ['identity'],
+        wakes: false,
+        idles: false,
+      },
+    }),
+  )
+  assert.deepEqual(sealed, { action: 'message', needs: [], waits_for: ['identity'] })
+  // A held lot's message goes through a lot whose items wake a turn, before one that would wait.
+  const viewer = member('a', { held: true })
+  const parked = member('b')
+  const runnable = member('c')
+  assert.deepEqual(
+    decideContinuation(
+      facts('waiting_input', {
+        group: { viewerJobId: 'a', members: [viewer, parked, runnable] },
+        gates: {
+          lots: [
+            lot('a', { reads: false, waits: ['match'] }),
+            lot('b', { waits: ['identity'] }),
+            lot('c'),
+          ],
+          claim: [],
+          wakes: false,
+          idles: false,
+        },
+      }),
+    ),
+    {
+      action: 'message',
+      needs: [],
+      lot: { standing: 'held', via: { job_id: 'c', lot_id: 'lot-c' } },
+    },
+  )
+})
+
+test('a queued turn the claim would park, or settle, says so', () => {
+  assert.deepEqual(
+    decideContinuation(
+      facts('queued', {
+        gates: { lots: [], claim: ['match', 'inventory'], wakes: false, idles: false },
+      }),
+    ),
+    { action: 'queued', needs: [], waits_for: ['match', 'inventory'] },
+  )
+  assert.deepEqual(
+    decideContinuation(
+      facts('queued', { gates: { lots: [], claim: 'settles', wakes: false, idles: false } }),
+    ),
+    {
+      action: 'history',
+      needs: [],
+    },
+  )
+  assert.throws(() => decideContinuation(facts('queued', { gates: null })), /gates_unread/)
+})
+
+test('a queued group read from a lot whose sends the inbox refuses says so, with a peer if any', () => {
+  const held = member('a', { held: true })
+  const group = { viewerJobId: 'a', members: [held, member('b')] }
+  assert.deepEqual(
+    decideContinuation(
+      facts('queued', {
+        group,
+        gates: {
+          lots: [lot('a', { reads: false, waits: ['match'] }), lot('b')],
+          claim: [],
+          wakes: false,
+          idles: false,
+        },
+      }),
+    ),
+    {
+      action: 'queued',
+      needs: [],
+      lot: { standing: 'held', via: { job_id: 'b', lot_id: 'lot-b' } },
+    },
+  )
+})
+
+test('a queued resume with nothing left to do reads as the idle session its claim leaves', () => {
+  const idles = { lots: [lot('a')], claim: [], wakes: false, idles: true }
+  assert.deepEqual(decideContinuation(facts('queued', { gates: idles })), {
+    action: 'message',
+    needs: [],
+  })
+  // While the claim waits it stays queued; the claim puts it back only once it runs.
+  assert.deepEqual(decideContinuation(facts('queued', { gates: { ...idles, claim: ['match'] } })), {
+    action: 'queued',
+    needs: [],
+    waits_for: ['match'],
+  })
+})
+
+test('an idle session the sweep wakes with no new message reads as queued', () => {
+  assert.deepEqual(
+    decideContinuation(
+      facts('finished', {
+        paused: true,
+        gates: { lots: [lot('a')], claim: [], wakes: true, idles: false },
+      }),
+    ),
+    { action: 'queued', needs: ['resume_agents'] },
+  )
 })

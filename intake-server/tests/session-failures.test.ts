@@ -439,6 +439,13 @@ function continuationOf(state: SessionStateDto, batch: Batch = {}) {
     archived: batch.archived ?? false,
     group: null,
     freshRefusal: null,
+    // A lot whose send the inbox takes and that nothing parks.
+    gates: {
+      lots: [{ jobId: 'job', lotId: null, reads: true, waits: [] }],
+      claim: [],
+      wakes: false,
+      idles: false,
+    },
   })
 }
 

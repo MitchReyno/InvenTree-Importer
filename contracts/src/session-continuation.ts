@@ -30,6 +30,13 @@ export const SESSION_CONTINUATION_ACTIONS = [
 /** What the operator must do before the action, in the order to do it. */
 export const SESSION_CONTINUATION_STEPS = ['resume_agents', 'unarchive', 'sign_in'] as const
 
+/**
+ * What the server itself must settle before a queued message or turn runs, after the operator's
+ * steps: Match must clear the lot, the lot's identity must be current again, or Inventory's
+ * Research and Images must be current.
+ */
+export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as const
+
 /** Why a session that a fresh one replaces won't run again. */
 export const SESSION_STOPPED_CAUSES = [
   'cancelled',
@@ -48,6 +55,17 @@ export const SessionContinuation = object({
     maxItems: SESSION_CONTINUATION_STEPS.length,
     uniqueItems: true,
   }),
+  /**
+   * Present with `message`, `queued` or `none` when a gate past the operator's steps parks the work:
+   * a message is taken and queued, but no turn reads it until each of these clears.
+   */
+  waits_for: Type.Optional(
+    Type.Array(choice(SESSION_CONTINUATION_WAITS), {
+      minItems: 1,
+      maxItems: SESSION_CONTINUATION_WAITS.length,
+      uniqueItems: true,
+    }),
+  ),
   /** Present with `fresh`: why this session won't run again. */
   stopped: Type.Optional(choice(SESSION_STOPPED_CAUSES)),
   /**
@@ -56,9 +74,10 @@ export const SessionContinuation = object({
    */
   fresh_refusal: Type.Optional(choice(START_FRESH_REFUSALS)),
   /**
-   * Present when the lot is in a lot group whose session doesn't read its messages: Match holds
-   * it, or it has left. `via` is a lot still in the session to message instead; null when none can
-   * take one, with the action `none`.
+   * Present with `message`, `queued` or `none` when the lot is in a lot group whose session
+   * doesn't read its messages: Match holds it, or it has left. `via` is a lot still in the session
+   * whose message the session takes instead, one whose message wakes a turn where there is one;
+   * null when none can take one (with `message`, the action is then `none`).
    */
   lot: Type.Optional(
     object({
@@ -69,6 +88,7 @@ export const SessionContinuation = object({
 })
 export type SessionContinuationDto = Static<typeof SessionContinuation>
 export type SessionContinuationStep = (typeof SESSION_CONTINUATION_STEPS)[number]
+export type SessionContinuationWait = (typeof SESSION_CONTINUATION_WAITS)[number]
 
 const STEP_WORDS: Record<SessionContinuationStep, string> = {
   resume_agents: "resume the batch's agents",
@@ -93,6 +113,24 @@ const LOT_WORDS = {
   held: "Match holds this lot, so the session doesn't read its messages.",
   departed: "This lot has left the session, so the session doesn't read its messages.",
 } as const
+
+const WAIT_WORDS: Record<SessionContinuationWait, string> = {
+  match: 'Match clears the lot',
+  identity: "the lot's identity is current again",
+  inventory: "the lot's Research and Images are current",
+}
+
+/** What the server must settle first, as one phrase: "Match clears the lot and …". */
+export function continuationWaitWords(waits: readonly SessionContinuationWait[]) {
+  return waits.map((wait) => WAIT_WORDS[wait]).join(' and ')
+}
+
+/** The sentence for a message taken while a gate parks the session; empty when none does. */
+function queuedUntil(waits: readonly SessionContinuationWait[] | undefined) {
+  return waits?.length
+    ? `The message waits in the queue until ${continuationWaitWords(waits)}; the session reads it then.`
+    : ''
+}
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -128,27 +166,35 @@ export function continuationAdvice(
   /** The name of the lot to message instead, where the page knows it. */
   { viaLabel }: { viaLabel?: string } = {},
 ): string | null {
-  const { action, needs, lot } = continuation
+  const { action, needs, lot, waits_for: waits } = continuation
   const why = continuationReasons(needs)
   switch (action) {
-    case 'message':
-      if (lot) {
-        return sentences([
-          LOT_WORDS[lot.standing],
-          why,
-          continuationSteps(
-            needs,
-            viaLabel
-              ? `send the message from ${viaLabel}, a lot still in this session`
-              : 'send the message from a lot still in this session',
-          ),
-        ])
-      }
-      return sentences([why, continuationSteps(needs, 'send the session a message to continue it')])
-    case 'queued':
-      return needs.length
-        ? sentences([why, continuationSteps(needs, 'the queued session continues')])
-        : 'The session is queued to continue.'
+    case 'message': {
+      const send = !lot
+        ? waits?.length
+          ? 'send the session a message'
+          : 'send the session a message to continue it'
+        : viaLabel
+          ? `send the message from ${viaLabel}, a lot still in this session`
+          : 'send the message from a lot still in this session'
+      return sentences([
+        lot ? LOT_WORDS[lot.standing] : '',
+        why,
+        continuationSteps(needs, send),
+        queuedUntil(waits),
+      ])
+    }
+    case 'queued': {
+      const runs = waits?.length
+        ? `the queued session continues once ${continuationWaitWords(waits)}`
+        : 'the queued session continues'
+      return sentences([
+        lot ? LOT_WORDS[lot.standing] : '',
+        needs.length || waits?.length
+          ? sentences([why, continuationSteps(needs, runs)])
+          : 'The session is queued to continue.',
+      ])
+    }
     case 'fresh':
       if (continuation.fresh_refusal) {
         return sentences([
@@ -168,7 +214,14 @@ export function continuationAdvice(
       return "This session won't continue. It is kept as history."
     case 'none':
       if (lot) {
-        return `${LOT_WORDS[lot.standing]} No lot in the session can take a message now; it goes on once Match clears one.`
+        return needs.length
+          ? sentences([
+              LOT_WORDS[lot.standing],
+              'No lot in the session can take a message now.',
+              why,
+              continuationSteps(needs, 'it goes on once Match clears a lot'),
+            ])
+          : `${LOT_WORDS[lot.standing]} No lot in the session can take a message now; it goes on once Match clears one.`
       }
       return null
     case 'running':

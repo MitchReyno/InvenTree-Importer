@@ -43,6 +43,13 @@ const ARCHIVED =
 /** Unarchiving clears only the archive flag; the wake sweep still skips a paused batch. */
 const ARCHIVED_AND_PAUSED =
   "The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it."
+// With a message already taken, the sweep queues the session once the gates clear: no send is needed.
+const PAUSED_WITH_MESSAGE =
+  "The batch's agents are paused. Resume the batch's agents, then the queued session continues."
+const ARCHIVED_WITH_MESSAGE =
+  'The batch is archived. Press Resume archived batch, then the queued session continues.'
+const ARCHIVED_AND_PAUSED_WITH_MESSAGE =
+  "The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then the queued session continues."
 const REPLACED = "A newer session took over from this one, so this one won't continue."
 const CANCELLED = "This session was cancelled, so it won't continue. Start a fresh session."
 /** What `failure-model.ts` writes for a CLI crash, kept as stored. */
@@ -372,7 +379,7 @@ test('a newly captured crash keeps its stored advice, and every read gives the a
     await message('while-paused')
     await wake()
     assert.equal(await state(), 'interrupted')
-    assert.equal(await advice(), PAUSED)
+    assert.equal(await advice(), PAUSED_WITH_MESSAGE)
     // Resumed: the same message wakes it.
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, false)
     await wake()
@@ -389,34 +396,38 @@ test('a newly captured crash keeps its stored advice, and every read gives the a
   }
 })
 
-test('an interruption in an archived batch names each batch gate, and the sweep agrees', async () => {
-  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
-  try {
-    const { capture, advice, state, wake, message } = await crashingSession(fixture, root)
-    await message('before-archive')
-    const revision = (
-      await fixture.db.pool.query<{ revision: string }>(
-        'SELECT revision::text FROM capture_batch WHERE id=$1',
-        [capture.batch.id],
-      )
-    ).rows[0].revision
-    const archived = await fixture.http(`/batches/${capture.batch.id}/edits`, {
-      expected_revision: revision,
-      change: { kind: 'batch', archived: true },
-    })
-    assert.equal(archived.status, 200)
-    await wake()
-    assert.equal(await state(), 'interrupted')
-    assert.equal(await advice(), ARCHIVED)
-    // Paused as well: unarchiving alone is not enough, the agents need Resume too.
-    await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
-    assert.equal(await advice(), ARCHIVED_AND_PAUSED)
-  } finally {
-    await fixture.dispose()
-    await rm(root, { recursive: true, force: true })
-  }
-})
+for (const taken of [false, true]) {
+  test(`an interruption in an archived batch names each batch gate${taken ? ', with a message taken' : ''}, and the sweep agrees`, async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
+    try {
+      const { capture, advice, state, wake, message } = await crashingSession(fixture, root)
+      if (taken) {
+        await message('before-archive')
+      }
+      const revision = (
+        await fixture.db.pool.query<{ revision: string }>(
+          'SELECT revision::text FROM capture_batch WHERE id=$1',
+          [capture.batch.id],
+        )
+      ).rows[0].revision
+      const archived = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+        expected_revision: revision,
+        change: { kind: 'batch', archived: true },
+      })
+      assert.equal(archived.status, 200)
+      await wake()
+      assert.equal(await state(), 'interrupted')
+      assert.equal(await advice(), taken ? ARCHIVED_WITH_MESSAGE : ARCHIVED)
+      // Paused as well: unarchiving alone is not enough, the agents need Resume too.
+      await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+      assert.equal(await advice(), taken ? ARCHIVED_AND_PAUSED_WITH_MESSAGE : ARCHIVED_AND_PAUSED)
+    } finally {
+      await fixture.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}
 
 test('after Start fresh the replaced session reads as history and is never woken', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
