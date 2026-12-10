@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Connect, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 
@@ -153,6 +153,27 @@ function buildIdentity() {
   return `${commit}-${new Date().toISOString()}`
 }
 
+const DOM_SETUP = './src/test-setup.ts'
+const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
+
+// Unit tests that need a document, listed until task 3 of `test-kinds-and-test-kit` renames them
+// `*.dom.test.ts`.
+const DOM_UNIT_FILES = [
+  'src/components/processing/fixtures/ProcessingProof.test.ts',
+  'src/debug/debug-mode.test.ts',
+  'src/electronics-current/scene.test.ts',
+  'src/lifecycle/write-gate.test.ts',
+  'src/operator/location-fact.test.ts',
+  'src/processing/pending-sends.test.ts',
+  'src/queries/snapshots.test.ts',
+  'src/theme/masthead-motion.test.ts',
+  'src/theme/masthead-style.test.ts',
+  'src/theme/theme.test.ts',
+]
+
+// Feature tests: the whole app with its providers. Task 3 renames them `*.feature.test.tsx`.
+const FEATURE_FILES = ['src/App.test.tsx', 'src/App.media.test.tsx', 'src/ProcessingShell.test.tsx']
+
 export default defineConfig({
   define: { __APP_BUILD__: JSON.stringify(buildIdentity()) },
   plugins: [credentialFileGuard(), withoutViteClient(), react()],
@@ -185,5 +206,67 @@ export default defineConfig({
     },
   },
   preview: { host: '127.0.0.1' },
-  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },
+  test: {
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.test.ts'],
+          exclude: [
+            ...configDefaults.exclude,
+            'src/**/*.dom.test.ts',
+            'src/**/*.policy.test.ts',
+            ...DOM_UNIT_FILES,
+          ],
+          environment: 'node',
+          setupFiles: [PLACEMENT_GUARD],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'unit-dom',
+          include: ['src/**/*.dom.test.ts', ...DOM_UNIT_FILES],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'component',
+          include: ['src/**/*.test.tsx'],
+          exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx', ...FEATURE_FILES],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'feature',
+          include: ['src/**/*.feature.test.tsx', ...FEATURE_FILES],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'policy',
+          include: ['src/**/*.policy.test.ts'],
+          environment: 'node',
+          setupFiles: [PLACEMENT_GUARD],
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'scripts', include: ['scripts/**/*.test.mjs'], environment: 'node' },
+      },
+    ],
+  },
 })

@@ -385,3 +385,133 @@ test('ESLint flags a runtime pg import in a frontend unit file', async () => {
   )
   assert.ok(rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
 })
+
+// The frontend's Vitest collection.
+
+const { compareCollection } = require('../test-placement/vitest-collection.cjs')
+
+const PROJECT_OPTIONS = {
+  projects: ['unit', 'component', 'policy'],
+  declaredEmpty: new Set(['policy']),
+}
+
+test('every file collected once by a known project passes', () => {
+  const result = compareCollection(
+    ['src/a.test.ts', 'src/B.test.tsx'],
+    [
+      { file: 'src/a.test.ts', projectName: 'unit' },
+      { file: 'src/B.test.tsx', projectName: 'component' },
+    ],
+    PROJECT_OPTIONS,
+  )
+  assert.deepEqual(result.problems, [])
+})
+
+test('a missing, doubled or stray file fails the collection', () => {
+  const result = compareCollection(
+    ['src/a.test.ts', 'src/B.test.tsx', 'src/c.test.ts'],
+    [
+      { file: 'src/a.test.ts', projectName: 'unit' },
+      { file: 'src/a.test.ts', projectName: 'component' },
+      { file: 'src/B.test.tsx', projectName: 'component' },
+      { file: 'src/helper.ts', projectName: 'unit' },
+    ],
+    PROJECT_OPTIONS,
+  )
+  assert.deepEqual(result.problems, [
+    'collected by 2 projects (unit, component): src/a.test.ts',
+    'not collected: src/c.test.ts',
+    'collected but not a test file: src/helper.ts',
+  ])
+})
+
+test('an unexpectedly empty project fails, a declared empty one passes', () => {
+  const result = compareCollection(
+    ['src/a.test.ts'],
+    [{ file: 'src/a.test.ts', projectName: 'unit' }],
+    PROJECT_OPTIONS,
+  )
+  assert.deepEqual(result.problems, ['project collected nothing: component'])
+})
+
+// The guard under Vitest: a probe file run by the real `unit` project config.
+
+function runVitestProbe(source) {
+  const frontend = join(root, 'frontend')
+  const name = `placement-probe-${process.pid}-${Date.now()}.test.ts`
+  const file = join(frontend, 'src', name)
+  const reportDirectory = mkdtempSync(join(tmpdir(), 'placement-probe-report-'))
+  const reportFile = join(reportDirectory, 'report.json')
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  writeFileSync(file, source)
+  try {
+    const run = spawnSync(
+      join(frontend, 'node_modules/.bin/vitest'),
+      [
+        'run',
+        '--project',
+        'unit',
+        '--reporter=json',
+        `--outputFile.json=${reportFile}`,
+        `src/${name}`,
+      ],
+      { cwd: frontend, env, encoding: 'utf8', timeout: 120_000 },
+    )
+    const report = JSON.parse(readFileSync(reportFile, 'utf8'))
+    const messages = report.testResults.flatMap((result) => [
+      result.message ?? '',
+      ...result.assertionResults.flatMap((assertion) => assertion.failureMessages),
+    ])
+    return {
+      status: run.status,
+      report,
+      output: `${run.stdout}\n${run.stderr}\n${messages.join('\n')}`,
+    }
+  } finally {
+    rmSync(file, { force: true })
+    rmSync(reportDirectory, { recursive: true, force: true })
+  }
+}
+
+test('Vitest unit files fail on a write the code under test catches', () => {
+  const { status, report, output } = runVitestProbe(`
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+test('swallows a blocked write', () => {
+  try {
+    writeFileSync('/tmp/placement-probe-should-not-exist', 'x')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`)
+  assert.equal(report.numTotalTests, 1, output)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest unit files fail on a socket', () => {
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+
+test('connects', async () => {
+  await fetch('http://127.0.0.1:45678/').catch(() => undefined)
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: network/)
+})
+
+test('Vitest unit files that only compute pass', () => {
+  const { status, report, output } = runVitestProbe(`
+import { expect, test } from 'vitest'
+
+test('adds', () => {
+  expect(1 + 1).toBe(2)
+})
+`)
+  assert.equal(status, 0, output)
+  assert.equal(report.numPassedTests, 1, output)
+})
