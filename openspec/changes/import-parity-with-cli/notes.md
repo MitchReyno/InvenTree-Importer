@@ -21,7 +21,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 
 - **2026-12-11T06:02+11:00, task 1:** Task 1 says to extend BI-042's recording script, but BI-042 committed none; its recordings came from throwaway scripts. This task did the same: a script outside the repository read the tokens from `tooling/inventree-dev`, wrote the fixtures and printed only statuses and timings. No script is committed.
 - **2026-12-11T06:02+11:00, task 1:** The shared local stack was running for other work, so it was not reset to a fresh seed as task 1.1 says. Every record was named `bi043-recording-<run>`. A first full run (`6a1c7a`) was replaced by a second (`073aef`) that added the case-variant and location cases; both runs' records remain on the stack. The fixtures come from run `073aef`, and pin the PKs it got. The template search, prefix, rounded-price and unfiltered company-name reads were made after that run, against its records. Review round 1's clash fixtures (`manufacturer_create_clashes_with_supplier`, `company_list_by_name`) come from run `1566a1`, and round 2's `company_list_manufacturer_by_name_supplier_only` reads that run's supplier.
-- **2026-12-11T06:02+11:00, task 1:** The local stack serves no media files. A download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without a token is refused (401). The stack runs InvenTree's server without the proxy that serves `/media/`. Download facts couldn't be recorded, and no download fixture is committed. Attachment confirmation compares downloaded bytes, so task 8's qualification, and BI-042's, can't confirm an attachment on this stack as it stands. This is a limit of unbuilt qualification work, not a known issue. Its ownership is planned in BI-042 PR-C, not yet merged, where `write-to-real-inventree` task 7 adds an authenticating media proxy to `tooling/inventree-dev` and task 8 qualifies attachment confirmation through it.
+- **2026-12-11T06:02+11:00, task 1:** The local stack serves no media files. A download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without a token is refused (401). The stack runs InvenTree's server without the proxy that serves `/media/`. Download facts couldn't be recorded, and no download fixture is committed. Attachment confirmation compares downloaded bytes, so task 8's qualification, and BI-042's, can't confirm an attachment on this stack as it stands. This is a limit of unbuilt qualification work, not a known issue. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G).
 
 ## Decisions made during implementation
 
@@ -33,7 +33,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 ## Open items
 
 - Case-only twins and offered currencies: open decisions for task 5 (design "Risks and open decisions").
-- Media downloads on the local stack: open here until BI-042 PR-C merges. PR-C plans its ownership in `write-to-real-inventree` tasks 7 and 8 (an authenticating media proxy, then qualification through it). This change's task 8 now waits for PR-C.
+- Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
 - Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
 
 ## Review rounds
@@ -80,3 +80,12 @@ Pre-review impact check (same scope as round 1):
 - `is_manufacturer|manufacturer company`: remaining matches are round 1's history, task 1's "manufacturer company create" and the capture draft kind, all still right.
 - `tasks 7 and 8|BI-042 PR-C`: design risk, notes entries and open item (updated); round 1's entry 6 kept as history; task map, PR-H row, task 8 and the index (updated); PR-D's existing BI-042 PR-C prerequisite (unchanged).
 - `script and fixture folder`: task 1's prerequisite only (updated).
+
+### Round 3 (PR-A, reviewed head `fb4a0a12`), 2026-12-11T06:20+11:00
+
+Findings and fixes:
+
+- **1 (blocking): BI-042 PR-C was named as building the media proxy.** PR-C (BI-042 task 4) only adds the proxy to BI-042's plan; BI-042 task 7 builds it in PR-F, and task 8 qualifies through it in PR-G. Fix: task 8's prerequisites (task map, PR-H row, task 8) name BI-042 PR-E, PR-F and PR-G; the design risk, the notes entry and the open item say PR-C adds the proxy to BI-042's plan and PR-F builds it; the index does the same.
+- **2: cross-item prerequisites in the index could be read as BI-043's own PRs.** Fix: they now read "BI-042 (`write-to-real-inventree`) PR-…", and BI-043's own PRs read "this change's PR-…".
+
+Pre-review impact check: a search for `PR-C` over this change and the index. Updated: task map row 8, PR-H row, task 8, design risk, notes entry 24 and the open item, and the index's BI-043 prerequisites. Unchanged and still right: PR-D's prerequisite "BI-042 PR-C" (BI-042's fake, task 4), BI-043's own PR-C row, task 3's delivery line and the parallel-delivery line; rounds 1 and 2 kept as history.
