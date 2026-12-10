@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Tasks 5–9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D) adds `bench-effects-plan/4` and its executor. Tasks 6–9 remain.
 
 ## Changes to the plan
 
@@ -17,12 +17,21 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T06:22+11:00, task 4 (PR-C):** The `/4` behaviour lives in one new module, `tests/fixtures/inventree-1.5.0-fake.ts`, rather than spread across the three fake files the task names. `inventory-fake.ts` takes a `behaviour` argument and routes to it first; `effects-fake.ts` only gains the dotted parameter label, and `part-attachment-fake.ts` shares its multipart parser.
 - **2026-12-11T06:22+11:00, task 4 (PR-C):** The migration is `0070_owned_fake_fourth_effects.sql`. Migration names may not contain digits (`MIGRATION_FILE_NAME`), so `..._effects_4` would have been skipped silently. PR-B's `CAPABILITY_GATES` already held `owned-fake-effects/4`, so no gate or manifest changed; D3 and D7 need nothing more for provisioning.
 
+- **2026-12-11T08:01+11:00, task 5 (PR-D):** `/4` manifests are keyed by capability (`owned-fake-effects/4`, `inventree-effects/1`), since one version has two; `/1`–`/3` keep their version keys so their digests and tests are unchanged.
+- **2026-12-11T08:01+11:00, task 5 (PR-D):** The derived links and stock attachments don't count against `MAX_PLAN_EFFECTS` (100): they have their own bound of ten lines with eight photos each, so the task's risk about the budget doesn't arise. `MAX_SUPPORTED_EFFECTS` in the contracts is 200 for previews and results.
+- **2026-12-11T08:01+11:00, task 5 (PR-D):** A stock attachment depends on its line's link as well as its create, so no file is uploaded to an item the run can't attribute. The executor runs each stock line's link and attachments right after its create.
+- **2026-12-11T08:01+11:00, task 5 (PR-D):** The run result names a `/4` link's or stock attachment's confirmed item (`stock_item`), so the Added view can say which stock item to inspect after a lost upload.
+
 ## Unexpected challenges
 
 - **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
 - **2026-12-11T05:10+11:00, task 1:** Task 1.2's scan "plugin match" case can't be produced locally: the stack has only the built-in barcode plugin, which answers both InvenTree's own barcodes and `bi1:` keys. D4 treats any other plugin as unreadable without a recorded example.
 
 - **2026-12-11T06:22+11:00, task 4:** A barcode reply's item is not the detail read. `barcode_scan_hit.json` and `barcode_link_taken.json` serialise it without the counts a `GET /api/stock/<pk>/` annotates: `allocated`, `child_items`, `installed_items` and `tracking_items` are null and `expired` and `stale` null, where the read has numbers and booleans. The fake builds each from its own recording, and the replay test caught the first version that reused the read.
+
+- **2026-12-11T08:01+11:00, task 5:** Seed 14 of an 80-seed search failed: a foreign barcode applied after the item read and before the link was overwritten. It can't be prevented without a conditional link (see design "Risks and open decisions"); the invariant now checks that no link follows a read that showed another barcode.
+- **2026-12-11T08:01+11:00, task 5:** The effects plan module and the stage scope import each other, so a derived bound computed at load time hit an uninitialised constant; it is now a function.
+- **2026-12-11T08:01+11:00, task 5:** `requireRunProfile` now takes the plan's capability, so `pg/effects-cutover.test.ts`'s direct call passes it.
 
 ## Decisions made during implementation
 
@@ -38,17 +47,26 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T06:22+11:00, task 4:** Attachment downloads under `/media/attachments/` are served with the uploaded bytes although no recording covers them (see the plan change above): D6's confirmation needs them, and the fake can't record what the local stack doesn't serve. Task 7's recorded token download replaces this assumption. `is_image`, `thumbnail` and the uploader keep their recorded values; the fake doesn't model image detection.
 - **2026-12-11T06:22+11:00, task 4:** New faults, all on the existing `fake_control` row: `link_lost` (the link is stored, its reply lost), `scan_unreadable` (503), `key_taken` (before a scan or link of a free key, a new item on Part 29 takes it), `stock_two_rows` (two items stored and listed) and `attachment_drop` (upload stored, reply lost). `drop_response` and `read_unavailable` keep their meanings for the `/4` routes.
 
+- **2026-12-11T08:01+11:00, task 5:** `attribution_unreadable` is derived from the line's latest pre-create scan, not stored, and `key_owner` from the conflict's own read; the state table says so. A lost scan reply counts as unreadable.
+- **2026-12-11T08:01+11:00, task 5:** A link with no result after a crash is closed as lost and attributed to its line's item when a recovery next runs the step, so its read-back can settle it.
+- **2026-12-11T08:01+11:00, task 5:** The run's own key already on the item with no link of this run is treated as another writer's (`attribution_conflict`): only this run's link can put it there.
+- **2026-12-11T08:01+11:00, task 5:** Reservation refuses an earlier plan version on a designated deployment with `unsupported_capability` before the deployment binding check, which would otherwise report `deployment_binding_mismatch`.
+- **2026-12-11T08:01+11:00, task 5:** Apply's profile check (`requireRunProfile`) and the effects source binding now accept a designated profile for a designated capability; both had required an owned profile.
+- **2026-12-11T08:01+11:00, task 5:** RED was confirmed per file before the code: the plan, transport and runner-config unit tests failed on the missing module and refusals, and `pg/fourth-effects.test.ts` on the missing module. The two preparation tests were written after the preparation change; the over-limit test was confirmed failing with the check disabled.
+
 ## Open items
 
 - #592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
 - #607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
-- For task 5 (PR-D), from task 4:
+- For task 5 (PR-D), from task 4 (all resolved in PR-D):
   - The `/3` executor sends a parameter create with `model_type` "part.part" (`effects-body.ts`). 1.5.0 recorded only "part" being accepted, and refuses a dotted attachment model type, so the `/4` fake refuses "part.part" as unmodelled. `/4` must send "part", or record that 1.5.0 accepts "part.part".
   - The fake's Part image `PATCH` and parameter create replies keep the `/3` subset of fields (`pk`, `name`, `image`; `pk`, `template`, `model_type`, `model_id`, `data`); the recordings return the full records. A `/4` decoder that reads more must extend the fake from `part_image_patch.json` and `parameter_create.json` first.
   - `review/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test and a designated runner using `mediaBlobRoot` wait for task 5's `/4` plan.
+- A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
+- A barcode applied between the item read and the link is overwritten (deferred limit; design "Risks and open decisions").
+- The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 
 ## Review rounds

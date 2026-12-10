@@ -59,6 +59,8 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours
 - **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs. A Part create stores its tags as recorded.
 - **Every other route** gets 501 `fake_unmodelled`.
 
+Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host) and `read_unavailable`. `fake.keyItem(pk, data)` puts another writer's barcode on an item. `pg/fourth-effects-sequence.test.ts` injects these between every pair of calls a `/4` attempt makes; `FOURTH_SEQUENCE_SEEDS` widens its seed search.
+
 ## Cases that discriminate between plausible implementations
 
 - Exercise actual HTTP bytes for parsing and output serialization, not only `validate()` on an already-parsed object. Equal duplicate values, decoded/escaped duplicate keys, invalid UTF-8, oversized and over-deep bodies catch parser mistakes hidden by `JSON.parse` or injection-only tests. Keep nearby valid controls so rejecting everything cannot pass. Output validation must fail closed on extra private fields rather than silently strip them.

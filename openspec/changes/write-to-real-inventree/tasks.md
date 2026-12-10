@@ -187,18 +187,18 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - typecheck.
 - Risks and decisions: watch `MAX_PLAN_EFFECTS` (100) with the extra link operation per stock line. If real batches approach the limit, record it in `notes.md` and decide before merging.
 
-- [ ] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
-- [ ] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
-- [ ] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
-  - [ ] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
-  - [ ] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
-  - [ ] 5.3.3 `/4` reply decoders shared by confirmation and verification.
-  - [ ] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
-  - [ ] 5.3.5 Recovery: `resend_link` after a scan showing no owner, a confirming scan after a refused resend, and verify for an unreadable scan.
-  - [ ] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
-- [ ] 5.4 Preparation and review choose `/4` for a `/4` deployment; preview and result labels for the new steps; contracts regenerated.
-- [ ] 5.5 Refactor and verify `/1`–`/3` behaviour and bytes are unchanged.
-- [ ] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
+- [x] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
+- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
+- [x] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
+  - [x] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
+  - [x] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
+  - [x] 5.3.3 `/4` reply decoders shared by confirmation and verification.
+  - [x] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
+  - [x] 5.3.5 Recovery: `resend_link` after a scan showing no owner, a confirming scan after a refused resend, and verify for an unreadable scan.
+  - [x] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
+- [x] 5.4 Preparation and review choose `/4` for a `/4` deployment; preview and result labels for the new steps; contracts regenerated.
+- [x] 5.5 Refactor and verify `/1`–`/3` behaviour and bytes are unchanged.
+- [x] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
 - [ ] 5.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Cutover generalised and mock on `/4`
@@ -209,7 +209,8 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - `execution/cutover-policy.ts` and `cutover.ts` take an ordered build list instead of the `/3` constant;
   - a migration generalises the `0065` partial indexes;
   - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
-  - `review/cutover.ts` follows.
+  - `review/cutover.ts` follows;
+  - **limit from task 5:** `cutover.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
 - Prerequisites: task 5; BI-022 PR-G2c merged (its `/3` activation and cutover run).
 - Acceptance: "Owned fake moves to the fourth version", and the existing `/2`→`/3` scenarios still pass.
 - TDD approach: RED by parameterising the existing cutover tests over `/3`→`/4`; they fail on the hard-coded build. GREEN once generalised.
