@@ -158,15 +158,24 @@ test('a crash-limited interrupted session needs Start fresh, whatever its gates 
     decideContinuation(facts('interrupted', { crashLimited: true, freshRefusal: 'match_waiting' })),
     { action: 'fresh', needs: [], stopped: 'crashed', fresh_refusal: 'match_waiting' },
   )
-  // Only a lot group's session is marked shared, and only when crash-limited.
-  const group = { viewerJobId: 'a', members: [] }
-  assert.deepEqual(decideContinuation(facts('interrupted', { crashLimited: true, group })), {
-    action: 'fresh',
-    needs: [],
-    stopped: 'crashed',
-    lot_group: true,
-  })
-  assert.equal(decideContinuation(facts('failed', { group })).lot_group, undefined)
+  // Only a crash-limited session with other lots still active in it is marked shared.
+  const crashed = (members: GroupMember[]) =>
+    decideContinuation(
+      facts('interrupted', { crashLimited: true, group: { viewerJobId: 'a', members } }),
+    ).lot_group
+  assert.equal(crashed([member('a'), member('b')]), true)
+  // A one-lot group, and the last lot left in one, have no other lot to name.
+  assert.equal(crashed([member('a')]), undefined)
+  assert.equal(crashed([member('a'), member('b', { membership: 'released' })]), undefined)
+  assert.equal(crashed([member('a'), member('b', { membership: 'cancelled' })]), undefined)
+  // A lot started fresh has moved to another session.
+  assert.equal(crashed([member('a'), member('b', { current: false })]), undefined)
+  assert.equal(
+    decideContinuation(
+      facts('failed', { group: { viewerJobId: 'a', members: [member('a'), member('b')] } }),
+    ).lot_group,
+    undefined,
+  )
   // Cancellation, a newer attempt and a requeue come first; other states ignore the fact.
   assert.equal(
     decideContinuation(facts('interrupted', { crashLimited: true, attemptState: 'cancelled' }))

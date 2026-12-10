@@ -262,6 +262,16 @@ export const readsGates = (facts: ContinuationFacts) => {
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
+/** Lots other than the viewing one still active in the session and still holding it. */
+function othersActive(group: ContinuationFacts['group']) {
+  return (
+    group?.members.some(
+      (member) =>
+        member.jobId !== group.viewerJobId && member.membership === 'active' && member.current,
+    ) ?? false
+  )
+}
+
 export function decideContinuation(facts: ContinuationFacts): SessionContinuationDto {
   if (facts.sessionState === null) {
     return { action: 'none', needs: [] }
@@ -281,7 +291,7 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     action,
     needs: prerequisites(action, state, facts),
     ...(action === 'fresh' && stopped ? { stopped } : {}),
-    ...(stopped === 'crashed' && facts.group ? { lot_group: true as const } : {}),
+    ...(stopped === 'crashed' && othersActive(facts.group) ? { lot_group: true as const } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
   }
   if (action !== 'message' && action !== 'queued') {

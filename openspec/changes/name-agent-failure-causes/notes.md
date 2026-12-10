@@ -1404,3 +1404,35 @@ Each restored from a copy taken before it and checked with `cmp` (all 0), run al
 - Planned worker restarts count toward the limit (Medium); to be filed at merge.
 - #559, the claim's group-gate lock order (Medium).
 - #567, the claim's cancel exit supersedes before locking its job (Medium).
+
+## 2026-12-11 — #527 review round 6 (at 6dc98b2f)
+
+Three Medium findings introduced by this branch, fixed here. Two more are on main and filed, out of scope: #585 and #586.
+
+### Findings and decisions
+
+1. **A one-lot session got the several-lots advice.** The claimer makes a group even for one lot, and `lot_group` was set for any group. It is now set only when another lot is still active and current in the session (`othersActive` in `continuation.ts`), and the sentence reads "This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh.", since the claimer may group lots restarted separately. Regressions: a one-lot group at the limit reads `fresh`/`crashed` with no `lot_group` and no other lot named; in the group crash test, once all but one lot are started fresh, the last reads the same with the plain advice. Unit cases cover released, cancelled and replaced (`current: false`) members.
+2. **The exact receipt test fabricated a queued lead.** The batch's other idle sessions are now each given a real chat message and queued by the real wake sweep (asserted `queued` and enqueued), before the instruction is saved. The exact receipts stay (`{sessions: 3, woken: 1}`, then `{sessions: 3, woken: 0}`), and the test checks the instruction landed on every one of the group's lot inboxes.
+3. **The receipt design promised a commit-time count.** design.md and the contract doc now describe `sessions` as the destinations delivery selected when it started, not re-read at commit; a session whose turn fails after the selection is still counted (#585). The frontend's "Sent to N sessions." promises only that the instruction was sent. `agents/ARCHITECTURE.md` now says continuations come with read level 1 or higher.
+
+### Mutations (round 6)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| A4 | `lot_group` for any group again | "a one-lot group that reaches the crash limit names no other lot" and the group crash test's last-lot read |
+
+### Pre-review impact check
+
+- **Readers of `lot_group`:** `continuationAdvice`, the level-1 downgrade (unchanged), every read that carries a continuation. `othersActive` reads `facts.group`, which `readFacts` fills for group sessions only.
+- **`GroupMember.current` and `membership`** are the same facts the continuation's gates already use (`memberWork`, `memberClaim`).
+- **Copy:** `STOPPED_WORDS.crashed` is unchanged; only `GROUP_FRESH_WORDS` changed, and its two expectations (group test, unit test) were updated.
+
+### Open items
+
+- Fixes #578.
+- #585: a receipt counts a session whose turn failed during delivery (Medium, on main); `TODO(#585)` in `instructions.ts`.
+- #586: a wake selected just before Pause still queues (Medium, on main); `TODO(#586)` in `queueSessionResume`.
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559 and #567 (Medium).

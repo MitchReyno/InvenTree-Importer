@@ -65,6 +65,7 @@ export async function deliverInstructions(
       session_state: string
       lineage_id: string
     }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
+    // TODO(#585): a session whose turn fails after this selection is still counted and sent to.
     const sessions = new Set<string>()
     // Sessions this delivery gave a new item; a group's lots share one.
     const given = new Set<string>()

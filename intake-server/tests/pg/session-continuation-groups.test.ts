@@ -674,7 +674,7 @@ test('a group whose turns keep crashing on a lot message stops waking, and Start
     })
     assert.equal(
       continuationAdvice(continuation),
-      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session works on several lots: a fresh session is for this lot only, and each other lot needs its own. Start a fresh session.`,
+      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.`,
     )
   }
   const further = await sendItem(fixture, batchId, sender, attemptId, 'One more thing')
@@ -709,6 +709,37 @@ test('a group whose turns keep crashing on a lot message stops waking, and Start
       { action: 'fresh', needs: [], stopped: 'crashed', lot_group: true },
     )
   }
+  // Once all but one lot are started fresh, the last has no other lot to name.
+  const remaining = members.filter((member) => member.job_id !== sender)
+  for (const member of remaining.slice(0, -1)) {
+    assert.equal(await replace(fixture, batchId, member.job_id, attemptId), 'accepted')
+  }
+  const last = remaining.at(-1)!
+  const alone = await readContinuation(fixture, batchId, last.job_id, attemptId, last.lot_id)
+  assert.deepEqual(alone, { action: 'fresh', needs: [], stopped: 'crashed' })
+  assert.equal(
+    continuationAdvice(alone),
+    `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. Start a fresh session.`,
+  )
+})
+
+test('a one-lot group that reaches the crash limit names no other lot', async (t) => {
+  const batch: GroupBatch = await formedBatch(t, { stageInputs: true })
+  const { fixture, batchId } = batch
+  const lot = (await researchMembers(fixture, batchId))[0]
+  const attemptId = lot.attempt_id!
+  const group = await fixture.db.pool.query(
+    'SELECT 1 FROM processing_lot_group WHERE attempt_id=$1',
+    [attemptId],
+  )
+  assert.equal(group.rowCount, 1, 'the claimer made a group of one lot')
+  const runner = await scriptedRunner(batch.deps)
+  t.after(() => runner.dispose())
+  assert.equal(await runner.claim(attemptId, crashAfterReading([])), 'interrupted')
+  await crashGroupToLimit(batch, runner, attemptId, lot.job_id)
+  const continuation = await readContinuation(fixture, batchId, lot.job_id, attemptId, lot.lot_id)
+  assert.deepEqual(continuation, { action: 'fresh', needs: [], stopped: 'crashed' })
+  assert.ok(!continuationAdvice(continuation)!.includes('other lot'))
 })
 
 test("crash-limited groups take no place in the sweep's page of groups", async (t) => {
@@ -784,19 +815,43 @@ test("a delivery counts an idle group's wake once, never more wakes than session
     [batchId],
   )
   assert.ok(live.rows[0].rows > live.rows[0].attempts, 'some session has several lots')
-  // The batch's other sessions wait in the queue, which a delivery never wakes, so the group is
-  // the only session it can count.
-  await fixture.db.pool.query(
-    `UPDATE agent_session SET session_state='queued', queued_since=now()
-     WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1) AND attempt_id<>$2
-       AND session_state IN ('waiting_input','finished','interrupted')`,
+  // The batch's other idle sessions are given a message and woken, as the sweep does, so they
+  // wait in the queue, which a delivery never wakes: the group is the only session it can count.
+  const others = await fixture.db.pool.query<{ attempt_id: string; job_id: string }>(
+    `SELECT DISTINCT ON (s.attempt_id) s.attempt_id, w.job_id
+     FROM agent_session s JOIN processing_lot_work w ON w.attempt_id=s.attempt_id
+     WHERE w.batch_id=$1 AND s.attempt_id<>$2
+       AND s.session_state IN ('waiting_input','finished','interrupted')
+     ORDER BY s.attempt_id, w.job_id`,
     [batchId, attemptId],
   )
+  for (const other of others.rows) {
+    const sent = await sendItem(fixture, batchId, other.job_id, other.attempt_id, 'Look again')
+    assert.equal(sent.answer, 'accepted')
+  }
+  const { enqueued, scheduler } = recordingScheduler()
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+  for (const other of others.rows) {
+    assert.ok(enqueued.includes(other.attempt_id), 'the sweep queued it')
+    assert.equal(await sessionState(fixture, other.attempt_id), 'queued')
+  }
+  assert.ok(!enqueued.includes(attemptId), 'the group had nothing to wake for')
   assert.ok(['finished', 'waiting_input'].includes((await sessionState(fixture, attemptId))!))
   assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
     sessions: live.rows[0].attempts,
     woken: 1,
   })
+  // Each of the group's lots holds the instruction on its own inbox.
+  const landed = await fixture.db.pool.query<{ job_id: string }>(
+    `SELECT i.session_lineage_id AS job_id FROM agent_session_inbox i
+     WHERE i.kind='instruction' AND i.payload->>'text'='Keep the reels apart.'
+       AND i.session_lineage_id = ANY($1::uuid[])`,
+    [members.map((member) => member.job_id)],
+  )
+  assert.deepEqual(
+    landed.rows.map((row) => row.job_id).sort(),
+    members.map((member) => member.job_id).sort(),
+  )
   // A replay gives nothing new, so it wakes nothing.
   assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
     sessions: live.rows[0].attempts,

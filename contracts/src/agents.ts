@@ -286,10 +286,15 @@ export const AgentSessionList = object({
 })
 /** A saved instruction sent to the batch's sessions. */
 export const InstructionDelivery = object({
+  /**
+   * The live sessions delivery chose as destinations when it started; one whose turn fails
+   * meanwhile is still counted.
+   */
   sessions: Type.Integer({ minimum: 0, maximum: 100000 }),
   /**
-   * Idle sessions due a wake for it as delivery committed. The wake sweep wakes them later, so
-   * this is no promise that one runs; each session's continuation says that.
+   * Sessions this request inserted the instruction for that a wake was due for under its append
+   * locks. The wake sweep wakes them later, so this is no promise that one runs; each session's
+   * continuation says that.
    */
   woken: Type.Integer({ minimum: 0, maximum: 100000 }),
 })

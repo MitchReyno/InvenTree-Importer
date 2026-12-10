@@ -626,6 +626,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // A writer holding these rows for long makes this wake give up (`55P03`) and roll back, well
   // inside the statement timeout, so the sweep defers only this lineage.
   await client.query("SELECT set_config('lock_timeout', $1, true)", [`${WAKE_LOCK_TIMEOUT_MS}ms`])
+  // TODO(#586): pause and archive aren't checked again under this lock, so a wake selected just before Pause still queues.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [planned.batchId])
   await lockSessionAttempt(client, planned.attemptId, lineageId)
   await client.query('SELECT 1 FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE', [

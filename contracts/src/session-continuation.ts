@@ -79,8 +79,9 @@ export const SessionContinuation = object({
   /** Present with `fresh`: why this session won't run again. */
   stopped: Type.Optional(choice(SESSION_STOPPED_CAUSES)),
   /**
-   * Present with `stopped` `crashed` when a lot group's lots share the session: a fresh session
-   * continues the viewing lot only, and each other lot needs its own.
+   * Present with `stopped` `crashed` when other lots are still active in the session beside the
+   * viewing one: a fresh session continues the viewing lot only, and each other lot needs its own
+   * Start fresh.
    */
   lot_group: Type.Optional(Type.Literal(true)),
   /**
@@ -126,7 +127,7 @@ const STOPPED_WORDS: Record<(typeof SESSION_STOPPED_CAUSES)[number], string> = {
 }
 
 const GROUP_FRESH_WORDS =
-  'This session works on several lots: a fresh session is for this lot only, and each other lot needs its own.'
+  'This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh.'
 
 const LOT_WORDS = {
   held: "Match holds this lot, so the session doesn't read its messages.",
