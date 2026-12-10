@@ -165,6 +165,7 @@ def ensure_evidence(spec: OperationSpec, context: OperationContext, api: StockRe
     try:
         from .records import ROUTES
         route = f"{ROUTES[target.model]}{target.pk}/" if image else "attachment/"
+        # TODO(#592): InvenTree 1.5.0 refuses the dotted model_type (stock.stockitem); it wants stockitem.
         response = api.request(route, method="PATCH" if image else "POST",
                                data={} if image else {"model_type": target.model, "model_id": target.pk,
                                                       "comment": desired.get("comment", "")},

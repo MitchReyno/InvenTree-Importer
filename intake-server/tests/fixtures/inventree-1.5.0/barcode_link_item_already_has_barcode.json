@@ -1,0 +1,24 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "barcode_link_item_already_has_barcode",
+  "request": {
+    "method": "POST",
+    "path": "/api/barcode/link/",
+    "token": "writer",
+    "body": {
+      "barcode": "bi1:recording-232a2f:contribution-2-x",
+      "stockitem": 5
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": "Assigned barcode to stockitem instance",
+      "stockitem": {
+        "pk": 5
+      },
+      "barcode_data": "bi1:recording-232a2f:contribution-2-x",
+      "barcode_hash": "b82cbc5f11586faa8cac0c6f269a3c15"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Probed separately with a 10 MiB + 1 byte file.",
+  "name": "attachment_over_upload_limit",
+  "request": {
+    "method": "POST",
+    "path": "/api/attachment/",
+    "token": "writer",
+    "body": "<multipart: model_type=stockitem, attachment of 10485761 bytes>"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "attachment": [
+        "File size exceeds maximum upload limit of 10 MB"
+      ]
+    }
+  }
+}

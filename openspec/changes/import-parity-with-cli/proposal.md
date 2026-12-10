@@ -195,6 +195,6 @@ None.
 ## Open decisions and assumptions
 
 - **IPN (deferred limit).** The app sets an IPN only when the operator gives one. Automatic numbering needs per-category prefixes, which live in the CLI's `categories.yaml`. A follow-up item should decide whether those prefixes become InvenTree data or an app setting. Recorded in the design's risks and the plan PR body.
-- **Archive size (assumption).** An archive larger than the executor's attachment bound (20 MiB) is not attached, and Changes lists it. Splitting archives is deferred.
+- **Archive size (assumption).** An archive larger than the server's upload limit (10 MiB on InvenTree 1.5.0, recorded by BI-042 task 1) is not attached, and Changes lists it. Splitting archives is deferred.
 - **Notes (assumption).** Written only on the stock items the plan creates, as the CLI does. The app never adds notes to existing records.
 - **Condition mapping (assumption).** Follows the CLI: `ok` → 10, `unopened` and `attention` → 50, `damaged` → 55, `quarantined` → 75. Examine's free-text condition is only proposed; the operator chooses one of the five.

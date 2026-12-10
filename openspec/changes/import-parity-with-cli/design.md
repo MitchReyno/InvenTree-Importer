@@ -95,7 +95,7 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 
 **Choice.** The `/5` stock line is create → link (BI-042) → `PATCH /api/stock/<pk>/?tags=true {tags}` → read-back.
 
-**Why separate.** The CLI sets tags with a separate `PATCH` because InvenTree's stock create ignores `tags` unless the optional field is enabled. Sending them in the create would make the create's confirmation depend on an optional-field echo BI-042 task 1 records but this plan can't yet rely on.
+**Why separate.** BI-042 task 1 recorded that a 1.5.0 stock create sets `tags` with or without `?tags=true`, so a single create could carry them. They stay a separate step to keep the create's confirmation and its lost-reply recovery exactly as BI-042 qualifies them: a create confirms on the fields `/4` already compares, and a tags failure can't make a confirmed stock item uncertain. The CLI also sets them with a separate `PATCH`.
 
 **Confirmation.** Only a read with `?tags=true` showing exactly the planned set; the `PATCH` response alone never confirms.
 
@@ -185,7 +185,7 @@ Attachments can't be made on locations or categories. Their provenance goes into
   - observations and proposals as JSON;
   - the approval bytes.
 - **Planned** as one attachment on the batch's supplier company, commented `Import archive`.
-- **Not planned** when there is no supplier company or the archive is over 20 MiB, with the reason shown in the preview.
+- **Not planned** when there is no supplier company or the archive is over 10 MiB, InvenTree 1.5.0's upload limit (BI-042 task 1), with the reason shown in the preview.
 - **Written by a small module** (`execution/effects/archive-zip.ts`) with a golden-bytes test.
 
 **Rejected.** `yazl`: deterministic only with care over options. A store-only writer is short and fully pinned by its test. Revisit if the module grows past a short file.

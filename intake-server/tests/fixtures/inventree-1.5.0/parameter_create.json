@@ -1,0 +1,48 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "parameter_create",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/",
+    "token": "writer",
+    "body": {
+      "model_type": "part",
+      "model_id": 5,
+      "template": 159,
+      "data": "5%"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 1,
+      "template": 159,
+      "model_type": "part.part",
+      "model_id": 5,
+      "data": "5%",
+      "data_numeric": null,
+      "note": "",
+      "updated": "2026-12-10 17:33",
+      "updated_by": 3,
+      "template_detail": {
+        "pk": 159,
+        "name": "bi042-tolerance-232a2f",
+        "units": "",
+        "description": "",
+        "model_type": null,
+        "checkbox": false,
+        "choices": "",
+        "selectionlist": null,
+        "enabled": true,
+        "unique": 0
+      },
+      "updated_by_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      }
+    }
+  }
+}

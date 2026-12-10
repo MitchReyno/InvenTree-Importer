@@ -155,6 +155,16 @@ Under `bench-effects-plan/4`, each stock line SHALL run four separately committe
 - **WHEN** it is classified
 - **THEN** the read fails as `attribution_unreadable`, no create or link is sent, and the line waits for an explicit recovery.
 
+### Requirement: Apply links only to unkeyed items
+
+Every stock barcode link and resend SHALL first read the item and send only when it has no barcode, because InvenTree replaces an item's existing barcode on link.
+
+#### Scenario: Item keyed before the link
+
+- **GIVEN** a confirmed stock create whose item now carries another barcode
+- **WHEN** the link step runs
+- **THEN** no link is sent, and the line settles as `attribution_conflict` naming the item.
+
 ### Requirement: Apply real response shapes
 
 Under `bench-effects-plan/4`, the executor SHALL confirm a create only from InvenTree 1.5.0's real reply shape:
