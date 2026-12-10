@@ -232,7 +232,7 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 
 ### Requirement: Start fresh restarts a stopped session, one lot at a time for a group
 
-Start fresh SHALL start a new session given the stopped session's unread messages. For a session that works on several lots, it SHALL restart only the lot it is pressed for, with that lot's unread messages; the session's other lots SHALL stay on it, stopped, until each is started fresh. The stopped advice SHALL be true of a one-lot session, a batch's Examine lead and a lot group alike: only a session with other lots still active in it says the fresh session is for the viewing lot alone and each other lot needs its own Start fresh.
+Start fresh SHALL start a new session given the stopped session's unread messages. For a session that works on several lots, it SHALL restart only the lot it is pressed for, with that lot's unread messages; the session's other lots SHALL stay on it, stopped, until each is started fresh. The stopped advice SHALL name other lots only while some are still active in the session.
 
 #### Scenario: Start fresh from a group's lot
 
