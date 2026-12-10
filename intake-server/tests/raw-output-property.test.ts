@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
-import { LEAK_WINDOW, unescapeJson } from '#/agents/raw-output-redaction.ts'
+import {
+  decodedFully,
+  decodedWithStarts,
+  LEAK_WINDOW,
+  startOf,
+  unescapeJson,
+} from '#/agents/raw-output-redaction.ts'
 
 /**
  * The rule the recorder's redaction cases share: once escapes are undone, no text in the record
@@ -258,32 +264,61 @@ test('the redaction steps hold the rule without the final check withholding a li
   }
 })
 
-/**
- * A character written behind `depth` layers of JSON string escaping. The innermost layer may be
- * a `\uXXXX` escape, as serializers that escape every character write it.
- */
-function escapedLayers(random: Random, character: string, depth: number) {
-  let text = character
-  for (let layer = 0; layer < depth; layer += 1) {
-    const unicode = layer === 0 && random.int(2) === 0
-    text = unicode ? unicodeEscaped(text) : JSON.stringify(text).slice(1, -1)
-  }
-  return text
+/** A JSON string body as a serializer that writes control characters as `\u00XX` writes it. */
+function controlsAsUnicode(text: string) {
+  return [...text]
+    .map((c) => {
+      if (c === '\\' || c === '"') {
+        return `\\${c}`
+      }
+      return c < ' ' ? unicodeEscaped(c) : c
+    })
+    .join('')
 }
 
-/** Padding a tool could print between `Bearer` and its token, at mixed escape depths. */
+/**
+ * Text behind `depth` layers of JSON string quoting, each written by a serializer chosen at
+ * random: `JSON.stringify`, one that writes control characters as `\u00XX`, or, innermost only,
+ * one that writes every character as `\uXXXX`.
+ */
+function quotedLayers(random: Random, text: string, depth: number) {
+  let quoted = text
+  for (let layer = 0; layer < depth; layer += 1) {
+    const styles = layer === 0 ? 3 : 2
+    const style = random.int(styles)
+    if (style === 0) {
+      quoted = JSON.stringify(quoted).slice(1, -1)
+    } else if (style === 1) {
+      quoted = controlsAsUnicode(quoted)
+    } else {
+      quoted = unicodeEscaped(quoted)
+    }
+  }
+  return quoted
+}
+
+/**
+ * An ANSI control sequence: parameters, perhaps an intermediate byte, and a final byte. No
+ * sequence ends in `\`, which as raw text pairs with whatever quoting follows it.
+ */
+function controlSequence(random: Random) {
+  const parameters = Array.from({ length: random.int(4) }, () =>
+    random.pick([...'0123456789;:?']),
+  ).join('')
+  const intermediate = random.int(4) === 0 ? random.pick([...' !"#$%&\'()*+,-./']) : ''
+  const finals = [...'@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~']
+  return `\u001b[${parameters}${intermediate}${random.pick(finals)}`
+}
+
+/** Padding a tool could print between `Bearer` and its token, each unit quoted its own way. */
 function bearerPadding(random: Random, units: number) {
   const parts: string[] = []
   for (let n = 0; n < units; n += 1) {
-    if (random.int(5) === 0) {
-      // A colour code at one depth, each character escaped as `\uXXXX` or not on its own.
-      const code = `\u001b[${random.int(40)}m`
-      const depth = random.int(5)
-      parts.push([...code].map((c) => escapedLayers(random, c, depth)).join(''))
-      continue
-    }
-    const character = random.pick([' ', '\t', '\n', '\r', '\f', '\b'])
-    parts.push(escapedLayers(random, character, random.int(5)))
+    const unit =
+      random.int(5) === 0
+        ? controlSequence(random)
+        : random.pick([' ', '\t', '\n', '\r', '\f', '\b', ' '])
+    parts.push(quotedLayers(random, unit, random.int(5)))
   }
   return parts.join('')
 }
@@ -305,6 +340,7 @@ function toolResultLine(rec: RawOutputRecorder, content: string) {
 test('a token after Bearer is redacted whatever escape layers its padding is behind', async () => {
   const tail = 'TAILWORD'
   let tailsChecked = 0
+  let withheldCount = 0
   for (let seed = 1; seed <= SEEDS; seed += 1) {
     const random = generator(seed)
     const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
@@ -348,11 +384,18 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
         assert.ok(!TOKEN_CHAR.test(next), `${input}: a token's end followed its placeholder`)
       }
     }
-    // Tool output whose colour codes leave too many brackets unclosed is kept only as its size,
-    // which the walker decides before redaction; otherwise the span shows, or an early end cut it.
-    const withheld = record.stdout.text.includes('too much embedded JSON to inspect')
+    // Existing refusals keep text only as its size before any span is found: tool output whose
+    // colour codes leave too many brackets unclosed, and text whose `\uXXXX` escapes nest deeper
+    // than the record's decoder reads, which tool output reports as reasoning not separable.
+    // Otherwise the span shows, or an early end cut it.
+    const withheld = [
+      'too much embedded JSON to inspect',
+      'too deeply escaped',
+      'reasoning not separable',
+    ].some((marker) => kept.includes(marker))
     const shown = kept.includes('[redacted: authorization]') || kept.includes('[raw-output: cut:')
     assert.ok(withheld || shown, `${input}: no placeholder shows the span`)
+    withheldCount += withheld ? 1 : 0
     // Every padding unit is at least one character, so after 64 of them the token starts past
     // the reach, and only the token may go. An early end may cut the text after it.
     if (units >= 64 && !withheld && route !== 'early stderr') {
@@ -364,4 +407,36 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
     }
   }
   assert.ok(tailsChecked >= SEEDS / 10, `only ${tailsChecked} seeds checked the tail`)
+  // Most seeds must reach redaction, or the rule is barely tested.
+  assert.ok(withheldCount <= SEEDS / 4, `${withheldCount} seeds were withheld before redaction`)
+})
+
+test('raw text cut before any kept character decodes to the kept text before it', () => {
+  // Stderr's early-end cut slices the raw text where a kept character starts, and relies on this.
+  const pieces = [
+    '\\',
+    'u',
+    '005c',
+    '5c',
+    'c',
+    '/',
+    'a',
+    'u00',
+    '\\u005c',
+    '\\u0075',
+    '\\/',
+    '\\\\',
+  ]
+  for (let seed = 1; seed <= 20 * SEEDS; seed += 1) {
+    const random = generator(seed)
+    const raw = Array.from({ length: random.int(24) + 1 }, () => random.pick(pieces)).join('')
+    const kept = decodedWithStarts(raw)
+    if (!kept) {
+      continue
+    }
+    for (let at = 0; at <= kept.text.length; at += 1) {
+      const before = decodedFully(raw.slice(0, startOf(kept, at)))
+      assert.equal(before, kept.text.slice(0, at), `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`)
+    }
+  }
 })

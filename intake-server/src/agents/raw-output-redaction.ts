@@ -37,7 +37,7 @@ const BEARER_TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
 const BEARER_LABEL = 'authorization'
 
 /**
- * One formatting unit that can sit between `Bearer` and its token, read in the unescaped view:
+ * One formatting unit that can sit between `Bearer` and its token, read in the unquoted view:
  * whitespace, a backspace, or an ANSI control sequence.
  */
 const BEARER_SEPARATOR = /[\s\u0008]|\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
@@ -54,66 +54,73 @@ const STRING_ESCAPES: Readonly<Record<string, string>> = {
   t: '\t',
 }
 
-/** Text with escapes undone, and where each of its characters starts in the text it came from. */
-interface UnescapedView {
-  text: string
-  starts: number[]
-}
+const UNICODE_DIGITS = /^[0-9a-fA-F]{4}$/
 
-/** One layer of JSON string escapes undone; anything that isn't an escape is kept as it is. */
-function unescapeLayer(view: UnescapedView): UnescapedView {
-  let text = ''
+/**
+ * The most layers of JSON quoting the `Bearer` view reads through. Each layer halves a run of
+ * backslashes, so this covers any run a record can hold; only `\` chains go deeper.
+ */
+const QUOTING_LAYERS_MAX = 32
+
+/**
+ * One layer of JSON string quoting undone as a parser reads it: a backslash begins an escape
+ * only where an earlier one didn't consume it, and `\uXXXX` is read with the others. Anything that
+ * isn't an escape is kept as it is. The same text back when nothing changed.
+ */
+function quotingLayer(quoted: MappedText): MappedText {
+  const { text } = quoted
+  let result = ''
   const starts: number[] = []
+  let changed = false
   let at = 0
-  while (at < view.text.length) {
-    const escaped = view.text[at] === '\\' ? STRING_ESCAPES[view.text[at + 1] ?? ''] : undefined
-    starts.push(view.starts[at]!)
-    if (escaped === undefined) {
-      text += view.text[at]
+  while (at < text.length) {
+    starts.push(startOf(quoted, at))
+    if (text[at] !== '\\') {
+      result += text[at]
       at += 1
       continue
     }
-    text += escaped
-    at += 2
-  }
-  return { text, starts }
-}
-
-/** The view without its backslashes, each character keeping where it starts. */
-function withoutBackslashes(view: UnescapedView): UnescapedView {
-  let text = ''
-  const starts: number[] = []
-  for (let at = 0; at < view.text.length; at += 1) {
-    if (view.text[at] !== '\\') {
-      text += view.text[at]
-      starts.push(view.starts[at]!)
+    const digits = text.slice(at + 2, at + 6)
+    if (text[at + 1] === 'u' && UNICODE_DIGITS.test(digits)) {
+      result += String.fromCharCode(parseInt(digits, 16))
+      at += 6
+      changed = true
+      continue
     }
+    const escaped = STRING_ESCAPES[text[at + 1] ?? '']
+    if (escaped === undefined) {
+      result += text[at]
+      at += 1
+      continue
+    }
+    result += escaped
+    at += 2
+    changed = true
   }
-  return { text, starts }
+  return changed ? { text: result, starts, rawLength: quoted.rawLength } : quoted
 }
 
 /**
- * Text kept in the record's form with every JSON string escape undone, layer after layer, then
- * with the backslashes left over dropped, so padding reads as the formatting it stands for
- * however deeply it was quoted. A leftover backslash is the remnant of an escape `decodedFully`
- * undid out of layer order (it reads `\\u001b` as a backslash and an escape character), or text;
- * dropping it can only join characters into a longer token, which is redacted whole. The kept
- * form has no `\uXXXX` left, so each layer can only halve a backslash run: there are at most two
- * more layers than the logarithm of the longest run, the last confirming nothing changed.
+ * Raw text with its JSON quoting undone, layer after layer, until nothing changes, so padding
+ * reads as the formatting it stands for however deeply and in whatever mix of escapes it was
+ * quoted. It reads the raw text, not the kept form: `decodedFully` undoes `\uXXXX` without regard
+ * to the backslashes around it, so a quoted escape can't be told from text once it has run.
+ * Undefined past `QUOTING_LAYERS_MAX` layers.
  */
-function unescapedView(text: string): UnescapedView {
-  let view: UnescapedView = { text, starts: Array.from({ length: text.length }, (_, at) => at) }
-  for (;;) {
-    const next = unescapeLayer(view)
-    if (next.text.length === view.text.length) {
-      return withoutBackslashes(view)
+function quotingUndone(raw: string): MappedText | undefined {
+  let view: MappedText = { text: raw, rawLength: raw.length }
+  for (let layer = 0; layer < QUOTING_LAYERS_MAX; layer += 1) {
+    const next = quotingLayer(view)
+    if (next === view) {
+      return view
     }
     view = next
   }
+  return undefined
 }
 
 /**
- * Where, in the unescaped view, a span begun at `from` just after a `Bearer` word ends. The first
+ * Where, in the unquoted view, a span begun at `from` just after a `Bearer` word ends. The first
  * `BEARER_REACH` characters always go, whatever they are. Past them the span runs on through
  * formatting units to the end of the next token, so padding can't push a token out of reach.
  */
@@ -143,39 +150,50 @@ function bearerEnd(text: string, from: number) {
 }
 
 /**
- * Each `Bearer` word in the kept text and what `bearerEnd` reaches after it. The reach and the
- * padding are read in the unescaped view, so no number of escape layers can end a span before
- * its token; each span is mapped back to the kept text, which is what gets replaced. Nothing
- * within the reach is parsed, so no formatting there can hide a token. Linear in the view, once
- * it is built: words come in order, so their view positions are found by one forward cursor, and
- * a word whose reach ends inside an earlier span takes that span's end, so no stretch is read
- * twice.
+ * Each `Bearer` word in the kept text and what `bearerEnd` reaches after it, as kept-text spans.
+ * The reach and the padding are read in the raw text's unquoted view, so no quoting can end a
+ * span before its token, and each span's end is mapped through the raw text to the first kept
+ * character at or after it. Nothing within the reach is parsed, so no formatting there can hide a
+ * token. A text quoted too deeply to read loses everything after each word. Linear once the view
+ * is built: words come in order, so forward cursors find their positions, and a word whose reach
+ * ends inside an earlier span takes that span's end, so no stretch is read twice.
  */
-export function bearerSpans(text: string): Array<[number, number]> {
-  const words = [...text.matchAll(BEARER_WORD)]
+function bearerSpansIn(raw: string, kept: MappedText): Array<[number, number]> {
+  const words = [...kept.text.matchAll(BEARER_WORD)]
   if (!words.length) {
     return []
   }
-  const view = unescapedView(text)
-
-  const keptOffset = (position: number) =>
-    position < view.starts.length ? view.starts[position]! : text.length
-
+  const view = quotingUndone(raw)
+  if (!view) {
+    return words.map((match) => [match.index, kept.text.length])
+  }
   const spans: Array<[number, number]> = []
   let reached = 0
-  // The first view position whose character starts at or after the current word's end.
+  // The first view character starting at or after the current word's raw end.
   let from = 0
+  // The first kept character starting at or after the current span's raw end.
+  let keptEnd = 0
   for (const match of words) {
-    const wordEnd = match.index + match[0].length
-    while (from < view.starts.length && view.starts[from]! < wordEnd) {
+    const wordEnd = startOf(kept, match.index + match[0].length)
+    while (from < view.text.length && startOf(view, from) < wordEnd) {
       from += 1
     }
     if (from + BEARER_REACH >= reached) {
       reached = Math.max(reached, bearerEnd(view.text, from))
     }
-    spans.push([match.index, keptOffset(reached)])
+    const end = startOf(view, reached)
+    while (keptEnd < kept.text.length && startOf(kept, keptEnd) < end) {
+      keptEnd += 1
+    }
+    spans.push([match.index, keptEnd])
   }
   return spans
+}
+
+/** `bearerSpans` over raw text, as spans in its kept form; none when it is too deeply escaped. */
+export function bearerSpans(raw: string): Array<[number, number]> {
+  const kept = decodedWithStarts(raw)
+  return kept ? bearerSpansIn(raw, kept) : []
 }
 // JSON Web Tokens are found by `jwtSpans`: as a regex, a long run with many `eyJ` starts and
 // no dot backtracks from each start, which is quadratic.
@@ -249,19 +267,76 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
   return secrets
 }
 
-/** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
-
 /** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
 export const ESCAPE_LAYERS = 4
 
+/** Text decoded from raw text, and where each of its characters starts in the raw text. */
+export interface MappedText {
+  text: string
+  /** Each character's raw start; absent while the text is the raw text itself. */
+  starts?: number[]
+  rawLength: number
+}
+
+/** Where the character at `at` starts in the raw text; the raw length past the last one. */
+export function startOf(mapped: MappedText, at: number) {
+  if (at >= mapped.text.length) {
+    return mapped.rawLength
+  }
+  return mapped.starts ? mapped.starts[at]! : at
+}
+
+/** Each match of a global `pattern` replaced by one character, keeping every raw start. */
+function replacedMapped(
+  mapped: MappedText,
+  pattern: RegExp,
+  decode: (match: RegExpExecArray) => string,
+): MappedText {
+  let text = ''
+  const starts: number[] = []
+  let from = 0
+  for (const match of mapped.text.matchAll(pattern)) {
+    for (let at = from; at < match.index; at += 1) {
+      starts.push(startOf(mapped, at))
+    }
+    text += mapped.text.slice(from, match.index) + decode(match)
+    starts.push(startOf(mapped, match.index))
+    from = match.index + match[0].length
+  }
+  if (from === 0) {
+    return mapped
+  }
+  for (let at = from; at < mapped.text.length; at += 1) {
+    starts.push(startOf(mapped, at))
+  }
+  return { text: text + mapped.text.slice(from), starts, rawLength: mapped.rawLength }
+}
+
+const UNICODE_ESCAPE = /\\u([0-9a-fA-F]{4})/g
+const SLASH_ESCAPE = /\\\//g
+
+/** One layer of `\uXXXX`, then `\/`, escapes undone, wherever they sit. */
+function unescapedMapped(mapped: MappedText) {
+  const unicode = replacedMapped(mapped, UNICODE_ESCAPE, (match) =>
+    String.fromCharCode(parseInt(match[1]!, 16)),
+  )
+  return replacedMapped(unicode, SLASH_ESCAPE, () => '/')
+}
+
+/** Undoes one layer of `\uXXXX` and `\/` escapes in text kept as written. */
+export function unescapeJson(text: string) {
+  return unescapedMapped({ text, rawLength: text.length }).text
+}
+
 /**
- * Text with `\uXXXX` and `\/` escapes undone until none remain: the one form every check reads
- * and the record keeps. Undefined past `ESCAPE_LAYERS` layers.
+ * Text with `\uXXXX` and `\/` escapes undone until none remain, the one form every check reads
+ * and the record keeps, with where each character starts in the raw text. Undefined past
+ * `ESCAPE_LAYERS` layers.
  */
-export function decodedFully(text: string): string | undefined {
-  let current = text
+export function decodedWithStarts(raw: string): MappedText | undefined {
+  let current: MappedText = { text: raw, rawLength: raw.length }
   for (let layer = 0; layer <= ESCAPE_LAYERS; layer += 1) {
-    const next = unescapeJson(current)
+    const next = unescapedMapped(current)
     if (next === current) {
       return current
     }
@@ -270,15 +345,14 @@ export function decodedFully(text: string): string | undefined {
   return undefined
 }
 
+/** The kept form of `text`, as `decodedWithStarts` decodes it. */
+export function decodedFully(text: string): string | undefined {
+  return decodedWithStarts(text)?.text
+}
+
 /** The fixed marker for text escaped more deeply than redaction inspects. */
 export function tooDeeplyEscaped(text: string) {
   return `[raw-output: too deeply escaped, ${new TextEncoder().encode(text).byteLength} bytes]`
-}
-
-export function unescapeJson(text: string) {
-  return text
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\\//g, '/')
 }
 
 const JWT_PART = /[A-Za-z0-9_-]+/g
@@ -372,21 +446,22 @@ export class Redactor {
    * value learned later is known.
    */
   redactValues(text: string): string {
-    return this.replaced(text, this.spans(text, true))
+    return this.replaced(text, mergeSpans(this.knownValueSpans(text)))
   }
 
   /**
-   * Redacts one decoded string from a parsed frame, or a block of plain text. Known values,
-   * patterns and base64 are all found in the original text and overlapping matches are replaced
-   * as one, so no replacement leaves part of a larger credential behind.
+   * Redacts one string from a parsed frame, or a block of plain text, as written. Known values,
+   * patterns and base64 are all found in its kept form and overlapping matches are replaced as
+   * one, so no replacement leaves part of a larger credential behind. `Bearer` spans also read the
+   * text as written, so this takes the raw text, never a kept form.
    */
   redact(text: string): string {
     // Escapes undone first, so a value written as `\uXXXX` runs is still found.
-    const decoded = decodedFully(text)
-    if (decoded === undefined) {
+    const kept = decodedWithStarts(text)
+    if (kept === undefined) {
       return tooDeeplyEscaped(text)
     }
-    return this.withoutHome(this.replaced(decoded, this.spans(decoded)))
+    return this.withoutHome(this.replaced(kept.text, this.spans(text, kept)))
   }
 
   private replaced(text: string, spans: readonly SecretSpan[]) {
@@ -402,29 +477,33 @@ export class Redactor {
     return result + text.slice(from)
   }
 
-  /** Every secret span in `text`, merged; only known values when `valuesOnly`. */
-  private spans(text: string, valuesOnly = false) {
+  /** Each known value's span in `text`, unmerged. */
+  private knownValueSpans(text: string) {
     const found: SecretSpan[] = []
-
-    const add = (start: number, end: number, rank: number, label: string) =>
-      found.push({ start, end, rank, label })
-
     // Each known form is searched on its own, so one starting inside another is still found.
     for (const [form, label] of this.labels) {
       // TODO(#428): restarting after each hit recompares a self-overlapping value.
       for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) {
-        add(at, at + form.length, 2, label)
+        found.push({ start: at, end: at + form.length, rank: 2, label })
       }
     }
-    if (valuesOnly) {
-      return mergeSpans(found)
-    }
+    return found
+  }
+
+  /** Every secret span in `kept`, the kept form of `raw`, merged. */
+  private spans(raw: string, kept: MappedText) {
+    const { text } = kept
+    const found = this.knownValueSpans(text)
+
+    const add = (start: number, end: number, rank: number, label: string) =>
+      found.push({ start, end, rank, label })
+
     for (const { pattern, label } of PATTERNS) {
       for (const match of text.matchAll(pattern)) {
         add(match.index, match.index + match[0].length, 1, label)
       }
     }
-    for (const [start, end] of bearerSpans(text)) {
+    for (const [start, end] of bearerSpansIn(raw, kept)) {
       add(start, end, 1, BEARER_LABEL)
     }
     for (const [start, end] of jwtSpans(text)) {
@@ -493,11 +572,13 @@ export class Redactor {
   }
 
   /**
-   * Where text that ended early is cut: before its last unbroken token, a `Bearer` prefix just
-   * before that, or the longest ending that begins a known value, and before any complete secret
-   * the cut would split. Linear in the text and the known values.
+   * Where text that ended early is cut, as an offset in `kept`, the kept form of `raw`: before
+   * its last unbroken token, a `Bearer` prefix just before that, or the longest ending that begins
+   * a known value, and before any complete secret the cut would split. Linear in the text and the
+   * known values.
    */
-  cutStart(text: string): number {
+  cutStart(raw: string, kept: MappedText): number {
+    const { text } = kept
     let start = text.length
     while (start > 0 && !TOKEN_BREAK.test(text[start - 1]!)) {
       start -= 1
@@ -513,7 +594,7 @@ export class Redactor {
       }
     }
     // Merged spans don't overlap, so moving back to the start of the one split is enough.
-    const split = this.spans(text).find((span) => span.start < start && span.end > start)
+    const split = this.spans(raw, kept).find((span) => span.start < start && span.end > start)
     return split ? split.start : start
   }
 }

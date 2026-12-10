@@ -1428,6 +1428,29 @@ test('padding escaped more than once past the reach of Bearer does not end its s
   assert.equal(record.stderr.text.match(/kept/g)?.length, 4)
 })
 
+test('a unicode-escaped control sequence quoted again keeps its final letter', async () => {
+  const token = 'H'.repeat(30)
+  // `ESC [ 6 n` written as `\uXXXX` escapes, then quoted: undoing the unicode first leaves `\n`,
+  // which reads as an escaped newline unless the quoting is undone in its own order.
+  const sequence = JSON.stringify('\\u001b\\u005b\\u0036\\u006e').slice(1, -1)
+  const text = `prefix Bearer${' '.repeat(65)}${sequence}${token} diagnostic tail`
+  for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+    const rec = recorder({ secrets: [] })
+    if (route === 'stdout') {
+      line(rec, toolResult(text))
+    } else if (route === 'stderr') {
+      err(rec, `${text}\n`)
+    } else {
+      // The early end cuts only the last token, so the bearer token must go on its own.
+      err(rec, text)
+      rec.endedEarly()
+    }
+    const record = (await finish(rec)) as RawOutputCaptureDto
+    assert.ok(!(record.stdout.text + record.stderr.text).includes('H'.repeat(8)), route)
+    assert.ok((record.stdout.text + record.stderr.text).includes('diagnostic'), route)
+  }
+})
+
 test('a colour code escaped as unicode and quoted again does not end a Bearer span', async () => {
   const rec = recorder({ secrets: [] })
   const token = 'G'.repeat(30)
