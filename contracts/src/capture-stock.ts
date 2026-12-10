@@ -57,16 +57,15 @@ export const StockNotes = Type.String({
   pattern: '[^\\s]',
 })
 export const StockCurrency = Type.String({ pattern: '^[A-Z]{3}$' })
-/** A unit price; with no currency of its own it takes the batch default currency. */
 /** InvenTree keeps a price to this many decimal places and rounds a finer one. */
 export const STOCK_PRICE_DECIMALS = 6
 /**
- * A positive decimal amount. It may be finer than InvenTree keeps, so the server can refuse it by
- * name (`price_too_precise`) rather than as a malformed edit.
+ * A decimal amount, zero included as the CLI allows. It may carry trailing zeros, which the server
+ * drops, and be finer than InvenTree keeps, so the server refuses it by name (`price_too_precise`)
+ * rather than as a malformed edit.
  */
-export const StockAmount = Type.String({
-  pattern: '^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$',
-})
+export const StockAmount = Type.String({ pattern: '^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$' })
+/** A unit price; with no currency of its own it takes the batch default currency. */
 export const StockPrice = object({ amount: StockAmount, currency: Type.Optional(StockCurrency) })
 export const StockApproximate = Type.Literal(true)
 
@@ -85,7 +84,19 @@ export const CaptureLotStock = object({
   approximate: Type.Optional(inheritable(StockApproximate)),
 })
 
-/** The batch's stock detail defaults; a default cannot inherit. An omitted one is unset. */
+/**
+ * A lot edit's stock details: the fields it names, each replacing the lot's own; `add_tags` adds
+ * to the tags the lot holds when the edit applies, so a Confirm can't drop a tag added since.
+ */
+export const CaptureLotStockEdit = object({
+  ...CaptureLotStock.properties,
+  add_tags: Type.Optional(StockTags),
+})
+
+/**
+ * The batch's stock detail defaults; a default cannot inherit. In a `defaults` edit an omitted one
+ * is unchanged; in Batch settings, which sends them all, an omitted one is unset.
+ */
 export const CaptureStockDefaults = object({
   batch: Type.Optional(selection(StockBatch)),
   tags: Type.Optional(selection(StockTags)),
@@ -104,6 +115,7 @@ export const captureStockSchemas = {
   StockPackaging,
   StockPrice,
   CaptureLotStock,
+  CaptureLotStockEdit,
   CaptureStockDefaults,
   CaptureStockDetails,
 }
@@ -112,6 +124,7 @@ export type StockPackagingDto = Static<typeof StockPackaging>
 export type StockConditionDto = Static<typeof StockCondition>
 export type StockPriceDto = Static<typeof StockPrice>
 export type CaptureLotStockDto = Static<typeof CaptureLotStock>
+export type CaptureLotStockEditDto = Static<typeof CaptureLotStockEdit>
 export type CaptureStockDefaultsDto = Static<typeof CaptureStockDefaults>
 export type CaptureStockDetailsDto = Static<typeof CaptureStockDetails>
 
@@ -173,10 +186,19 @@ export function normaliseStockTags(tags: readonly string[]) {
   return mergeStockTags(tags)
 }
 
+/** An amount as it is stored: trailing fractional zeros dropped, so `1.50` is `1.5`. */
+export function canonicalAmount(amount: string) {
+  return amount.includes('.') ? amount.replace(/0+$/u, '').replace(/\.$/u, '') : amount
+}
+
 /** Whether InvenTree stores the amount as given rather than rounding it. */
 export function priceFits(amount: string) {
-  return (amount.split('.')[1] ?? '').length <= STOCK_PRICE_DECIMALS
+  return (canonicalAmount(amount).split('.')[1] ?? '').length <= STOCK_PRICE_DECIMALS
 }
+
+/** The most tags a lot's own or default tags hold, as `captureTags` bounds them. */
+export const STOCK_TAGS_MAX = 32
+export const STOCK_TAG_MAX_CHARACTERS = 100
 
 /** The packaging as InvenTree's packaging field holds it. */
 export function packagingText(packaging: StockPackagingDto) {
@@ -326,9 +348,18 @@ export function effectiveLotStock(
   }
 }
 
-/** The first lot whose set price resolves no currency, which the server refuses to retain. */
-export function stockCurrencyRefusal(details: CaptureStockDetailsDto | undefined) {
+/**
+ * The first lot whose set price resolves no currency, which the server refuses to retain. A
+ * retired lot is never added, so its price doesn't count.
+ */
+export function stockCurrencyRefusal(
+  details: CaptureStockDetailsDto | undefined,
+  retired: ReadonlySet<string> = new Set(),
+) {
   for (const lot of details?.lots ?? []) {
+    if (retired.has(lot.lot_id)) {
+      continue
+    }
     const price = effectiveLotStock(details, lot.lot_id).price
     if (price && price.currency === null) {
       return { code: 'price_currency_required', lotId: lot.lot_id }

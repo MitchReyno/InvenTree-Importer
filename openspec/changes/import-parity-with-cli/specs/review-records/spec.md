@@ -97,6 +97,12 @@ Capability-gated effects SHALL show as supported only when the deployment's capa
 - **WHEN** the Part record opens
 - **THEN** the datasheet shows as a fill that approval can apply, and the description change shows as not supported yet.
 
+#### Scenario: Stock details on an earlier capability
+
+- **GIVEN** a lot with saved stock details and a deployment that adds stock without them
+- **WHEN** its stock record opens
+- **THEN** the stock details say they are not applied by this deployment yet, and stay editable.
+
 ## ADDED Requirements
 
 ### Requirement: Stock details are proposed until confirmed

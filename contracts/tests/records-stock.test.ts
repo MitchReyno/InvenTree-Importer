@@ -125,6 +125,10 @@ function stockRecord(input: { capture: CaptureSnapshotDto; processing?: Processi
   return result.records.find((record) => record.key === `stock_item:${lot}`) as BatchRecordDto
 }
 
+/** A confirm's stock member, when it is a lot edit. */
+const stockOf = (confirm: BatchRecordDto['confirm_all'] | null) =>
+  confirm && 'stock' in confirm ? confirm.stock : undefined
+
 const identity = examine({
   date_code: '8231',
   packaging: { kind: 'Tube', seal: 'sealed' },
@@ -174,13 +178,13 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
     id: lot,
     stock: {
       batch: { mode: 'set', value: '8231' },
-      tags: { mode: 'set', value: ['NOS', 'nsn:5961-00-123-4567'] },
       packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
       condition: { mode: 'set', value: 'unopened' },
       notes: {
         mode: 'set',
         value: '### Markings\n\n    RES-0144\n    8231',
       },
+      add_tags: ['NOS', 'nsn:5961-00-123-4567'],
     },
   })
 
@@ -315,6 +319,16 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
     record.proposed_values?.map((value) => value.field),
     ['quantity', 'approximate', 'stock_notes'],
   )
+  // Confirming the mark alone also accepts the estimate it describes.
+  assert.deepEqual(
+    record.proposed_values?.find((value) => value.field === 'approximate')?.confirm,
+    {
+      kind: 'lot',
+      id: lot,
+      quantity: { mode: 'set', value: '40' },
+      stock: { approximate: { mode: 'set', value: true } },
+    },
+  )
   assert.deepEqual(record.confirm_all, {
     kind: 'lot',
     id: lot,
@@ -333,4 +347,137 @@ test('a stale Examine output proposes no stock detail', () => {
   })
   assert.equal(record.proposed_values, undefined)
   assert.equal(record.confirm_all, undefined)
+})
+
+test('once the lot’s own tags are set, proposed tags are suggestions that Confirm all leaves out', () => {
+  // The operator removed NOS, keeping only a tag of their own.
+  const record = stockRecord({
+    capture: capture({
+      stock: { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: ['spares'] } }] },
+    }),
+    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+  })
+  const tags = record.proposed_values?.filter((value) => value.field === 'stock_tags') ?? []
+  assert.deepEqual(
+    tags.map((value) => [value.value, value.state]),
+    [
+      ['NOS', 'suggestion'],
+      ['nsn:5961-00-123-4567', 'suggestion'],
+    ],
+  )
+  // A tag's own Confirm adds it to the tags the lot holds when it applies.
+  assert.deepEqual(stockOf(tags[0].confirm ?? null), { add_tags: ['NOS'] })
+  assert.equal(stockOf(record.confirm_all ?? null)?.add_tags, undefined)
+  assert.equal(stockOf(record.confirm_all ?? null)?.tags, undefined)
+})
+
+test('tag confirms never take the lot past 32 tags of its own', () => {
+  const full = Array.from({ length: 32 }, (_, index) => `t${index}`)
+  const record = stockRecord({
+    capture: capture({
+      stock: { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: full } }] },
+    }),
+    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+  })
+  const nos = record.proposed_values?.find((value) => value.value === 'NOS')
+  assert.equal(nos?.confirm, null)
+  assert.match(nos?.blocked ?? '', /at most 32/)
+
+  // Context tags beyond the room are left out of Confirm all.
+  const many = Array.from({ length: 32 }, (_, index) => `c${index}`)
+  const crowded = stockRecord({
+    capture: capture({
+      settings_intent: {
+        value: {
+          supplier: { absent: false, selection: { mode: 'unset' } },
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: many, auto: false },
+        },
+        default_location_draft: null,
+        version: '1',
+        actor_id: id(2),
+        created_at: '2026-11-30T00:00:00.000Z',
+      },
+    }),
+    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+  })
+  assert.equal(stockOf(crowded.confirm_all ?? null)?.add_tags?.length, 32)
+  assert.deepEqual(stockOf(crowded.confirm_all ?? null)?.add_tags?.slice(0, 2), [
+    'NOS',
+    'nsn:5961-00-123-4567',
+  ])
+})
+
+test('a batch or tags inherited from defaults equal to Examine’s are the operator’s, not Examine’s', () => {
+  const record = stockRecord({
+    capture: capture({
+      stock: {
+        defaults: {
+          batch: { mode: 'set', value: '8231' },
+          tags: { mode: 'set', value: ['NOS'] },
+        },
+        lots: [],
+      },
+    }),
+    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+  })
+  for (const name of ['batch', 'tags']) {
+    assert.deepEqual(record.fields.find((field) => field.name === name)?.origin, {
+      kind: 'operator',
+    })
+  }
+})
+
+test('a date code with a control character is refused as such, not as too long', () => {
+  const record = stockRecord({
+    capture: capture(),
+    processing: processing([
+      job(702, 'examine', [proposal(740, examine({ date_code: '82\t31' }))]),
+    ]),
+  })
+  const batch = record.proposed_values?.find((value) => value.field === 'batch')
+  assert.equal(batch?.confirm, null)
+  assert.match(batch?.blocked ?? '', /control character/)
+})
+
+test('the batch’s notes join the lot’s in the proposed stock notes', () => {
+  const at = '2026-11-30T00:00:00.000Z'
+  const record = stockRecord({
+    capture: capture({
+      notes: [
+        {
+          id: id(801),
+          subject_id: null,
+          text: 'From the 1987 estate lot',
+          actor_id: id(2),
+          created_at: at,
+          producer: 'human',
+        },
+        {
+          id: id(802),
+          subject_id: lot,
+          text: 'Two strips',
+          actor_id: id(2),
+          created_at: at,
+          producer: 'human',
+        },
+      ],
+    }),
+  })
+  const notes = record.proposed_values?.find((value) => value.field === 'stock_notes')
+  assert.deepEqual(stockOf(notes?.confirm ?? null), {
+    notes: { mode: 'set', value: '### This stock\n\n- Two strips\n- From the 1987 estate lot' },
+  })
+})
+
+test('a stock item says its stock details are not applied until the deployment applies them', () => {
+  const unapplied = stockRecord({ capture: capture() })
+  assert.equal(unapplied.stock_details_unapplied, true)
+  const applied = projectRecords({
+    capture: capture(),
+    processing: undefined,
+    lotGroups: null,
+    stockDetails: true,
+  }).records.find((record) => record.type === 'stock_item')
+  assert.equal(applied?.stock_details_unapplied, undefined)
 })

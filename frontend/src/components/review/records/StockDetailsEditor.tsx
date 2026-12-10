@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import {
   SEAL_STATES,
@@ -7,15 +7,28 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { CheckboxLabel, Fieldset, TextField } from '#/forms'
-import { stockChange, stockDefaultHints, stockDraft } from '#/records/stock-details'
+import { Small } from '#/components/ui'
+import { useReportDirty } from '#/navigation/useReportDirty'
+import {
+  editStock,
+  liveEdits,
+  stockChange,
+  stockDefaultHints,
+  stockDraft,
+  stockDraftWith,
+  type StockDraft,
+  type StockEdits,
+} from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useRecordSave, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
   save: Save
   disabled: boolean
+  /** This deployment adds stock without its stock details, so saving them applies nothing yet. */
+  unapplied: boolean
   report: (dirty: boolean) => void
 }
 
@@ -27,21 +40,62 @@ const CONDITION_LABELS: Record<string, string> = {
   quarantined: 'Quarantined',
 }
 
+/** The fields the operator changed, each from the saved value it started at. */
+function useStockEdits(saved: StockDraft, report: (dirty: boolean) => void) {
+  const [edits, setEdits] = useState<StockEdits>({})
+  const live = liveEdits(edits, saved)
+  if (Object.keys(live).length !== Object.keys(edits).length) {
+    setEdits(live)
+  }
+  const dirty = Object.keys(live).length > 0
+  useEffect(() => {
+    report(dirty)
+  }, [dirty, report])
+  useReportDirty(dirty, report)
+
+  function edit(patch: Partial<StockDraft>) {
+    const next = liveEdits(editStock(live, saved, patch), saved)
+    setEdits(next)
+    report(Object.keys(next).length > 0)
+  }
+
+  function reset() {
+    setEdits({})
+    report(false)
+  }
+
+  return { edits: live, dirty, edit, reset }
+}
+
 /**
  * A lot's stock details: what its stock item is added with besides its Part, quantity and
- * location. One save sends only the changed fields, as the operator's own lot edit.
+ * location. A save sends only the fields the operator changed, as their own lot edit, so a value
+ * saved meanwhile in another field, such as a Confirm on this card, is kept.
  */
-export function StockDetailsEditor({ batch, lotId, save, disabled, report }: Props) {
+export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, report }: Props) {
   const saved = stockDraft(batch, lotId)
-  const [draft, setDraft, dirty, reset] = useDraft(saved, report)
+  const { edits, dirty, edit, reset } = useStockEdits(saved, report)
+  const draft = stockDraftWith(saved, edits, 'to')
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
   const hints = stockDefaultHints(batch)
   const off = disabled || busy
 
-  const set = (patch: Partial<typeof draft>) => {
+  const set = (patch: Partial<StockDraft>) => {
     setInvalid('')
-    setDraft({ ...draft, ...patch })
+    edit(patch)
+  }
+
+  async function saveStock() {
+    const result = stockChange(batch, stockDraftWith(saved, edits, 'from'), draft)
+    if ('problem' in result) {
+      setInvalid(result.problem)
+      return
+    }
+    // The server stores tags and prices normalised, so the saved values replace what was typed.
+    if (await send({ kind: 'lot', id: lotId, stock: result.stock })) {
+      reset()
+    }
   }
 
   const fromBatch = (value: string | undefined) => (value ? `From the batch: ${value}` : undefined)
@@ -49,6 +103,12 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, report }: Pro
   return (
     <Fieldset disabled={disabled}>
       <Legend>Stock details</Legend>
+      {unapplied && (
+        <Small>
+          Not applied by this deployment yet: stock is added to InvenTree without these details.
+          They are kept with the batch.
+        </Small>
+      )}
       <Grid>
         <TextField
           label="Stock batch"
@@ -146,15 +206,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, report }: Pro
         busy={busy}
         problem={invalid || problem}
         retry={retry}
-        onSave={() => {
-          const result = stockChange(batch, saved, draft)
-          if ('problem' in result) {
-            setInvalid(result.problem)
-            return
-          }
-          // The server stores tags normalised, so the saved values replace what was typed.
-          void send({ kind: 'lot', id: lotId, stock: result.stock }).then((ok) => ok && reset())
-        }}
+        onSave={() => void saveStock()}
       />
     </Fieldset>
   )

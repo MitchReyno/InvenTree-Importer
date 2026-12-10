@@ -50,8 +50,8 @@ const stockRecord = {
       value: '8231',
       origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
     },
-    { name: 'condition', value: 'unopened', origin: { kind: 'operator' } },
-    { name: 'status', value: 'Attention needed (50)', origin: { kind: 'operator' } },
+    { name: 'condition', value: 'damaged', origin: { kind: 'operator' } },
+    { name: 'status', value: 'Damaged (55)', origin: { kind: 'operator' } },
   ],
   part_ids: [],
   lot_ids: [lotId],
@@ -77,7 +77,8 @@ const stockRecord = {
       original: 'Factory sealed, unused',
       step: 'examine',
       proposal_id: id(740),
-      state: 'proposed',
+      // The operator set the condition otherwise, so this is only a suggestion.
+      state: 'suggestion',
       confirm: { kind: 'lot', id: lotId, stock: { condition: { mode: 'set', value: 'unopened' } } },
     },
     {
@@ -86,7 +87,7 @@ const stockRecord = {
       value: 'surplus',
       step: 'context',
       state: 'proposed',
-      confirm: { kind: 'lot', id: lotId, stock: { tags: { mode: 'set', value: ['surplus'] } } },
+      confirm: { kind: 'lot', id: lotId, stock: { add_tags: ['surplus'] } },
     },
     {
       field: 'stock_tags',
@@ -95,7 +96,7 @@ const stockRecord = {
       step: 'examine',
       proposal_id: id(740),
       state: 'proposed',
-      confirm: { kind: 'lot', id: lotId, stock: { tags: { mode: 'set', value: ['NOS'] } } },
+      confirm: { kind: 'lot', id: lotId, stock: { add_tags: ['NOS'] } },
     },
   ],
   confirm_all: {
@@ -103,9 +104,10 @@ const stockRecord = {
     id: lotId,
     stock: {
       packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
-      tags: { mode: 'set', value: ['surplus', 'NOS'] },
+      add_tags: ['surplus', 'NOS'],
     },
   },
+  stock_details_unapplied: true,
 } as unknown as BatchRecordDto
 
 const reportFor = () => () => undefined
@@ -124,9 +126,7 @@ describe('stock record details', () => {
     const saved = screen.getByRole('table', { name: /saved values and who set them/ })
     expect(within(saved).getByRole('row', { name: /Stock batch/ }).textContent).toContain('8231')
     expect(within(saved).getByRole('button', { name: /Source: Examine/i })).toBeTruthy()
-    expect(within(saved).getByRole('row', { name: /Status/ }).textContent).toContain(
-      'Attention needed (50)',
-    )
+    expect(within(saved).getByRole('row', { name: /Status/ }).textContent).toContain('Damaged (55)')
 
     const proposals = screen.getByRole('region', { name: 'Proposed values' })
     const condition = within(proposals).getByRole('listitem', { name: 'Condition: unopened' })
@@ -147,7 +147,7 @@ describe('stock record details', () => {
         reportFor={reportFor}
       />,
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm all 4' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm all 3' }))
     expect(save).toHaveBeenCalledWith(stockRecord.confirm_all)
   })
 
@@ -212,6 +212,131 @@ describe('stock record details', () => {
     await userEvent.type(within(editor).getByRole('textbox', { name: 'Unit price' }), '0.35')
     await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
     expect(within(editor).getByRole('alert').textContent).toMatch(/currency/i)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('says saved stock details are not applied by this deployment yet, only while that is so', () => {
+    const { rerender } = render(
+      <RecordDetail
+        batch={batchWith()}
+        record={stockRecord}
+        save={vi.fn(async () => true)}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    expect(within(editor).getByText(/Not applied by this deployment yet/)).toBeTruthy()
+    const { stock_details_unapplied: _unapplied, ...applied } = stockRecord
+    rerender(
+      <RecordDetail
+        batch={batchWith()}
+        record={applied as BatchRecordDto}
+        save={vi.fn(async () => true)}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    expect(screen.queryByText(/Not applied by this deployment yet/)).toBeNull()
+  })
+
+  it('keeps a batch Confirmed on the same card while notes are being typed', async () => {
+    const save = vi.fn(async () => true)
+    const props = { record: stockRecord, save, disabled: false, reportFor }
+    const { rerender } = render(<RecordDetail batch={batchWith()} {...props} />)
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Stock notes' }), 'Two tubes')
+    // Examine's batch is Confirmed on this card, and the batch is read again with it.
+    rerender(
+      <RecordDetail
+        batch={batchWith({
+          defaults: {},
+          lots: [{ lot_id: lotId, batch: { mode: 'set', value: '8231' } }],
+        })}
+        {...props}
+      />,
+    )
+    expect(
+      (within(editor).getByRole('textbox', { name: 'Stock batch' }) as HTMLInputElement).value,
+    ).toBe('8231')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: { notes: { mode: 'set', value: 'Two tubes' } },
+    })
+  })
+
+  it('after a refused save, loading current values keeps only the draft’s own changes', async () => {
+    const save = vi.fn(async () => false)
+    const props = { record: stockRecord, save, disabled: false, reportFor }
+    const { rerender } = render(<RecordDetail batch={batchWith()} {...props} />)
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Packaging' }), 'Reel')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    // Another client saved a batch and a price meanwhile; the reload brings them in.
+    rerender(
+      <RecordDetail
+        batch={batchWith({
+          defaults: {},
+          lots: [
+            {
+              lot_id: lotId,
+              batch: { mode: 'set', value: '7701' },
+              price: { mode: 'set', value: { amount: '1.5', currency: 'AUD' } },
+            },
+          ],
+        })}
+        {...props}
+      />,
+    )
+    save.mockResolvedValue(true)
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: { packaging: { mode: 'set', value: { kind: 'Reel' } } },
+    })
+  })
+
+  it('takes a price with trailing zeros as its value', async () => {
+    const save = vi.fn(async () => true)
+    render(
+      <RecordDetail
+        batch={batchWith({ defaults: { currency: { mode: 'set', value: 'AUD' } }, lots: [] })}
+        record={stockRecord}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Unit price' }), '1.50')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: { price: { mode: 'set', value: { amount: '1.5' } } },
+    })
+  })
+
+  it('refuses more than 32 tags before sending', async () => {
+    const save = vi.fn(async () => true)
+    render(
+      <RecordDetail
+        batch={batchWith()}
+        record={stockRecord}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    const tags = Array.from({ length: 33 }, (_, index) => `t${index}`).join(',')
+    await userEvent.click(within(editor).getByRole('textbox', { name: 'Tags' }))
+    await userEvent.paste(tags)
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(within(editor).getByRole('alert').textContent).toMatch(/32 tags/)
     expect(save).not.toHaveBeenCalled()
   })
 })

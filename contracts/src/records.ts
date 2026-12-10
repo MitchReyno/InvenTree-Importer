@@ -8,7 +8,7 @@ import {
 } from './effects.ts'
 import { valueEvidence } from './value-evidence.ts'
 import { object } from './capture-primitives.ts'
-import { CaptureLotStock } from './capture-stock.ts'
+import { CaptureLotStockEdit } from './capture-stock.ts'
 
 const text = Type.String({ minLength: 1, maxLength: 256 })
 const CompanyRole = Type.Union([Type.Literal('manufacturer'), Type.Literal('supplier')])
@@ -222,7 +222,7 @@ export const RecordConfirmChange = Type.Union([
     kind: Type.Literal('lot'),
     id: Id,
     quantity: Type.Optional(object({ mode: Type.Literal('set'), value: Quantity })),
-    stock: CaptureLotStock,
+    stock: CaptureLotStockEdit,
   }),
 ])
 /** Who proposed a value: a processing step, or the operator's own lot and batch context. */
@@ -351,6 +351,11 @@ export const BatchRecord = object({
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
   /** Confirms every proposed (not suggested) value in one edit. */
   confirm_all: Type.Optional(RecordConfirmChange),
+  /**
+   * On a stock item: this deployment adds stock without its stock details, so saving them here
+   * doesn't yet change what is added to InvenTree.
+   */
+  stock_details_unapplied: Type.Optional(Type.Literal(true)),
   /** The Match decision of the lots taking an existing Part. */
   match_target: Type.Optional(
     object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),

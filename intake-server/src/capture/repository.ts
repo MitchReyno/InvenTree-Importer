@@ -26,6 +26,7 @@ import {
   type ConfirmFillChangeDto,
   type ConfirmLocationChangeDto,
   type CaptureLotContextDto,
+  type CaptureLotStockDto,
   type CaptureListQueryDto,
   type CaptureSnapshotDto,
   type CaptureObservationDto,
@@ -839,11 +840,9 @@ async function applyLockedCaptureEdit(
       break
     case 'lot':
       subject(change.id, 'lot')
-      // Any operator change to how a lot is formed keeps the lead session to suggestions for it;
-      // its stock details are the operator's alone, so they leave the lead session free.
-      if (Object.keys(change).some((key) => !['kind', 'id', 'stock'].includes(key))) {
-        await markLotEdited(c, change.id, BigInt(nextRevision))
-      }
+      // Any operator change to a lot, its stock details included, keeps the lead session to
+      // suggestions for it, so the lead can't move observations away from the values set here.
+      await markLotEdited(c, change.id, BigInt(nextRevision))
       if (change.part_subject_id !== undefined) {
         checkPart(change.part_subject_id)
         await executeDatabaseQuery(
@@ -974,7 +973,7 @@ async function applyLockedCaptureEdit(
     (change.kind === 'defaults' && change.stock !== undefined) ||
     (change.kind === 'batch_settings' && change.stock_defaults !== undefined)
   if (stockChanged) {
-    await requireStockCurrency(c, id)
+    await requireStockCurrency(c, id, retired)
   }
   b.revision = nextRevision
   await executeDatabaseQuery(
@@ -1417,6 +1416,8 @@ export interface OperatorCommandScope {
   addLot(label: string, partSubjectId: string | null): Promise<string>
   addPart(label: string): Promise<string>
   setContext(lotId: string, value: CaptureLotContextDto): Promise<void>
+  /** Retains stock detail selections for a lot this command creates. */
+  setStock(lotId: string, value: CaptureLotStockDto): Promise<void>
   setLotPart(lotId: string, partSubjectId: string | null): Promise<void>
   /** Chooses an InvenTree Part (or a draft) for a Part subject; references must be retained. */
   setPartChoice(
@@ -1525,6 +1526,9 @@ export async function lockCaptureForOperatorCommand(
         nextRevision,
         value,
       ),
+
+    setStock: (lotId, value) =>
+      applyLotStock(client, { batchId, actorId: retained.actor_id }, lotId, value, nextRevision),
 
     async setLotPart(lotId, partSubjectId) {
       await executeDatabaseQuery(

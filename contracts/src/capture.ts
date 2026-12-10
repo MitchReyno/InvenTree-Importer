@@ -31,7 +31,7 @@ import {
   selection,
 } from './capture-primitives.ts'
 import {
-  CaptureLotStock,
+  CaptureLotStockEdit,
   CaptureStockDefaults,
   CaptureStockDetails,
   captureStockSchemas,
@@ -123,7 +123,7 @@ export const CaptureEdit = object({
       quantity: Type.Optional(CaptureQuantity),
       location: Type.Optional(CaptureLocation),
       /** The stock details it names; the lot's other details stay as they are. */
-      stock: Type.Optional(CaptureLotStock),
+      stock: Type.Optional(CaptureLotStockEdit),
     }),
     /** Leaves a lot out of the batch with a reason, or includes it again with a null reason. */
     object({

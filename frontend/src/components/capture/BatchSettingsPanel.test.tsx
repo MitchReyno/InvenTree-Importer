@@ -1174,12 +1174,28 @@ test('opening Default location and Parent location shares one location candidate
   expect(candidates).toHaveBeenCalledTimes(1)
 })
 
-test('stock defaults for every lot autosave with the batch settings, and a clean batch sends none', async () => {
+const NO_STOCK_DEFAULTS = {
+  batch: { mode: 'unset' },
+  tags: { mode: 'unset' },
+  packaging: { mode: 'unset' },
+  currency: { mode: 'unset' },
+}
+
+/** The snapshot after a save, with the stock defaults the server then holds: those it wrote. */
+function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
+  const defaults = Object.fromEntries(
+    Object.entries(save.change.stock_defaults ?? {}).filter(([, value]) => value.mode !== 'unset'),
+  )
+  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock?.lots ?? [] } }
+}
+
+test('stock defaults for every lot autosave with the batch settings, each save sending them all', async () => {
   const { user, panel, title } = setup()
   await user.type(title, '!')
   await user.tab()
   await settle()
-  expect(saves[0].change.stock_defaults).toBeUndefined()
+  // Unchanged defaults write nothing, so a batch without any sends them all unset.
+  expect(saves[0].change.stock_defaults).toEqual(NO_STOCK_DEFAULTS)
   await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
   await settle()
 
@@ -1201,4 +1217,59 @@ test('stock defaults for every lot autosave with the batch settings, and a clean
     packaging: { mode: 'unset' },
     currency: { mode: 'set', value: 'AUD' },
   })
+})
+
+test('a stock default saved once can be cleared again', async () => {
+  const { user, panel } = setup()
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  const field = within(stock).getByRole('textbox', { name: 'Stock batch' })
+  await user.type(field, '8231')
+  await user.tab()
+  await idle()
+  for (let index = 0; index < saves.length; index += 1) {
+    const save = saves[index]
+    await act(async () => save.resolve(savedWithStock(batch, save)))
+    await idle()
+  }
+  expect(saves.at(-1)?.change.stock_defaults?.batch).toEqual({ mode: 'set', value: '8231' })
+  const sent = saves.length
+
+  await user.clear(field)
+  await user.tab()
+  await idle()
+  expect(saves.length).toBe(sent + 1)
+  expect(saves.at(-1)?.change.stock_defaults).toEqual(NO_STOCK_DEFAULTS)
+})
+
+test('clearing a default currency a lot’s price uses is held back with its reason', async () => {
+  const lot = (n: number, retired: boolean) => ({
+    id: `60000000-0000-4000-8000-00000000000${n}`,
+    label: retired ? 'Split tube' : 'Tube of 68000s',
+    revision: '1',
+    contribution_key: `70000000-0000-4000-8000-00000000000${n}`,
+    part_subject_id: null,
+    quantity: { mode: 'set', value: '12' },
+    location: { mode: 'inherit' },
+    ...(retired ? { retired: true } : {}),
+  })
+
+  const priced = (n: number) => ({
+    lot_id: `60000000-0000-4000-8000-00000000000${n}`,
+    price: { mode: 'set', value: { amount: '0.35' } },
+  })
+
+  const initial = {
+    ...batch,
+    lots: [lot(1, false), lot(2, true)],
+    stock: { defaults: { currency: { mode: 'set', value: 'AUD' } }, lots: [priced(1), priced(2)] },
+  } as unknown as CaptureSnapshotDto
+  const { user, panel } = setup({ initial })
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.clear(within(stock).getByRole('textbox', { name: 'Currency' }))
+  await user.tab()
+  await idle()
+  expect(within(stock).getByRole('alert').textContent).toMatch(
+    /Tube of 68000s has a unit price that uses the default currency/,
+  )
+  expect(saves).toHaveLength(0)
 })

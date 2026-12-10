@@ -34,6 +34,7 @@ import {
   settingsChange,
   settingsValues,
   stockDefaultsProblem,
+  unsavableSettings,
   type SettingsValues,
 } from '#/capture/settings-model'
 import type { QueueState } from '#/capture/save-queue'
@@ -124,9 +125,9 @@ export function BatchSettingsPanel({
   // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
   // updated before the Effects below run, so a lane registered now starts from this commit's text.
   const instructionText = instructionRecord?.text ?? ''
-  const latest = useRef({ ports, adoptRead, attachLogo, instructionText })
+  const latest = useRef({ ports, adoptRead, attachLogo, instructionText, batch })
   useEffect(() => {
-    latest.current = { ports, adoptRead, attachLogo, instructionText }
+    latest.current = { ports, adoptRead, attachLogo, instructionText, batch }
   })
   const hasPorts = ports !== undefined
   const instructionLane = Boolean(ports?.instruct) && operatorReview !== undefined
@@ -144,7 +145,7 @@ export function BatchSettingsPanel({
         revisionOf: (snapshot) => snapshot.revision,
         onAcknowledged: (snapshot) => latest.current.ports!.accept(snapshot),
       },
-      settingsChange(initial.current),
+      settingsChange(initial.current, latest.current.batch),
     )
     if (instructionLane) {
       queue.register<string, OperatorReviewDto>(
@@ -236,7 +237,7 @@ export function BatchSettingsPanel({
       const next = settingsValues(batch)
       // Unavailable instructions are not confirmed empty: keep their baseline until a projection arrives.
       queue.reset(batch.revision, {
-        settings: settingsChange(next),
+        settings: settingsChange(next, batch),
         ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
       })
       reset(next)
@@ -303,7 +304,7 @@ export function BatchSettingsPanel({
     if (composing.current) {
       return
     }
-    const change = settingsChange(getValues())
+    const change = settingsChange(getValues(), latest.current.batch)
     if (change) {
       queue.update('settings', change, { immediate })
     } else {
@@ -426,6 +427,7 @@ export function BatchSettingsPanel({
   }, [collapsible])
   const summary = settingsSummary(batch, values)
   const titleInvalid = !values.title.trim()
+  const unsavable = unsavableSettings(values, batch)
   const settingsStatus = laneState(state, 'settings')
 
   return (
@@ -542,6 +544,7 @@ export function BatchSettingsPanel({
               Enter a batch title. The previous title stays saved until then.
             </Small>
           )}
+          {unsavable && <Small role="alert">{unsavable}</Small>}
           <Controller
             name="batchNote"
             control={control}
@@ -620,7 +623,7 @@ export function BatchSettingsPanel({
           />
           <StockDefaults
             register={register}
-            problem={stockDefaultsProblem(values.stock)}
+            problem={stockDefaultsProblem(values.stock, batch)}
             onText={scheduleText}
             onChoice={schedule}
           />

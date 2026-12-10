@@ -4,6 +4,7 @@ import { CAPTURE_NOTE_MAX_CHARACTERS, tagKey } from './capture-primitives.ts'
 import {
   STOCK_BATCH_MAX_CHARACTERS,
   STOCK_CONDITION_STATUS,
+  STOCK_TAGS_MAX,
   StockDetailError,
   conditionFromText,
   effectiveLotStock,
@@ -13,7 +14,7 @@ import {
   packagingText,
   renderStockNotes,
   stockDefaults,
-  type CaptureLotStockDto,
+  type CaptureLotStockEditDto,
   type StockPackagingDto,
 } from './capture-stock.ts'
 import type { ExamineIdentityV1Dto, ResearchV1Dto } from './processing.ts'
@@ -30,8 +31,8 @@ export interface StockRecordInput {
   lot: Lot
   /** Every retained proposal by subject, with whether it still holds. */
   proposals: ReadonlyMap<string, readonly Retained[]>
-  /** Examine's quantity estimate still stands for the lot, so the count is approximate. */
-  estimating: boolean
+  /** Examine's current quantity estimate for the lot, which makes its count approximate. */
+  estimate: string | null
 }
 
 export interface StockRecordView {
@@ -39,7 +40,7 @@ export interface StockRecordView {
   fields: RecordFieldDto[]
   values: RecordProposedValueDto[]
   /** Every proposed (not suggested) detail as one selection, when there is one. */
-  confirmAll?: CaptureLotStockDto
+  confirmAll?: CaptureLotStockEditDto
 }
 
 const OPERATOR: RecordOriginDto = { kind: 'operator' }
@@ -111,7 +112,9 @@ interface Candidate {
   steps: ProposingStep[]
   proposalId?: string
   /** The selection that confirms it alone, or why it can't be confirmed as it stands. */
-  confirm: CaptureLotStockDto | { blocked: string }
+  confirm: CaptureLotStockEditDto | { blocked: string }
+  /** The quantity its confirm also accepts: the approximate mark is the estimate's. */
+  quantity?: string
   /** `held` when the operator already holds this value, so there is nothing to propose. */
   state: 'proposed' | 'suggestion' | 'held'
 }
@@ -144,15 +147,17 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
 
   const dateCode = examine.value.date_code?.trim()
   if (dateCode) {
-    const fits = [...dateCode].length <= STOCK_BATCH_MAX_CHARACTERS && !hasControl(dateCode)
+    const blocked = hasControl(dateCode)
+      ? 'This date code has a control character, so it can’t be a stock batch; set the batch on the lot.'
+      : [...dateCode].length > STOCK_BATCH_MAX_CHARACTERS
+        ? 'This date code is too long for a stock batch; set the batch on the lot.'
+        : null
     candidates.push({
       field: 'batch',
       label: 'Stock batch',
       value: clip(dateCode),
       ...from,
-      confirm: fits
-        ? { batch: { mode: 'set', value: dateCode } }
-        : { blocked: 'This date code is too long for a stock batch; set the batch on the lot.' },
+      confirm: blocked ? { blocked } : { batch: { mode: 'set', value: dateCode } },
       state: stateAgainst(decided(own.batch, defaults.batch, same), dateCode),
     })
   }
@@ -202,7 +207,24 @@ function examineTags(examine: Output<ExamineIdentityV1Dto> | undefined) {
   ]
 }
 
-/** One candidate per tag the lot doesn't have yet; each confirm adds only its own tag. */
+/** A tag's comparison key once stored, or none when it can't be stored as read. */
+function normalisedKey(tag: string) {
+  try {
+    return [tagKey(normaliseStockTag(tag))]
+  } catch (error) {
+    if (error instanceof StockDetailError) {
+      return []
+    }
+    throw error
+  }
+}
+
+const TAGS_FULL = `A stock item's own tags hold at most ${STOCK_TAGS_MAX}; remove one to add this.`
+
+/**
+ * One candidate per tag the lot doesn't have yet. Each confirm adds its tag to the tags the lot
+ * holds when it applies, so it can't drop one added since the record was read.
+ */
 function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV1Dto> | undefined) {
   const own = lotStockSelections(input.capture.stock, input.lot.id).tags
   const ownTags = own.mode === 'set' ? own.value : []
@@ -215,9 +237,9 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
     })),
     ...contextTags(input.capture, input.lot.id).map((tag) => ({ tag, step: 'context' as const })),
   ]
-  // A lot whose tags are cleared or unknown has decided against more.
+  // Tags the operator set, cleared or doesn't know are decided; more are only suggested.
   const state: Candidate['state'] =
-    own.mode === 'clear' || own.mode === 'unknown' ? 'suggestion' : 'proposed'
+    own.mode === 'inherit' || own.mode === 'unset' ? 'proposed' : 'suggestion'
   const seen = new Set<string>()
   const candidates: Candidate[] = []
   for (const source of sources) {
@@ -250,7 +272,7 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
     candidates.push({
       ...base,
       value: clip(tag),
-      confirm: { tags: { mode: 'set', value: [...ownTags, tag] } },
+      confirm: ownTags.length < STOCK_TAGS_MAX ? { add_tags: [tag] } : { blocked: TAGS_FULL },
       state,
     })
   }
@@ -263,10 +285,14 @@ function notesCandidate(
   examine: Output<ExamineIdentityV1Dto> | undefined,
   research: Output<ResearchV1Dto> | undefined,
 ): Candidate | undefined {
-  const noted = input.capture.notes
-    .filter((note) => note.subject_id === input.lot.id)
-    .map((note) => note.text.trim())
-    .filter(Boolean)
+  // The lot's notes, then the batch's.
+  const noteText = (subject: string | null) =>
+    input.capture.notes
+      .filter((note) => note.subject_id === subject)
+      .map((note) => note.text.trim())
+      .filter(Boolean)
+
+  const noted = [...noteText(input.lot.id), ...noteText(null)]
   const researched = (research?.value.notes ?? [])
     .filter((note) => note.record === 'stock')
     .map((note) => note.text)
@@ -303,7 +329,7 @@ function approximateCandidate(
   input: StockRecordInput,
   examine: Output<ExamineIdentityV1Dto> | undefined,
 ): Candidate | undefined {
-  if (!input.estimating || !examine) {
+  if (input.estimate === null || !examine) {
     return undefined
   }
   const own = lotStockSelections(input.capture.stock, input.lot.id).approximate
@@ -314,6 +340,7 @@ function approximateCandidate(
     steps: ['examine'],
     proposalId: examine.id,
     confirm: { approximate: { mode: 'set', value: true } },
+    quantity: input.estimate,
     state: stateAgainst(
       decided(own, undefined, () => 'Yes'),
       'Yes',
@@ -334,29 +361,34 @@ function proposedValue(candidate: Candidate, lotId: string): RecordProposedValue
     state: candidate.state === 'suggestion' ? 'suggestion' : 'proposed',
     confirm:
       blocked === undefined
-        ? { kind: 'lot', id: lotId, stock: candidate.confirm as CaptureLotStockDto }
+        ? {
+            kind: 'lot',
+            id: lotId,
+            ...(candidate.quantity
+              ? { quantity: { mode: 'set' as const, value: candidate.quantity } }
+              : {}),
+            stock: candidate.confirm as CaptureLotStockEditDto,
+          }
         : null,
     ...(blocked === undefined ? {} : { blocked }),
   }
 }
 
-/** Every proposed detail as one selection; the proposed tags join the lot's own. */
+/** Every proposed detail as one selection; the proposed tags join the lot's own, while they fit. */
 function confirmAllOf(candidates: readonly Candidate[], ownTags: readonly string[]) {
-  const stock: CaptureLotStockDto = {}
+  const stock: CaptureLotStockEditDto = {}
   const tags: string[] = []
   for (const candidate of candidates) {
     if (candidate.state !== 'proposed' || 'blocked' in candidate.confirm) {
       continue
     }
-    const confirm: CaptureLotStockDto = candidate.confirm
-    if (confirm.tags?.mode === 'set') {
-      tags.push(confirm.tags.value.at(-1)!)
-    } else {
-      Object.assign(stock, confirm)
-    }
+    const { add_tags: added, ...rest } = candidate.confirm
+    tags.push(...(added ?? []))
+    Object.assign(stock, rest)
   }
-  if (tags.length) {
-    stock.tags = { mode: 'set', value: [...ownTags, ...tags] }
+  const room = STOCK_TAGS_MAX - ownTags.length
+  if (tags.length && room > 0) {
+    stock.add_tags = tags.slice(0, room)
   }
   return Object.keys(stock).length ? stock : undefined
 }
@@ -372,7 +404,9 @@ function stockFields(
   examine: Output<ExamineIdentityV1Dto> | undefined,
 ): RecordFieldDto[] {
   const effective = effectiveLotStock(input.capture.stock, input.lot.id)
+  const own = lotStockSelections(input.capture.stock, input.lot.id)
 
+  // Only the lot's own value can be Examine's; one inherited from a default is the operator's.
   const fromExamine = (matches: boolean): RecordOriginDto =>
     matches && examine ? { kind: 'step', step: 'examine', proposal_id: examine.id } : OPERATOR
 
@@ -386,19 +420,24 @@ function stockFields(
     fields.push({ name, value: clip(value, 512), origin })
 
   if (effective.batch !== null) {
-    push('batch', effective.batch, fromExamine(proposed('batch') === effective.batch))
+    const examined = own.batch.mode === 'set' && proposed('batch') === effective.batch
+    push('batch', effective.batch, fromExamine(examined))
   }
   if (effective.tags.length) {
-    const read = new Set(examineTags(examine).map(tagKey))
+    const read = new Set(examineTags(examine).flatMap(normalisedKey))
     push(
       'tags',
       effective.tags.join(', '),
-      fromExamine(effective.tags.every((tag) => read.has(tagKey(tag)))),
+      fromExamine(own.tags.mode === 'set' && effective.tags.every((tag) => read.has(tagKey(tag)))),
     )
   }
   if (effective.packaging) {
     const text = packagingText(effective.packaging)
-    push('packaging', text, fromExamine(proposed('packaging') === text))
+    push(
+      'packaging',
+      text,
+      fromExamine(own.packaging.mode === 'set' && proposed('packaging') === text),
+    )
   }
   if (effective.condition) {
     const status = STOCK_CONDITION_STATUS[effective.condition]

@@ -32,6 +32,28 @@ Each SHALL keep selection modes and immutable history as quantity does. Tags, pa
 - **WHEN** a unit price `0.1234567` AUD is set
 - **THEN** the edit is refused with `price_too_precise`, because InvenTree keeps six decimal places and would round it, and nothing is retained.
 
+#### Scenario: Trailing zeros in a price
+
+- **GIVEN** a lot
+- **WHEN** a unit price `1.50` AUD is set
+- **THEN** it is retained as `1.5` AUD.
+
+### Requirement: Stock details follow a split or merge
+
+A split SHALL give each child the lot's own stock details. A merge SHALL keep each stock detail every merged lot agrees on, and mark the others unknown for the operator to choose.
+
+#### Scenario: Split a priced lot
+
+- **GIVEN** a lot with batch `8231` and a unit price of `0.35` AUD
+- **WHEN** the operator splits it in two
+- **THEN** each child has batch `8231` and a unit price of `0.35` AUD.
+
+#### Scenario: Merge lots that disagree on a price
+
+- **GIVEN** two lots with batch `8231`, one priced at `0.35` AUD and one without a price
+- **WHEN** the operator merges them
+- **THEN** the merged lot has batch `8231` and an unknown price.
+
 ### Requirement: Capture stock tags
 
 A lot's stock tags SHALL merge with the batch default tags, dropping case-insensitive duplicates. An NSN tag SHALL be stored as `nsn:dddd-dd-ddd-dddd` from any spacing or prefix spelling of 13 digits, and any other NSN SHALL be refused.

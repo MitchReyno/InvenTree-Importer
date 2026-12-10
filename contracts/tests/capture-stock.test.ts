@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   STOCK_CONDITION_STATUS,
   StockDetailError,
+  canonicalAmount,
   conditionFromText,
   effectiveLotStock,
   mergeStockTags,
@@ -153,4 +154,27 @@ test('a set price must resolve a currency, its own or the batch default', () => 
     lots: [{ lot_id: lot, price: { mode: 'set', value: { amount: '0.35', currency: 'USD' } } }],
   })
   assert.equal(stockCurrencyRefusal(own), null)
+})
+
+test('an amount keeps its value without trailing fractional zeros, and zero is a price', () => {
+  for (const amount of ['1.50', '0.50', '2.0', '0', '0.0', '1.2345670']) {
+    validate('StockPrice', { amount })
+  }
+  assert.equal(canonicalAmount('1.50'), '1.5')
+  assert.equal(canonicalAmount('2.0'), '2')
+  assert.equal(canonicalAmount('0.0'), '0')
+  assert.equal(canonicalAmount('100'), '100')
+  // Seven written decimals that end in zero are six.
+  assert.equal(priceFits('1.2345670'), true)
+  for (const amount of ['01', '1.', '.5', '-1', '1e3']) {
+    assert.throws(() => validate('StockPrice', { amount }), amount)
+  }
+})
+
+test('a retired lot’s price needs no currency, since it is never added', () => {
+  const missing = details({
+    defaults: {},
+    lots: [{ lot_id: lot, price: { mode: 'set', value: { amount: '0.35' } } }],
+  })
+  assert.equal(stockCurrencyRefusal(missing, new Set([lot])), null)
 })

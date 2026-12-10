@@ -6276,6 +6276,135 @@ export interface components {
                 mode: "inherit";
             };
         };
+        CaptureLotStockEdit: {
+            batch?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            tags?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string[];
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            packaging?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: {
+                    kind: string;
+                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                };
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            condition?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            notes?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            price?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: {
+                    amount: string;
+                    currency?: string;
+                };
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            approximate?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                /** @constant */
+                value: true;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            add_tags?: string[];
+        };
         CaptureStockDefaults: {
             batch?: {
                 /** @constant */
@@ -7489,6 +7618,7 @@ export interface components {
                         /** @constant */
                         mode: "inherit";
                     };
+                    add_tags?: string[];
                 };
             } | {
                 /** @constant */
@@ -9580,6 +9710,7 @@ export interface components {
                     /** @constant */
                     mode: "inherit";
                 };
+                add_tags?: string[];
             };
         };
         RecordProposedValue: {
@@ -10013,6 +10144,7 @@ export interface components {
                         /** @constant */
                         mode: "inherit";
                     };
+                    add_tags?: string[];
                 };
             }) | null;
             blocked?: string;
@@ -10547,6 +10679,7 @@ export interface components {
                             /** @constant */
                             mode: "inherit";
                         };
+                        add_tags?: string[];
                     };
                 }) | null;
                 blocked?: string;
@@ -10967,8 +11100,11 @@ export interface components {
                         /** @constant */
                         mode: "inherit";
                     };
+                    add_tags?: string[];
                 };
             };
+            /** @constant */
+            stock_details_unapplied?: true;
             match_target?: {
                 decision: "add_stock" | "fill_gaps";
                 /** Format: int64 */
@@ -11577,6 +11713,7 @@ export interface components {
                                 /** @constant */
                                 mode: "inherit";
                             };
+                            add_tags?: string[];
                         };
                     }) | null;
                     blocked?: string;
@@ -11997,8 +12134,11 @@ export interface components {
                             /** @constant */
                             mode: "inherit";
                         };
+                        add_tags?: string[];
                     };
                 };
+                /** @constant */
+                stock_details_unapplied?: true;
                 match_target?: {
                     decision: "add_stock" | "fill_gaps";
                     /** Format: int64 */
@@ -68968,6 +69108,7 @@ export type CaptureDefaultLocationSetting = components['schemas']['CaptureDefaul
 export type StockPackaging = components['schemas']['StockPackaging']
 export type StockPrice = components['schemas']['StockPrice']
 export type CaptureLotStock = components['schemas']['CaptureLotStock']
+export type CaptureLotStockEdit = components['schemas']['CaptureLotStockEdit']
 export type CaptureStockDefaults = components['schemas']['CaptureStockDefaults']
 export type CaptureStockDetails = components['schemas']['CaptureStockDetails']
 export type CaptureListQuery = components['schemas']['CaptureListQuery']

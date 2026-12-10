@@ -350,6 +350,7 @@ export function RecordDetail({
           lotId={stockLot.id}
           save={save}
           disabled={disabled}
+          unapplied={record.stock_details_unapplied === true}
           report={reportFor(`${record.key}:stock`)}
         />
       )}

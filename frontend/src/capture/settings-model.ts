@@ -1,8 +1,5 @@
 import {
-  StockDetailError,
   effectiveSettingsIntent,
-  normaliseStockTags,
-  packagingFits,
   stockDefaults,
   validate,
   type CaptureBatchSettingsChangeDto,
@@ -13,7 +10,13 @@ import {
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 import type { Snapshot } from './types'
-import { tagsFromText } from '#/records/stock-details'
+import {
+  CURRENCY_FORMAT,
+  batchProblem,
+  currencyProblem,
+  storedPackaging,
+  storedTags,
+} from '#/records/stock-details'
 
 /** The batch's stock defaults as text; an empty field is unset. */
 export type StockDefaultValues = {
@@ -22,8 +25,6 @@ export type StockDefaultValues = {
   packaging: string
   seal: string
   currency: string
-  /** The batch has saved stock defaults, so every save sends them, even all empty. */
-  saved: boolean
 }
 
 export type SettingsValues = {
@@ -53,7 +54,6 @@ function stockDefaultValues(batch: Snapshot): StockDefaultValues {
     packaging: packaging?.kind ?? '',
     seal: packaging?.seal ?? '',
     currency: set<string>(defaults.currency) ?? '',
-    saved: Object.keys(batch.stock?.defaults ?? {}).length > 0,
   }
 }
 
@@ -83,49 +83,51 @@ export function settingsValues(batch: Snapshot): SettingsValues {
 
 const UNSET = { mode: 'unset' } as const
 
-/** Why the stock defaults can't be saved yet, or null. */
-export function stockDefaultsProblem(values: StockDefaultValues) {
-  try {
-    normaliseStockTags(tagsFromText(values.tags))
-  } catch (error) {
-    if (error instanceof StockDetailError) {
-      return 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.'
-    }
-    throw error
-  }
-  const kind = values.packaging.trim()
-  if (!kind && values.seal) {
-    return 'Add the packaging before its seal.'
-  }
-  if (kind && !packagingFits({ kind, ...(values.seal ? { seal: values.seal as never } : {}) })) {
-    return 'Packaging and its seal fit InvenTree’s 50 characters.'
-  }
-  const currency = values.currency.trim()
-  if (currency && !/^[A-Za-z]{3}$/u.test(currency)) {
-    return 'A currency is a three-letter code, such as AUD.'
-  }
-  return null
+type Stored = {
+  defaults: CaptureStockDefaultsDto
 }
 
-/** Every stock default, once the batch has any; omitted while it has none and none is typed. */
-function stockDefaultsChange(values: StockDefaultValues): CaptureStockDefaultsDto | undefined {
+/** The stock defaults as Batch settings send them, every one, or why the server won't take them. */
+function storedDefaults(values: StockDefaultValues): Stored | { problem: string } {
   const batch = values.batch.trim()
-  const tags = tagsFromText(values.tags)
-  const kind = values.packaging.trim()
+  const badBatch = batchProblem(batch)
+  if (badBatch) {
+    return { problem: badBatch }
+  }
+  const tags = storedTags(values.tags)
+  if ('problem' in tags) {
+    return tags
+  }
+  const packaging = storedPackaging(values.packaging, values.seal)
+  if ('problem' in packaging) {
+    return packaging
+  }
   const currency = values.currency.trim().toUpperCase()
-  if (!values.saved && !batch && !tags.length && !kind && !currency) {
-    return undefined
+  if (currency && !/^[A-Z]{3}$/u.test(currency)) {
+    return { problem: CURRENCY_FORMAT }
   }
-  const packaging: StockPackagingDto = {
-    kind,
-    ...(values.seal ? { seal: values.seal as StockPackagingDto['seal'] } : {}),
-  }
+  // Unchanged defaults write nothing, so sending all of them each save costs nothing.
   return {
-    batch: batch ? { mode: 'set', value: batch } : UNSET,
-    tags: tags.length ? { mode: 'set', value: normaliseStockTags(tags) } : UNSET,
-    packaging: kind ? { mode: 'set', value: packaging } : UNSET,
-    currency: currency ? { mode: 'set', value: currency } : UNSET,
+    defaults: {
+      batch: batch ? { mode: 'set', value: batch } : UNSET,
+      tags: tags.tags.length ? { mode: 'set', value: tags.tags } : UNSET,
+      packaging: packaging.packaging ? { mode: 'set', value: packaging.packaging } : UNSET,
+      currency: currency ? { mode: 'set', value: currency } : UNSET,
+    },
   }
+}
+
+/**
+ * Why the stock defaults can't be saved yet, or null: a value the server refuses, or a cleared
+ * default currency an active lot's unit price still relies on.
+ */
+export function stockDefaultsProblem(values: StockDefaultValues, batch: Snapshot) {
+  const stored = storedDefaults(values)
+  if ('problem' in stored) {
+    return stored.problem
+  }
+  const details = { defaults: stored.defaults, lots: batch.stock?.lots ?? [] }
+  return currencyProblem(batch, details)
 }
 
 /** Blank text means no current note; a cleared note becomes a Remove tombstone. */
@@ -147,11 +149,14 @@ function activeDrafts(values: SettingsValues) {
  * The complete-state autosave command, or null when local input is not valid yet. It is a deep
  * copy: form state is mutated in place, and a queued request must stay frozen.
  */
-export function settingsChange(values: SettingsValues): CaptureBatchSettingsChangeDto | null {
-  if (stockDefaultsProblem(values.stock)) {
+export function settingsChange(
+  values: SettingsValues,
+  batch: Snapshot,
+): CaptureBatchSettingsChangeDto | null {
+  const stock = storedDefaults(values.stock)
+  if ('problem' in stock || stockDefaultsProblem(values.stock, batch)) {
     return null
   }
-  const stock = stockDefaultsChange(values.stock)
   const change: CaptureBatchSettingsChangeDto = structuredClone({
     kind: 'batch_settings',
     title: values.title,
@@ -159,7 +164,7 @@ export function settingsChange(values: SettingsValues): CaptureBatchSettingsChan
     intent: values.intent,
     notes: { batch: noteText(values.batchNote), order: noteText(values.orderNote) },
     drafts: activeDrafts(values),
-    ...(stock ? { stock_defaults: stock } : {}),
+    stock_defaults: stock.defaults,
   })
   try {
     // The queue supplies the real revision when it sends; validation only checks the change.
@@ -168,6 +173,19 @@ export function settingsChange(values: SettingsValues): CaptureBatchSettingsChan
   } catch {
     return null
   }
+}
+
+/**
+ * Why the settings can't be saved as entered, when no field says so itself: the stock defaults
+ * show their own problem and the title its own, so this covers any other value the contract refuses.
+ */
+export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
+  if (!values.title.trim() || stockDefaultsProblem(values.stock, batch)) {
+    return null
+  }
+  return settingsChange(values, batch)
+    ? null
+    : 'These settings can’t be saved as entered, so nothing was sent. Check each value.'
 }
 
 export function referenceLabel(batch: Snapshot, observationId: string) {

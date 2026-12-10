@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { and, desc, eq, like } from 'drizzle-orm'
 import {
+  STOCK_TAGS_MAX,
   StockDetailError,
+  canonicalAmount,
+  lotStockSelections,
   normaliseStockTags,
   packagingFits,
   priceFits,
   stockCurrencyRefusal,
   type CaptureLotStockDto,
+  type CaptureLotStockEditDto,
   type CaptureStockDefaultsDto,
   type CaptureStockDetailsDto,
 } from '@invimport/contracts'
@@ -97,7 +101,10 @@ export async function readStockDetails(c: PoolClient, batchId: string) {
   return stockDetailsFrom(rows)
 }
 
-/** The value as it is stored: tags normalised, packaging within InvenTree's column. */
+/**
+ * The value as it is stored: tags normalised, packaging within InvenTree's column, an amount
+ * without trailing fractional zeros and within InvenTree's decimal places.
+ */
 function stored(field: LotField | DefaultField, value: Value): Value {
   if (value.mode !== 'set') {
     return value
@@ -115,8 +122,12 @@ function stored(field: LotField | DefaultField, value: Value): Value {
   if (field === 'packaging' && !packagingFits(value.value as { kind: string; seal?: never })) {
     fail('packaging_too_long')
   }
-  if (field === 'price' && !priceFits((value.value as { amount: string }).amount)) {
-    fail('price_too_precise')
+  if (field === 'price') {
+    const price = value.value as { amount: string; currency?: string }
+    if (!priceFits(price.amount)) {
+      fail('price_too_precise')
+    }
+    return { mode: 'set', value: { ...price, amount: canonicalAmount(price.amount) } }
   }
   return value
 }
@@ -145,16 +156,39 @@ async function insert(
   )
 }
 
+/**
+ * The tags `add_tags` leaves the lot with: its own tags as they stand now (or as this edit sets
+ * them), then the added ones, refused past the 32 a lot's own tags may hold.
+ */
+async function addedTags(
+  c: PoolClient,
+  owner: Owner,
+  lotId: string,
+  stock: CaptureLotStockEditDto,
+) {
+  const base =
+    stock.tags ?? lotStockSelections(await readStockDetails(c, owner.batchId), lotId).tags
+  const own = base.mode === 'set' ? base.value : []
+  const tags = stored('tags', { mode: 'set', value: [...own, ...stock.add_tags!] })
+  if ((tags.value as string[]).length > STOCK_TAGS_MAX) {
+    fail('tags_too_many')
+  }
+  return tags
+}
+
 /** Retains each stock detail a lot edit names, as the operator's selection. */
 export async function applyLotStock(
   c: PoolClient,
   owner: Owner,
   lotId: string,
-  stock: CaptureLotStockDto,
+  stock: CaptureLotStockEditDto,
   version: string,
 ) {
   for (const field of LOT_FIELDS) {
-    const value = stock[field]
+    const value =
+      field === 'tags' && stock.add_tags !== undefined
+        ? await addedTags(c, owner, lotId, stock)
+        : stock[field]
     if (value !== undefined) {
       await insert(c, owner, lotId, field, stored(field, value), version)
     }
@@ -162,8 +196,30 @@ export async function applyLotStock(
 }
 
 /**
- * Retains the named stock defaults; the contract already refuses a default that inherits. With `complete`, an omitted default is unset, and only the
- * defaults that differ from `current` are written, as Batch settings sends them all each save.
+ * The stock details a split's children or a merge's lot start with: each of the source lots' own
+ * selections where they all agree, and unknown where they differ, as a merge does for context.
+ */
+export function carriedStock(
+  details: CaptureStockDetailsDto | undefined,
+  sourceIds: readonly string[],
+): CaptureLotStockDto {
+  const sources = sourceIds.map((lotId) => lotStockSelections(details, lotId))
+  const carried: Record<string, Value> = {}
+  for (const field of LOT_FIELDS) {
+    const values = sources.map((source) => source[field] as Value)
+    const agreed = values.every((value) => canonical(value) === canonical(values[0]))
+    const value = agreed ? values[0] : { mode: 'unknown' }
+    if (value.mode !== 'inherit') {
+      carried[field] = value
+    }
+  }
+  return carried as CaptureLotStockDto
+}
+
+/**
+ * Retains the named stock defaults; the contract already refuses a default that inherits. With
+ * `complete`, an omitted default is unset, and only the defaults that differ from `current` are
+ * written, as Batch settings sends them all each save.
  */
 export async function applyStockDefaults(
   c: PoolClient,
@@ -187,9 +243,16 @@ export async function applyStockDefaults(
   }
 }
 
-/** Refuses the edit when a lot's unit price is left with no currency of its own or by default. */
-export async function requireStockCurrency(c: PoolClient, batchId: string) {
-  const refusal = stockCurrencyRefusal(await readStockDetails(c, batchId))
+/**
+ * Refuses the edit when an active lot's unit price is left with no currency of its own or by
+ * default.
+ */
+export async function requireStockCurrency(
+  c: PoolClient,
+  batchId: string,
+  retired: ReadonlySet<string>,
+) {
+  const refusal = stockCurrencyRefusal(await readStockDetails(c, batchId), retired)
   if (refusal) {
     fail(refusal.code)
   }

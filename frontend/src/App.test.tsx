@@ -345,6 +345,12 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
         },
         notes: { batch: null, order: null },
         drafts: [],
+        stock_defaults: {
+          batch: { mode: 'unset' },
+          tags: { mode: 'unset' },
+          packaging: { mode: 'unset' },
+          currency: { mode: 'unset' },
+        },
       },
     },
   ])

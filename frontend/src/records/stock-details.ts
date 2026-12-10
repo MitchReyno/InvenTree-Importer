@@ -1,13 +1,18 @@
 import {
   STOCK_BATCH_MAX_CHARACTERS,
   STOCK_PACKAGING_MAX_CHARACTERS,
+  STOCK_TAGS_MAX,
+  STOCK_TAG_MAX_CHARACTERS,
   StockDetailError,
+  canonicalAmount,
   lotStockSelections,
   normaliseStockTags,
   packagingFits,
   priceFits,
+  stockCurrencyRefusal,
   stockDefaults,
   type CaptureLotStockDto,
+  type CaptureStockDetailsDto,
   type CaptureSnapshotDto,
   type StockConditionDto,
   type StockPackagingDto,
@@ -69,59 +74,162 @@ export function stockDefaultHints(batch: CaptureSnapshotDto) {
   }
 }
 
-const AMOUNT = /^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\.[0-9]*[1-9])?$/u
+const AMOUNT = /^(0|[1-9][0-9]{0,12})(\.[0-9]{1,18})?$/u
 const CURRENCY = /^[A-Z]{3}$/u
+
+/** A control character, which the contract's one-line text refuses. */
+const hasControl = (text: string) =>
+  [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
+
 const INHERIT = { mode: 'inherit' } as const
 
-/**
- * The lot edit for the fields that changed, or the first problem the server would refuse it for.
- * An emptied field goes back to the batch default, or to none where there is no default.
- */
-export function stockChange(
-  batch: CaptureSnapshotDto,
-  saved: StockDraft,
-  draft: StockDraft,
-): { stock: CaptureLotStockDto } | { problem: string } {
-  const stock: CaptureLotStockDto = {}
-
-  const changed = (...fields: (keyof StockDraft)[]) =>
-    fields.some((field) => saved[field] !== draft[field])
-
-  const batchText = draft.batch.trim()
-  if ([...batchText].length > STOCK_BATCH_MAX_CHARACTERS) {
-    return { problem: `A stock batch fits ${STOCK_BATCH_MAX_CHARACTERS} characters.` }
+/** A stock batch as the server takes it, or why it won't. */
+export function batchProblem(text: string) {
+  if ([...text].length > STOCK_BATCH_MAX_CHARACTERS) {
+    return `A stock batch fits ${STOCK_BATCH_MAX_CHARACTERS} characters.`
   }
-  if (changed('batch')) {
-    stock.batch = batchText ? { mode: 'set', value: batchText } : INHERIT
-  }
+  return hasControl(text) ? 'A stock batch is one line of text.' : null
+}
 
+/** Comma-separated tags as the server stores them, or why it won't. */
+export function storedTags(text: string): { tags: string[] } | { problem: string } {
   let tags: string[]
   try {
-    tags = normaliseStockTags(tagsFromText(draft.tags))
+    tags = normaliseStockTags(tagsFromText(text))
   } catch (error) {
     if (error instanceof StockDetailError) {
       return { problem: 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.' }
     }
     throw error
   }
-  if (changed('tags')) {
-    stock.tags = tags.length ? { mode: 'set', value: tags } : INHERIT
+  if (tags.length > STOCK_TAGS_MAX) {
+    return { problem: `Keep to ${STOCK_TAGS_MAX} tags.` }
   }
+  if (tags.some((tag) => [...tag].length > STOCK_TAG_MAX_CHARACTERS)) {
+    return { problem: `A tag fits ${STOCK_TAG_MAX_CHARACTERS} characters.` }
+  }
+  return { tags }
+}
 
-  const kind = draft.packaging.trim()
-  if (!kind && draft.seal) {
+/** Packaging and its seal as one value, or why the server won't take it. */
+export function storedPackaging(
+  kindText: string,
+  seal: string,
+): { packaging: StockPackagingDto | null } | { problem: string } {
+  const kind = kindText.trim()
+  if (!kind && seal) {
     return { problem: 'Add the packaging before its seal.' }
   }
-  const packaging: StockPackagingDto | null = kind
-    ? { kind, ...(draft.seal ? { seal: draft.seal as StockPackagingDto['seal'] } : {}) }
-    : null
-  if (packaging && !packagingFits(packaging)) {
+  if (!kind) {
+    return { packaging: null }
+  }
+  const packaging = { kind, ...(seal ? { seal: seal as StockPackagingDto['seal'] } : {}) }
+  if (hasControl(kind)) {
+    return { problem: 'Packaging is one line of text.' }
+  }
+  if (!packagingFits(packaging)) {
     return {
       problem: `Packaging and its seal fit InvenTree’s ${STOCK_PACKAGING_MAX_CHARACTERS} characters.`,
     }
   }
+  return { packaging }
+}
+
+export const CURRENCY_FORMAT = 'A currency is a three-letter code, such as AUD.'
+
+/**
+ * Why the batch's stock details would leave an active lot's unit price with no currency, naming
+ * the lot; retired lots are never added, so theirs don't count.
+ */
+export function currencyProblem(batch: CaptureSnapshotDto, details: CaptureStockDetailsDto) {
+  const retired = new Set(batch.lots.filter((lot) => lot.retired).map((lot) => lot.id))
+  const refusal = stockCurrencyRefusal(details, retired)
+  if (!refusal) {
+    return null
+  }
+  const label = batch.lots.find((lot) => lot.id === refusal.lotId)?.label ?? 'A lot'
+  return `${label} has a unit price that uses the default currency. Give that price its own currency first.`
+}
+
+type DraftValue = StockDraft[keyof StockDraft]
+
+/**
+ * The fields the operator changed in the stock editor, each with the saved value it changed from.
+ * Every other field shows the current saved value, so one saved since the draft began (a Confirm
+ * on this card, another client) shows and is kept.
+ */
+export type StockEdits = Partial<Record<keyof StockDraft, { from: DraftValue; to: DraftValue }>>
+
+/** The edits with `patch` applied; a field set back to the value it started from is no edit. */
+export function editStock(edits: StockEdits, saved: StockDraft, patch: Partial<StockDraft>) {
+  const next: StockEdits = { ...edits }
+  for (const field of Object.keys(patch) as (keyof StockDraft)[]) {
+    const from = edits[field]?.from ?? saved[field]
+    const to = patch[field]!
+    if (to === from) {
+      delete next[field]
+    } else {
+      next[field] = { from, to }
+    }
+  }
+  return next
+}
+
+/** The edits that still differ from the saved values; one the saved value caught up with is done. */
+export function liveEdits(edits: StockEdits, saved: StockDraft) {
+  return Object.fromEntries(
+    Object.entries(edits).filter(([field, edit]) => edit.to !== saved[field as keyof StockDraft]),
+  ) as StockEdits
+}
+
+/** What the editor shows (`to`) or what its edits started from (`from`). */
+export function stockDraftWith(saved: StockDraft, edits: StockEdits, side: 'from' | 'to') {
+  const draft = { ...saved } as Record<string, DraftValue>
+  for (const [field, edit] of Object.entries(edits)) {
+    draft[field] = edit[side]
+  }
+  return draft as StockDraft
+}
+
+/**
+ * The lot edit for the fields the draft changed from its base, the saved values it started from,
+ * or the first problem the server would refuse it for. Comparing with the base rather than the
+ * current saved values keeps a value saved since then. An emptied field goes back to the batch
+ * default, or to none where there is no default.
+ */
+export function stockChange(
+  batch: CaptureSnapshotDto,
+  base: StockDraft,
+  draft: StockDraft,
+): { stock: CaptureLotStockDto } | { problem: string } {
+  const stock: CaptureLotStockDto = {}
+
+  const changed = (...fields: (keyof StockDraft)[]) =>
+    fields.some((field) => base[field] !== draft[field])
+
+  const batchText = draft.batch.trim()
+  const badBatch = batchProblem(batchText)
+  if (badBatch) {
+    return { problem: badBatch }
+  }
+  if (changed('batch')) {
+    stock.batch = batchText ? { mode: 'set', value: batchText } : INHERIT
+  }
+
+  const tags = storedTags(draft.tags)
+  if ('problem' in tags) {
+    return tags
+  }
+  if (changed('tags')) {
+    stock.tags = tags.tags.length ? { mode: 'set', value: tags.tags } : INHERIT
+  }
+
+  const packaging = storedPackaging(draft.packaging, draft.seal)
+  if ('problem' in packaging) {
+    return packaging
+  }
   if (changed('packaging', 'seal')) {
-    stock.packaging = packaging ? { mode: 'set', value: packaging } : INHERIT
+    stock.packaging = packaging.packaging ? { mode: 'set', value: packaging.packaging } : INHERIT
   }
 
   if (changed('condition')) {
@@ -139,12 +247,10 @@ export function stockChange(
     return { problem: 'Enter the unit price as a number, such as 0.35.' }
   }
   if (amount && !priceFits(amount)) {
-    return {
-      problem: 'InvenTree keeps a unit price to six decimal places; round it to fit.',
-    }
+    return { problem: 'InvenTree keeps a unit price to six decimal places; round it to fit.' }
   }
   if (currency && !CURRENCY.test(currency)) {
-    return { problem: 'A currency is a three-letter code, such as AUD.' }
+    return { problem: CURRENCY_FORMAT }
   }
   if (amount && !currency && !stockDefaultHints(batch).currency) {
     return {
@@ -153,7 +259,10 @@ export function stockChange(
   }
   if (changed('price', 'currency')) {
     stock.price = amount
-      ? { mode: 'set', value: { amount, ...(currency ? { currency } : {}) } }
+      ? {
+          mode: 'set',
+          value: { amount: canonicalAmount(amount), ...(currency ? { currency } : {}) },
+        }
       : INHERIT
   }
 

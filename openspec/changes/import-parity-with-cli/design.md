@@ -75,22 +75,28 @@ Constraints:
 **Proposals.** The records read shows each detail's proposed value with its source:
 
 - Examine for date code, packaging, seal, condition, NOS, NSN and, while its quantity estimate stands, the approximate mark;
-- lot and batch context for tags, and the lot's notes;
+- lot and batch context for tags, and the lot's and batch's notes;
 - Research for stock notes.
 
-Confirm writes a selection with the operator as actor. A value's source is derived, as for Part fields: a field is credited to the step whose current proposal it still matches. Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+Confirm writes a selection with the operator as actor. A value's source is derived, as for Part fields: a field is credited to the step whose current proposal it still matches, and only while the lot holds it as its own (one inherited from a default is the operator's). Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+
+A detail the operator has decided is never re-proposed: a different value makes the proposal a suggestion, which Confirm all leaves out. Tags follow the same rule as a whole: once the lot's own tags are set, cleared or unknown, proposed tags are suggestions. A tag's Confirm sends `add_tags`, which the server adds to the lot's own tags as they stand when it applies, refusing past 32 (`tags_too_many`). The approximate mark's Confirm also sets Examine's estimate as the quantity, as Confirm all does, since the mark describes that count.
+
+**Edits from an earlier read.** Every stock write either is refused, when the batch changed since its read (`revision_conflict`), or changes only the fields it names. Review's stock editor sends only the fields the operator changed from the values the draft started with, so its "Load current values, keep this draft" retry keeps what was saved meanwhile. A split's children start with the lot's own stock details, and a merged lot with each detail the source lots agree on, else `unknown`, as a merge treats context: a value the lots disagree on is one the operator must choose, and inheriting the default would hide that.
+
+**Lead session.** A stock-only lot edit marks the lot operator-edited, as any other lot edit does. Otherwise the lead could move the lot's observations away from the batch, price or tags just set, leaving them on items they don't describe. The brief's `lot_edit` entry follows from the mark, so the lead is told of the edit.
 
 **Plan.** Preparation reads confirmed selections only, and binds them into the lot's review facts, so an edit needs review again.
 
 **Rendering (CLI `stockimport.py`).**
-- Packaging: `"<kind>, <seal>"`, truncated to 50 characters at a word boundary, and refused in Review if it can't fit.
-- Notes: Markdown in the CLI's order (lot notes, markings, Research stock notes), only when non-empty.
+- Packaging: `"<kind>, <seal>"`; one that doesn't fit 50 characters is refused (`packaging_too_long`), never truncated.
+- Notes: Markdown as the CLI renders them: this stock's own notes as bullets (the lot's notes, the batch's notes, Research's stock notes), then Examine's markings; only when non-empty.
 - Status: as in the spec.
 
 **Create body (task 1 recordings).** Unlike tags, a 1.5.0 stock create stores batch, packaging, status, notes, purchase price and currency, and a `PATCH` stores them too (`sequence_stock_create_details.json`, `sequence_stock_patch_details.json`). So the stock create carries every detail but tags. InvenTree's handling of these fields shapes what the plan may send:
 
 - **Status.** InvenTree accepts an unknown status code with 201 and replies with status 10 (`stock_create_status_invalid.json`), so the plan sends only the four codes the condition mapping names.
-- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal.
+- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal. Trailing fractional zeros carry no precision, so `1.50` is stored as `1.5`. A zero price is allowed: the CLI takes any number as a unit price, and a free part has one.
 - **Currency.** A price sent without a currency is stored in the server's default currency (USD on the local stack). A currency the server doesn't offer is refused with `"<code>" is not a valid choice.`, a known refusal that creates nothing.
 - **Lengths.** Packaging over 50 characters and batch over 100 are refused, not truncated.
 
@@ -244,8 +250,9 @@ The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-0
 
 | Field or record | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
-| Lot stock detail selections (batch, tags, packaging with seal, condition, notes, unit price with optional currency, approximate): `capture_selection` rows with `field` `stock_*` on the lot | The operator's choice per detail | A lot edit's `stock` member, sent from Review's stock record or by Confirm and Confirm all, with the operator as actor | Never; a later selection supersedes | Records read; review facts and preparation from task 5 | Immutable history; tags stored normalised (`nsn:dddd-dd-ddd-dddd`, no case-insensitive duplicates); packaging text fits 50 characters; a set price has at most six decimal places and resolves a currency, its own or the default; only `set` values are planned |
-| Batch default stock details (batch, tags, packaging, currency): `capture_selection` rows with `field` `stock_*` and no subject | Fallback for inheriting lots; lot tags merge with the default tags | Batch settings (`batch_settings` `stock_defaults`) or a `defaults` edit | Never; superseded | Effective-value read | A default can't `inherit`; the default currency can't be cleared while a lot's price relies on it |
+| Lot stock detail selections (batch, tags, packaging with seal, condition, notes, unit price with optional currency, approximate): `capture_selection` rows with `field` `stock_*` on the lot | The operator's choice per detail | A lot edit's `stock` member, sent from Review's stock record or by Confirm and Confirm all, with the operator as actor (`add_tags` adds to the lot's tags as they stand then); a split copies the lot's own selections to each child, and a merge writes each one the lots agree on, else `unknown` | Never; a later selection supersedes | Records read; review facts and preparation from task 5 | Immutable history; tags stored normalised (`nsn:dddd-dd-ddd-dddd`, no case-insensitive duplicates), at most 32; packaging text fits 50 characters; a set price is stored without trailing fractional zeros, has at most six decimal places and, on an active lot, resolves a currency, its own or the default; only `set` values are planned; a write from an earlier read is refused or changes only the fields it names |
+| Batch default stock details (batch, tags, packaging, currency): `capture_selection` rows with `field` `stock_*` and no subject | Fallback for inheriting lots; lot tags merge with the default tags | Batch settings (`batch_settings` `stock_defaults`, every default on each save, an unchanged one writing nothing) or a `defaults` edit | Never; superseded | Effective-value read | A default can't `inherit`; the default currency can't be cleared while an active lot's price relies on it |
+| `capture_lot.operator_edited` (existing) | The operator changed the lot, so the lead session keeps to suggestions for it | Any operator lot edit, now including a stock-only one | Never | Lead session tools, brief `lot_edit` entries | A lot with operator stock details can't have its observations moved by the lead |
 | Catalogue draft (category, template, link, manufacturer) | A record to create | Capture or Review "create as draft" | Never; superseded or left unused | Records read, preparation | Parent chain acyclic; unused drafts left out of plans |
 | Datasheet extract (derived media) | Pages cut from a retained PDF | Extract derivation after a confirmed range | Never; a new range makes a new version | Records, preparation | Names its source digest and range |
 | Fetched datasheet (retained media) | A PDF fetched from a Research URL | Fetch PDF command | Removal, as other evidence | Records, preparation | Bytes are a PDF the decoder opens |

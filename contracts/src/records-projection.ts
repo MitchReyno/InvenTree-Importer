@@ -140,6 +140,11 @@ export interface RecordsInput {
    * it a confirmed one reads as confirmed but not yet applicable, never as one approval applies.
    */
   stageEffects?: boolean
+  /**
+   * Whether the deployment adds stock with its stock details. Without it each stock item says
+   * its saved details are not applied yet.
+   */
+  stockDetails?: boolean
 }
 
 function stepOf(stage: string): Step {
@@ -514,6 +519,7 @@ export function projectRecords({
   datasheetSubjects = [],
   fillConfirmations = [],
   stageEffects = false,
+  stockDetails = false,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -1158,15 +1164,15 @@ export function projectRecords({
         : quantity === null
           ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
           : null
+    // Confirming every stock detail also accepts the estimate they were read with.
+    const estimate = lotValues.find((value) => value.field === 'quantity')
     const stock = stockRecordView({
       capture,
       lot,
       proposals,
-      estimating: estimated && typedEstimate.kind === 'current',
+      estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
     })
     const values = [...lotValues, ...stock.values]
-    // Confirming every stock detail also accepts the estimate they were read with.
-    const estimate = lotValues.find((value) => value.field === 'quantity')
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
@@ -1178,6 +1184,7 @@ export function projectRecords({
       lot_ids: [lot.id],
       decision,
       ...(values.length ? { proposed_values: values } : {}),
+      ...(stockDetails ? {} : { stock_details_unapplied: true as const }),
       ...(stock.confirmAll
         ? {
             confirm_all: {

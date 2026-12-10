@@ -50,6 +50,12 @@ const REJECTION_MESSAGES: Record<string, string> = {
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
   no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
+  nsn_invalid: 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.',
+  packaging_too_long: 'Packaging and its seal fit InvenTree’s 50 characters.',
+  price_too_precise: 'InvenTree keeps a unit price to six decimal places; round it to fit.',
+  price_currency_required:
+    'A unit price needs a currency: its own, or the batch default currency in Batch settings.',
+  tags_too_many: 'A stock item’s own tags hold at most 32; remove one first.',
 }
 
 export function failureMessage(failure: CommandFailure): string {

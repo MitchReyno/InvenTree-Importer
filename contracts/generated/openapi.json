@@ -7678,7 +7678,7 @@
         ],
         "properties": {
           "amount": {
-            "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+            "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
             "type": "string"
           },
           "currency": {
@@ -8192,7 +8192,7 @@
                     ],
                     "properties": {
                       "amount": {
-                        "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                        "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                         "type": "string"
                       },
                       "currency": {
@@ -8291,6 +8291,624 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "CaptureLotStockEdit": {
+        "additionalProperties": false,
+        "type": "object",
+        "properties": {
+          "batch": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "[^\\s]",
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "packaging": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "minLength": 1,
+                        "maxLength": 50,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                        "type": "string"
+                      },
+                      "seal": {
+                        "anyOf": [
+                          {
+                            "const": "sealed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "unsealed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resealed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "opened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "partially opened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "damaged",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "const": "ok",
+                        "type": "string"
+                      },
+                      {
+                        "const": "unopened",
+                        "type": "string"
+                      },
+                      {
+                        "const": "attention",
+                        "type": "string"
+                      },
+                      {
+                        "const": "damaged",
+                        "type": "string"
+                      },
+                      {
+                        "const": "quarantined",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "pattern": "[^\\s]",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "amount"
+                    ],
+                    "properties": {
+                      "amount": {
+                        "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
+                        "type": "string"
+                      },
+                      "currency": {
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "approximate": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unset",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "clear",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "value"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "value": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "inherit",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "add_tags": {
+            "maxItems": 32,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "[^\\s]",
+              "type": "string"
+            }
           }
         }
       },
@@ -9413,7 +10031,7 @@
                           ],
                           "properties": {
                             "amount": {
-                              "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                              "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                               "type": "string"
                             },
                             "currency": {
@@ -13909,7 +14527,7 @@
                                 ],
                                 "properties": {
                                   "amount": {
-                                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                    "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                     "type": "string"
                                   },
                                   "currency": {
@@ -14008,6 +14626,17 @@
                             }
                           }
                         ]
+                      },
+                      "add_tags": {
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "[^\\s]",
+                          "type": "string"
+                        }
                       }
                     }
                   }
@@ -19862,7 +20491,7 @@
                               ],
                               "properties": {
                                 "amount": {
-                                  "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                  "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                   "type": "string"
                                 },
                                 "currency": {
@@ -23961,7 +24590,7 @@
                             ],
                             "properties": {
                               "amount": {
-                                "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                 "type": "string"
                               },
                               "currency": {
@@ -24060,6 +24689,17 @@
                         }
                       }
                     ]
+                  },
+                  "add_tags": {
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "[^\\s]",
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -26046,7 +26686,7 @@
                                     ],
                                     "properties": {
                                       "amount": {
-                                        "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                        "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                         "type": "string"
                                       },
                                       "currency": {
@@ -26145,6 +26785,17 @@
                                 }
                               }
                             ]
+                          },
+                          "add_tags": {
+                            "maxItems": 32,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "pattern": "[^\\s]",
+                              "type": "string"
+                            }
                           }
                         }
                       }
@@ -28852,7 +29503,7 @@
                                           ],
                                           "properties": {
                                             "amount": {
-                                              "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                              "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                               "type": "string"
                                             },
                                             "currency": {
@@ -28951,6 +29602,17 @@
                                       }
                                     }
                                   ]
+                                },
+                                "add_tags": {
+                                  "maxItems": 32,
+                                  "uniqueItems": true,
+                                  "type": "array",
+                                  "items": {
+                                    "minLength": 1,
+                                    "maxLength": 100,
+                                    "pattern": "[^\\s]",
+                                    "type": "string"
+                                  }
                                 }
                               }
                             }
@@ -30768,7 +31430,7 @@
                                 ],
                                 "properties": {
                                   "amount": {
-                                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                    "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                     "type": "string"
                                   },
                                   "currency": {
@@ -30867,12 +31529,27 @@
                             }
                           }
                         ]
+                      },
+                      "add_tags": {
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "[^\\s]",
+                          "type": "string"
+                        }
                       }
                     }
                   }
                 }
               }
             ]
+          },
+          "stock_details_unapplied": {
+            "const": true,
+            "type": "boolean"
           },
           "match_target": {
             "additionalProperties": false,
@@ -34045,7 +34722,7 @@
                                                 ],
                                                 "properties": {
                                                   "amount": {
-                                                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                                    "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                                     "type": "string"
                                                   },
                                                   "currency": {
@@ -34144,6 +34821,17 @@
                                             }
                                           }
                                         ]
+                                      },
+                                      "add_tags": {
+                                        "maxItems": 32,
+                                        "uniqueItems": true,
+                                        "type": "array",
+                                        "items": {
+                                          "minLength": 1,
+                                          "maxLength": 100,
+                                          "pattern": "[^\\s]",
+                                          "type": "string"
+                                        }
                                       }
                                     }
                                   }
@@ -35961,7 +36649,7 @@
                                       ],
                                       "properties": {
                                         "amount": {
-                                          "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,17}[1-9])?$",
+                                          "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
                                           "type": "string"
                                         },
                                         "currency": {
@@ -36060,12 +36748,27 @@
                                   }
                                 }
                               ]
+                            },
+                            "add_tags": {
+                              "maxItems": 32,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "[^\\s]",
+                                "type": "string"
+                              }
                             }
                           }
                         }
                       }
                     }
                   ]
+                },
+                "stock_details_unapplied": {
+                  "const": true,
+                  "type": "boolean"
                 },
                 "match_target": {
                   "additionalProperties": false,
