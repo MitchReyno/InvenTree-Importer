@@ -118,13 +118,26 @@ const canarySecrets = () => {
   )
   return printed
 }
-/** Whether `CODEX_HOME/auth.json` holds the ChatGPT access and refresh tokens. */
+/**
+ * Whether `CODEX_HOME/auth.json` loads as the pinned CLI loads it (codex-rs/login `storage.rs`
+ * and `token_data.rs`, rust-v0.166.0): ChatGPT tokens whose `id_token` is a JWT with a JSON
+ * object payload, and string access and refresh tokens.
+ */
 const codexSignedIn = () => {
   try {
     const { tokens } = JSON.parse(
       fs.readFileSync(path.join(process.env.CODEX_HOME ?? '', 'auth.json'), 'utf8'),
     )
-    return typeof tokens?.access_token === 'string' && typeof tokens?.refresh_token === 'string'
+    const parts = typeof tokens?.id_token === 'string' ? tokens.id_token.split('.') : []
+    const claims =
+      parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null
+    return (
+      claims !== null &&
+      typeof claims === 'object' &&
+      !Array.isArray(claims) &&
+      typeof tokens.access_token === 'string' &&
+      typeof tokens.refresh_token === 'string'
+    )
   } catch {
     return false
   }

@@ -34,7 +34,14 @@ async function accountOf(auth: string | undefined) {
 }
 
 test('the fake reports a ChatGPT account only for an auth file holding its tokens', async () => {
-  const tokens = { access_token: 'a', refresh_token: 'r', id_token: 'i', account_id: 'x' }
+  const jwt = (payload: string) =>
+    ['{"alg":"none"}', payload, ''].map((part) => Buffer.from(part).toString('base64url')).join('.')
+  const tokens = {
+    access_token: 'a',
+    refresh_token: 'r',
+    id_token: jwt('{"sub":"fixture"}'),
+    account_id: 'x',
+  }
   assert.equal(await accountOf(undefined), null, 'no auth file')
   assert.equal(await accountOf('{"canary":"x"}'), null, 'no tokens')
   assert.equal(await accountOf('not json'), null, 'malformed')
@@ -43,6 +50,18 @@ test('the fake reports a ChatGPT account only for an auth file holding its token
     null,
     'no refresh token',
   )
+  for (const [name, idToken] of [
+    ['no ID token', undefined],
+    ['an ID token that is not a JWT', 'inert'],
+    ['a JWT whose payload is not JSON', jwt('not json')],
+    ['a JWT whose payload is not an object', jwt('[1]')],
+  ] as const) {
+    assert.equal(
+      await accountOf(JSON.stringify({ tokens: { ...tokens, id_token: idToken } })),
+      null,
+      name,
+    )
+  }
   assert.deepEqual(await accountOf(JSON.stringify({ OPENAI_API_KEY: null, tokens })), {
     type: 'chatgpt',
     email: 'fixture@example.invalid',
