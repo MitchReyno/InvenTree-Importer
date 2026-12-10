@@ -251,3 +251,16 @@ GPT-6.2 Sol found no critical issues and 8 important ones. They are not fixed ye
 | 8 | API-key "Check again" has no request path; today only Codex has `refresh` (`coordinator.ts:655-666`). | Task coverage |
 
 Round 6 also confirmed that the two-phase commit is viable, and that the `page_save` gate, PR-D's removal ordering and the archive ordering hold.
+
+## 2026-12-10T20:10+11:00 — Round 6 fixes, part 1 (findings 1, 2, 3, 8)
+
+Mitch asked to fix all eight findings and continue rounds until one is clean, checking in after five more rounds without a clean review, or sooner if a wider design change might address the recurring themes.
+
+| # | Fix |
+| --- | --- |
+| 1 | Launchers pin a Codex generation with `codex-state/pins/<n>.lock`, taken under `link.lock` (which apply also takes), until confirmed teardown. The adapter drops its `use.lock` `flock` in PR-A. |
+| 2 | One refresh helper serves `vm:setup` and `pnpm dev`'s auto-refresh: a VM-wide admission fence, a verified drain, then admission reopened once the matching relays are active. |
+| 3 | The API-key route goes through `guest-turn.ts`'s route check, `guest-main.ts`'s loopback proxy, `environment.ts`'s child environment, the tool supervisor and terminal probes. Verified through real admission. |
+| 8 | Check again for a key: a method-aware status refresh checks the key in place, and results are stored by epoch. |
+
+Findings 4–7 are held: they are all the recurring recovery class, and I'm proposing a wider design change to Mitch first.

@@ -299,9 +299,13 @@ Task 3 therefore owns the whole route contract:
 - a plain API-key turn gets its own per-turn egress proxy and policy file, as `tool-turn.sh` builds for tool turns (`tool-turn.sh:32-46`), allowing `api.openai.com`. A plain subscription turn keeps the shared Codex egress socket (`relay.mjs:301-330`), which refuses it;
 - the relay passes the route to both launchers before the container starts: `tool-turn.sh` for tool profiles, and its own plain-turn arguments (`relay.mjs:282-349`) for plain ones. The mounts and egress are chosen before any guest code runs;
 - only the provider's turn container gets the credential; a tool profile's tool peer gets none;
-- the worker accepts an API-key manifest only on an API-key lane and checks that the sealed manifest's route equals the lane's.
+- the worker accepts an API-key manifest only on an API-key lane and checks that the sealed manifest's route equals the lane's;
+- the guest's own route check, which today refuses any non-subscription manifest before the worker sees it (`shared-vm/guest-turn.ts:111-128`), takes the lane's route instead. `guest-main.ts` reads the route from the container's environment and starts the provider's loopback egress proxy for API-key turns too (`guest-main.ts:21-35`). The API-key child gets that proxy in its environment, which the key branch of `environment.ts:84-91` doesn't set today. The tool supervisor and terminal probes take the same route;
+- both routes are verified through real guest admission and a provider request, on plain and tool profiles.
 
 Plain and tool profiles are both covered.
+
+**Check again for a key.** Today Check again only re-reads stored status, and only Codex can be asked to refresh (`coordinator.ts:655-666`). A status request gains the method, and `refresh: true` with `method: 'api_key'` makes the guest check the key in place against its models endpoint, within the status request's deadline. The result is stored with the key's epoch, and a result for an older epoch is discarded, so a late refusal can't mark a replacement key as refused. The page's Check again sends the method it shows (`useModelCatalog.ts:108-115` names only the provider today).
 
 **Credential uses outside turns.** Each credential has exactly these uses besides its own route's turns:
 
@@ -373,8 +377,9 @@ The specs name these uses, so "supplied only to …" stays true.
 - Apply has two separately replayable steps:
   1. Copy the held home from `codex-holds` into `codex-state/account-<n>.partial`, then rename it to `account-<n>` within `codex-state`. The two are separate mounts, so a rename between them would fail.
   2. Atomically replace the `account` symlink with one naming `account-<n>`.
-- On replay, a leftover `account-<n>.partial` is deleted and copied again; an existing `account-<n>` whose marker names this save and step means step 1 is done; a link naming `account-<n>` means step 2 is done. The held home is removed only in the step's cleanup. Any other `account-<n>` is refused as corrupt, never overwritten. Crashes between and after the steps are tested. The management container mounts the parent of both directories, so the move is a same-mount rename.
+- On replay, a leftover `account-<n>.partial` is deleted and copied again; an existing `account-<n>` whose marker names this save and step means step 1 is done; a link naming `account-<n>` means step 2 is done. The held home is removed only in the step's cleanup. Any other `account-<n>` is refused as corrupt, never overwritten. Crashes between and after the steps are tested.
 - Both turn launchers resolve `account` when a turn starts and mount only that generation's real path at `/run/codex-state/account`. A running turn keeps its home, and no turn sees another generation or a held home.
+- **A generation is pinned while a turn uses it.** Today each Codex subscription turn holds a shared `flock` on `/run/codex-state/use.lock` inside the container (`session/session-adapters.ts:457-463`), which a generation-only mount no longer provides. Instead, the launcher takes a shared lock on `codex-state/pins/<n>.lock` before it mounts generation `n`, and holds it until the container's teardown is confirmed. It resolves `account` and takes the pin under `codex-state/link.lock`, which apply also takes to swap the link, so a swap can't retire a generation between resolution and mount. Deleting a replaced generation needs an exclusive, non-blocking lock on its pin. The adapter drops its `flock` wrapper in PR-A, and both launchers are tested on PR-A.
 
 **Sign-out and old generations**
 
@@ -452,7 +457,14 @@ Decided with Mitch on 2026-12-10: this change does not support mixing app and gu
 
 **Within the trunk.** PR-A to PR-D merge one at a time, and each merge deploys the app and guest from the same commit. So PR-A's guest still answers the commands today's app sends: the old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion stay, over the hold and generation layout and refused as busy while their resource is prepared, until PR-D removes their last caller and the commands in the same commit. PR-C's page rules and `credentials` field apply only to requests marked `page_save: 1`, so PR-C works under today's autosave client; PR-D's client sends the marker and makes it required.
 
-**Refreshing the agent VM.** The `vm:setup` run that installs this change's image pauses agents and waits for running turns to end, stopping any left after a bounded wait, before it replaces the launchers and image. So no turn from the older launcher, which mounts `codex-state` whole, runs beside the new layout.
+**Refreshing the agent VM.** Both paths that refresh the guest image go through one helper: `vm:setup`, and `pnpm dev`'s automatic refresh of a stale image (`tooling/dev/vm-setup.cjs:225-279,360-388`). When the image or launchers change, the helper:
+
+1. Closes admission VM-wide: it writes a fence file that every relay checks before it starts a turn container, so a start arriving for an outstanding lane offer is refused, and the coordinator treats it as a VM that isn't ready. Pause all isn't enough, since it pauses only one scope's live batches (`pause.ts:74-96`).
+2. Waits for running turn containers to end, stops any left after a bounded wait, and confirms by listing containers that none remain.
+3. Installs the new launchers and image, and starts the new relays.
+4. Opens admission once the matching relays are active.
+
+So no turn from the older launcher, which mounts `codex-state` whole, runs beside the new layout. An auto-refresh with an outstanding lane offer is tested.
 
 **Rollback.** Rolling back across this change means rolling back the app and the guest together:
 
