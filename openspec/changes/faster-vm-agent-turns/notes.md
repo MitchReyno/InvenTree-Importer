@@ -126,13 +126,20 @@ None yet.
   - **Recorded:** `witness_stop` waits on the shell running `guest`, not the transport it starts, and `smoke.sh`'s cleanup tries the VM-side stop once. Both are more cases of the cleanup class in [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546), added there. Neither was seen in any row.
   - **Recorded:** a computed dynamic `import(path)` isn't in esbuild's metafile, so a `.ts` target would pass the build ([#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548), Low, `TODO(#548)` in `build-guest.cjs`). No current entry has one, and detecting them in dependency code needs its own allowlist design.
 - **2026-12-10T18:45+11:00, PR-2 started (tasks 2.1 and 2.2).** Guidelines re-read: `CODE_GUIDELINES.md` and `intake-server/CODE_GUIDELINES.md`. Of the open PRs, only [#547](https://github.com/MitchReyno/InvenTree-Importer/pull/547) (`capture-agent-raw-output`) touches files on these edges: `shared-vm/guest-turn.ts` and `shared-vm/native-turn.ts`. None touches `session-runner.ts` or `tool-worker.ts`. The move stays mechanical and is rebased on whichever lands first.
-  - **Edges, from PR-1's metafile.** `guest-main` and `tool-worker` each take four `src/db/` sources and `pg`/`drizzle-orm`. `credential-main` and `catalog-main` take none. There are three edges:
-    - `synthetic-turn.ts` and `synthetic-lead.ts` take only `sha256` from `db/authority.ts`.
-    - `shared-vm/native-turn.ts` takes `nativeDriver` (and a type) from `session/session-runner.ts`.
-    - `session-runner.ts` reaches `db/storable-text.ts` through `processing/stable-identity.ts` and `agents/settings.ts`. That edge goes once `native-turn.ts` no longer imports the runner.
-    - The plan's `media/inputs.ts` edge isn't in today's graph.
+  - **Edges, from PR-1's metafile.** `guest-main` and `tool-worker` each take four `src/db/` sources and `pg`/`drizzle-orm`. `credential-main` and `catalog-main` take none. Every edge from the guest's own code into the database layer:
+    - `shared-vm/native-turn.ts` → `session/session-runner.ts`, for `nativeDriver` (its `SessionDriverContext` import is type-only). The runner pulls in most of the server.
+    - `session/synthetic-turn.ts` and `session/synthetic-lead.ts` → `db/authority.ts`, for `sha256` only.
+    - The same two → `media/inputs.ts`, for `decodeMediaInputs`. That module imports `sha256` and `verifyBytes` from `db/authority.ts`, the capture repository and media commands.
   - **RED.** `tests/guest-bundle-imports.test.ts` builds each entry with `build-guest.cjs` and reads its metafile. It fails for `guest-main` and `tool-worker`, naming `drizzle-orm`, `drizzle-orm/node-postgres`, `drizzle-orm/pg-core`, `pg` and `src/db/{authority,database,schema,storable-text}.ts`.
-  - **Decision: `sha256` gets a database-free home, with a re-export from `db/authority.ts`.** 80 files import `sha256` from `db/authority.ts`. Repointing them all would be a broad diff in files BI-022 also edits, so only the two guest-side importers are repointed.
+- **2026-12-10T19:42+11:00, PR-2 move (task 2.3).** One pure-move commit. No body changed; only imports and the new modules' headers.
+  - **Moved helpers:**
+    - `nativeDriver`: `session/session-runner.ts` → new `session/turn-runtime.ts`. The runner's `builtInDriver` imports it from there, and `session-runner.ts` re-exports nothing new, as the design says. Its unused `agentEnvironment`, `runClaudeSession` and `runCodexSession` imports are gone.
+    - `sha256` and `verifyBytes`: `db/authority.ts` → new `src/digest.ts`.
+    - `decodeMediaInputs`, `canonicalMedia` and the `MediaInputs`, `MediaInputVersion` and `MediaAttachmentSelection` types: `media/inputs.ts` and `media/encoding.ts` → new `media/input-manifest.ts`. `idempotentMedia` and the input readers stay where they were and import the moved helpers.
+  - **Repointed:** `native-turn.ts` (to `turn-runtime.ts`), `synthetic-turn.ts` and `synthetic-lead.ts` (to `digest.ts` and `input-manifest.ts`).
+  - **Decision: the old modules re-export the moved helpers.** `db/authority.ts` re-exports `sha256` and `verifyBytes`, `media/inputs.ts` re-exports `decodeMediaInputs` and the two types other files import, and `media/encoding.ts` re-exports `canonicalMedia`. About 100 files import them from the old paths, many of them BI-022's. Repointing them all would turn a mechanical move into a wide diff that conflicts on every rebase, and the guard test stops a guest file from taking the old path back. The design's "re-exports nothing new" rule is about `session-runner.ts`, which keeps it.
+  - **GREEN.** The guard test passes for all four entries. The bundles are now built from 83 inputs (`guest-main`), 70 (`tool-worker`), 59 (`credential-main`) and 52 (`catalog-main`); the plan's probe counted 165 for the worker before.
+  - `src/agents/ARCHITECTURE.md` says the guest bundles load no database code and names the three modules and the guard.
 
 ## Plan review
 
