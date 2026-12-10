@@ -129,6 +129,17 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
+#### BI-041 — Match with Examine
+
+Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the photos it compared, and may answer some provisionally when the app's own checks agree; approval waits until the operator confirms each provisional answer. Match settles every level of the target (manufacturer Part, supplier Part and stock item), asking new or same stock where no code decides, and apply creates a missing manufacturer or supplier Part under an existing Part. Something else goes to the agent of the stage that owns the question, which corrects the lot, asks, or replies and reopens the question.
+
+- Change: `match-with-examine`
+- Status: Planned — plan in review; PM-1 to PM-4 await Mitch before delivery.
+- Size: XL — advice tool and inbox items, provisional answers with an approval gate, outcome levels with new apply effects, Something else routing, a sequence test and a live VM check, in five delivery PRs (PR-A to PR-E).
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
+- OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
+
+
 #### BI-017 — Simple web access and setup for VM agents
 
 Agents in the shared VM get provider web search (Claude WebSearch, Codex web search), Claude WebFetch, and Glob and Grep. A per-session "Allow public web pages" setting, on by default, is enforced by each turn's egress proxy. Protected hostnames are worked out automatically, so no web settings go in the environment. The `bench-web` command and the separate document reader are removed. A rerunnable `pnpm vm:setup` replaces the README's manual VM steps, and `pnpm dev` rebuilds and reloads a stale runner image. This item takes over BI-015's web research switches.
