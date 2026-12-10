@@ -126,7 +126,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Acceptance: spec "The evidence viewer fits by the page's shape" and "Review places observations beside portrait pages" scenarios; the `capture-media` delta's viewer density scenarios.
 
-- TDD approach: with stubbed root and stage sizes, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
+- TDD approach: with stubbed root, scroller and sizer sizes, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
 
 - Verification: viewer and Review tests, existing full-resolution tests, browser captures.
 
