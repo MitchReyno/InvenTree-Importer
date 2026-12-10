@@ -4,7 +4,7 @@
 import { chmod, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { parseArgs } from 'node:util'
-import { dockerCommand, fixedCommand } from './docker.mjs'
+import { dockerCommand, endOrphanCalls, fixedCommand } from './docker.mjs'
 import { Journal } from './journal.mjs'
 import { KeeperError, TurnKeeper } from './keeper.mjs'
 
@@ -34,6 +34,7 @@ const keeper = new TurnKeeper({
   journal: new Journal(options.state),
   docker: dockerCommand(options.docker),
   restartDocker: fixedCommand(options['restart-docker'].split(' ')),
+  endOrphanCalls: endOrphanCalls(options.docker),
   turnsDir: options.turns,
   log,
   ownsGuestFiles: options['guest-files'] === 'owned',

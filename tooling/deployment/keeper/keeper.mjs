@@ -102,12 +102,14 @@ async function guestDirectory(path, owned) {
 export class TurnKeeper {
   /**
    * `docker(args, { timeoutMs })` and `restartDocker({ timeoutMs })` resolve `{ code, stdout }`.
+   * `endOrphanCalls({ timeoutMs })` ends Docker calls a crashed keeper left behind.
    * `ownsGuestFiles` is false only in tests that can't change file ownership.
    */
   constructor({
     journal,
     docker,
     restartDocker,
+    endOrphanCalls = async () => ({ code: 0 }),
     turnsDir,
     log,
     ownsGuestFiles = true,
@@ -117,6 +119,7 @@ export class TurnKeeper {
     this.journal = journal
     this.docker = docker
     this.restartDocker = restartDocker
+    this.endOrphanCalls = endOrphanCalls
     this.turnsDir = turnsDir
     this.log = log ?? (() => {})
     this.ownsGuestFiles = ownsGuestFiles
@@ -150,6 +153,10 @@ export class TurnKeeper {
     })
     if (entries.length > 0) {
       this.log({ event: 'recovery_docker_restart', runs: entries.map((entry) => entry.run_id) })
+      // A call the old keeper started may not have reached Docker yet; it must not after the restart.
+      await this.untilSucceeded('orphan_docker_calls', () =>
+        this.endOrphanCalls({ timeoutMs: LIST_TIMEOUT_MS }),
+      )
       await this.untilSucceeded('docker_restart', () =>
         this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
       )
@@ -215,8 +222,8 @@ export class TurnKeeper {
       this.stopInBackground(entry.run_id)
       throw new KeeperError('start_failed')
     }
-    // Its owner may have gone, or `stop` arrived, while the containers were being created.
-    if (run.removal) {
+    // Its owner may have gone, `stop` arrived, or Docker restarted while it was being created.
+    if (run.removal || run.fenced) {
       throw new KeeperError('stopped')
     }
     return { attach }
@@ -281,6 +288,9 @@ export class TurnKeeper {
    * its removal restarts Docker before trusting an empty list.
    */
   async launch(run, { role, name, args }) {
+    if (run.fenced) {
+      throw new Error('docker_restarted')
+    }
     const record = { role, name, image: run.entry.image, args }
     this.log({ event: 'guest_launch', run_id: run.entry.run_id, ...record })
     run.progress({ launch: record })
@@ -378,9 +388,20 @@ export class TurnKeeper {
    */
   recoverDocker(runId) {
     this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
-    this.dockerRecovery ??= this.untilSucceeded('docker_restart', () =>
-      this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
-    ).finally(() => {
+    this.dockerRecovery ??= (async () => {
+      // Every run admitted so far makes no further Docker call and gets no start answer, and is
+      // removed after the restart, so even a container created and attached late is ended.
+      const fenced = [...this.runs.values()]
+      for (const run of fenced) {
+        run.fenced = true
+      }
+      await this.untilSucceeded('docker_restart', () =>
+        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
+      )
+      for (const run of fenced) {
+        this.stopInBackground(run.entry.run_id)
+      }
+    })().finally(() => {
       this.dockerRecovery = undefined
     })
     return this.dockerRecovery

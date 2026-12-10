@@ -590,6 +590,11 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - The issue stays open for the remaining commands.
 
 
+**Refreshes across two checkouts (deferred from PR-A0 review round 7)**
+
+- A force-quit `pnpm vm:setup` can leave its guest installer running after the host lock is freed. If another checkout's `pnpm dev`, whose keeper and image are already installed, then starts relays and opens admission without a refresh, the old installer can still close, drain or replace the keeper under them.
+- It needs a force-quit during an install and a quick start from a second checkout. Closing it means every start, including the no-refresh path, coordinates with the guest install lock, and an abandoned installer must not change the keeper after a successor takes over. That is a design change Mitch chose on 2026-12-11 to defer rather than fold into PR-A0. Task 14.2.5 owns it, and PR-A0, which builds the refresh, opens its known issue.
+
 **Limits found by the post-merge review (deferred to their delivery PRs)**
 
 The post-merge review of `caeb6839` found these after Mitch chose, on 2026-12-11, to merge the plan and register what it found. Each one blocks the PR that owns it: that PR fixes the design and the delivery together, or stops and asks Mitch. None is a defect in merged code.

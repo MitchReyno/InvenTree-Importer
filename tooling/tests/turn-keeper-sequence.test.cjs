@@ -1,6 +1,9 @@
 // Random sequences of the events a keeper sees, from fixed seeds, with its invariants checked after
 // every step. The keeper and its journal run in this process against a modelled Docker engine, so
 // an event can land between any two of the keeper's Docker calls, including within a tool launch.
+// Each step waits until the model is idle, so a seed replays exactly. To replay a printed sequence,
+// set KEEPER_SEQUENCE_REPLAY to its lines (without the `--` markers); KEEPER_SEQUENCE_SEED and
+// KEEPER_SEQUENCE_SEEDS pick the seeds, and KEEPER_SEQUENCE_TRACE prints every sequence.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
@@ -32,7 +35,9 @@ const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
  * The engine as the keeper relies on it (`keeper.mjs`, `docker.mjs`):
  * - `create` and `run -d` answer when the test says; a call the CLI gave up on (code null) may
  *   still register its container later, until the engine restarts;
- * - a started tool worker opens its socket under the run's `rpc` directory (`waitForSocket`);
+ * - a started tool worker opens its socket under the run's `rpc` directory (`waitForSocket`) some
+ *   time after its `run -d` answers;
+ * - a launcher's `docker start` runs any existing container, even one created before a restart;
  * - while stalled, `rm` and `ps` time out (code null);
  * - `rm -f` removes what exists and `ps` lists what exists;
  * - a restart unstalls it, fails every call in flight and ends every container's process, so every
@@ -47,6 +52,9 @@ class Engine {
     this.pending = []
     this.late = []
     this.sockets = []
+    this.workers = []
+    this.running = new Set()
+    this.socketWaiters = new Map()
     this.stalled = false
     this.restarts = 0
     this.rmFailures = 0
@@ -65,7 +73,16 @@ class Engine {
           this.rmFailures -= 1
           return { code: 1, stdout: '', stderr: 'injected' }
         }
-        for (const removed of args.slice(2)) this.containers.delete(removed)
+        for (const removed of args.slice(2)) {
+          this.containers.delete(removed)
+          this.running.delete(removed)
+          // A removed worker never opens its socket.
+          for (const worker of this.workers.filter((w) => w.name === removed)) {
+            this.workers.splice(this.workers.indexOf(worker), 1)
+            this.socketWaiters.get(worker.socket)?.(false)
+            this.socketWaiters.delete(worker.socket)
+          }
+        }
         return ok()
       case 'ps':
         if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
@@ -79,17 +96,32 @@ class Engine {
     return this.pending.splice(index, 1)[0]
   }
 
-  async succeed(create) {
+  succeed(create) {
     this.containers.add(create.name)
     const rpc = create.args.find((arg) => arg.endsWith(':/run/turn'))
     if (create.args.includes('dist/guest/tool-worker.mjs') && rpc) {
-      const server = createServer()
-      this.sockets.push(server)
-      await new Promise((listening) =>
-        server.listen(join(rpc.split(':')[0], 'worker.sock'), listening),
-      )
+      this.workers.push({ name: create.name, socket: join(rpc.split(':')[0], 'worker.sock') })
     }
     create.answer(ok())
+  }
+
+  /** The worker's process opens its socket, if its container still exists. */
+  async workerReady(worker) {
+    if (this.containers.has(worker.name)) {
+      const server = createServer()
+      this.sockets.push(server)
+      await new Promise((listening) => {
+        server.once('error', listening)
+        server.listen(worker.socket, listening)
+      })
+    }
+    this.socketWaiters.get(worker.socket)?.(this.containers.has(worker.name))
+    this.socketWaiters.delete(worker.socket)
+  }
+
+  /** Resolves true once the worker's socket opens, false once it never will. */
+  socketOpened(path) {
+    return new Promise((opened) => this.socketWaiters.set(path, opened))
   }
 
   async restart() {
@@ -99,9 +131,13 @@ class Engine {
     this.restarts += 1
     this.stalled = false
     this.late = []
+    this.running.clear()
     for (const create of this.pending.splice(0)) {
       create.answer({ code: 1, stdout: '', stderr: 'engine restarted' })
     }
+    // Every worker's process ended before it opened its socket.
+    for (const worker of this.workers.splice(0)) this.socketWaiters.get(worker.socket)?.(false)
+    this.socketWaiters.clear()
     this.onRestart()
     return ok()
   }
@@ -122,7 +158,15 @@ async function scenario(seed) {
   const violations = []
   const trace = []
   const random = generator(seed)
-  const pick = (items) => items[Math.floor(random() * items.length)]
+  // A printed sequence replays by name, whatever the timing: KEEPER_SEQUENCE_REPLAY holds its lines.
+  const replay = process.env.KEEPER_SEQUENCE_REPLAY?.split('\n').map((line) =>
+    line.trim().split(' '),
+  )
+  let replayed
+  const pick = (items, key) => {
+    if (replay) return items.find((item) => key(item) === replayed[1])
+    return items[Math.floor(random() * items.length)]
+  }
   const started = new Map()
   let keeper
   const engine = new Engine({
@@ -144,8 +188,13 @@ async function scenario(seed) {
       return super.settle(runId)
     }
   }
-  // Retries every few milliseconds rather than backing off to seconds; the schedule is all it changes.
+  // Retries every few milliseconds rather than backing off to seconds, and waits for a worker's
+  // socket on the engine's word rather than by polling; the timing is all either changes.
   class QuickKeeper extends TurnKeeper {
+    async waitForSocket(path) {
+      if (!(await engine.socketOpened(path))) throw new Error('worker_socket_missing')
+    }
+
     async untilSucceeded(event, action) {
       for (;;) {
         const result = await action()
@@ -170,7 +219,42 @@ async function scenario(seed) {
   let next = 1
   const runId = () => `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`
   const settled = (id) => !keeper.runs.has(id)
-  const pendingIndex = () => Math.floor(random() * engine.pending.length)
+  const takePending = () => {
+    const create = pick(engine.pending, (pending) => pending.name)
+    if (create) engine.pending.splice(engine.pending.indexOf(create), 1)
+    return create
+  }
+  // Waits until nothing in the model has changed for a while, so the next event meets the same
+  // state on every run of a seed, however loaded the machine is.
+  const state = () =>
+    JSON.stringify([
+      engine.pending.map((pending) => pending.name),
+      [...keeper.runs.values()].map(({ entry, removal, fenced }) => [
+        entry.run_id,
+        entry.phase,
+        entry.uncertain,
+        Boolean(removal),
+        fenced,
+      ]),
+      [...started.values()].map((run) => run.outcome),
+      [...engine.containers],
+      engine.restarts,
+      engine.workers.length,
+    ])
+  // Pending file work: the keeper only ever waits on that, on the engine, or on a retry timer.
+  const fileWork = () =>
+    process
+      .getActiveResourcesInfo()
+      .some((type) => type.startsWith('FSReq') || type.endsWith('CloseReq'))
+  const quiesce = async () => {
+    let last = state()
+    for (let still = 0, rounds = 0; still < 3 && rounds < 2000; rounds += 1) {
+      await delay(2)
+      const now = state()
+      still = now === last && !fileWork() ? still + 1 : 0
+      last = now
+    }
+  }
   // The CLI gives up; the engine may still register the container until it restarts.
   const timeOut = (create) => {
     engine.late.push({ name: create.name, runId: create.name.match(/[0-9a-f-]{36}/)[0] })
@@ -181,7 +265,9 @@ async function scenario(seed) {
     start() {
       const id = runId()
       const owner = { gone: false }
-      const run = { owner, outcome: 'pending', kind: random() < 0.4 ? 'tools' : 'plain' }
+      const kind = replay ? replayed[2] : random() < 0.4 ? 'tools' : 'plain'
+      // Admission is decided before `start` first awaits, so this counts the restarts before it.
+      const run = { owner, outcome: 'pending', kind, epoch: engine.restarts }
       started.set(id, run)
       keeper
         .start(
@@ -196,26 +282,43 @@ async function scenario(seed) {
           owner,
         )
         .then(
-          () => (run.outcome = 'attached'),
+          () => (run.outcome = 'answered'),
           (error) => (run.outcome = error.code ?? error.message),
         )
       return `${id} ${run.kind}`
     },
-    async answer() {
-      if (engine.pending.length === 0) return 'none'
-      const create = engine.take(pendingIndex())
-      await engine.succeed(create)
+    answer() {
+      const create = takePending()
+      if (!create) return 'none'
+      engine.succeed(create)
       return create.name
     },
+    async workerReady() {
+      const worker = pick(engine.workers, (w) => w.name)
+      if (!worker) return 'none'
+      engine.workers.splice(engine.workers.indexOf(worker), 1)
+      await engine.workerReady(worker)
+      return worker.name
+    },
+    attach() {
+      const answered = [...started].filter(([, run]) => run.outcome === 'answered')
+      const chosen = pick(answered, ([id]) => id)
+      if (!chosen) return 'none'
+      const [id, run] = chosen
+      run.outcome = 'attached'
+      const name = run.kind === 'tools' ? `bench-tool-${id}-peer` : `bench-turn-${id}`
+      if (engine.containers.has(name)) engine.running.add(name)
+      return id
+    },
     fail() {
-      if (engine.pending.length === 0) return 'none'
-      const create = engine.take(pendingIndex())
+      const create = takePending()
+      if (!create) return 'none'
       create.answer({ code: 1, stdout: '', stderr: 'create failed' })
       return create.name
     },
     timeout() {
-      if (engine.pending.length === 0) return 'none'
-      const create = engine.take(pendingIndex())
+      const create = takePending()
+      if (!create) return 'none'
       timeOut(create)
       return create.name
     },
@@ -234,16 +337,21 @@ async function scenario(seed) {
       return 'Docker recovers'
     },
     stop() {
-      const live = [...started.keys()].filter((id) => !settled(id))
-      if (live.length === 0) return 'none'
-      const id = pick(live)
+      const id = pick(
+        [...started.keys()].filter((key) => !settled(key)),
+        (key) => key,
+      )
+      if (!id) return 'none'
       keeper.stop(id).catch((error) => violations.push(`stop ${id}: ${error.message}`))
       return id
     },
     ownerGone() {
-      const owned = [...started].filter(([, run]) => !run.owner.gone)
-      if (owned.length === 0) return 'none'
-      const [id, run] = pick(owned)
+      const chosen = pick(
+        [...started].filter(([, run]) => !run.owner.gone),
+        ([key]) => key,
+      )
+      if (!chosen) return 'none'
+      const [id, run] = chosen
       keeper.ownerGone(run.owner)
       return id
     },
@@ -264,6 +372,8 @@ async function scenario(seed) {
   const weights = [
     ['start', 5],
     ['answer', 6],
+    ['workerReady', 2],
+    ['attach', 3],
     ['fail', 1],
     ['timeout', 2],
     ['lateRegistration', 2],
@@ -288,11 +398,35 @@ async function scenario(seed) {
   const fail = (message) =>
     assert.fail(`seed ${seed}: ${message}\nsequence:\n  ${trace.join('\n  ')}`)
   try {
-    for (let step = 0; step < STEPS; step += 1) {
-      const name = choose()
+    for (let step = 0; step < (replay ? replay.length : STEPS); step += 1) {
+      if (replay) replayed = replay[step]
+      const name = replay ? replayed[0] : choose()
       trace.push(`${name} ${await events[name]()}`)
-      await delay(3)
+      await quiesce()
       if (violations.length > 0) fail(violations.join('; '))
+    }
+    // Docker answers, and keeps any stall only while a restart is due. Every run admitted before
+    // a restart must then be ended by it, with no launcher stopping it.
+    const answerAll = async () => {
+      if (!engine.stalled) {
+        while (engine.pending.length > 0) engine.succeed(engine.take(0))
+      } else if (engine.pending.length > 0) {
+        while (engine.pending.length > 0) timeOut(engine.take(0))
+      } else if (![...keeper.runs.values()].some((run) => run.entry.uncertain)) {
+        engine.stalled = false
+      }
+      for (const worker of engine.workers.splice(0)) await engine.workerReady(worker)
+    }
+    trace.push('-- runs from before a restart end without their launchers')
+    const fenced = () =>
+      [...started].filter(([id, run]) => run.epoch < engine.restarts && !settled(id))
+    const ending = Date.now() + 10_000
+    while (fenced().length > 0) {
+      if (Date.now() > ending) {
+        fail(`not ended by a restart: ${fenced().map(([id]) => id)}`)
+      }
+      await answerAll()
+      await delay(10)
     }
     // Every launcher exits without a stop, so each run must settle through its owner's departure
     // alone. A stalled engine stays stalled while a restart is due: its pending creates time out,
@@ -307,15 +441,10 @@ async function scenario(seed) {
             `pending ${engine.pending.length}, stalled ${engine.stalled}, restarts ${engine.restarts}`,
         )
       }
-      if (!engine.stalled) {
-        while (engine.pending.length > 0) await engine.succeed(engine.take(0))
-      } else if (engine.pending.length > 0) {
-        while (engine.pending.length > 0) timeOut(engine.take(0))
-      } else if (![...keeper.runs.values()].some((run) => run.entry.uncertain)) {
-        engine.stalled = false
-      }
+      await answerAll()
       await delay(10)
     }
+    if (process.env.KEEPER_SEQUENCE_TRACE) console.log(`seed ${seed}:\n  ${trace.join('\n  ')}`)
     await keeper.close()
     assert.deepEqual(await keeper.drain(0), { drained: true }, 'final drain')
     for (const outcome of await Promise.all(drains)) {
@@ -327,6 +456,7 @@ async function scenario(seed) {
     if ((await journal.entries()).length > 0) fail('journal entries left')
     if (engine.late.length > 0) fail(`late creates never fenced: ${engine.late.map((l) => l.name)}`)
     if (engine.containers.size > 0) fail(`containers left: ${[...engine.containers]}`)
+    if (engine.running.size > 0) fail(`containers still running: ${[...engine.running]}`)
     for (const [id, run] of started) {
       if (run.outcome === 'pending') fail(`start ${id} never answered`)
       const admitted = !['closed', 'docker_recovering'].includes(run.outcome)

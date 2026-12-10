@@ -35,6 +35,24 @@ export function dockerCommand(bin = 'docker') {
     })
 }
 
+/**
+ * Ends every keeper-made create or run call still alive, such as one a crashed keeper left behind
+ * before it reached Docker, and resolves code 0 only once none is left.
+ */
+export function endOrphanCalls(bin = 'docker') {
+  const pattern = `${bin} (create|run) .*--name bench-t`
+  const pkill = dockerCommand('pkill')
+  const pgrep = dockerCommand('pgrep')
+  return async ({ timeoutMs }) => {
+    await pkill(['-9', '-f', pattern], { timeoutMs })
+    const left = await pgrep(['-f', pattern], { timeoutMs })
+    // pgrep exits 1 when nothing matches.
+    return left.code === 1
+      ? { code: 0, stdout: '', stderr: '' }
+      : { code: 1, stdout: left.stdout, stderr: 'docker calls still running' }
+  }
+}
+
 /** Runs a fixed command, such as the init system's Docker restart, with the same bound. */
 export function fixedCommand(argv) {
   const run = dockerCommand(argv[0])

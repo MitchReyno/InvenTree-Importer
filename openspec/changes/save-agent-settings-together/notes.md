@@ -662,3 +662,24 @@ One full `test:dev` run overlapped that search: `relay-turns.test.cjs` took 20 m
 - `recoverDocker` has one caller, `finishRemoval`, for uncertain entries outside startup recovery. `untilRuns` now serves only `idle`, and `runsChanged` is called where runs are added and removed and from `idle`'s timer. `rg -n "untilRuns|runsChanged|dockerRecovery" tooling/deployment/keeper` lists every use.
 - `dockerCommand` is used by every Docker call and by the Docker restart (`fixedCommand`). The restart's two-minute bound is now a hard SIGKILL as well. A killed `rc-service docker restart` leaves OpenRC to finish what it started, and the keeper retries.
 - The process test's fake restart now also ends attached `docker start` processes, as a real restart ends container processes. Only the rewritten restart test relies on that.
+
+## 2026-12-11T02:30+11:00 — PR-A0 review round 7 (GPT-6.2 Sol, 6ba3de00)
+
+Real VM on 6ba3de00: `vm:setup` upgraded the keeper, and the `controlled` smoke passed (a browser worker was cancelled while its sibling stayed live, and the launch check passed).
+
+After round 7, Mitch chose on 2026-12-11 to fix 1, 2 and 4, defer 3, run one more round, then open PR-A0.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A run whose create finished before a lost create's restart could still be answered and attached afterwards. A tool launch could also cross the restart. | When recovery starts, every run already admitted is fenced: `launch` refuses any further Docker call, `start` answers `stopped`, and each fenced run is stopped once the restart is done, so a container started late is removed. |
+| 2 | A Docker call left by a crashed keeper could reach Docker after recovery had confirmed its run gone. | Before recovery restarts Docker, it ends every `docker create`/`run` call for a turn container still running (`endOrphanCalls`: `pkill -9 -f`, then `pgrep` until none is left). Test: a call held before it reaches Docker across a keeper SIGKILL leaves no container; without the sweep, it leaks one. |
+| 3 | A force-quit refresh from one checkout can change the keeper under another checkout's relays. | **Deferred** (Mitch). Recorded in design "Refreshes across two checkouts" and task 14.2.5. PR-A0 opens its known issue. |
+| 4 | A failing seed may not replay under load. | Each step now waits until no file work is pending (`process.getActiveResourcesInfo`) and the model is unchanged. The test keeper waits for a worker's socket on the engine's word instead of polling. A printed sequence replays by name through `KEEPER_SEQUENCE_REPLAY`. Check: two concurrent 300-seed runs against 6ba3de00's keeper both failed at seed 56 with identical sequences. That sequence replayed through `KEEPER_SEQUENCE_REPLAY` fails on 6ba3de00 and passes on the fix. |
+
+New in the sequence model: a launcher attaching is its own event, after the keeper's answer; the worker's socket opens as its own event; and a removed or restarted worker never opens it. A new phase checks that every run admitted before a restart is ended by it, without its launcher.
+
+**Impact check before round 8:**
+
+- `run.fenced` is set in `recoverDocker` and read in `launch` and `start`. A fenced run's stop after the restart joins any removal already under way, because `stop` is idempotent.
+- `endOrphanCalls` runs only in startup recovery with entries journaled; its pattern names the keeper's own `--docker` binary and `--name bench-t`. pgrep exits 1 when nothing matches, which is the success case. BusyBox `pkill`/`pgrep` on Alpine take `-f`; this is to be checked on the VM.
+- The sequence test's `QuickKeeper` now overrides `waitForSocket` and `untilSucceeded`; the real polling and backoff are covered by the process tests.

@@ -50,6 +50,8 @@ function counter(file) {
 switch (args[0]) {
   case 'create':
   case 'run': {
+    // A call that hasn't reached the engine yet: the engine knows nothing of it while it waits.
+    sleep(Number(process.env.FAKE_DOCKER_PRESUBMIT_MS || 0))
     // Late for every create, or with a late-creates file only for as many as it counts.
     const lateFile = path.join(root, 'late-creates')
     if (process.env.FAKE_DOCKER_LATE_MS && (!fs.existsSync(lateFile) || counter('late-creates'))) {
@@ -610,4 +612,18 @@ test('a Docker call that ignores SIGTERM still ends at its deadline, as uncertai
   const result = await dockerCommand(bin)(['run', '-d'], { timeoutMs: 300 })
   assert.equal(result.code, null)
   assert.ok(Date.now() - began < 3000, 'it answered at its deadline')
+})
+
+test('a Docker call a crashed keeper left before it reached Docker is ended before recovery', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DOCKER_PRESUBMIT_MS: '3000' } })
+  const id = runId(45)
+  w.launch(id, { input: '' })
+  await w.until(async () => (await w.calls()).some((call) => call[0] === 'create'), 'create called')
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  assert.ok(await w.removed(id))
+  // Past the moment the orphaned call would have registered its container.
+  await delay(3500)
+  assert.deepEqual(await w.containers(), [])
 })
