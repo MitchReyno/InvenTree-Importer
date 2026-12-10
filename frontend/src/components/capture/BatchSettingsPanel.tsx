@@ -33,6 +33,7 @@ import {
   referenceLabel,
   settingsChange,
   settingsValues,
+  stockDefaultsProblem,
   type SettingsValues,
 } from '#/capture/settings-model'
 import type { QueueState } from '#/capture/save-queue'
@@ -40,6 +41,7 @@ import { useSaveQueue } from '#/capture/useSaveQueue'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
+import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
 import { batchHref } from '#/navigation/batch-route'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
@@ -615,6 +617,12 @@ export function BatchSettingsPanel({
                 }}
               />
             )}
+          />
+          <StockDefaults
+            register={register}
+            problem={stockDefaultsProblem(values.stock)}
+            onText={scheduleText}
+            onChoice={schedule}
           />
           {state.lanes.instructions && (
             <Instructions>

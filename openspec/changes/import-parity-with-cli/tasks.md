@@ -96,14 +96,14 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - `pnpm lint:readability`.
 - Risks and decisions: the "D/C" label in `frontend/src/operator/part-facts.ts` reads a Part parameter. Keep it, and label the stock batch distinctly so the two aren't confused.
 
-- [ ] 2.1 Baseline: run the capture and records tests the change touches.
-- [ ] 2.2 RED: add the capture, records and frontend tests above; confirm each fails for the intended reason.
-- [ ] 2.3 GREEN: implement storage, edits, proposals, Confirm all and the UI.
-  - [ ] 2.3.1 Migration and capture edits with validation.
-  - [ ] 2.3.2 Records read proposals with sources, and the condition mapping.
-  - [ ] 2.3.3 Review stock record and Batch settings defaults.
-- [ ] 2.4 Refactor; verify existing capture selection and settings tests unchanged.
-- [ ] 2.5 Update `frontend/ARCHITECTURE.md` or `intake-server/ARCHITECTURE.md` where ownership moves.
+- [x] 2.1 Baseline: run the capture and records tests the change touches.
+- [x] 2.2 RED: add the capture, records and frontend tests above; confirm each fails for the intended reason.
+- [x] 2.3 GREEN: implement storage, edits, proposals, Confirm all and the UI.
+  - [x] 2.3.1 Migration and capture edits with validation.
+  - [x] 2.3.2 Records read proposals with sources, and the condition mapping.
+  - [x] 2.3.3 Review stock record and Batch settings defaults.
+- [x] 2.4 Refactor; verify existing capture selection and settings tests unchanged.
+- [x] 2.5 Update `frontend/ARCHITECTURE.md` or `intake-server/ARCHITECTURE.md` where ownership moves.
 - [ ] 2.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 3. Catalogue drafts in Capture and Review

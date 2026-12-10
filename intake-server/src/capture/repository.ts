@@ -49,6 +49,12 @@ import {
 import { appendEvent, idempotent, retainedResponse, sha256 } from '#/db/authority.ts'
 import { readEvidenceObservations } from './evidence-observation-read.ts'
 import {
+  applyLotStock,
+  applyStockDefaults,
+  requireStockCurrency,
+  stockDetailsFrom,
+} from './stock-details.ts'
+import {
   applyObservationEdit,
   currentLotItemCount,
   followItemCountEstimate,
@@ -260,6 +266,7 @@ async function snapshot(
   const referenceDrafts = await readReferenceDrafts(client, id)
   const groupLocations = await readGroupLocations(client, id)
   const evidence = await readEvidenceObservations(client, id)
+  const stock = stockDetailsFrom(selections)
   const result = {
     ...summary(b),
     ...(context.length ? { context } : {}),
@@ -330,6 +337,7 @@ async function snapshot(
       }
     }),
     notes: notes.map((n) => ({ ...n, created_at: n.created_at.toISOString(), producer: 'human' })),
+    ...(stock ? { stock } : {}),
     ...(evidence.observations.length ? { evidence_observations: evidence.observations } : {}),
     observations,
     cursor: { stream_id: b.stream_id, sequence: cursor },
@@ -669,6 +677,8 @@ async function applyLockedCaptureEdit(
   const select = (subjectId: string | null, field: SelectionField, value: Selection | undefined) =>
     insertSelection(c, b, subjectId, field, value, nextRevision)
 
+  const owner = { batchId: id, actorId: b.actor_id }
+
   const retainContext = (subjectId: string | null, value: CaptureLotContextDto) =>
     retainCaptureContext(
       c,
@@ -829,8 +839,11 @@ async function applyLockedCaptureEdit(
       break
     case 'lot':
       subject(change.id, 'lot')
-      // Any operator change to a lot keeps the lead session to suggestions for it.
-      await markLotEdited(c, change.id, BigInt(nextRevision))
+      // Any operator change to how a lot is formed keeps the lead session to suggestions for it;
+      // its stock details are the operator's alone, so they leave the lead session free.
+      if (Object.keys(change).some((key) => !['kind', 'id', 'stock'].includes(key))) {
+        await markLotEdited(c, change.id, BigInt(nextRevision))
+      }
       if (change.part_subject_id !== undefined) {
         checkPart(change.part_subject_id)
         await executeDatabaseQuery(
@@ -845,6 +858,9 @@ async function applyLockedCaptureEdit(
       }
       await select(change.id, 'quantity', change.quantity)
       await select(change.id, 'location', change.location)
+      if (change.stock !== undefined) {
+        await applyLotStock(c, owner, change.id, change.stock, nextRevision)
+      }
       await executeDatabaseQuery(
         queryDatabase(c)
           .update(captureSubjects)
@@ -916,6 +932,9 @@ async function applyLockedCaptureEdit(
     case 'defaults':
       await select(null, 'quantity', change.quantity)
       await select(null, 'location', change.location)
+      if (change.stock !== undefined) {
+        await applyStockDefaults(c, owner, change.stock, nextRevision)
+      }
       break
     case 'note':
       if (change.subject_id !== null) {
@@ -949,6 +968,13 @@ async function applyLockedCaptureEdit(
       }
       break
     }
+  }
+  const stockChanged =
+    (change.kind === 'lot' && change.stock !== undefined) ||
+    (change.kind === 'defaults' && change.stock !== undefined) ||
+    (change.kind === 'batch_settings' && change.stock_defaults !== undefined)
+  if (stockChanged) {
+    await requireStockCurrency(c, id)
   }
   b.revision = nextRevision
   await executeDatabaseQuery(
@@ -1077,6 +1103,16 @@ async function applyBatchSettings(
   const selection: Selection = requested.mode === 'draft' ? unset : requested
   if (canonical(selection) !== canonical(current.defaults.location)) {
     await insertSelection(c, b, null, 'location', selection, nextRevision)
+  }
+
+  if (change.stock_defaults !== undefined) {
+    await applyStockDefaults(
+      c,
+      { batchId: b.id, actorId: b.actor_id },
+      change.stock_defaults,
+      nextRevision,
+      { current: current.stock },
+    )
   }
 
   const batchContext = current.context?.find((record) => record.subject_id === null)

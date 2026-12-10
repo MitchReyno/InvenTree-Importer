@@ -22,6 +22,7 @@ import {
   proposedLocations,
   researchCatalogue,
 } from './records-proposed.ts'
+import { stockRecordView } from './records-stock.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -1157,17 +1158,36 @@ export function projectRecords({
         : quantity === null
           ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
           : null
+    const stock = stockRecordView({
+      capture,
+      lot,
+      proposals,
+      estimating: estimated && typedEstimate.kind === 'current',
+    })
+    const values = [...lotValues, ...stock.values]
+    // Confirming every stock detail also accepts the estimate they were read with.
+    const estimate = lotValues.find((value) => value.field === 'quantity')
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
       label: lot.label,
       state: decision ? 'choose' : 'new',
       target: null,
-      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR)],
+      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR), ...stock.fields],
       part_ids: hasPart ? [lot.part_subject_id!] : [],
       lot_ids: [lot.id],
       decision,
-      ...(lotValues.length ? { proposed_values: lotValues } : {}),
+      ...(values.length ? { proposed_values: values } : {}),
+      ...(stock.confirmAll
+        ? {
+            confirm_all: {
+              kind: 'lot' as const,
+              id: lot.id,
+              ...(estimate ? { quantity: { mode: 'set' as const, value: estimate.value } } : {}),
+              stock: stock.confirmAll,
+            },
+          }
+        : {}),
     })
   }
 

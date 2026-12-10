@@ -1173,3 +1173,32 @@ test('opening Default location and Parent location shares one location candidate
   expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
   expect(candidates).toHaveBeenCalledTimes(1)
 })
+
+test('stock defaults for every lot autosave with the batch settings, and a clean batch sends none', async () => {
+  const { user, panel, title } = setup()
+  await user.type(title, '!')
+  await user.tab()
+  await settle()
+  expect(saves[0].change.stock_defaults).toBeUndefined()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.type(within(stock).getByRole('textbox', { name: 'Stock batch' }), '8231')
+  await user.type(within(stock).getByRole('textbox', { name: 'Stock tags' }), 'NOS, surplus')
+  await user.type(within(stock).getByRole('textbox', { name: 'Currency' }), 'aud')
+  await user.tab()
+  await idle()
+  // Input typed while a save is in flight is sent once that save is acknowledged.
+  for (let index = 1; index < saves.length; index += 1) {
+    const save = saves[index]
+    await act(async () => save.resolve(nextSnapshot(batch, save)))
+    await idle()
+  }
+  expect(saves.at(-1)?.change.stock_defaults).toEqual({
+    batch: { mode: 'set', value: '8231' },
+    tags: { mode: 'set', value: ['NOS', 'surplus'] },
+    packaging: { mode: 'unset' },
+    currency: { mode: 'set', value: 'AUD' },
+  })
+})

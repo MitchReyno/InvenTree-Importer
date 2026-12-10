@@ -6140,6 +6140,395 @@ export interface components {
             mode: "draft";
             draft_id: string;
         };
+        StockPackaging: {
+            kind: string;
+            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+        };
+        StockPrice: {
+            amount: string;
+            currency?: string;
+        };
+        CaptureLotStock: {
+            batch?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            tags?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string[];
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            packaging?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: {
+                    kind: string;
+                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                };
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            condition?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            notes?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            price?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: {
+                    amount: string;
+                    currency?: string;
+                };
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+            approximate?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                /** @constant */
+                value: true;
+            } | {
+                /** @constant */
+                mode: "inherit";
+            };
+        };
+        CaptureStockDefaults: {
+            batch?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            };
+            tags?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string[];
+            };
+            packaging?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: {
+                    kind: string;
+                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                };
+            };
+            currency?: {
+                /** @constant */
+                mode: "unset";
+            } | {
+                /** @constant */
+                mode: "unknown";
+            } | {
+                /** @constant */
+                mode: "clear";
+            } | {
+                /** @constant */
+                mode: "set";
+                value: string;
+            };
+        };
+        CaptureStockDetails: {
+            defaults: {
+                batch?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                };
+                tags?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string[];
+                };
+                packaging?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        kind: string;
+                        seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                    };
+                };
+                currency?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                };
+            };
+            lots: {
+                lot_id: string;
+                batch?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                tags?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string[];
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                packaging?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        kind: string;
+                        seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                condition?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                notes?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                price?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        amount: string;
+                        currency?: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                approximate?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    /** @constant */
+                    value: true;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+            }[];
+        };
         CaptureListQuery: {
             q?: string;
             archived?: "include" | "exclude";
@@ -6796,6 +7185,67 @@ export interface components {
                     /** @constant */
                     mode: "inherit";
                 };
+                stock?: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    };
+                    currency?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                };
             } | {
                 /** @constant */
                 kind: "add_part";
@@ -6911,6 +7361,134 @@ export interface components {
                 } | {
                     /** @constant */
                     mode: "inherit";
+                };
+                stock?: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    condition?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    notes?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    price?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            amount: string;
+                            currency?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    approximate?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        /** @constant */
+                        value: true;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
                 };
             } | {
                 /** @constant */
@@ -7157,6 +7735,67 @@ export interface components {
                         };
                     };
                 })[];
+                stock_defaults?: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    };
+                    currency?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                };
             } | {
                 /** @constant */
                 kind: "record";
@@ -7908,6 +8547,198 @@ export interface components {
                 /** Format: int64 */
                 observation_set_version?: string;
             }[];
+            stock?: {
+                defaults: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    };
+                    currency?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                };
+                lots: {
+                    lot_id: string;
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    condition?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    notes?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    price?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            amount: string;
+                            currency?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    approximate?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        /** @constant */
+                        value: true;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                }[];
+            };
             evidence_observations?: {
                 id: string;
                 evidence_version_id: string;
@@ -8613,17 +9444,156 @@ export interface components {
                 mode: "set";
                 value: string;
             };
+        } | {
+            /** @constant */
+            kind: "lot";
+            id: string;
+            quantity?: {
+                /** @constant */
+                mode: "set";
+                value: string;
+            };
+            stock: {
+                batch?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                tags?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string[];
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                packaging?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        kind: string;
+                        seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                condition?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                notes?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                price?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        amount: string;
+                        currency?: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                approximate?: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    /** @constant */
+                    value: true;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+            };
         };
         RecordProposedValue: {
-            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity";
+            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
             /** Format: int64 */
             template_pk?: string;
             label: string;
             value: string;
-            step: "examine" | "research";
+            original?: string;
+            step: "examine" | "research" | "context";
+            steps?: ("examine" | "research" | "context")[];
             /** @constant */
             via?: "match";
-            proposal_id: string;
+            proposal_id?: string;
             /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
             source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
             /** @description read: stated plainly by its source; likely: inferred or partly legible; disagree: sources conflict. */
@@ -8907,6 +9877,143 @@ export interface components {
                     mode: "set";
                     value: string;
                 };
+            } | {
+                /** @constant */
+                kind: "lot";
+                id: string;
+                quantity?: {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                };
+                stock: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    condition?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    notes?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    price?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            amount: string;
+                            currency?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    approximate?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        /** @constant */
+                        value: true;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                };
             }) | null;
             blocked?: string;
             /** @constant */
@@ -9010,15 +10117,17 @@ export interface components {
                 pk: string;
             };
             proposed_values?: {
-                field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity";
+                field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                 /** Format: int64 */
                 template_pk?: string;
                 label: string;
                 value: string;
-                step: "examine" | "research";
+                original?: string;
+                step: "examine" | "research" | "context";
+                steps?: ("examine" | "research" | "context")[];
                 /** @constant */
                 via?: "match";
-                proposal_id: string;
+                proposal_id?: string;
                 /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                 /** @description read: stated plainly by its source; likely: inferred or partly legible; disagree: sources conflict. */
@@ -9301,6 +10410,143 @@ export interface components {
                         /** @constant */
                         mode: "set";
                         value: string;
+                    };
+                } | {
+                    /** @constant */
+                    kind: "lot";
+                    id: string;
+                    quantity?: {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                    stock: {
+                        batch?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        tags?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string[];
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        packaging?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                            };
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        condition?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        notes?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        price?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: {
+                                amount: string;
+                                currency?: string;
+                            };
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        approximate?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            /** @constant */
+                            value: true;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
                     };
                 }) | null;
                 blocked?: string;
@@ -9585,6 +10831,143 @@ export interface components {
                     mode: "set";
                     value: string;
                 };
+            } | {
+                /** @constant */
+                kind: "lot";
+                id: string;
+                quantity?: {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                };
+                stock: {
+                    batch?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    tags?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string[];
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    packaging?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    condition?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    notes?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    price?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        value: {
+                            amount: string;
+                            currency?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                    approximate?: {
+                        /** @constant */
+                        mode: "unset";
+                    } | {
+                        /** @constant */
+                        mode: "unknown";
+                    } | {
+                        /** @constant */
+                        mode: "clear";
+                    } | {
+                        /** @constant */
+                        mode: "set";
+                        /** @constant */
+                        value: true;
+                    } | {
+                        /** @constant */
+                        mode: "inherit";
+                    };
+                };
             };
             match_target?: {
                 decision: "add_stock" | "fill_gaps";
@@ -9764,15 +11147,17 @@ export interface components {
                     pk: string;
                 };
                 proposed_values?: {
-                    field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity";
+                    field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                     /** Format: int64 */
                     template_pk?: string;
                     label: string;
                     value: string;
-                    step: "examine" | "research";
+                    original?: string;
+                    step: "examine" | "research" | "context";
+                    steps?: ("examine" | "research" | "context")[];
                     /** @constant */
                     via?: "match";
-                    proposal_id: string;
+                    proposal_id?: string;
                     /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
                     source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                     /** @description read: stated plainly by its source; likely: inferred or partly legible; disagree: sources conflict. */
@@ -10056,6 +11441,143 @@ export interface components {
                             mode: "set";
                             value: string;
                         };
+                    } | {
+                        /** @constant */
+                        kind: "lot";
+                        id: string;
+                        quantity?: {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        };
+                        stock: {
+                            batch?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: string;
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            tags?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: string[];
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            packaging?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            condition?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            notes?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: string;
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            price?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: {
+                                    amount: string;
+                                    currency?: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            approximate?: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                /** @constant */
+                                value: true;
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                        };
                     }) | null;
                     blocked?: string;
                     /** @constant */
@@ -10338,6 +11860,143 @@ export interface components {
                         /** @constant */
                         mode: "set";
                         value: string;
+                    };
+                } | {
+                    /** @constant */
+                    kind: "lot";
+                    id: string;
+                    quantity?: {
+                        /** @constant */
+                        mode: "set";
+                        value: string;
+                    };
+                    stock: {
+                        batch?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        tags?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string[];
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        packaging?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                            };
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        condition?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        notes?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        price?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: {
+                                amount: string;
+                                currency?: string;
+                            };
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        approximate?: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            /** @constant */
+                            value: true;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
                     };
                 };
                 match_target?: {
@@ -67306,6 +68965,11 @@ export type CaptureSettingNoteRecord = components['schemas']['CaptureSettingNote
 export type CaptureReferenceDraft = components['schemas']['CaptureReferenceDraft']
 export type CaptureReferenceDraftRecord = components['schemas']['CaptureReferenceDraftRecord']
 export type CaptureDefaultLocationSetting = components['schemas']['CaptureDefaultLocationSetting']
+export type StockPackaging = components['schemas']['StockPackaging']
+export type StockPrice = components['schemas']['StockPrice']
+export type CaptureLotStock = components['schemas']['CaptureLotStock']
+export type CaptureStockDefaults = components['schemas']['CaptureStockDefaults']
+export type CaptureStockDetails = components['schemas']['CaptureStockDetails']
 export type CaptureListQuery = components['schemas']['CaptureListQuery']
 export type InboxWorkflow = components['schemas']['InboxWorkflow']
 export type InboxList = components['schemas']['InboxList']

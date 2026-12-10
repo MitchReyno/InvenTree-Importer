@@ -2,6 +2,7 @@ import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Id, PositivePk, Revision } from './scalars.ts'
 import { mappedReference } from './effects.ts'
 import { calendarDate, captureTags, label, object } from './capture-primitives.ts'
+import { CaptureStockDefaults } from './capture-stock.ts'
 import type { CaptureContextDto, CaptureLotContextDto, CaptureSnapshotDto } from './capture.ts'
 
 /**
@@ -113,6 +114,8 @@ export const CaptureBatchSettingsChange = object({
   }),
   /** The complete active draft set; a retained draft omitted here is retired. */
   drafts: Type.Array(CaptureReferenceDraft, { maxItems: MAX_REFERENCE_DRAFTS }),
+  /** The batch's stock defaults, complete when present; omitted leaves them unchanged. */
+  stock_defaults: Type.Optional(CaptureStockDefaults),
 })
 
 export const captureIntentSchemas = {

@@ -70,15 +70,15 @@ Constraints:
 **Choice.** Each detail is a new selection field on the lot, with the same five modes and immutable history as quantity (`capture-records` "Capture selection modes and history"):
 
 - batch, tags, packaging kind and seal, condition, notes, unit price and currency, approximate mark;
-- batch defaults for tags, packaging and batch, through `batch-defaults.ts`.
+- batch defaults for batch, tags, packaging and currency, as `capture_selection` rows with no subject, like the quantity and location defaults.
 
 **Proposals.** The records read shows each detail's proposed value with its source:
 
-- Examine for date code, packaging, seal, condition, NOS and NSN;
-- lot and batch context for tags and notes;
+- Examine for date code, packaging, seal, condition, NOS, NSN and, while its quantity estimate stands, the approximate mark;
+- lot and batch context for tags, and the lot's notes;
 - Research for stock notes.
 
-Confirm writes a selection with the operator as actor and the proposal's source kept in the selection's provenance. Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+Confirm writes a selection with the operator as actor. A value's source is derived, as for Part fields: a field is credited to the step whose current proposal it still matches. Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
 
 **Plan.** Preparation reads confirmed selections only, and binds them into the lot's review facts, so an edit needs review again.
 
@@ -244,8 +244,8 @@ The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-0
 
 | Field or record | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
-| Lot stock detail selections (batch, tags, packaging, seal, condition, notes, unit price, currency, approximate) | The operator's choice per detail | Capture edit or Confirm in Review | Never; a later selection supersedes | Records read, review facts, preparation | Immutable history; only `set` values are planned |
-| Batch default stock details (tags, packaging, batch) | Fallback for inheriting lots | Batch settings edit | Never; superseded | Effective-value read | A default can't `inherit` |
+| Lot stock detail selections (batch, tags, packaging with seal, condition, notes, unit price with optional currency, approximate): `capture_selection` rows with `field` `stock_*` on the lot | The operator's choice per detail | A lot edit's `stock` member, sent from Review's stock record or by Confirm and Confirm all, with the operator as actor | Never; a later selection supersedes | Records read; review facts and preparation from task 5 | Immutable history; tags stored normalised (`nsn:dddd-dd-ddd-dddd`, no case-insensitive duplicates); packaging text fits 50 characters; a set price has at most six decimal places and resolves a currency, its own or the default; only `set` values are planned |
+| Batch default stock details (batch, tags, packaging, currency): `capture_selection` rows with `field` `stock_*` and no subject | Fallback for inheriting lots; lot tags merge with the default tags | Batch settings (`batch_settings` `stock_defaults`) or a `defaults` edit | Never; superseded | Effective-value read | A default can't `inherit`; the default currency can't be cleared while a lot's price relies on it |
 | Catalogue draft (category, template, link, manufacturer) | A record to create | Capture or Review "create as draft" | Never; superseded or left unused | Records read, preparation | Parent chain acyclic; unused drafts left out of plans |
 | Datasheet extract (derived media) | Pages cut from a retained PDF | Extract derivation after a confirmed range | Never; a new range makes a new version | Records, preparation | Names its source digest and range |
 | Fetched datasheet (retained media) | A PDF fetched from a Research URL | Fetch PDF command | Removal, as other evidence | Records, preparation | Bytes are a PDF the decoder opens |

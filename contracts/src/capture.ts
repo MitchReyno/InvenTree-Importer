@@ -31,6 +31,12 @@ import {
   selection,
 } from './capture-primitives.ts'
 import {
+  CaptureLotStock,
+  CaptureStockDefaults,
+  CaptureStockDetails,
+  captureStockSchemas,
+} from './capture-stock.ts'
+import {
   CaptureBatchSettingsChange,
   CaptureReferenceDraftRecord,
   CaptureSettingNoteRecord,
@@ -41,6 +47,7 @@ import {
 export { CaptureRef }
 export { tagKey, CAPTURE_NOTE_MAX_CHARACTERS } from './capture-primitives.ts'
 export * from './capture-location.ts'
+export * from './capture-stock.ts'
 
 export const CaptureQuantity = inheritable(Quantity)
 export const CaptureLocation = inheritable(CaptureRef)
@@ -98,6 +105,7 @@ export const CaptureEdit = object({
       kind: Type.Literal('defaults'),
       quantity: Type.Optional(CaptureQuantity),
       location: Type.Optional(CaptureLocation),
+      stock: Type.Optional(CaptureStockDefaults),
     }),
     object({ kind: Type.Literal('add_part'), label }),
     object({
@@ -114,6 +122,8 @@ export const CaptureEdit = object({
       context: Type.Optional(CaptureLotContext),
       quantity: Type.Optional(CaptureQuantity),
       location: Type.Optional(CaptureLocation),
+      /** The stock details it names; the lot's other details stay as they are. */
+      stock: Type.Optional(CaptureLotStock),
     }),
     /** Leaves a lot out of the batch with a reason, or includes it again with a null reason. */
     object({
@@ -297,6 +307,8 @@ export const CaptureSnapshot = object({
       observation_set_version: Type.Optional(Revision),
     }),
   ),
+  /** Stock detail selections; omitted when the batch has none, so earlier bytes are unchanged. */
+  stock: Type.Optional(CaptureStockDetails),
   /** Items seen in regions of evidence; omitted when the batch has none. */
   evidence_observations: Type.Optional(Type.Array(CaptureEvidenceObservation, { maxItems: 1000 })),
   notes: Type.Array(
@@ -319,6 +331,7 @@ export type InboxListDto = Static<typeof InboxList>
 
 export const captureSchemas = {
   ...captureIntentSchemas,
+  ...captureStockSchemas,
   CaptureListQuery,
   InboxWorkflow,
   InboxList,
