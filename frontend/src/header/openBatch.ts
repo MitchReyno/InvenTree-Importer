@@ -79,7 +79,7 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
  * open batch's Processing only when its counted rows are active, whatever the header still lists.
  */
 export function otherOpenWork(
-  view: OpenBatchView,
+  view: Pick<OpenBatchView, 'counts' | 'listed'>,
   work: WorkItem[],
   batchId: string | undefined,
   named: WorkItem | undefined,

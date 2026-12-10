@@ -13,7 +13,7 @@ import {
   isMatchBatch,
   jobGroup,
   processingProgress,
-  otherOpenJobs,
+  hasActiveRow,
   processingSegments,
   segmentSteps,
   slotHeld,
@@ -146,13 +146,17 @@ export function ActivityIndicator({
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress =
     fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
+  // Away from a batch, the headline's batch's Processing counts as other work from its counted rows
+  // whichever work leads, as the open batch's does.
+  const awayCounts = batchId ? undefined : batchStepCounts(data, summary.batchId, undefined)
+  const awayView = awayCounts && {
+    counts: awayCounts,
+    listed: hasActiveRow(processingSegments([], awayCounts, awayCounts.paused)),
+  }
   const more =
     fresh && data
-      ? awayCounted
-        ? otherOpenJobs(
-            data.work.filter((item) => jobGroup(item) !== `processing:${summary.batchId}`),
-            undefined,
-          )
+      ? awayView
+        ? otherOpenWork(awayView, data.work, summary.batchId, preferred, matchOnly)
         : otherOpenWork(view, data.work, batchId, preferred, matchOnly)
       : 0
   const compact = !fresh
@@ -291,6 +295,9 @@ function shownWork(
     return undefined
   }
   // A counted batch's headline names its subject, so the bars show that work, not another kind.
+  if (summary.importId) {
+    return data.work.find((item) => item.id === summary.importId)
+  }
   const own = data.work.filter(
     (item) =>
       item.batch_id === summary.batchId && (!summary.subject || item.kind === summary.subject),

@@ -1137,6 +1137,53 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
   expect(job).not.toHaveTextContent('Waiting for you')
 })
 
+test('away from any batch, “Import queued” draws the queued run, not an earlier run needing recovery', async () => {
+  const api = client()
+  const done = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }
+  const read = clearVerdict({}, true)
+  read.batch_steps![0].steps = {
+    examine: { ...quietStep, jobs: 1, ready: 1 },
+    research: done,
+    images: done,
+    inventory: quietStep,
+  }
+  // The recovery run's ID sorts first.
+  const recovery = {
+    ...partialImport,
+    id: 'd0000000-0000-4000-8000-000000000001',
+    state: 'recovery_required' as const,
+    steps: [
+      { name: 'approval' as const, state: 'confirmed' as const },
+      { name: 'inventory' as const, state: 'unknown' as const },
+    ],
+    steps_complete: false,
+  }
+  const queued = {
+    ...partialImport,
+    id: 'd0000000-0000-4000-8000-000000000002',
+    state: 'queued' as const,
+    steps: [{ name: 'approval' as const, state: 'queued' as const }],
+    steps_complete: false,
+  }
+  vi.mocked(api.work).mockResolvedValue({ ...read, work: [recovery, queued] })
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import queued/))
+  expect(within(trigger).getAllByRole('listitem', { hidden: true })).toHaveLength(1)
+})
+
+test('away from any batch, an import leading the chip still counts the batch’s paused Processing', async () => {
+  const api = client()
+  const running = { ...partialImport, state: 'running' as const, steps_complete: false }
+  vi.mocked(api.work).mockResolvedValue(clearVerdict({ work: [running] }, true))
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import working/))
+  expect(trigger).toHaveAccessibleDescription(/1 more job/)
+})
+
 test('away from any batch, a running import beside the search doesn’t take the bars from it', async () => {
   const api = client()
   const read = parkedSearchWork()

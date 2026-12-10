@@ -1191,6 +1191,13 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 
 - **`subject` readers:** only `shownWork` and the away-from-batch bars and `+N`; the uncounted path leaves it unset, so `shownWork` behaves as before there.
 
+### PR-G2b review round 22 (Codex gpt-6.2-sol, `962d2c41`, 2026-12-11)
+
+- **Two blocking, narrow away-from-batch cases.** Round 21's fix held.
+  - **Fixed — "Import queued" drew another run's recovery bars.** The summary carries the run whose state it gives (`importId`), and the chip draws that run. Test: two runs, the recovery run first by ID (red on `962d2c41`).
+  - **Fixed — with an import leading, the batch's paused Processing (counted, not listed) was missing from `+N`.** Away from a batch, that batch's Processing counts from its counted rows whichever work leads. Test: chip (red on `962d2c41`).
+- **Decision (Mitch, 2026-12-11):** fix these two, run one final round, then open the PR; anything that round finds is registered as a known issue rather than fixed in the loop.
+
 ### Task 15 (PR-G2b)
 
 - **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.

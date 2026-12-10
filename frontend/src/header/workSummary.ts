@@ -33,6 +33,8 @@ export type WorkSummary = {
   batchId?: string
   /** What a counted batch's headline is about, so the bars beside it show the same work. */
   subject?: 'processing' | 'import'
+  /** The import run whose state the headline gives, when its subject is an import. */
+  importId?: string
 }
 
 export type WorkSummaryInput = {
@@ -115,6 +117,7 @@ type Need = {
   short: string
   state: 'failed' | 'waiting_for_you'
   subject?: 'import'
+  importId?: string
 }
 
 type MatchKey = 'questions' | 'unavailable' | 'unsettled'
@@ -195,11 +198,14 @@ function secondaryWaits(rows: readonly CountedRow[], counts: BatchCounts) {
     .map((row) => stageNeed(row.step.label, 'waiting_for_you', waitingJobs(counts, row.stage)).text)
 }
 
-type Imports = { failed: Need[]; waiting: Need[]; working: boolean; queued: boolean }
+/** The listed imports' needs, and the first run working or queued, by its ID. */
+type Imports = { failed: Need[]; waiting: Need[]; working?: string; queued?: string }
 
 /** The open batch's listed imports, which the Processing counts don't cover. */
 function listedImports(work: WorkItem[], counted: boolean): Imports {
   const own = work.filter((item) => item.kind === 'import')
+
+  const first = (state: WorkState) => own.find((item) => jobState(item) === state)?.id
 
   const entries = (state: 'failed' | 'waiting_for_you') =>
     stepsIn(state, own, []).map((entry) => ({
@@ -207,13 +213,14 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
       short: counted ? `${entry.step} · ${entry.jobs}` : entry.step,
       state,
       subject: 'import' as const,
+      importId: first(state),
     }))
 
   return {
     failed: entries('failed'),
     waiting: entries('waiting_for_you'),
-    working: stepsIn('working', own, []).length > 0,
-    queued: stepsIn('queued', own, []).length > 0,
+    working: first('working'),
+    queued: first('queued'),
   }
 }
 
@@ -384,16 +391,21 @@ function countedSummary(input: {
     return {
       ...needsSummary(needs, active, scope, waits),
       subject: needs[0].subject ?? 'processing',
+      importId: needs[0].importId,
     }
   }
 
   const detail = waits.length ? waits.join(', ') : undefined
 
-  const summary = (
-    headline: string,
-    state: WorkState,
-    subject: WorkSummary['subject'] = 'processing',
-  ) => ({ headline, state, detail, idle: false, batchId: scope, subject })
+  const summary = (headline: string, state: WorkState, importId?: string) => ({
+    headline,
+    state,
+    detail,
+    idle: false,
+    batchId: scope,
+    subject: importId ? ('import' as const) : ('processing' as const),
+    importId,
+  })
 
   if (active) {
     return summary(active, 'working')
@@ -402,7 +414,7 @@ function countedSummary(input: {
     return summary('Match searching InvenTree', 'working')
   }
   if (imports.working) {
-    return summary('Import working', 'working', 'import')
+    return summary('Import working', 'working', imports.working)
   }
   if (input.laneHeld) {
     return { headline: 'Agent lane in use', state: 'working', detail, idle: false }
@@ -420,7 +432,7 @@ function countedSummary(input: {
     return summary('Match queued', 'queued')
   }
   if (imports.queued) {
-    return summary('Import queued', 'queued', 'import')
+    return summary('Import queued', 'queued', imports.queued)
   }
   if (!input.inBatch) {
     return { headline: 'Agent activity', idle: false }
