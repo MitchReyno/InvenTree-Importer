@@ -280,3 +280,14 @@ test('the full per-file data comes back for the artifact', () => {
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a JUnit case whose name holds XML punctuation keeps its file and time', () => {
+  // As Node 24's JUnit reporter writes it: '>' raw, the rest as entities.
+  const xml = `<testsuites>
+<testcase name="value > limit &amp; &quot;quoted&quot; &lt;tag> it's" time="0.250000" classname="test" file="${ROOT}/intake-server/tests/unit/local/limits.test.ts"/>
+</testsuites>`
+  const [file] = readJunit(xml, 'intake-server')
+  assert.equal(file.file, 'intake-server/tests/unit/local/limits.test.ts')
+  assert.equal(file.seconds, 0.25)
+  assert.deepEqual(file.tests, [{ name: `value > limit & "quoted" <tag> it's`, seconds: 0.25 }])
+})

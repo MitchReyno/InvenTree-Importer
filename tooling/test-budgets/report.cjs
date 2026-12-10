@@ -54,18 +54,39 @@ function nodeTestKind(path) {
   return match && NODE_TEST_KINDS.has(match[1]) ? match[1] : 'unclassified'
 }
 
-function attribute(tag, name) {
-  const match = tag.match(new RegExp(`\\s${name}="([^"]*)"`))
-  return match ? match[1] : null
+// Node writes `>` unescaped inside attribute values, so a tag ends at the first `>` outside
+// quotes, not the first `>`.
+const TESTCASE = /<testcase\b((?:\s+[\w:.-]+="[^"]*")*)\s*\/?>/g
+const ATTRIBUTE = /([\w:.-]+)="([^"]*)"/g
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+function decodeXml(value) {
+  return value.replace(
+    /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([0-9a-f]+));/gi,
+    (entity, name, decimal, hex) => {
+      if (name) {
+        return ENTITIES[name.toLowerCase()]
+      }
+      return String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16))
+    },
+  )
+}
+
+function attributes(text) {
+  const values = {}
+  for (const [, name, value] of text.matchAll(ATTRIBUTE)) {
+    values[name] = decodeXml(value)
+  }
+  return values
 }
 
 /** Per-file summed case time from a node:test JUnit report. Only leaf cases count. */
 function readJunit(xml, packageName) {
   const files = new Map()
-  for (const match of xml.matchAll(/<testcase\b[^>]*>/g)) {
-    const tag = match[0]
-    const file = attribute(tag, 'file')
-    const seconds = Number(attribute(tag, 'time') ?? 0)
+  for (const match of xml.matchAll(TESTCASE)) {
+    const tag = attributes(match[1])
+    const file = tag.file
+    const seconds = Number(tag.time ?? 0)
     if (!file) {
       continue
     }
@@ -78,7 +99,7 @@ function readJunit(xml, packageName) {
       tests: [],
     }
     entry.seconds += seconds
-    entry.tests.push({ name: attribute(tag, 'name'), seconds })
+    entry.tests.push({ name: tag.name ?? null, seconds })
     files.set(path, entry)
   }
   return [...files.values()]

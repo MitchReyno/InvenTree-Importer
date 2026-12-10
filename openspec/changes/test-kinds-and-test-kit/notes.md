@@ -413,3 +413,23 @@ Impact check of these fixes:
 - **The `uncollected-test` rule.** It reads each package's `package.json` scripts. The repository passes it, so every current test file is collected, and fixture packages without a manifest skip it.
 - **The stub cleanup.** It runs in the `unit`, `unit-dom`, `component`, `feature` and `policy` projects; the full frontend run is the check.
 
+
+### PR-A round 4 (2026-12-11, GPT-6.2 Sol, reviewed `e6c1f43c`)
+
+The guard was reviewed under the narrowed bar. Four blocking findings, all fixed, and one below the bar:
+
+1. **The guard refused `fs.open(path, callback)`.** That overload reads, but the guard took the callback for a flag. Fixed: a callback in the flag position means the default read flag. A passing control opens a file through the callback and promisified forms.
+2. **The speed report dropped JUnit cases whose names hold `>`.** Node writes `>` unescaped inside attribute values, and the reader ended the tag there. Fixed: a tag ends at the first `>` outside quotes, and attribute values are decoded. The test uses Node 24's real output for a name with `>`, `&`, quotes and `<`.
+3. **The collection inventory looked only in `src` and `scripts`.** A test at the frontend root, such as `vite.config.test.ts`, would go uncollected without failing the check. Fixed: the inventory covers the whole package and leaves out `node_modules`, `dist`, `coverage` and dot directories.
+4. **Stubs were restored before per-test teardown.** `afterEach` runs before fixture disposal, `onTestFinished` and the end of `aroundEach`, and a probe confirmed that order. Fixed: `frontend/scripts/vitest-runner.mjs` restores in `onAfterRunTask`, after all per-test teardown. It extends the placement runner and runs in every project but `scripts`, and it replaces `src/test/restore-stubs.ts`. A regression checks that a fixture still sees its stub while it tears down and that the next test starts clean.
+
+Below the bar: a worker fixture whose `scope` comes from a constant is not caught by the static rule. No frontend test uses worker fixtures. It will be filed as a Low known issue after merge.
+
+Each new check failed against round 3's behaviour: the old guard, collection check and report, and stubs restored at `onAfterTryTask`.
+
+Impact check of these fixes:
+
+- **The open fix.** Only the `argument` form of `openFlagsOf` changed. `fs.open` and `openSync` use it, and the FileHandle `open` passes its flag through it. A function in the flag slot is never a valid flag, so no write form starts passing.
+- **The JUnit reader.** It is used by the intake job's report and the PostgreSQL and process rollups. Cases without `file` are still skipped, and the existing report tests pass.
+- **The inventory.** The CI frontend job and `pnpm lint:tests` read it. The current checkout gives the same 268 files.
+- **The runner.** `deactivate()` now also clears the file's records, so nothing after the verdict can read them. Guard state cannot pass between files: a probe showed each file running in a fresh process (`pool: forks`, isolation on), so a fully skipped file, which gets no `onAfterRunSuite`, leaves nothing behind. `onAfterRunTask` runs after `onAfterTryTask`, the guard's per-test check. Restoring there also covers files in `component` and `feature`, which did not use the guard before.

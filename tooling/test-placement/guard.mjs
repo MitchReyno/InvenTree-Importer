@@ -450,7 +450,8 @@ function openFlagsOf(where, args) {
     return undefined
   }
   if (where === 'argument') {
-    return args[1]
+    // `open(path, callback)` takes the default read flag.
+    return typeof args[1] === 'function' ? undefined : args[1]
   }
   const options = args[1]
   return options && typeof options === 'object' ? (options.flag ?? options.flags) : undefined
@@ -539,9 +540,12 @@ export function activate(file) {
   state.active = true
 }
 
-/** Stops guarding, for runner work that follows a file. */
+/** Stops guarding and forgets the file, for runner work that follows it. */
 export function deactivate() {
-  guardState().active = false
+  const state = guardState()
+  state.active = false
+  state.violations = []
+  state.fileViolations = []
 }
 
 /** Every violation the current file has recorded; `takeViolations` does not clear these. */

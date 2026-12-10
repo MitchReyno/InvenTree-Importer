@@ -154,9 +154,8 @@ function buildIdentity() {
 }
 
 const DOM_SETUP = './src/test-setup.ts'
-const RESTORE_STUBS = './src/test/restore-stubs.ts'
 const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
-const PLACEMENT_RUNNER = '../tooling/test-placement/vitest-runner.mjs'
+const RUNNER = './scripts/vitest-runner.mjs'
 
 // Unit tests that need a document, listed until task 3 of `test-kinds-and-test-kit` renames them
 // `*.dom.test.ts`.
@@ -225,8 +224,8 @@ export default defineConfig({
             ...DOM_UNIT_FILES,
           ],
           environment: 'node',
-          setupFiles: [RESTORE_STUBS, PLACEMENT_GUARD],
-          runner: PLACEMENT_RUNNER,
+          setupFiles: [PLACEMENT_GUARD],
+          runner: RUNNER,
         },
       },
       {
@@ -235,8 +234,8 @@ export default defineConfig({
           name: 'unit-dom',
           include: ['src/**/*.dom.test.ts', ...DOM_UNIT_FILES],
           environment: 'jsdom',
-          setupFiles: [RESTORE_STUBS, DOM_SETUP, PLACEMENT_GUARD],
-          runner: PLACEMENT_RUNNER,
+          setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
+          runner: RUNNER,
         },
       },
       {
@@ -246,7 +245,8 @@ export default defineConfig({
           include: ['src/**/*.test.tsx'],
           exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx', ...FEATURE_FILES],
           environment: 'jsdom',
-          setupFiles: [RESTORE_STUBS, DOM_SETUP],
+          setupFiles: [DOM_SETUP],
+          runner: RUNNER,
         },
       },
       {
@@ -255,7 +255,8 @@ export default defineConfig({
           name: 'feature',
           include: ['src/**/*.feature.test.tsx', ...FEATURE_FILES],
           environment: 'jsdom',
-          setupFiles: [RESTORE_STUBS, DOM_SETUP],
+          setupFiles: [DOM_SETUP],
+          runner: RUNNER,
         },
       },
       {
@@ -264,8 +265,8 @@ export default defineConfig({
           name: 'policy',
           include: ['src/**/*.policy.test.ts'],
           environment: 'node',
-          setupFiles: [RESTORE_STUBS, PLACEMENT_GUARD],
-          runner: PLACEMENT_RUNNER,
+          setupFiles: [PLACEMENT_GUARD],
+          runner: RUNNER,
         },
       },
       {

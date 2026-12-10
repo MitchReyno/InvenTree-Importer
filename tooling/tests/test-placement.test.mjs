@@ -325,7 +325,24 @@ const MUST_FAIL = {
   'tests/unit/local/real-child.test.ts': 'process',
 }
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/open-to-read.test.ts': `
+import test from 'node:test'
+import { close, open } from 'node:fs'
+import { promisify } from 'node:util'
+
+test('opens a file to read with the callback overload', async () => {
+  await new Promise((resolve, reject) => {
+    open(${TARGET}, (error, descriptor) => (error ? reject(error) : close(descriptor, resolve)))
+  })
+  const descriptor = await promisify(open)(${TARGET})
+  await promisify(close)(descriptor)
+})
+`,
+})
+
 const MUST_PASS = [
+  'tests/unit/local/open-to-read.test.ts',
   'tests/unit/local/reads-and-logs.test.ts',
   'tests/unit/local/injected-transport.test.ts',
   'tests/unit/local/fake-pool.test.ts',
@@ -622,17 +639,21 @@ test('the collection inventory counts .spec files, so an uncollected one fails',
   const directory = fixture({
     'frontend/src/kept.test.ts': 'export {}\n',
     'frontend/src/renamed.spec.ts': 'export {}\n',
+    'frontend/vite.config.test.ts': 'export {}\n',
+    'frontend/node_modules/dep/a.test.ts': 'export {}\n',
+    'frontend/dist/a.test.js': 'export {}\n',
   })
   try {
     const files = inventory(join(directory, 'frontend'))
-    assert.deepEqual(files, ['src/kept.test.ts', 'src/renamed.spec.ts'])
+    assert.deepEqual(files, ['src/kept.test.ts', 'src/renamed.spec.ts', 'vite.config.test.ts'])
     const collected = [{ file: 'src/kept.test.ts', projectName: 'unit' }]
     const { problems } = compareCollection(files, collected, {
       projects: ['unit'],
       declaredEmpty: new Set(),
     })
-    assert.equal(problems.length, 1)
-    assert.match(problems[0], /src\/renamed\.spec\.ts/)
+    assert.equal(problems.length, 2)
+    assert.match(problems.join('\n'), /src\/renamed\.spec\.ts/)
+    assert.match(problems.join('\n'), /vite\.config\.test\.ts/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -919,6 +940,31 @@ test.skip('skipped', () => {})
 `)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: a fixture still sees the stub while it tears down; the next test does not', () => {
+  const { status, output } = runVitestProbe(`
+import { expect, test as base, vi } from 'vitest'
+
+const test = base.extend({
+  client: async ({}, use) => {
+    await use('fixture')
+    if (!('placementProbeClient' in globalThis)) {
+      throw new Error('the stub was gone before the fixture tore down')
+    }
+  },
+})
+
+test('stubs a client', ({ client }) => {
+  void client
+  vi.stubGlobal('placementProbeClient', {})
+})
+
+test('starts clean', () => {
+  expect('placementProbeClient' in globalThis).toBe(false)
+})
+`)
+  assert.equal(status, 0, output)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {

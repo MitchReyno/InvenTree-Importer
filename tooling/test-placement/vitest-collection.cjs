@@ -17,6 +17,10 @@ const PROJECTS = ['unit', 'unit-dom', 'component', 'feature', 'policy', 'scripts
 // `*.policy.test.ts` files and empties this list.
 const DECLARED_EMPTY = new Set(['policy'])
 
+// Directories that hold no tests of the frontend's own: dependencies, build output and tool
+// state such as `.vitest`.
+const NOT_TESTS = new Set(['node_modules', 'dist', 'coverage'])
+
 function testFiles(directory, pattern) {
   if (!existsSync(directory)) {
     return []
@@ -24,7 +28,7 @@ function testFiles(directory, pattern) {
   const files = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name)
-    if (entry.isDirectory() && entry.name !== 'node_modules') {
+    if (entry.isDirectory() && !NOT_TESTS.has(entry.name) && !entry.name.startsWith('.')) {
       files.push(...testFiles(path, pattern))
     } else if (entry.isFile() && pattern.test(entry.name)) {
       files.push(path)
@@ -33,12 +37,12 @@ function testFiles(directory, pattern) {
   return files
 }
 
-/** The frontend's test files, relative to the frontend, with `/` separators. */
+/**
+ * Every file in the frontend package named like a test, wherever it sits, so that one no project
+ * collects fails the check: a `.spec` rename, another extension or a file outside `src`.
+ */
 function inventory(frontend = FRONTEND) {
-  // `.spec` files are counted so that a test renamed to one, which no project collects, fails.
-  const sources = testFiles(join(frontend, 'src'), /\.(?:test|spec)\.[cm]?[jt]sx?$/)
-  const scripts = testFiles(join(frontend, 'scripts'), /\.(?:test|spec)\.[cm]?[jt]sx?$/)
-  return [...sources, ...scripts]
+  return testFiles(frontend, /\.(?:test|spec)\.[cm]?[jt]sx?$/)
     .map((file) => relative(frontend, file).split(sep).join('/'))
     .sort()
 }
