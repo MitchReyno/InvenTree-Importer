@@ -101,15 +101,19 @@ export async function relax(pool: Pool, idleTimeoutMillis: number) {
   pool.options.idleTimeoutMillis = idleTimeoutMillis
   // Only the clients already idle, taken from the pool's own list: a checkout could dial a new
   // one just to close it. Each leaves the pool's count as it is closed.
-  const idle = (pool as unknown as { _idle: { client: PoolClient }[] })._idle.map(
-    (item) => item.client,
-  )
+  const internals = pool as unknown as {
+    _idle: { client: PoolClient }[]
+    _remove(client: PoolClient): void
+  }
 
-  const remove = (client: PoolClient) =>
-    (pool as unknown as { _remove(client: PoolClient): void })._remove(client)
+  const stillIdle = (client: PoolClient) => internals._idle.some((item) => item.client === client)
 
+  const idle = internals._idle.map((item) => item.client)
   for (const client of idle) {
-    await closeConnection(client, () => remove(client))
+    // Checked again after each wait: a client checked out meanwhile is its caller's now.
+    if (stillIdle(client)) {
+      await closeConnection(client, () => internals._remove(client))
+    }
   }
 }
 

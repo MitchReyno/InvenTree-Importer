@@ -802,3 +802,9 @@ PR-E code review round 14 (at `9b3f0b5a3`): two findings, both fixed.
 2. **P2:** a raw output connection lost during `DBOS.launch()`, after the post-check decision, left the pools pinned. Losing the connection at any time now relaxes the pools. `relaxPools` runs once, so a loss before the handler is registered can't relax them twice.
 
 Suites: unit 349; PG and process 107.
+
+PR-E code review round 15 (at `7efe7a843`): one finding, fixed.
+
+1. **P1, a regression from round 14:** relaxing the pools when raw output is lost mid-run took a snapshot of the idle clients and then closed each in turn. A turn could check out a later client while an earlier close was held open, and the drain would close it under the turn. `relax` now checks each client is still in the pool's idle list right before closing it, and skips one that has been checked out. Regression test: the first close is held while the second client is checked out, and only the first is removed. It fails without the check.
+
+Suites: unit 350; PG and process 107.

@@ -102,3 +102,20 @@ test('an error while a connection closes does not end the wait for it', async ()
   ends[0]!()
   await relaxing
 })
+
+test('relaxing a live pool never closes a client someone checked out while it waited', async () => {
+  const { pool, ends, clients } = idlePool(2)
+  const removed: EventEmitter[] = []
+  const remove = pool._remove.bind(pool)
+  pool._remove = (client: EventEmitter) => {
+    removed.push(client)
+    remove(client)
+  }
+  const relaxing = relax(pool as unknown as Pool, 5000)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // While the first close is held open, a turn checks out the second client.
+  pool._idle = pool._idle.filter((item) => item.client !== clients[1])
+  ends[0]!()
+  await relaxing
+  assert.deepEqual(removed, [clients[0]])
+})
