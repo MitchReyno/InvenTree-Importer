@@ -1137,6 +1137,23 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
   expect(job).not.toHaveTextContent('Waiting for you')
 })
 
+test('away from any batch, a running import beside the search doesn’t take the bars from it', async () => {
+  const api = client()
+  const read = parkedSearchWork()
+  const running = { ...partialImport, state: 'running' as const, steps_complete: false }
+  vi.mocked(api.work).mockResolvedValue({ ...read, work: [...read.work, running] })
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Match searching InvenTree/))
+  const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+  expect(steps.map((step) => step.textContent)).toEqual([
+    'Examine: done',
+    'Research: working',
+    'Images: queued',
+  ])
+})
+
 test('away from any batch, a parked lot’s Match search reads as searching, as its bars show', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(parkedSearchWork())

@@ -31,6 +31,8 @@ export type WorkSummary = {
   idle: boolean
   /** The batch the headline is about, so what is shown beside it names the same batch. */
   batchId?: string
+  /** What a counted batch's headline is about, so the bars beside it show the same work. */
+  subject?: 'processing' | 'import'
 }
 
 export type WorkSummaryInput = {
@@ -108,7 +110,12 @@ function attention(work: WorkItem[], sessions: Session[], counted: boolean, fail
   ]
 }
 
-type Need = { text: string; short: string; state: 'failed' | 'waiting_for_you' }
+type Need = {
+  text: string
+  short: string
+  state: 'failed' | 'waiting_for_you'
+  subject?: 'import'
+}
 
 type MatchKey = 'questions' | 'unavailable' | 'unsettled'
 
@@ -199,6 +206,7 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
       text: phrase(entry, state === 'failed' ? 'failed' : 'waiting for you', counted),
       short: counted ? `${entry.step} · ${entry.jobs}` : entry.step,
       state,
+      subject: 'import' as const,
     }))
 
   return {
@@ -373,18 +381,19 @@ function countedSummary(input: {
   )
   const waits = secondaryWaits(rows, counts)
   if (needs.length > 0) {
-    return needsSummary(needs, active, scope, waits)
+    return {
+      ...needsSummary(needs, active, scope, waits),
+      subject: needs[0].subject ?? 'processing',
+    }
   }
 
   const detail = waits.length ? waits.join(', ') : undefined
 
-  const summary = (headline: string, state: WorkState) => ({
-    headline,
-    state,
-    detail,
-    idle: false,
-    batchId: scope,
-  })
+  const summary = (
+    headline: string,
+    state: WorkState,
+    subject: WorkSummary['subject'] = 'processing',
+  ) => ({ headline, state, detail, idle: false, batchId: scope, subject })
 
   if (active) {
     return summary(active, 'working')
@@ -393,7 +402,7 @@ function countedSummary(input: {
     return summary('Match searching InvenTree', 'working')
   }
   if (imports.working) {
-    return summary('Import working', 'working')
+    return summary('Import working', 'working', 'import')
   }
   if (input.laneHeld) {
     return { headline: 'Agent lane in use', state: 'working', detail, idle: false }
@@ -411,7 +420,7 @@ function countedSummary(input: {
     return summary('Match queued', 'queued')
   }
   if (imports.queued) {
-    return summary('Import queued', 'queued')
+    return summary('Import queued', 'queued', 'import')
   }
   if (!input.inBatch) {
     return { headline: 'Agent activity', idle: false }

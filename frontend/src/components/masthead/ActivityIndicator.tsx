@@ -13,6 +13,7 @@ import {
   isMatchBatch,
   jobGroup,
   processingProgress,
+  otherOpenJobs,
   processingSegments,
   segmentSteps,
   slotHeld,
@@ -112,8 +113,11 @@ export function ActivityIndicator({
   // button is the agents status button, so it always carries it.
   const showMark = layout !== 'bar' || (fresh && preferred?.kind === 'processing')
   // With no work of its own listed, the open batch's Match work still draws its Processing bars.
-  const matchOnly = !preferred && openMatch
-  const barsBatch = matchOnly ? batchId : preferred?.batch_id
+  // Outside a batch, a counted batch's Processing headline with no job of its own listed draws
+  // that batch's bars, as the open batch's does.
+  const awayCounted = !batchId && !preferred && summary.subject === 'processing'
+  const matchOnly = !preferred && (openMatch || awayCounted)
+  const barsBatch = matchOnly ? (batchId ?? summary.batchId) : preferred?.batch_id
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
   // The open batch's counted bars are the view's rows, the same as its headline's.
   const ownCounted = barsBatch === batchId && !!view.counts
@@ -142,7 +146,15 @@ export function ActivityIndicator({
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress =
     fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
-  const more = fresh && data ? otherOpenWork(view, data.work, batchId, preferred, matchOnly) : 0
+  const more =
+    fresh && data
+      ? awayCounted
+        ? otherOpenJobs(
+            data.work.filter((item) => jobGroup(item) !== `processing:${summary.batchId}`),
+            undefined,
+          )
+        : otherOpenWork(view, data.work, batchId, preferred, matchOnly)
+      : 0
   const compact = !fresh
     ? compactWord(unavailable, !!data)
     : // A counted batch's rows say what it is doing; a held lane is said apart from them.
@@ -278,7 +290,11 @@ function shownWork(
   if (!summary.batchId) {
     return undefined
   }
-  const own = data.work.filter((item) => item.batch_id === summary.batchId)
+  // A counted batch's headline names its subject, so the bars show that work, not another kind.
+  const own = data.work.filter(
+    (item) =>
+      item.batch_id === summary.batchId && (!summary.subject || item.kind === summary.subject),
+  )
 
   return own.length ? preferredWork({ ...data, work: own }, summary.batchId) : undefined
 }

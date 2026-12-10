@@ -1182,6 +1182,15 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 
 ## Changes to the plan
 
+### PR-G2b review round 21 (Codex gpt-6.2-sol, `56c3d2fc`, 2026-12-11)
+
+- **One blocking.** Round 20's fix held.
+  - **Fixed — away from any batch, the headline said "Match searching InvenTree" while the bars showed a running import of the same batch.** The counted summary now says what its headline is about (`subject`: the batch's Processing or an import), and outside a batch the chip picks its bars from that subject, drawing a counted batch's Processing bars even with none of its jobs listed. Inside a batch the earlier rule stands: an import doesn't take the chip from the open batch's Processing. Test: chip with an import beside the search (red on `56c3d2fc`).
+
+### PR-G2b pre-review impact check (round 22)
+
+- **`subject` readers:** only `shownWork` and the away-from-batch bars and `+N`; the uncounted path leaves it unset, so `shownWork` behaves as before there.
+
 ### Task 15 (PR-G2b)
 
 - **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.
