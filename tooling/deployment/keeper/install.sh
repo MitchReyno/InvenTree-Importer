@@ -20,6 +20,12 @@ turn_containers() {
   printf '%s\n' "$names" | grep -E '^bench-(turn|tool)-' || true
 }
 
+# OpenRC, without the install lock's descriptor: a service it starts would otherwise hold the lock
+# for its whole life, and the next install would wait on it forever.
+rc() {
+  rc-service "$@" 9>&-
+}
+
 # Waits up to `$1` seconds for the keeper to answer; it recovers any journaled run before it listens.
 keeper_answers() {
   i=0
@@ -33,7 +39,7 @@ keeper_answers() {
 # Without a working keeper to drain: restart Docker, which ends every container and any create in
 # flight, then remove every turn container. No relay runs (the host checked).
 hard_fence() {
-  rc-service docker restart >/dev/null
+  rc docker restart >/dev/null
   i=0
   until docker info >/dev/null 2>&1; do
     i=$((i + 1))
@@ -62,17 +68,26 @@ fenced=''
 if [ -x "$initd" ] && [ -x "$client" ]; then
   # A keeper is installed, maybe stopped by an earlier interrupted install: start it so it
   # recovers its journal, then fence it.
-  rc-service bench-turn-keeper status >/dev/null 2>&1 || rc-service bench-turn-keeper start >/dev/null 2>&1 || true
-  if rc-service bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
+  rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null 2>&1 || true
+  if rc bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
     bench-turn close >/dev/null
     bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
     fenced=1
   else
     # Its files are incomplete, for one: an install interrupted mid-replacement.
     echo turn_keeper_unanswered_fencing_docker >&2
-    rc-service bench-turn-keeper stop >/dev/null 2>&1 || true
+    rc bench-turn-keeper stop >/dev/null 2>&1 || true
+    if pgrep -f 'bench-turn-keeper/turn-keeper.mjs' >/dev/null 2>&1; then
+      echo turn_keeper_still_running >&2
+      exit 1
+    fi
     rm -f "$installed/.installed"
   fi
+fi
+if [ -z "$fenced" ]; then
+  # Closed on disk while no keeper runs, so the next one to start comes up closed.
+  printf '{"open":false}' > "$state/admission.json.tmp"
+  mv "$state/admission.json.tmp" "$state/admission.json"
 fi
 # First install, or a keeper that couldn't be drained.
 [ -n "$fenced" ] || hard_fence
@@ -97,9 +112,13 @@ else
   rc-update add bench-turn-keeper default >/dev/null
   # Fenced above: a drained keeper finds no run journaled, and after a Docker fence any run it
   # journaled has no container left.
-  rc-service bench-turn-keeper restart >/dev/null
+  rc bench-turn-keeper restart >/dev/null
 fi
-rc-service bench-turn-keeper status >/dev/null 2>&1 || rc-service bench-turn-keeper start >/dev/null
+rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null
 keeper_answers 120 || { echo turn_keeper_unavailable >&2; exit 1; }
+case $(bench-turn status) in
+  *'"open":false'*) ;;
+  *) echo turn_keeper_not_closed >&2; exit 1 ;;
+esac
 printf '%s\n' "$marker" > "$installed/.installed.tmp"
 mv "$installed/.installed.tmp" "$installed/.installed"

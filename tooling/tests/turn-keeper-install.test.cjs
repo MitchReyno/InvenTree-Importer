@@ -16,6 +16,8 @@ const MARKER_2 = '2'.repeat(64)
 const FAKES = {
   'rc-service': `#!/bin/sh
 echo "rc-service $*" >> "$FAKE/calls.log"
+# A service started here would keep any descriptor it inherits, the install lock's included.
+[ -e /dev/fd/9 ] && echo "rc-service inherited the install lock" >> "$FAKE/calls.log"
 case "$1 $2" in
   "docker restart") exit 0 ;;
   "bench-turn-keeper start"|"bench-turn-keeper restart")
@@ -41,7 +43,11 @@ esac
   'bench-turn': `#!/bin/sh
 echo "bench-turn $*" >> "$FAKE/calls.log"
 [ -f "$FAKE/running" ] && [ -f "$BENCH_TURN_KEEPER_ROOT/opt/bench-turn-keeper/bench-turn.mjs" ] || exit 1
-[ "$1" = status ] && echo '{"ok":true}'
+admission="$BENCH_TURN_KEEPER_ROOT/var/lib/bench-turn-keeper/admission.json"
+case "$1" in
+  status) if grep -q '"open":true' "$admission" 2>/dev/null; then echo '{"ok":true,"open":true}'; else echo '{"ok":true,"open":false}'; fi ;;
+  close) printf '{"open":false}' > "$admission" ;;
+esac
 exit 0
 `,
 }
@@ -126,6 +132,31 @@ test('a rerun fences through the running keeper and leaves Docker alone', async 
   assert.doesNotMatch(calls, /docker restart/)
   assert.match(calls, /bench-turn close\nbench-turn drain 60000/)
   assert.equal(await v.marker(), MARKER_2)
+})
+
+test('a keeper that was open and no longer answers is reinstalled closed', async (t) => {
+  const v = await vm(t)
+  assert.equal((await v.install(MARKER_1)).code, 0)
+  const admission = join(v.root, 'var/lib/bench-turn-keeper/admission.json')
+  await writeFile(admission, '{"open":true}')
+  await rm(join(v.root, 'opt/bench-turn-keeper'), { recursive: true })
+  await rm(join(v.fake, 'running'))
+  const { code, stderr } = await v.install(MARKER_2)
+  assert.equal(code, 0, stderr)
+  assert.equal(await readFile(admission, 'utf8'), '{"open":false}')
+  assert.equal(await v.marker(), MARKER_2)
+})
+
+test('no service the installer starts inherits the install lock', async (t) => {
+  const v = await vm(t)
+  const first = await v.install(MARKER_1)
+  assert.equal(first.code, 0, first.stderr)
+  const second = await v.install(MARKER_2)
+  assert.equal(second.code, 0, second.stderr)
+  for (const { calls } of [first, second]) {
+    assert.match(calls, /rc-service/)
+    assert.doesNotMatch(calls, /inherited the install lock/)
+  }
 })
 
 test('an upgrade interrupted between moving the old code aside and the new into place is repaired by a rerun', async (t) => {

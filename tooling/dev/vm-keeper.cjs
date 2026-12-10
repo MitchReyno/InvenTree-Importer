@@ -23,9 +23,20 @@ const KEEPER_FILES = [
 const KEEPER_DIRECTORY = 'tooling/deployment/keeper'
 const INSTALLED_MARKER = '/opt/bench-turn-keeper/.installed'
 const INSTALLED_CONFIG = '/var/lib/bench-turn-keeper/config.json'
-// The marker, the config, and `ready` when the keeper answers: installed bytes alone don't prove a
-// running keeper after an interrupted install.
-const PROBE = `cat ${INSTALLED_MARKER} 2>/dev/null; echo; cat ${INSTALLED_CONFIG} 2>/dev/null; echo; bench-turn status >/dev/null 2>&1 && echo ready; true`
+/**
+ * Prints one line each: the marker, the config, and `ready` when the keeper answers, since installed
+ * bytes alone don't prove a running keeper after an interrupted install. Command substitution drops
+ * the files' own trailing newlines.
+ */
+function keeperProbe(marker = INSTALLED_MARKER, config = INSTALLED_CONFIG) {
+  return `printf '%s\\n' "$(cat ${marker} 2>/dev/null)" "$(cat ${config} 2>/dev/null)"; bench-turn status >/dev/null 2>&1 && echo ready; true`
+}
+
+/** The probe's fields, as `keeperCurrent` compares them. */
+function parseKeeperProbe(output) {
+  const [marker = '', config = '', ready = ''] = output.split('\n')
+  return { marker: marker.trim(), config: config.trim(), ready: ready.trim() === 'ready' }
+}
 const FENCE = 'bench-turn close >/dev/null && bench-turn drain 60000 >/dev/null'
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
@@ -59,14 +70,14 @@ async function keeperCurrent(context) {
   const { exec, plan, env, guestDir, repository, digest } = context
   const output = await exec(
     'limactl',
-    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', PROBE, 'sh'],
+    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', keeperProbe(), 'sh'],
     { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
   )
-  const [marker = '', config = '', ready = ''] = output.split('\n')
+  const { marker, config, ready } = parseKeeperProbe(output)
   return (
-    ready.trim() === 'ready' &&
-    marker.trim() === (await keeperMarker(repository)) &&
-    config.trim() === keeperConfig({ guestDir, image: plan.image, digest })
+    ready &&
+    marker === (await keeperMarker(repository)) &&
+    config === keeperConfig({ guestDir, image: plan.image, digest })
   )
 }
 
@@ -220,6 +231,8 @@ module.exports = {
   keeperConfig,
   keeperCurrent,
   keeperMarker,
+  keeperProbe,
   lockPath,
+  parseKeeperProbe,
   openTurns,
 }

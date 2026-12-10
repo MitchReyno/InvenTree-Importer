@@ -568,3 +568,18 @@ Round 2 found four blocking and three non-blocking findings. Two themes recur fr
   - `turn-keeper.sh` checks the `mktemp` path it gets back.
 - **Smoke:** `rg "keeper_opened|open_keeper"` finds nothing left.
 - **`launches` in answers:** no readers are left; `rg "launches" tooling/deployment/keeper` finds only the keeper's log record.
+
+## 2026-12-10T22:10+11:00 — PR-A0 review round 3 (GPT-6.2 Sol, 97adcfd9)
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | Services the installer starts inherit the install lock's descriptor and hold it for their life, so the next install would wait forever. | Every `rc-service` call goes through `rc`, which closes descriptor 9. The installer test's fake `rc-service` reports an inherited descriptor; the test fails with the fix removed. |
+| 2 | The fallback for a keeper that doesn't answer could restart it with admission still open. | The fallback confirms no keeper process remains and writes closed admission to disk before any keeper starts. The marker is published only once `status` shows `open: false`. Test: an open keeper that stops answering is reinstalled closed. |
+| 3 | The keeper probe printed a blank line after each file's own newline, so a current keeper always read as stale. | The probe prints exactly one line per field. A test runs the real probe in `sh` over files written as the installer writes them. Every earlier real-VM `vm:setup` reinstalled the keeper because of this, which is why the 19:38 entry's upgrade ran the installer. |
+| 4 | The fresh-boot sweep still removes exited turn containers outside the keeper. | **Deferred, low.** The sweep is required by the `development-launcher` main spec (19:25 entry) and runs only on a VM this run just booted, by ID, on exited containers. A keeper recovering after it finds the containers gone and still writes receipts and records. Moving it behind the keeper belongs with task 14's lane work, which touches the same boot path. Open item for task 14. |
+
+**Impact check before round 4:**
+
+- `rc` is the only caller of `rc-service` in `install.sh`: `rg -n "rc-service" tooling/deployment/keeper/install.sh` finds only the wrapper.
+- `admission.json` is now written by the keeper (`setAdmission`) and by the installer's fallback, in the same format. It is read only by the keeper's `recover`.
+- The probe's only reader is `keeperCurrent`. The setup test's fake already printed the corrected layout.

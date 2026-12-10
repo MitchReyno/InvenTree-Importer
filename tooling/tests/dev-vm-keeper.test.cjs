@@ -1,13 +1,13 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const { once } = require('node:events')
-const { mkdtemp, rm } = require('node:fs/promises')
+const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 
 const KEEPER = resolve(__dirname, '../dev/vm-keeper.cjs')
-const { claimVmLock, hostRelays } = require(KEEPER)
+const { claimVmLock, hostRelays, keeperConfig, keeperProbe, parseKeeperProbe } = require(KEEPER)
 
 test("relays are found by their VM argument, from any checkout, and other VMs' are not", () => {
   const ps = () => [
@@ -83,3 +83,27 @@ async function waitFor(check, ms = 5000) {
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 }
+
+test('the keeper probe reads the files exactly as the installer writes them', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'probe-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const marker = 'a'.repeat(64)
+  const config = keeperConfig({ guestDir: '/guest', image: 'runner:test', digest: 'b'.repeat(64) })
+  // install.sh ends each with a newline.
+  await writeFile(join(dir, 'marker'), `${marker}\n`)
+  await writeFile(join(dir, 'config.json'), `${config}\n`)
+  await writeFile(join(dir, 'bench-turn'), '#!/bin/sh\nexit 0\n')
+  await chmod(join(dir, 'bench-turn'), 0o755)
+  const run = (env) =>
+    execFileSync('sh', ['-c', keeperProbe(join(dir, 'marker'), join(dir, 'config.json')), 'sh'], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    })
+  assert.deepEqual(parseKeeperProbe(run({ PATH: `${dir}:${process.env.PATH}` })), {
+    marker,
+    config,
+    ready: true,
+  })
+  // No keeper client on the path: installed, not ready.
+  assert.equal(parseKeeperProbe(run({ PATH: '/usr/bin:/bin' })).ready, false)
+})
