@@ -2,7 +2,7 @@ import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
 import { EventTime, Link, StatePill } from '#/components/ui'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
-import { workState } from '#/header/workSegments'
+import { attemptPill } from '#/header/workSegments'
 import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst, earlierAttemptsOf } from '#/processing/session-history'
 import type { SessionLot } from '#/processing/source'
@@ -26,19 +26,6 @@ function modelWords(attempt: Attempt) {
     return 'Deterministic fixture'
   }
   return modelName(attempt.actual_model ?? attempt.selection.model)
-}
-
-/** Words for states the shared work states would misname in a session's own header. */
-const OWN_WORDS: Partial<Record<string, string>> = {
-  cancelled: 'Cancelled',
-  cancelling: 'Cancelling',
-  superseded: 'Replaced',
-}
-
-/** The pill for the attempt shown: its work state, in the session's own words where they differ. */
-function attemptPill(attempt: Attempt) {
-  const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
-  return { state: workState(own), label: OWN_WORDS[own] }
 }
 
 function sameDay(a: string, b: string) {

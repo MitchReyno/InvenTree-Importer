@@ -367,15 +367,27 @@ importers:
       '@napi-rs/canvas':
         specifier: 1.1.0
         version: 1.1.0
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.15.6)(pg@8.16.3)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       fastify:
         specifier: 5.12.7
         version: 5.12.7
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
       pg:
         specifier: 8.16.3
         version: 8.16.3
@@ -4802,7 +4814,7 @@ snapshots:
   '@fastify/ajv-compiler@4.0.7':
     dependencies:
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       fast-uri: 4.2.3
 
   '@fastify/deepmerge@3.2.4': {}
@@ -5864,8 +5876,8 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@6.15.0:
@@ -6313,7 +6325,7 @@ snapshots:
     dependencies:
       '@fastify/merge-json-schemas': 0.2.2
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       fast-uri: 4.2.3
       json-schema-ref-resolver: 3.0.1
       rfdc: 1.4.1

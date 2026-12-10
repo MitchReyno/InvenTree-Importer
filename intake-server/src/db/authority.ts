@@ -1,20 +1,12 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { events, idempotencyRecords, streams } from './schema.ts'
 import type { EventKind } from '#/live/topics.ts'
+import { sha256, verifyBytes } from '#/digest.ts'
 
-const SHA256_BYTES = 32
-
-export const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest()
-
-export function verifyBytes(bytes: Buffer, expected: Buffer): void {
-  if (expected.length !== SHA256_BYTES || !timingSafeEqual(sha256(bytes), expected)) {
-    throw new Error('retained_bytes_corrupt')
-  }
-}
+export { sha256, verifyBytes } from '#/digest.ts'
 
 /** A reused command key cannot authorize a different semantic payload. */
 export class CommandPayloadConflict extends Error {

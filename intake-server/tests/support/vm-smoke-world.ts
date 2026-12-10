@@ -10,9 +10,11 @@ import type { TestContext } from 'node:test'
 import { processingFixture } from './processing.ts'
 import { ownedResources } from './owned-resources.ts'
 import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
+import { relayLaunches, type Launch } from './relay-launches.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
+import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
@@ -46,6 +48,10 @@ export interface SmokeWorldOptions {
   text?: (attempt: string) => string | undefined
   /** In-turn messages, by attempt; none unless given. */
   nextDelivery?: (attempt: string) => Promise<{ text: string; seq: bigint } | undefined>
+  /** The sessions' provider; Claude unless given. Both use their subscription. */
+  provider?: 'claude' | 'codex'
+  /** Stores each turn's raw output record, as the worker does with retention on. */
+  rawOutput?: boolean
 }
 
 /** The route of the smoke sessions' lane offers: Claude subscription, tool worker. */
@@ -152,24 +158,9 @@ async function laneWitness(listenPort: number, bridgePort: number) {
   return { openOffers, records, close }
 }
 
-/** One guest launch from the relay's `guest_launch` line: its run ID and the lane it serves. */
-export interface Launch {
-  runId: string
-  lanePort?: number
-}
-
-/** The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
-export async function relayLaunches(): Promise<Launch[]> {
-  const text = await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8')
-  const launches: Launch[] = []
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('{"event":"guest_launch"')) {
-      continue
-    }
-    const entry = JSON.parse(line) as { run_id: string; lane_port?: number }
-    launches.push({ runId: entry.run_id, lanePort: entry.lane_port })
-  }
-  return launches
+/** The relay's own launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
+async function loggedLaunches() {
+  return relayLaunches(await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8'))
 }
 
 /**
@@ -212,7 +203,10 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(() => rm(root, { recursive: true, force: true }))
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
   own(() => fixture.dispose())
-  const selection = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
+  const selection =
+    options.provider === 'codex'
+      ? ({ provider: 'codex', authentication: 'subscription', model: 'gpt-6.1-sol' } as const)
+      : ({ provider: 'claude', authentication: 'subscription', model: 'haiku' } as const)
   await saveAgentSettings(
     fixture.api.pool,
     fixture.config,
@@ -243,8 +237,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(() => lanes.close())
   const claimsOf = await claimWitness(fixture.db.pool)
   // Launches logged before this world are other steps'; only later ones can be this world's.
-  const launchBase = (await relayLaunches()).length
-  const worldLaunches = async () => (await relayLaunches()).slice(launchBase)
+  const launchBase = (await loggedLaunches()).length
+  const worldLaunches = async () => (await loggedLaunches()).slice(launchBase)
   const sessions: SmokeSession[] = []
   const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
   while (sessions.length < options.sessions) {
@@ -326,6 +320,26 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     drivers: { 'shared-vm-agent/3': driver },
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
+  if (options.rawOutput) {
+    const writing = new AbortController()
+    deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
+    own(async () => {
+      writing.abort()
+      await deps.rawOutputWriter!.close()
+    })
+  }
+  /** The attempt's stored raw output records, once the writer has none in hand. */
+  const rawOutputRows = async (session: SmokeSession) => {
+    await deps.rawOutputWriter!.idle()
+    const rows = await fixture.db.pool.query<{
+      capture: string
+      meta: string
+      settled_state: string
+    }>('SELECT capture, meta, settled_state FROM agent_session_raw_output WHERE attempt_id=$1', [
+      session.attempt,
+    ])
+    return rows.rows
+  }
   const stop = new AbortController()
   const running = new Set<Promise<unknown>>()
   own(async () => {
@@ -366,7 +380,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     launches: worldLaunches,
     /** Waits for every guest container this world's relays launched to be removed. */
     noGuestLeft: async () => noGuestLeft((await worldLaunches()).map((launch) => launch.runId)),
-    openOffers: () => lanes.openOffers(SMOKE_ROUTE),
+    openOffers: () => lanes.openOffers(options.provider === 'codex' ? 'codex tools' : SMOKE_ROUTE),
+    rawOutputRows,
     run,
     cancel,
     own,

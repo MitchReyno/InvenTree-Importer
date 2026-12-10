@@ -107,9 +107,9 @@ test('a terminal probe never creates or completes a journal, and verifies the ex
 })
 
 // A guest's turn command, and the failed turn ends it records (guest-turn.ts). The memory kill is
-// a tool supervisor's entry, produced on the tool route (child-lifecycle.ts:531, read only there,
-// native-turn.ts:72–74); the Claude failed result's provider error is produced on either route
-// (session-adapters.ts:317–323).
+// a tool supervisor's entry, produced on the tool route (child-lifecycle.ts:533, read only there,
+// native-turn.ts:76–77); the Claude failed result's provider error is produced on either route
+// (session-adapters.ts:289–296).
 const command = { turn: '1', lineage: 'lineage', text: 'opening' }
 const memoryKill: TurnEnd = { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }
 const failedResult: TurnEnd = {

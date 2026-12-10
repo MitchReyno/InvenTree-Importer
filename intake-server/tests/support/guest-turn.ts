@@ -10,6 +10,7 @@ import { pairedCertificates } from './vm-pairing.ts'
 import { lotSession } from './sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
@@ -27,12 +28,18 @@ export async function guestTurn(
     runNative,
     runSynthetic,
     stageInstructions,
+    mode = 'normal',
+    rawOutput = false,
   }: {
     runNative?: typeof nativeTurn
     /** Given, the turn is a `synthetic-session/1` turn and this runs it in the guest. */
     runSynthetic?: typeof syntheticTurn
     /** The step instructions the input seals, if any. */
     stageInstructions?: string
+    /** The fake CLI's mode. */
+    mode?: string
+    /** Stores the turn's raw output record, as the worker does with retention on. */
+    rawOutput?: boolean
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'bench-vm-effort-'))
@@ -70,10 +77,7 @@ export async function guestTurn(
   const sessionsRoot = join(root, 'guest-sessions')
   const log = join(root, 'events')
   await mkdir(join(sessionsRoot, job), { recursive: true, mode: 0o700 })
-  await writeFile(
-    join(sessionsRoot, job, 'fake-session.json'),
-    JSON.stringify({ mode: 'normal', log }),
-  )
+  await writeFile(join(sessionsRoot, job, 'fake-session.json'), JSON.stringify({ mode, log }))
   const tools = await startSessionToolServer({
     pool: fixture.runner.pool,
     config: fixture.config,
@@ -83,6 +87,9 @@ export async function guestTurn(
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
   t.after(() => bridge.close())
+  const writer = rawOutput
+    ? startRawOutputWriter(fixture.runner.pool, AbortSignal.timeout(60_000))
+    : undefined
   const session = runSessionTurn(
     {
       pool: fixture.runner.pool,
@@ -90,6 +97,7 @@ export async function guestTurn(
       host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
       toolUrl: tools.url,
       drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
+      ...(writer ? { rawOutputWriter: writer } : {}),
     },
     attempt,
     AbortSignal.timeout(30_000),
@@ -116,6 +124,12 @@ export async function guestTurn(
     }),
     session,
   ])
+  await writer?.idle()
+  await writer?.close()
+  const records = await fixture.db.pool.query<{ capture: string; settled_state: string }>(
+    'SELECT capture, settled_state FROM agent_session_raw_output WHERE attempt_id=$1',
+    [attempt],
+  )
   const row = await fixture.db.pool.query<{ sent_effort: string | null }>(
     'SELECT sent_effort FROM agent_session WHERE attempt_id=$1',
     [attempt],
@@ -131,5 +145,12 @@ export async function guestTurn(
   )
   const journal =
     turns.length === 1 ? await readFile(join(sessionsRoot, job, turns[0]), 'utf8') : ''
-  return { served, outcome, sentEffort: row.rows[0].sent_effort, events, journal }
+  return {
+    served,
+    outcome,
+    sentEffort: row.rows[0].sent_effort,
+    events,
+    journal,
+    records: records.rows,
+  }
 }

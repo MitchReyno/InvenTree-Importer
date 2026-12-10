@@ -13,6 +13,13 @@ import type {
 
 type Ids = { batchId: string; id: (n: number) => string; lot: (n: number) => string }
 type Entry = SessionHistoryEntryDto
+/**
+ * The Images session's newest attempt as the page shows it; failed on the agent VM unless a
+ * variant says otherwise, as a host crash does.
+ */
+type ImagesAttempt = Pick<SessionHistoryAttemptDto, 'state' | 'session_state' | 'failure'> &
+  Partial<Pick<SessionHistoryAttemptDto, 'profile_id' | 'runs_on' | 'web'>>
+const FAILED_IMAGES: ImagesAttempt = { state: 'failed', session_state: 'failed' }
 
 const at = (minute: number) => `2026-11-06T08:${String(minute).padStart(2, '0')}:00.000Z`
 
@@ -34,7 +41,7 @@ function attempt(ids: Ids, n: number, number: number, extra: Partial<SessionHist
 }
 
 /** The failed Images job's three attempts, newest first: two refused setups, then an overload. */
-function retriedAttempts(ids: Ids): SessionHistoryAttemptDto[] {
+function retriedAttempts(ids: Ids, images: ImagesAttempt): SessionHistoryAttemptDto[] {
   const refused = (n: number) => ({
     id: ids.id(n),
     category: 'configuration' as const,
@@ -45,7 +52,7 @@ function retriedAttempts(ids: Ids): SessionHistoryAttemptDto[] {
   })
 
   return [
-    attempt(ids, 24, 3, { state: 'failed', session_state: 'failed' }),
+    attempt(ids, 24, 3, images),
     attempt(ids, 42, 2, {
       state: 'superseded',
       session_state: 'failed',
@@ -152,7 +159,11 @@ function researchBriefSections(entries: readonly BriefEntryDto[]): SessionBriefD
 
 /** The brief a fixture session's attempt started from; only the LM358 Research session has one. */
 export function fixtureBrief(ids: Ids) {
-  return async (_batch: string, _job: string, attemptId: string): Promise<SessionHistoryBriefDto> => {
+  return async (
+    _batch: string,
+    _job: string,
+    attemptId: string,
+  ): Promise<SessionHistoryBriefDto> => {
     const entries = researchBriefEntries(ids)
     return {
       attempt_id: attemptId,
@@ -305,6 +316,8 @@ function researchPages(ids: Ids) {
       }),
     ],
     inbox_acked_seq: '3',
+    // A running session isn't replaced (`startFreshEligibility`).
+    start_fresh: { allowed: false, reason: 'session_not_replaceable' },
   }
   return {
     newest: {
@@ -329,7 +342,7 @@ function researchPages(ids: Ids) {
  * Any other session. The ATmega Examine session (job 2) recorded three observations in one
  * photo, grouped in the drawer; the others have only their status line.
  */
-function otherHistory(ids: Ids, jobId: string): SessionHistoryDto {
+function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHistoryDto {
   const attemptId = ids.id(20 + Number(jobId.slice(-2)))
 
   const observation = (seq: number, reading: string): Entry =>
@@ -373,8 +386,13 @@ function otherHistory(ids: Ids, jobId: string): SessionHistoryDto {
       current_attempt_id: attemptId,
       attempts:
         jobId === ids.id(4)
-          ? retriedAttempts(ids)
-          : [attempt(ids, 20 + Number(jobId.slice(-2)), 1, { state: 'waiting_for_user' })],
+          ? retriedAttempts(ids, images)
+          : [
+              attempt(ids, 20 + Number(jobId.slice(-2)), 1, {
+                state: 'waiting_for_user',
+                session_state: 'waiting_input',
+              }),
+            ],
       inbox_acked_seq: '0',
       start_fresh:
         jobId === ids.id(4)
@@ -445,13 +463,17 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
  * The fixture's history read: the Research job pages, the Examine lead with any answer given,
  * every other job one page.
  */
-export function fixtureHistory(ids: Ids, examineAnswer: () => Entry | undefined = () => undefined) {
+export function fixtureHistory(
+  ids: Ids,
+  examineAnswer: () => Entry | undefined = () => undefined,
+  images: ImagesAttempt = FAILED_IMAGES,
+) {
   return async (_batch: string, jobId: string, before?: string) => {
     if (jobId === ids.id(5)) {
       return examineHistory(ids, examineAnswer())
     }
     if (jobId !== ids.id(3)) {
-      return otherHistory(ids, jobId)
+      return otherHistory(ids, jobId, images)
     }
     const pages = researchPages(ids)
     return before ? pages.older : pages.newest

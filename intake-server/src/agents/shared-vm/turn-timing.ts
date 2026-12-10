@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
+
+/** Who asked the coordinator for a guest: a turn's acquisition (by its sample ID) or a probe. */
+export type GuestAsker = { kind: 'turn'; sampleId: string } | { kind: 'probe' }
+
+/** One guest the coordinator asked a relay to start, as its timing events name it. */
+export interface GuestLaunch {
+  launchId: string
+  peer: string
+  askedBy: GuestAsker
+}
+
+export type TimingEvent =
+  'vm_guest_go' | 'vm_guest_greeted' | 'vm_turn_acquiring' | 'vm_turn_admitted'
+
+/** Who started the guest a turn was admitted on: a connection with no `go` is an older relay's. */
+export type StartedBy = 'this_attempt' | 'another_attempt' | 'probe' | 'older_relay'
+
+/** Writes one timing event as a JSON line, at a monotonic `at_ms`. */
+export function timingEvent(event: TimingEvent, fields: Record<string, unknown>) {
+  const atMs = Math.round(performance.now() * 10) / 10
+  process.stderr.write(JSON.stringify({ event, at_ms: atMs, ...fields }) + '\n')
+}
+
+/** One acquisition's ID: a retried turn gets a new one, so each wait pairs with its admission. */
+export function newSampleId() {
+  return randomUUID()
+}
+
+export function newGuestLaunch(peer: string, askedBy: GuestAsker): GuestLaunch {
+  return { launchId: randomUUID(), peer, askedBy }
+}
+
+/** The fields a guest launch's events carry. */
+export function launchFields(launch: GuestLaunch) {
+  return {
+    launch_id: launch.launchId,
+    peer: launch.peer,
+    asked_by: launch.askedBy.kind,
+    ...(launch.askedBy.kind === 'turn' ? { sample_id: launch.askedBy.sampleId } : {}),
+  }
+}
+
+export function startedBy(launch: GuestLaunch | undefined, sampleId: string): StartedBy {
+  if (!launch) {
+    return 'older_relay'
+  }
+  if (launch.askedBy.kind === 'probe') {
+    return 'probe'
+  }
+  return launch.askedBy.sampleId === sampleId ? 'this_attempt' : 'another_attempt'
+}

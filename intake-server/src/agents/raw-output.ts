@@ -214,6 +214,11 @@ export class RawOutputRecorder implements ChildOutputTap {
   private stderrReadBytes = 0
   private stderrRefusedBytes = 0
 
+  /** The CLI whose output this records. */
+  get provider() {
+    return this.options.provider
+  }
+
   constructor(private readonly options: RawOutputRecorderOptions) {
     this.redactor = new Redactor(options.secrets, options.homes)
     this.now = options.now ?? (() => performance.now())
@@ -664,8 +669,20 @@ export class RawOutputRecorder implements ChildOutputTap {
  * Finalization starts only when the caller takes the record, after it has settled the turn, and
  * `take` bounds the wait.
  */
+/**
+ * Where a sink's record comes from: the turn's own recorder in the process that ran the CLI, or
+ * the checked trailer a VM hop received from the process that did.
+ */
+export interface RawOutputSource {
+  readonly provider: RawOutputProvider
+  /** The finished record, or undefined once it is lost; never rejects past `stop` or `cutoff`. */
+  finalize(stop: AbortSignal, cutoff: number): Promise<RawOutputCaptureDto | undefined>
+}
+
 export class RawOutputSink {
-  private recorder: RawOutputRecorder | undefined
+  private recorder: RawOutputSource | undefined
+  /** The CLI of the recorder collected, kept after `take` for the record's storage. */
+  provider: RawOutputProvider | undefined
   /** Set by the first `take`: the sink hands over at most one record. */
   private taken = false
   private readonly stop = new AbortController()
@@ -676,12 +693,18 @@ export class RawOutputSink {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
-  /** Holds the turn's recorder; nothing runs until `take`. */
-  collect(recorder: RawOutputRecorder) {
+  /** Aborts when the capture is discarded, as at the worker's shutdown. */
+  get discarded(): AbortSignal {
+    return this.stop.signal
+  }
+
+  /** Holds the turn's record source; nothing runs until `take`. */
+  collect(recorder: RawOutputSource) {
     if (this.recorder || this.taken || this.stop.signal.aborted) {
       return
     }
     this.recorder = recorder
+    this.provider = recorder.provider
   }
 
   /** The finished record, waiting at most `waitMs` and never past the cutoff. */

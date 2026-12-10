@@ -168,3 +168,277 @@ Round 11 (on `1f41863f..db9d5272`) found the same class once more: the wider ANS
 Round 12 (on `b58d5e16`) found the same class a fifth time: a damaged colour code and a tab between `Bearer` and an unconfigured token hid the token, since the separator still had to be parsed. Mitch approved changing the rule instead: each `Bearer` word, in any case, is redacted with the next 64 characters and the rest of any token begun in them, the word included, and the last check refuses any `bearer` left in a kept frame. This departs from the plan, which kept the word and the rest of its line; the spec delta and `design.md` now say so. A side effect: a stderr line ending within reach of the word loses its newline, joining the next line's start into the placeholder. Round 12's display-only follow-up (a truncated escape at a field's end) no longer applies, since separators aren't parsed.
 
 Round 13 (on `f450abf2`) found that padding defeats any fixed reach: 40 tabs, printed as `\t` in a JSON-quoted scalar, carried an unconfigured key past the 64 characters. The reach is now read one formatting unit at a time, so it never ends inside an escape or a colour code, and past the 64 characters it runs on through whitespace, escapes and colour codes to the end of the next token. What is left can't be closed by any rule: a token the app doesn't know, with no credential shape, more than 64 characters after the word and behind ordinary text. It is recorded as the accepted risk #445, like #431.
+
+## PR-B
+
+Task 3.1 findings (on `13440e72`):
+
+- The session worker (`session-worker-main.ts`) connects through `INTAKE_AGENT_DATABASE_URL`, which the dev stack points at a login role granted `grantProcessing(..., 'runner')`; the optional writer pool is `agent_writer`. Deployment provisions only `intake_api`. The runner role's connection limit leaves no spare connection, so the sweep shares the worker's pool.
+- `turn_count` is incremented at the claim. Every path in the design's table matches the code: normal settlement and the startup-timeout requeue keep the claimed turn; `requeueUnstartedTurn` resets it, so its observer call names a turn the row no longer has (no record is stored there); the retired profile, reap pending and `interruptSessionState` don't reach the observer; a stale settlement writes nothing.
+- The archive dump is `pg_dump --format=custom --no-owner --no-acl --snapshot=…` in `operations/pg-tools.ts`, with no `--exclude-table-data` yet.
+- The next migration number is `0067`. There is no periodic row sweep in the worker; `startSettledRecheck` in `session-worker-main.ts` is the pattern for a gated background pass awaited at shutdown.
+
+Conflict with PR-A, found at 3.1: the design stores the record in a savepoint inside settlement, but PR-A (rounds 9 and 10) starts finalization only after settlement commits, so no record exists while settlement's transaction is open. Decision (2026-12-09, Mitch: option 1): the runner stores the record in a transaction of its own right after settlement commits, on the paths that store one, guarded by the turn still being current. The rejected alternative (savepoint inside settlement) would need the record finalized before settlement again. Accepted cost: a worker that stops between the two commits leaves that turn without a record. `design.md`, the spec delta, the proposal and tasks 3.2.3 and 3.2.5 now say this, and `design.md` has the record's state table.
+
+Post-merge review of PR-A (`13440e72^..13440e72`, no clean final round before the merge): three findings, all in capture code that production doesn't run yet (`onRawOutput` isn't wired and `RAW_OUTPUT_RETENTION` is off), so none is a production defect today. Registered in PR-B, each with a `TODO` at its code site:
+
+- #532 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
+- #533 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
+- #534 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
+
+#532, #533 and #534 must be fixed before raw output capture is turned on in production.
+
+Task 3.2/3.3 decisions and departures:
+
+- The sink keeps the collected recorder's `provider`, since the record itself carries none and the synthetic profile has no agent selection.
+- `settle` returns `{ state, stores }`: `false` for a stale settlement and for `requeueUnstartedTurn`, `true` for normal settlement and the startup-timeout requeue.
+- `retainRawOutput` refuses a turn below 1 and any state outside the design's path table, before the database. The design gives `meta` a 4 KiB limit but no number for `capture`; it is 768 KiB serialized, the "about 770 KiB" row the cap's arithmetic assumes.
+- A store that inserts nothing tells why in the same transaction (duplicate, not current, or the cap), and only the cap logs an event.
+- `RAW_OUTPUT_RETENTION` stays `false`; tests pass `rawOutputRetention: true`. The sweep runs in production regardless, on an empty table.
+- `pg_dump`'s arguments are shared with the PG tier's `ownedPgTools` (`dumpArguments`), so the dump/restore test runs the real exclusion.
+- `supervisorFenceName` and `SUPERVISOR_FENCE_SEED` are exported so 3.2.4 holds the real fence to force a refusal and replay.
+- Covered by construction rather than a test (3.2.3): the retired profile and `interruptSessionState` take no capture at all, since neither runs a driver with a sink. The "parameter check cancelled" case of 3.2.5 is the same code path as any other failed statement (`unavailable`, connection destroyed); the slow-check case is tested as a store that starts with 300 ms left and gives up within it.
+
+## PR-B review
+
+Scope: storing the record after settlement (`retainRawOutput`, the runner's `settle` result and store call), migration `0067`, the Drizzle table, grants and the runner role's log settings, the sweep and its wiring in the worker, the dump exclusion, the docs and the #532 to #534 entries. Non-goals: PR-A's capture internals (already registered), the VM hand-off (PR-C), the reads and UI (PR-D, PR-E). Bar for a blocking finding: retention is off, but the migration, grants, sweep, dump exclusion and the `settle` change run in production now, so any defect there a real worker or operator can reach is blocking; in the store itself, anything that would make turning retention on unsafe (a value reaching a log, a changed or delayed settlement, an unbounded wait) is blocking, and the rest is recorded.
+
+Pre-review impact check (before round 1, on `1e4731c2`):
+
+- Readers of changed state: `settle` now returns `{ state, stores }`; its only reader is the block after `retryFenceRefusal` in `runSessionTurn` (search `settle` and `retryFenceRefusal(` in `session-runner.ts`: one call each). `RawOutputSink.provider` is read only there. The table's rows are read by nothing yet but the sweep and tests.
+- Siblings: every settlement path searched by `rawOutput` in `src` (`session-runner.ts` 1417-1690 and the two adapters). The reap-pending path discards; the stale and unstarted paths now return `stores: false`; the retired profile and `interruptSessionState` have no sink. The capture's discard on a thrown settlement is unchanged.
+- What moved: the observer (`onRawOutput`, tests only) now runs after the store, so up to 2 s later; the store itself runs after `take()`, which already ran after settlement. Nothing moved before settlement.
+- Set and cleared: a row is set only by the store, once, after its turn's settlement committed, and cleared only by the sweep. A replayed settlement stores once, after the replay. A claim that moves the turn on before the insert leaves no row; one after the insert leaves the row for the turn that ran.
+
+Adversarial pass, the calls after settlement: `take` (up to 500 ms), connect, `BEGIN`, timeouts, parameter check, timeouts, insert, (reason query), end. Events between them: a new claim (the guard drops the record; accepted), worker shutdown (the store isn't abort-aware but is bounded at 2 s, inside the 30 s settle bound), the sweep deleting rows (no conflict), the table locked (tested: gives up by its deadline), a pool with no free connection (the connect is inside the deadline), a lost connection (the client is destroyed, not reused), parameter-logging limits changed for the session (tested: skipped).
+
+Checks run on `1e4731c2` (code identical to the tested tree; the last edits were a `@planned` tag and task ticks):
+
+- `tests/pg/raw-output-storage.test.ts` and `tests/pg/raw-output-runner.test.ts`: 29 passed.
+- `tests/pg/supervisor-fence.test.ts`, `tests/pg/startup-timeouts.test.ts`, `tests/pg/session-schema.test.ts`: 30 passed.
+- `tests/operations-tools.test.ts`, `tests/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
+- `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
+- Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
+
+Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, all in scope and all fixed.
+
+1. The sweep could hold shutdown on a queued or stalled `DELETE`. Each batch now runs on a connection with its own 30 s app-side deadline, and shutdown's abort destroys the connection; a test holds a batch on a table lock and checks `close()` returns within 1 s.
+2. `ALTER ROLE ... SET log_parameter_max_length` in the runner's grant batch would stop a provisioner without that superuser right from granting the rest. It is now a separate last step that logs `raw_output_parameter_logging_unset` on 42501 and rethrows anything else; unit tests cover both.
+3. Verbose `auto_explain` could print bound values in a custom plan. The store now refuses while `auto_explain.log_min_duration` is set in the session, and forces generic plans for its transaction; a PG test turns `auto_explain` on for the role.
+4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
+6. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
+7. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
+8. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
+
+Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
+
+Impact check before round 2:
+
+- Readers of the changed code: `retainRawOutput` (runner only), `sweepRawOutput` and `startRawOutputSweep` (worker and tests), `grantProcessing` (deployment provision (api only, unaffected), dev setup, read-only setup, retained-dev upgrade, PG fixtures).
+- Siblings: searched `pool.connect(` in `src/agents` for other post-settlement waits without an app deadline; the settlement and claim paths use `transaction`, which runs under the pool's server-side timeout, and are outside this change.
+- What moved: the log-limit settings now run after the runner's grants instead of inside them. The session-row share lock adds a wait of at most the store's 2 s to a claim or other `agent_session` row update that lands during a store; a settlement never overlaps its own turn's store.
+- Set and cleared: unchanged; a row is still set only by the store and cleared only by the sweep.
+
+Checks on the fixed tree: both raw-output PG files 32 passed; `tests/raw-output-grants.test.ts` 2 passed; tsc, eslint, prettier, `lint:unused`, `test:known-issues`, remark clean.
+
+Round 2 (GPT-6.2 Sol, on `07001f5b`): four blocking findings and one minor one.
+
+- Fixed (same rule as round 1's waits: no SQL after abort or deadline, and the server's work stops too): a sweep queued for a connection now gives up on abort and returns a late connection without running anything; a cut batch sends a protocol cancel (`cancelRunningStatement`) before the connection is destroyed, and the sweep's lock waits are capped at 5 s. New tests: abort while checkout is queued (no delete runs), and the blocked backend gone before the lock is released.
+- Fixed in part (minor): the seeded store test's generator alternated parity, so its default seed never drew a claim or a sweep. It now runs every event at every step twice, in a seeded order. Its claim still updates `turn_count` directly rather than through the real claim.
+- Open, waiting on a design decision (the loop is not converging on these two classes):
+  - Logging: the check-then-bind gap still lets a config reload, `auto_explain`'s own parameter logging, or pgAudit's `log_parameter` log the bound record. Round 1 found the first case of this class.
+  - The session-row share lock added in round 1 can make a claim, holding the actor-wide slot lock, wait on the store, and so delay an unrelated settlement on a busy pool.
+
+Task 3.5 (2026-12-09, Mitch approved): Mitch's `pnpm dev` was running from the main checkout on the `local-inventree` namespace, and code without `0067` refuses a database that has it, so no namespace in use was migrated in place. Instead, this branch's migrations and grants, as dev setup applies them on upgrade (migrate, then the API, runner and decoder grants; not the namespace-file steps), were applied to a template copy of the idle `app-65f93d…` namespace's database and to a fresh database, then both were dropped. Both: `0067` applied, table empty with its `captured_at` index, the runner role may insert, delete and read the key columns but not `capture`, the API may read but not delete, and the runner role has both log limits at `0`. The copy kept its existing session row. Side effect: `app-65f93d…`'s runner role now has the two log-limit defaults set server-wide, as its own upgrade will set them anyway.
+
+Round-2 decisions (Mitch, 2026-12-09): take both recommendations.
+
+- Logging: the per-store check now holds for the session's whole life rather than at one moment. Both limits must be `0` and come from the role or database (`pg_settings.source` of `user`, `database` or `database user`), which a configuration reload doesn't override in a running session; and neither `auto_explain` nor pgAudit may be loaded in the session at all, whatever its settings. The worker runs the same check once at startup (`rawOutputRetentionAllowed`) and stores nothing if it fails, logging `raw_output_logging_unsafe`. A superuser changing the role's settings is outside the design.
+- Row lock: removed. The insert is guarded by `turn_count >= turn`, so a claim never waits on the store, and a turn a later claim moved past keeps its record. The spec scenario "A later claim moves past the turn first" now says the record is stored under the turn that ran. Paths that could store for a turn that never ran (stale settlement, requeue without starting) already don't store.
+
+Round-3 impact check:
+
+- Readers of the changed state: `deps.rawOutputRetention` (`session-runner.ts`, read once per turn) now gets `RAW_OUTPUT_RETENTION && rawOutputRetentionAllowed(db.pool)`; with the constant `false` the check never runs. `not_current` now means only "no session, or the session hasn't reached the turn"; nothing branches on it besides the fixed event. The PR-D API read takes turn numbers from `1..turn_count`, so a record for a moved-past turn is within that range.
+- Siblings: search `grep -rn "not_current\|'locked'\|parametersLogged\|rawOutputRetention\b\|RAW_OUTPUT_RETENTION\|FOR SHARE"` over `intake-server/src`, `intake-server/tests`, `docs`, this change and `frontend/src`. Matches: `raw-output-storage.ts` (changed), `session-worker-main.ts` and `session-runner.ts` (above), the new unit test, the docs updated here; the other `FOR SHARE` and `'locked'` matches (`capture/repository.ts`, `instructions.ts`, `inbox.ts`, `lot-delivery.ts`, `cutover.ts`, settlement's batch lock) are unrelated to the store.
+- Moved: the session-row check moved from a separate statement into the insert's `WHERE`; the `'locked'` test hook step is gone. The startup check runs before DBOS launches, on the same pool the runner stores through.
+- Set and cleared: nothing new is stored; the startup result lives in the worker's deps for its lifetime, so a server whose logging changes needs a worker restart to be re-checked, and the per-store check still catches a change for each new session.
+
+Round 3 (GPT-6.2 Sol, on `f4b3d806`): four blocking findings, each one more case of a class already found. Each is closed with a rule that holds for the whole class rather than the case:
+
+- Waits after a deadline or abort (the third round with this class). Rule: `boundedClient` gives its work only a guarded `query`, which refuses just before sending once the deadline has passed or the signal has aborted, whatever timers have run. The store now takes the worker's shutdown signal. New test: the event loop held past the deadline right before the insert, and an abort at the same point, each send no `INSERT` (recorded on the connection).
+- Settlement waiting on the store (the second round). Rule: the store takes no lock on `agent_session` at all. The foreign key is dropped (its key-share lock blocked the next settlement's `FOR UPDATE`); the insert's `EXISTS` guard checks the session, sessions are never deleted, and the sweep removes rows after 14 days. New test: a store held open at commit while `FOR UPDATE NOWAIT` on the session row succeeds.
+- Captured bytes in a log (the third round). Rule: the check also requires both encodings to be `UTF8`, since a failed conversion quotes the character's bytes whatever the parameter limits say. Unit cases cover a LATIN1 server and a SQL_ASCII client.
+- Startup check unbounded. It now runs through `boundedClient` with the 2-second deadline and the worker's shutdown signal, failing closed. New test: a held pool and an aborted signal both give `false` quickly.
+
+Round-4 impact check:
+
+- Readers of the changed state: `boundedClient`'s callers are the store, the sweep and now the startup check; each sends only through the guarded `query`. `parametersLogged` is called with the guarded statements in all three. `retainRawOutput`'s new `signal` comes from `runSessionTurn`'s worker signal, which the turn already reads; an abort after settlement now drops the record (settlement is already committed).
+- Siblings: search `grep -rn "client.query\|pool.query" intake-server/src/agents/raw-output-storage.ts` finds no query outside the guarded statements. Search `grep -rn "REFERENCES agent_session\|references(() => agentSessions" intake-server/migrations intake-server/src` for other tables a store writes: only earlier migrations' tables, which the store doesn't write.
+- Moved: the foreign key's existence check is now only the insert's `EXISTS`; a new `'bound'` test step sits between the insert's bounds and the insert.
+- Set and cleared: migration `0067` changed before merge; no database outside tests has it (task 3.5's copies were dropped), so no checksum conflict.
+
+Round 4 (GPT-6.2 Sol, on `933175c7`): one blocking finding, one minor.
+
+- Minor, fixed: the `onRawOutput` comment said capture needs the observer (storage alone now turns it on), and two test comments still described the dropped foreign key's lock.
+- Blocking, waiting on Mitch's decision: stores and the sweep take connections from the agent worker's 4-connection runner pool, of which the supervisor lock and the status listener hold two for the worker's life. Two slow stores, or a stalled sweep batch (up to 30 s) alongside ordinary work, can make a turn wait for a connection before its settlement begins, and a dispatch that can't check out within 3 s stops the worker. Same class as round 3's lock finding: diagnostic work must not make claims or settlements wait. The runner role's connection limit is 4 in dev setup, so a separate pool needs a higher limit or a share of the existing one.
+
+Merge of `main` (2026-12-10): `main` had taken `0067` for `0067_history_identity.sql`, so the raw-output migration is now `0068_agent_session_raw_output.sql`; earlier notes that say `0067` mean it. `main`'s refactor of `AgentChild` into one transition function (#385) already carries PR-A's recorder taps, so this branch keeps only its class-comment sentence there, and #533's marker moved to the `recordAccepted` effect in `child-lifecycle.ts`.
+
+Round-4 decision (Mitch, 2026-12-10): option 1 of three (a separate connection; staying in the shared pool but never waiting; or registering a known issue). The store, the startup check and the sweep now share one connection (`RAW_OUTPUT_CONNECTIONS`) in a pool of their own in the worker, and the processing role's connection limit is five: dev setup creates it so and raises an existing role at its next start (never lowering a higher one, such as the read-only setup's six), the PG fixture's runner role matches, and the deployment guide asks the same of a provisioned coordinator role. The runner's `rawOutputRetention` switch became `rawOutputPool`: records are stored only through that pool, which the worker sets only while `RAW_OUTPUT_RETENTION` is on and the startup check passed, so no caller can fall back to the turns' pool. The three uses take turns on the one connection, each within its own deadline, so a store behind a slow sweep batch or another store can lose its record; accepted in `design.md`. The limit raise lives in `dev/connection-limit.ts`, as `setup.ts` runs when imported; `tests/pg/dev-connection-limit.test.ts` checks it raises four to five and keeps six and unlimited. New test: a store waiting on a locked table holds the raw output connection while another turn claims and settles on a one-connection turns' pool; with the store moved back to the turns' pool it fails.
+
+Round-5 impact check:
+
+- Readers of the changed state: `SessionRunnerDeps.rawOutputPool` is read once per turn in `runSessionTurn` (capture on, and the store's pool); its only setters are the worker and the PG tests' `runTurn`. Search `grep -rn "rawOutputRetention\b\|rawOutputPool\|RAW_OUTPUT_CONNECTIONS\|rawOutputDb"` over `intake-server`, `docs`, `tooling` and this change: the worker, runner, storage module, dev setup, the two test files and the docs updated here; the remaining `rawOutputRetention` matches are earlier notes, kept as history.
+- Siblings: the worker's other `db.pool` users (`grep -n "db\.pool" session-worker-main.ts`): the schema check, supervisor lock, catalogue, credential commands, status listener, recovery, media identity, tool server, runner deps and the dispatch loop. They are turn or control work that belongs on the turns' pool; none is diagnostic background work like the store and sweep, so none moves.
+- What moved: the startup check and the sweep now run on the raw output pool; the startup check still runs before DBOS launches. The pool is closed after the sweep and the writer pool, before the turns' pool.
+- Set and cleared: no stored field changed. The role's connection limit is set at role creation and raised on each dev start; nothing lowers it.
+
+Task 3.5 re-run (2026-12-10, on `1514e3e6`), since `0068` changed after the first run: the same copy-and-drop method, on a template copy of the idle `app-65f93d…` namespace and a fresh database, both dropped afterwards. Same result as before under the new number; the copy kept its session row. The processing role's connection limit was not changed by this check: the copied namespace's real role is raised at its own next dev start.
+
+Round 5 (GPT-6.2 Sol, on `82618308`, the whole PR against `main`): two blocking findings and two minor ones.
+
+- Blocking, waiting on Mitch: a role still at the old limit of four lets the sweep, which starts before the first dispatch, take the connection the turns' pool needs; a refused dispatch stops the worker.
+- Blocking once retention is on, waiting on Mitch: `runSessionTurn` awaits the store, and both DBOS workflows await the turn under the queue's concurrency of eight, so a store behind a sweep batch or a locked table still holds a workflow slot the next claim needs.
+- Minor, open: the seeded store test models the next claim with a direct `turn_count` update rather than the real claim (also noted in round 2).
+- Minor, fixed: `docs/agent-sessions.md` now tells a stale settlement (no record) apart from a settled turn whose store runs after the next claim (keeps its record).
+
+Both blocking findings are the class rounds 3 and 4 found: raw output work making a claim, settlement or dispatch wait. Three rounds in a row, so the loop is not converging case by case.
+
+Round-5 decision (Mitch, 2026-12-10): change the design rather than the case, under one rule: raw output work after settlement never runs on a turn's path and never competes for anything a turn needs, and drops the record rather than wait. Two changes follow it:
+
+- The runner hands the pending record (its capture still being finalized) to a bounded writer in the worker, `startRawOutputWriter`, and returns once settlement commits. The writer stores one record at a time on the raw output connection, holds at most 8 and drops the rest with `raw_output_queue_full`; shutdown drops what is queued. `SessionRunnerDeps.rawOutputPool` became `rawOutputWriter`. The test-only observer `onRawOutput` still waits for the finalized record, as no production path sets it.
+- At start the worker reads its role's connection limit (`rawOutputConnectionAvailable`); unless it is unlimited or at least five, it logs `raw_output_connection_unavailable` and starts neither the writer nor the sweep. `PROCESSING_CONNECTION_LIMIT` moved to `raw-output-storage.ts`, the one place dev setup, the fixture and the worker read it from.
+
+New tests: a turn returns while its store waits on a locked table, and another turn claims and settles on a one-connection turns' pool meanwhile (fails if the runner waits for the writer); a full writer drops a record and a closed one takes none; the connection-limit check at four, five and unlimited.
+
+Round-6 impact check:
+
+- Readers of the changed state: `rawOutputWriter` is read once per turn in `runSessionTurn`; its setters are the worker and the PG tests' `runTurn`, which now waits for its writer to go idle before returning so the existing row assertions still hold. Search `grep -rn "rawOutputPool\|rawOutputWriter\|PROCESSING_CONNECTION_LIMIT\|rawOutputConnectionAvailable"` over `intake-server`, `docs`, `tooling` and this change: the worker, runner, storage module, dev setup and `connection-limit.ts`, the fixture, the two PG test files and the docs updated here; the `rawOutputPool` matches left are earlier notes.
+- Siblings: other awaits after settlement in `runSessionTurn` (`grep -n "await" session-runner.ts` from the settlement to `return settled`): only the observer's, tests only. The DBOS workflows (`session-worker-main.ts`, `sessionCommandTurn`, `sessionResumeTurn`) await `runSessionTurn` and so no longer wait on storage.
+- What moved: the capture's `take()` now runs after the turn returns, alongside the next turns; its 500 ms wait and 4 ms slices are unchanged, and the shutdown listener that discards it is removed when it resolves. The sweep starts only when the role has room.
+- Set and cleared: a row is still set only by `retainRawOutput` and cleared only by the sweep. A record queued at shutdown is lost, as one in flight already was.
+
+Open from round 5, not fixed in PR-B: the seeded store test models the next claim with a direct `turn_count` update rather than the real claim (Minor; a test-fidelity gap, filed as a Low known issue when PR-B merges).
+
+Round 6 (GPT-6.2 Sol, on `06702205`): three blocking findings and one minor one.
+
+- Fixed: the connection-limit probe ran before the supervisor lock with an unbounded query, so a stalled database could hold startup and recover-only mode. It now runs after the recover-only exit, within the store's deadline and the shutdown signal (`rawOutputConnectionAvailable(pool, signal)`); the bounded startup-check test covers it.
+- Partly fixed: a turn started finalizing its record before knowing whether it would be kept. The writer now has `accepts()`, and the runner finalizes a record only if it stores (writer has room, settlement keeps it, provider known) or the test observer is set; otherwise it discards the capture. Still open: an admitted record's parsing and redaction run on the worker's event loop, where a synchronous frame walk can't yield (the class #533 tracks).
+- Open, waiting on Mitch: the role-limit check can't see the database's or server's connection limits, so on a connection-capped deployment the sweep can take the last server slot a dispatch needs, even with retention off.
+- Fixed (Minor): the spec's storage requirement now allows a lost record when the writer is full, blocked or stopping, with a scenario for it.
+
+Round 6 is the fourth round in a row on the class "raw output work competes with turns", after the round-5 design change. Stopped to ask Mitch rather than patch further.
+
+Round-6 decision (Mitch, 2026-12-10): gate all raw output work on retention. With `RAW_OUTPUT_RETENTION` off, as it is for all of PR-B, the worker runs no connection-limit check, writer or sweep and never opens the raw output connection, so PR-B adds no runtime load. The two open round-6 cases (database and server connection limits; finalization on the event loop) are limits of retention being on, recorded in design.md's "Risks and open decisions" and in task 6.4.1, which must settle them before PR-D switches retention on.
+
+Round-7 impact check: `rawOutputRoom` now requires `RAW_OUTPUT_RETENTION`; its readers are `storesRawOutput` (already required it) and the sweep start (now off with retention). Search `grep -rn "rawOutputConnectionAvailable\|startRawOutputSweep\|rawOutputDb" intake-server/src`: the worker only; `rawOutputDb` is still created and closed, but a `pg.Pool` connects only on first query, so with retention off it opens nothing. The PG tests call the check, writer and sweep directly, so they still cover them. Docs updated: design.md, ARCHITECTURE.md, deployment guide.
+
+Round 7 (GPT-6.2 Sol, on `fa84f055`): one finding blocking before retention is on, two minor.
+
+- Fixed: the connection-limit check read the effective role (`current_user`); PostgreSQL counts connections against the login role, so a capped login that sets an unlimited role passed. It now reads `session_user`; a PG test with a capped login setting an unlimited role fails on the old query.
+- Fixed (Minor): a full writer refused through `accepts()` dropped the record without the documented `raw_output_queue_full` event; `accepts()` now logs it.
+- Open (Minor, Low known issue at merge): no process test shows that a worker with retention off runs no probe or sweep; the PG tests call those directly.
+
+Round-8 impact check: `rawOutputConnectionAvailable`'s only caller is the worker, behind retention; `accepts()`'s only production caller is the runner, once per settled turn with a capture, so the event fires once per dropped record, as `enqueue`'s does.
+
+Round 8 (GPT-6.2 Sol, on `2dafce75`): nothing reachable with retention off; two retention-on blockers and two minor.
+
+- Deferred to PR-D (plan limit, design.md "Risks and open decisions", task 6.4.1): a store cut at its deadline discards its client, and a replacement can be counted against the login limit before the old backend goes.
+- Fixed: a refusal no longer writes to stderr on the turn's path; drops are counted and reported once per event-loop turn with their count (`raw_output_queue_full`, `dropped`).
+- Fixed (Minor): the runner checks a record's eligibility before asking the writer, so only a capacity refusal counts as a drop.
+- Fixed (Minor): the record being stored counts toward the writer's capacity of 8; the writer test now uses a capacity of two with one in flight.
+
+Round-9 impact check: `accepts()` and `enqueue()` share `held()` and `drop()`; `storing` is set and cleared inside the one store loop, in a `finally`. The only reader of the drop event is the log.
+
+Round 9 (GPT-6.2 Sol, on `aef8a37d`): no finding blocks PR-B.
+
+- Deferred to PR-D (plan limit, out of scope here): raw output events, including the deferred drop report, write to stderr on the worker's event loop, which a slow sink can block.
+- Fixed (Minor): the sweep-shutdown test polled `pg_stat_activity` inside the locking transaction, whose activity view is fixed at its first read; it now polls from another connection and asserts the delete was seen waiting before the abort.
+
+Round 10 (narrow, on `70263a0e`): the sweep-shutdown test could still pass on the delete's own 5-second lock wait if the poll came back late. It now times from before the sweep starts and requires the delete gone within `SWEEP_LOCK_WAIT_MS` less a second; with the server-side cancel removed it fails. Fixed the "two"/"neither" wording for the four PR-D limits.
+
+Round 11 (narrow, on `42b48f12`): no findings. Review loop clean.
+
+Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) and #537 (Low, no process test of retention off). The four retention-on limits stay with task 6.4.1 (design.md "Risks and open decisions").
+
+CI on PR-B (`1080118e`): `tests/pg/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
+Round 12 (narrow, on `396e7693`): the direct connections were closed without waiting, so the fixture could drop its database while one was still open. They are now awaited before `stop()`, which runs even if closing fails.
+
+## PR-C (task 4), from 2026-12-10
+
+Branch `feat/capture-agent-raw-output-vm` from `main` at `f716186c` (PR-B merged as #538). Baseline (4.1): `tests/shared-vm-*.test.ts` and `tests/live-frames.test.ts`, 161 passed.
+
+Grounding found at the start:
+
+- BI-032's shared codec `shared-vm/turn-end.ts` has landed, so the trailing `{ raw_output }` frame is a frame type of that codec.
+- BI-034 has not landed: no `capabilities` object exists in any greeting, so negotiation uses the flat `raw_output` alias.
+- No capture cutoff crosses any VM hop yet.
+- The guest digests the whole command packet (`journal.ts` `commandDigest`), and recovery probes resend the command the coordinator recorded through `recordChild`. So the cutoff travels in a `raw_output` field beside the command, sent only to a guest whose greeting advertised `raw_output`, and the guest strips it before digesting. An old guest never sees it.
+
+Build order:
+
+1. `RawOutputSink.collect` takes a small source interface (`provider`, `finalize(signal, cutoff)`), so a VM route collects a remote source whose `finalize` resolves the checked trailer. The runner's take-after-settlement path stays as it is.
+2. Codec: the sender's check (schema, serialized once, 4 MiB) and the receiver's check (schema; text on a withheld route; a journal-recovered turn), each logging `raw_output_dropped` with a reason code.
+3. A bounded trailer reader that owns the socket after the terminal frame, never throws, and closes the stream.
+4. Hops: `nativeTurn` takes its sink in `finally`, after `proxy.close()`; the tool worker sends the trailer under `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1` when the supervisor offers; `isolatedToolTurnAt` hands its socket to the reader; the guest relays the trailer; the coordinator hands its socket to the reader and collects a remote source into the turn's sink.
+5. The image label `io.bench-intake.raw-output-handshake` and `tool-turn.sh`.
+6. Process-tier and canary tests.
+
+Task 4.4 needs real Claude and Codex VM turns, which the PR-B handover's rules forbid (no real provider turns), so it waits on Mitch.
+
+PR-C progress (2026-12-10), branch `feat/capture-agent-raw-output-vm`, not pushed:
+
+- Built: `RawOutputSink.collect` takes a `RawOutputSource`; `shared-vm/raw-output-trailer.ts` (sender check and single serialization, receiver check with the withheld-route rule, `awaitTrailer` that owns the socket, never rejects and closes it, the cutoff as milliseconds left); the coordinator, guest, tool client and tool worker wiring; `tool-turn.sh` launching every container by the inspected image ID with `INTAKE_VM_RAW_OUTPUT_HANDSHAKE` from the `io.bench-intake.raw-output-handshake` label (`1` on `runner`, `0` on `controlled-lifecycle`).
+- Departure: no `onRawOutput` step in `nativeTurnOutcome`. Each process's sink is passed in the driver context instead, so the record reaches settlement however the error is classified, `resume_unavailable` included; `nativeTurn` itself is unchanged, as its caller takes the sink only after `proxy.close()` has run in `nativeTurn`'s `finally`.
+- Departure: the frame limit check before sending can't fail for a record within its field limits (escaped, the stdout and stderr caps come to about 2 MiB of the 4 MiB limit). It stays as a guard; its test uses a smaller limit.
+- Tests so far: `tests/shared-vm-raw-output.test.ts` (13; codec checks, reader drop cases, tool worker under and without the handshake, the tool client with an older worker, the guest asked and not asked, a probe matching the journaled command, the coordinator asking only an offering guest, settling at once, a trailer after the runner's abort, the cutoff stamped after a slow `recordChild`, a journal-settled turn with no record); `tooling/deployment/tests/test_tool_turn.py` (image ID and label); `tests/process/shared-vm-raw-output.test.ts` (a direct API-key VM turn's canary record stored, redacted). Mutations checked: no digest strip, socket destroyed after hand-off, guest trailer not sent, handshake forced on.
+- Shared harness moved to `tests/support/vm-hops.ts`.
+- VM smoke mode `raw-output` (`smoke.sh`, `tests/process/shared-vm-raw-output-vm.test.ts`), run on `bench-agent-m1-local` with this branch's `controlled-provider` image: a Claude subscription tool turn with two tokens saved mid-turn stores text with none of the three tokens and the capability redacted; a Codex subscription tool turn stores a withheld record. Its first run found a real defect: `nativeTurn` never set `claudeStoreDirectory`, so every Claude VM subscription record was withheld (fixed in this PR). Getting the Codex step to run needed the fake CLI to answer `account/read` and to report the sandbox and `-c` config it was started with in `guest-tools` mode, as the real app-server does (`session-adapters.ts` `account/read` and the thread policy check, `session-admission.ts` `requireCodexSessionConfig`); no Codex subscription turn had run on the fake before.
+- Also added: Codex subscription text dropped at both receivers, shutdown during the guest's finalization and during the coordinator's wait, and `resume_unavailable` keeping its record.
+- Departure: no separate `proxy.close()` rejection test for the VM path. The adapter puts its record in the sink while the CLI runs, before `nativeTurn`'s `finally` closes the proxy, so a close rejection can't reach the sink; PR-B's adapter test of a callback rejection after output covers that order. `nativeTurn` would need module mocking to test directly.
+- Departure: a label forced to `1` on `controlled-lifecycle` no longer needs to fail qualification. With the handshake on and a legacy worker, the tool client waits at most 500 ms for a trailer that never comes and finishes the turn with no record (the "older worker sends none" case); it can't hang.
+- Departure: the direct route's stalled final store read isn't run on the VM. The guest sends its final frame before finalizing (tested), and the read is bounded by `storeReadMs` and the finalize limit (PR-B's stalled-store tests), so the guest ends and its lane is freed within that bound.
+- 4.4 (real turns on a test build with retention on) waits on Mitch: it needs the personal installation's sign-ins, which only the dev stack reaches.
+
+PR-C pre-review impact check (round 1, 2026-12-10):
+
+- `nativeTurn` now sets `host.claudeStoreDirectory` to `/run/claude-store` whenever it read a token there. Readers, found with `grep -rn claudeStoreDirectory src`: `rawOutputRoute` (`session-raw-output.ts`) only, which now gives `claude_vm_subscription` with a store reader on that mount. Both launchers mount it read-only, so the final read finds it: the tool worker (`tool-turn.sh`) and the direct guest (`relay.mjs`). Set and cleared once per turn on a fresh `host`, so no later turn inherits it.
+- The fake CLI's new behaviour applies only where it is asked for: `settings.canary`, `printFiles`, `-c` overrides in `guest-tools` mode only, and the sandbox following `sandbox_mode="danger-full-access"`, which only guest-tools Codex turns pass. `account/read` is answered for every mode, and only subscription turns send it. `grep -rln guest-tools tests`: `sessions.test.ts` (Claude only) and `shared-vm-admission.test.ts` (Claude only). Tests run after the change: `raw-output-capture`, `shared-vm-raw-output` and `shared-vm-codex-login` (57 passed), plus process `shared-vm-tools`, `sessions` and `shared-vm-raw-output` (47 passed).
+- Adversarial pass over a VM turn's calls: coordinator send (cutoff stamped) → guest read → run → journal → final frame → finalize → trailer → end, and the same at the tool worker. Between the final frame and the trailer: a closed socket (dropped, tested), the worker's shutdown (discarded, tested), the runner's abort (kept, tested), the cutoff passing (`late`, tested), a malformed, oversized or truncated trailer (tested). Before the send: a slow `recordChild` (the cutoff is stamped after it, tested). During finalization: shutdown at the guest (final frame first, tested).
+
+PR-C review round 1 (GPT-6.2 Sol, at `cb1c50bb`), three findings, all fixed:
+
+1. Important: the VM smoke could pass without its credential paths. Both saved tokens matched the `sk-ant-` pattern, so the final store read went untested; an unreadable `printFiles` entry was skipped silently; the fake always reported a Codex sign-in. Fixed: the fake fails a turn whose `printFiles` it can't read, keeps what it printed in `printed` (the test checks every canary is in it), and reports a ChatGPT account only when `CODEX_HOME` holds `auth.json`. The Claude turn also prints the last saved token's prefix-free body, which no pattern matches. With the final read, the leak check withholds that line (`[raw-output: line withheld, …]`); built with the read disabled, the smoke failed (`rawOutputSavedSecond… leaked`).
+2. Minor: a trailer read after the 500 ms wait could still be accepted if it beat an overdue timer, and the guest computed its received cutoff after setup. Fixed: `awaitTrailer` checks its own deadline (the earlier of the wait and the cutoff) before accepting, and the guest anchors the cutoff at the command's arrival. A test with an injected clock covers the late read; reverting the check fails it.
+3. Minor: the worker's shutdown discarded the sink but left the trailer reader holding the socket until its wait ended. Fixed: `RawOutputSink.discarded` is passed to the reader at both hand-offs, so a discard closes the connection at once. The shutdown test now sends no trailer and requires the close within 200 ms; removing the signal fails it.
+
+Impact check for round 2: `discarded` is read only by the two hand-offs (`grep -rn "trailer.discarded" src`); the sink's other `stop` readers (`take`, `collect`) are unchanged. The runner's routine `turnControl.abort()` does not discard, so a trailer after it is still kept (tested). `receivedCutoff` callers (`grep -rn receivedCutoff src`): the guest (now anchored) and the tool worker (already computed right after its read).
+
+PR-C review round 2 (GPT-6.2 Sol, at `abb3cf33`): round 1's fixes confirmed; three findings, all fixed:
+
+1. Important (smoke only): the VM test could print the credential it was looking for, through capture excerpts in its progress lines and assertions that dump their input, and it never checked the capability itself was absent. Fixed: every assertion has a fixed message; the fake keeps the capability it was given beside what it printed (`printed`, as JSON), and the test checks the capability, the three tokens and the last token's body are each printed and each absent from the row.
+2. Minor (smoke only): the fake took any `auth.json` as a ChatGPT sign-in. Fixed: it requires the access and refresh tokens, as the CLI does; `smoke.sh` writes an inert, correctly shaped account with the canary as its access token. `tests/fake-codex-account.test.ts` covers no file, no tokens, malformed JSON, a missing refresh token and a shaped file.
+3. Minor: each hop added the command's transit time back to its cutoff. Fixed as the design says for the guest, which counts from its greeting. Departure: the tool worker sends no ready message; it counts from accepting the connection, since its supervisor stamps the cutoff only after connecting. That can trail the stamp by the local accept latency on the unix socket, and the coordinator's own cutoff still bounds the record. A test delays the command at each hop past most of a 400 ms budget and expects no trailer; reverting either anchor fails it.
+
+Impact check for round 3: `receivedCutoff` callers (`grep -rn receivedCutoff src`): the guest (greeting) and the worker (accept), both changed. `workerTurn` callers (`grep -rn "workerTurn(" src tests`): `runToolWorker` only. The fake's `printed` format: read only by `shared-vm-raw-output-vm.test.ts`. `account/read` is sent only by subscription turns (`session-adapters.ts`).
+
+PR-C review round 3 (GPT-6.2 Sol, at `d0dbacb8`): earlier fixes confirmed, no production finding; one minor smoke-fixture finding, fixed. The seeded Codex account's `id_token` was `"inert"`, which the pinned CLI would refuse to load because it parses the ID token as a JWT. Rounds 2 and 3 both found the fake's account check accepting files the CLI can't load, so the check now follows the pinned loader as a whole (`codex-rs/login` `storage.rs` and `token_data.rs`, rust-v0.166.0) instead of one more field: an `id_token` that is a JWT with a JSON object payload, and string access and refresh tokens. `smoke.sh` seeds an unsigned JWT with a placeholder subject, and `fake-codex-account.test.ts` adds no ID token, a non-JWT, a non-JSON payload and a non-object payload. The VM smoke passed again.
+
+PR-C review round 4 (GPT-6.2 Sol, at `3512892c`): no production finding; one minor smoke-fixture finding, fixed. The seeded ID token's signature segment was empty, which the pinned CLI refuses. This was the third round in a row to find the fake accepting an account the CLI can't load, so the seed is now checked against the real loader rather than only against the fake: the exact `auth.json` that `smoke.sh` writes, run through `codex login status` offline in a throwaway `CODEX_HOME` with the local CLI (0.173.0), reports "Logged in using ChatGPT", and the empty-signature version fails with "invalid credential JSON". The fake now requires three nonempty JWT segments, and `fake-codex-account.test.ts` adds the empty-signature case. The VM smoke passed again.
+
+PR-C review round 5 (GPT-6.2 Sol, at `7ea290ee`): no production finding; one minor smoke-fixture finding. The seed's synthetic `account_id` would make the pinned app-server try workspace discovery during `account/read`, which the fake skips. Fixed by omitting it; the seed still loads (`codex login status`: "Logged in using ChatGPT") and the VM smoke passed. This is the fourth round in a row about the fake's model of the Codex sign-in, each at a deeper boundary. The loop is not converging on this class: the fake can't reproduce the real app-server's account check, which reaches the network, offline. Proposed to Mitch: record that as the controlled-provider fixture's stated limit and stop the review loop on it, since the class touches only smoke fixtures and no production path.
+
+Review loop ended after round 5 (Mitch, 2026-12-10). Known limit of the `controlled-provider` fixture: the fake CLI's `account/read` stands in for the real app-server's ChatGPT account check, which loads `auth.json` and may reach the network (workspace discovery), so it can't be reproduced offline. The seeded account is checked against the real loader instead (`codex login status`), and the Codex smoke turn proves only that a Codex subscription record is withheld across the hops, not the CLI's sign-in.
+
+Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on a test build with retention on. Departure from "an isolated dev build": instead of `pnpm dev`, a local harness that was never committed ran the smoke world against a throwaway Postgres, with the worker's raw output writer passed in (the effect of `RAW_OUTPUT_RETENTION` on), and started the two personal relays as `pnpm dev` does (`tooling/dev/vm.cjs`), with this branch's `personal` runner image under its own tag and status forwarding off. Mitch's dev namespace, `personal-dev` image and personal services were untouched; the image was removed from the VM afterwards. Results, with each stored row searched for a 64-hex run (the guest-local capability's form, `mcp-proxy.ts`):
+
+| Turn | Outcome | Stored record | 64-hex runs |
+| --- | --- | --- | --- |
+| Claude subscription, `haiku` | `waiting_input` | text kept, 17,028 bytes | 0 |
+| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes | 0 |
+| Codex subscription, `gpt-6.1-sol` | `waiting_input` | withheld (`credentials_unestablished`) | 0 |
+| Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
+
+No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
+
+PR-C post-round review (GPT-6.2 Sol, at `6697b1be`: the merge of `main` with #549, the CI flake fix and `d6e60ed1`): no launch regression; one low test finding, fixed. The flake fix ignored every sender error, so a failed fixture write could let a framing case pass as a timeout. The sender now ignores only `ECONNRESET` and `EPIPE` (anything else fails the test), each fixture write is awaited, and each case asserts its drop reason; expecting the wrong reason for one case fails the test.

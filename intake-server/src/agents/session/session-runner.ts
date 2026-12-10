@@ -6,7 +6,9 @@ import type {
   SessionFailureDto,
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
+import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
+import { claimPinnedIdentity } from '#/processing/stable-identity.ts'
+import { claimGate } from './claim-gate.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
@@ -31,7 +33,8 @@ import {
   deliveryLineages,
   GroupDeliveries,
   groupPendingInbox,
-  groupNeedsWake,
+  resumeOwed,
+  resumeWithdrawn,
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
@@ -63,7 +66,7 @@ import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { agentBatchPauses, agentSessionInbox, agentSessions, agentSlots } from '#/agents/schema.ts'
-import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
+import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import { recordSentEffort, recordSessionProgress } from './sessions.ts'
 import {
   requireSupervisorFence,
@@ -82,6 +85,7 @@ import {
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
+import { nativeDriver } from './turn-runtime.ts'
 import {
   claimSessionSlot,
   recordSlotTurn,
@@ -92,8 +96,6 @@ import {
   type TurnChild,
 } from './slots.ts'
 import {
-  runClaudeSession,
-  runCodexSession,
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
   type SessionTurn,
@@ -237,10 +239,15 @@ export interface SessionRunnerDeps {
   /** How many turns the agent VM holds, read at each claim; absent without a VM bridge. */
   turnCapacity?: () => number
   /**
-   * Given each turn's raw output record once its outcome is classified, or undefined when the
-   * turn has none. Without it no capture runs.
+   * For tests: given each turn's raw output record once it is finalized, or undefined when the
+   * turn has none; the turn waits for it. A capture runs when this or `rawOutputWriter` is set.
    */
   onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
+  /**
+   * Takes settled turns' records and stores them apart from the turns, so a turn never waits on
+   * its store. Absent, no record is stored.
+   */
+  rawOutputWriter?: RawOutputWriter
 }
 
 /** The turn a raw output record belongs to, and how it settled. */
@@ -620,12 +627,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
-  // A mode the session acknowledged and hasn't worked in is owed a turn too, even with nothing
-  // left to deliver, as after a crash between the acknowledgement and the turn's settlement.
-  const pending = group
-    ? await groupNeedsWake(client, group)
-    : (await pendingSessionInbox(client, lineageId)) > 0
-  if (!pending && !(await turnOwed(client, session.attemptId, group))) {
+  if (!(await resumeOwed(client, session.attemptId, lineageId, group))) {
     return undefined
   }
   const settled = await setSessionState(client, session.attemptId, lineageId, 'queued', RESUMABLE)
@@ -910,20 +912,6 @@ async function openQuestionsOf(client: PoolClient, attemptId: string, jobId: str
   return openQuestions(client, jobId)
 }
 
-/** Whether every item above the lineage's cursor was withdrawn, and there is at least one. */
-async function withdrawnOnly(client: PoolClient, lineageId: string) {
-  const rows = await client.query<{ withdrawn: boolean }>(
-    `SELECT count(*) > 0 AND bool_and(w.item_id IS NOT NULL) AS withdrawn
-       FROM public.agent_session_inbox i
-       LEFT JOIN public.agent_session_inbox_withdrawal w ON w.item_id=i.id
-      WHERE i.session_lineage_id=$1
-        AND i.seq > coalesce((SELECT c.acked_seq FROM public.agent_session_cursor c
-                               WHERE c.session_lineage_id=$1),0)`,
-    [lineageId],
-  )
-  return rows.rows[0]?.withdrawn === true
-}
-
 /**
  * The input the opening is rendered from: for `/7`, its sealed brief's inline pages without
  * evidence removed since sealing, which never reaches a session. The sealed bytes are unchanged.
@@ -1097,85 +1085,34 @@ export async function runSessionTurn(
         }
         return 'waiting' as const
       }
-      // A successor starts only while the identity it was pinned to is still current. Once it has
-      // run, an earlier input's successor gets a revised identity as an inbox item and always
-      // resumes; a `/7` one is checked again below.
-      // A `/7` lot session never starts or resumes for a lot Review retired.
-      const retiredLot =
-        !group &&
-        manifest.schema_version === 'bench-intake-input/7' &&
-        manifest.subject_id !== null &&
-        (await lotRetired(client, manifest.subject_id))
-      // A retired lot's session is settled for good, started or not: its lot never returns.
-      if (
-        retiredLot ||
-        (!group &&
-          row.turnCount === 0n &&
-          !(await claimPinnedIdentity(client, manifest.pinned_proposal_ids)).current)
-      ) {
+      // The claim's prerequisites (`claimGate`): a retired lot's session, or a first turn whose
+      // identity broke, is settled for good; Match, a broken identity or Inventory's successors wait.
+      const gate = await claimGate(
+        client,
+        {
+          manifest,
+          grouped: group !== undefined,
+          turnCount: row.turnCount,
+          attemptId,
+          jobId: row.jobId,
+          batchId: row.batchId,
+        },
+        claimPinnedIdentity,
+      )
+      if (gate.kind === 'cancel') {
         await supersedeJobAttempts(client, row.jobId)
         await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
         await publish(client, row.batchId, 'processing_changed')
         return 'cancelled' as const
       }
-      // A `/7` lot stage starts or resumes only while Match allows it under the outcome it was
-      // sealed with; otherwise it waits, queued and without a slot, for Match to settle.
-      if (
-        !group &&
-        manifest.schema_version === 'bench-intake-input/7' &&
-        manifest.subject_id !== null &&
-        (manifest.stage === 'research' || manifest.stage === 'images') &&
-        !(
-          await matchGate(
-            client,
-            manifest.subject_id,
-            manifest.stage,
-            'match' in manifest ? manifest.match : undefined,
-            manifest.schema_version,
-            { attemptId, lineageId: row.jobId },
-          )
-        ).allowed
-      ) {
-        return 'waiting' as const
-      }
-      // A `/7` successor that has run resumes only while its identity is current; otherwise it
-      // waits, queued and without a slot, until the lead's next identity releases it.
-      if (
-        !group &&
-        row.turnCount > 0n &&
-        manifest.schema_version === 'bench-intake-input/7' &&
-        (manifest.stage === 'research' || manifest.stage === 'images')
-      ) {
-        const pin = await claimPinnedIdentity(client, manifest.pinned_proposal_ids)
-        if (!pin.current) {
-          if (pin.repaired) {
-            await publish(client, row.batchId, 'processing_changed')
-          }
-          return 'waiting' as const
+      if (gate.kind === 'wait') {
+        if (gate.repaired) {
+          await publish(client, row.batchId, 'processing_changed')
         }
-      }
-      // Inventory waits, queued and without a slot, until the lot's Research and Images are current.
-      if (
-        manifest.stage === 'inventory' &&
-        manifest.subject_id &&
-        !(await successorsCurrent(client, row.batchId, manifest.subject_id))
-      ) {
         return 'waiting' as const
       }
-      // A resume whose only pending items were withdrawn since it was queued has nothing to do:
-      // the session goes back to the state its last turn left it in, without a turn.
-      // A first turn requeued after a startup timeout never reached the provider, so it still
-      // owes the session its opening and isn't such a resume.
-      const openingOwed = row.startupTimeouts > 0 && row.providerSessionId === null
-      if (
-        row.turnCount > 0n &&
-        !openingOwed &&
-        (group
-          ? (await groupPendingInbox(client, group)) === 0
-          : await withdrawnOnly(client, row.jobId)) &&
-        // A mode it acknowledged is still owed a turn, whatever was withdrawn.
-        !(await turnOwed(client, attemptId, group))
-      ) {
+      // A resume with nothing left to do goes back to the state its last turn left it in.
+      if (await resumeWithdrawn(client, { ...row, attemptId }, group)) {
         const idle = await stateBeforeWake(client, attemptId, row.jobId)
         const settled = await setSessionState(client, attemptId, row.jobId, idle, ['queued'])
         // The retry it was queued for is abandoned, and with it any run of startup timeouts.
@@ -1422,9 +1359,11 @@ export async function runSessionTurn(
     expired = true
     turnControl.abort()
   }, turnDeadlineMs)
-  const rawOutput = deps.onRawOutput
-    ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
-    : undefined
+  const rawOutputWriter = deps.rawOutputWriter
+  const rawOutput =
+    deps.onRawOutput || rawOutputWriter
+      ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+      : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
   // removed on every way out, as the worker's shutdown signal outlives its turns.
@@ -1670,7 +1609,7 @@ export async function runSessionTurn(
           .where(and(eq(agentSlots.attemptId, attemptId), eq(agentSlots.turn, settledTurn))),
       )
       if (sessionNow[0]?.turnCount !== settledTurn || !ownSlot.length) {
-        return sessionNow[0]?.state ?? next
+        return { state: sessionNow[0]?.state ?? next, stores: false }
       }
       // A cancelled, superseded or replaced attempt leaves input pending for whatever replaces it.
       const live =
@@ -1680,11 +1619,12 @@ export async function runSessionTurn(
           : locked.job.current_attempt_id === locked.attempt.id)
       // An attempt cancelled since the driver gave up settles as a cancellation instead.
       if (unstarted && live) {
-        return requeueUnstartedTurn(client, current, attemptId)
+        return { state: await requeueUnstartedTurn(client, current, attemptId), stores: false }
       }
       const startupTimeouts = sessionNow[0].startupTimeouts
       if (startupTimeout && live && startupTimeouts < MAX_STARTUP_RETRIES) {
-        return requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        const state = await requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        return { state, stores: true }
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
       const retainedFailure = startupTimeout && !live ? undefined : diagnostic
@@ -1744,12 +1684,13 @@ export async function runSessionTurn(
           .where(eq(agentSessions.attemptId, attemptId)),
       )
       await publish(client, current.batchId, 'processing_changed')
-      return settled
+      return { state: settled, stores: true }
     })
 
-  let settled: SessionStateDto
+  // Whether this settlement's path keeps the turn's record: not a stale or unstarted turn.
+  let settlement: { state: SessionStateDto; stores: boolean }
   try {
-    settled = await retryFenceRefusal(
+    settlement = await retryFenceRefusal(
       settle,
       attemptId,
       deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
@@ -1759,16 +1700,36 @@ export async function runSessionTurn(
     rawOutput?.discard()
     throw error
   }
+  const settled = settlement.state
   if (rawOutput) {
     // The outcome is settled; the capture can only be kept or lost, never change it. Its work
-    // starts only now, so nothing it does can move when settlement runs.
-    const capture = signal.aborted ? undefined : await rawOutput.take()
-    signal.removeEventListener('abort', discardRawOutput)
-    try {
-      // The observer sees the state settlement committed, not the one classified.
-      deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next: settled })
-    } catch {
-      // A failing observer loses only the record; the turn has settled.
+    // starts only now, so nothing it does can move when settlement runs, and the writer stores
+    // it apart from the turn, which returns without waiting for either.
+    // A record that would not be kept is never finalized: no stale turn's or dropped record's
+    // parsing and redaction competes with the turns.
+    // Eligibility first, so only a record the writer's capacity refuses counts as dropped.
+    const stored = Boolean(settlement.stores && rawOutput.provider && rawOutputWriter?.accepts())
+    const capture =
+      signal.aborted || !(stored || deps.onRawOutput)
+        ? Promise.resolve(undefined)
+        : takeRawOutput(rawOutput)
+    if (!(stored || deps.onRawOutput)) {
+      rawOutput.discard()
+    }
+    void capture.finally(() => signal.removeEventListener('abort', discardRawOutput))
+    const turn = current.turnCount + 1n
+    if (stored && rawOutputWriter && rawOutput.provider) {
+      const row = { attemptId, turn, provider: rawOutput.provider, state: settled }
+      rawOutputWriter.enqueue({ row, capture })
+    }
+    if (deps.onRawOutput) {
+      const observed = await capture
+      try {
+        // The observer sees the state settlement committed, not the one classified.
+        deps.onRawOutput(observed, { attemptId, turn, next: settled })
+      } catch {
+        // A failing observer loses only the record; the turn has settled.
+      }
     }
   }
   return settled
@@ -1857,6 +1818,11 @@ async function lockMatchRows(
  * connections are all busy doesn't hold a free slot back from sessions of other routes. What only
  * a turn that ran changes (the wake's earlier state, acknowledgements, progress) is left as it was.
  */
+/** The turn's record, finalized; a failure there loses only the record. */
+function takeRawOutput(sink: RawOutputSink): Promise<RawOutputCaptureDto | undefined> {
+  return sink.take().catch(() => undefined)
+}
+
 async function requeueUnstartedTurn(
   client: PoolClient,
   current: { jobId: string; batchId: string; turnCount: bigint },
@@ -1913,36 +1879,6 @@ function builtInDriver(
   return async (turn, context) => {
     await context.recordChild?.({ kind: 'host' })
     return native(turn, context)
-  }
-}
-
-export function nativeDriver(
-  host: NativeAgentHost,
-  selection: NonNullable<SessionInputDto['agent']>,
-): SessionDriver {
-  return async (turn, context) => {
-    const env = agentEnvironment(host, selection, context.cwd)
-    if (selection.provider === 'codex') {
-      await privateDirectory(env.CODEX_HOME!)
-      return runCodexSession(
-        host,
-        selection,
-        turn,
-        context.cwd,
-        env,
-        context.signal,
-        context.rawOutput,
-      )
-    }
-    return runClaudeSession(
-      host,
-      selection,
-      turn,
-      context.cwd,
-      env,
-      context.signal,
-      context.rawOutput,
-    )
   }
 }
 

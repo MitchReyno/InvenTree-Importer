@@ -9,39 +9,41 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
-import type { Duplex } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect, createServer, type TLSSocket } from 'node:tls'
-import type { AddressInfo } from 'node:net'
 import type { SessionInputDto } from '@invimport/contracts'
-import { pairedCertificates } from './support/vm-pairing.ts'
-import { freePort } from './support/manual-process.ts'
-import { emptyProcessingMedia, manualInputFixture } from './support/processing-input.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
-import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
+import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
-import { runToolWorker } from '#/agents/shared-vm/worker-turn.ts'
-import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import {
+  closes,
+  deferred,
+  frameBytes,
+  guestManifest,
+  guestOptions,
+  guestRoot,
+  pairedGuestSocket,
+  toolWorker,
+  toolWorkerListening,
+  viaProxy,
+  type Provider,
+  bridgeFixture,
+  coordinatorContext,
+  coordinatorTurn,
+} from './support/vm-hops.ts'
 
-type Provider = 'claude' | 'codex'
-
-// Claude's failed result (session-adapters.ts:316–323).
+// Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
 // Codex's turn error `{ codexErrorInfo: { rateLimitExceeded: { httpStatusCode: 429 } } }`
-// (session-adapters.ts:640–655, codexTurnError). A Claude reader keeps only the status.
+// (session-adapters.ts:684–705, codexTurnError). A Claude reader keeps only the status.
 const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
 const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
-// Claude's sign-in failure (session-adapters.ts:284–291).
+// Claude's sign-in failure (session-adapters.ts:255–262).
 const login = { kind: 'authentication_failed', result: null, http_status: null }
 const forgedProviderError = { kind: 'API Error: secret', result: 'x', http_status: 7 }
 const normalizedForgery = { kind: 'unknown', result: null, http_status: null }
@@ -98,7 +100,7 @@ const SENT: {
 }[] = [
   {
     name: 'an unavailable resume',
-    source: 'produced: session-adapters.ts:331',
+    source: 'produced: session-adapters.ts:354',
     error: new SessionResumeUnavailable(),
     worker: { outcome: 'resume_unavailable' },
     final: { failure: 'resume_unavailable' },
@@ -106,7 +108,7 @@ const SENT: {
   },
   {
     name: 'a login failure',
-    source: 'produced: native-turn.ts:46',
+    source: 'produced: native-turn.ts:62',
     error: nse('agent_login_required'),
     worker: { outcome: 'agent_login_required' },
     final: { failure: 'agent_login_required' },
@@ -114,7 +116,7 @@ const SENT: {
   },
   {
     name: 'a login failure with a provider error',
-    source: 'produced: session-adapters.ts:289–291',
+    source: 'produced: session-adapters.ts:260–262',
     error: nse('agent_login_required', { providerError: login }),
     worker: { outcome: 'agent_login_required', provider_error: login },
     final: { failure: 'agent_login_required', provider_error: login },
@@ -131,7 +133,7 @@ const SENT: {
   },
   {
     name: 'a failed turn with a provider error',
-    source: 'produced: session-adapters.ts:317–323',
+    source: 'produced: session-adapters.ts:289–296',
     error: nse('agent_turn_failed', { providerError: listed }),
     worker: { outcome: 'agent_turn_failed', provider_error: listed },
     final: { failure: 'agent_turn_failed', provider_error: listed },
@@ -158,8 +160,8 @@ const SENT: {
   },
   {
     name: 'a memory kill',
-    // Only a tool worker reads the cgroup count (native-turn.ts:72–74).
-    source: 'produced: child-lifecycle.ts:531, on the tool route',
+    // Only a tool worker reads the cgroup count (native-turn.ts:76–77).
+    source: 'produced: child-lifecycle.ts:533, on the tool route',
     toolRouteOnly: true,
     error: nse('agent_memory_exhausted'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
@@ -168,7 +170,7 @@ const SENT: {
   },
   {
     name: 'an invalid protocol',
-    source: 'produced: child.ts:337',
+    source: 'produced: child.ts:343',
     error: nse('agent_protocol_invalid'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
     final: { failure: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
@@ -212,7 +214,7 @@ const SENT: {
   },
   {
     name: 'a tool refusal',
-    source: 'produced: session-adapters.ts:308',
+    source: 'produced: session-adapters.ts:279',
     error: nse('agent_tool_refused'),
     worker: { outcome: 'agent_tool_refused' },
     final: { failure: 'agent_tool_refused' },
@@ -220,7 +222,7 @@ const SENT: {
   },
   {
     name: 'a policy refusal',
-    source: 'produced: session-adapters.ts:584',
+    source: 'produced: session-adapters.ts:606',
     error: nse('agent_policy_refused'),
     worker: { outcome: 'agent_policy_refused' },
     final: { failure: 'agent_policy_refused' },
@@ -301,7 +303,7 @@ const RECEIVED: {
 }[] = [
   {
     name: 'an unavailable resume',
-    source: "produced: the senders' frame for session-adapters.ts:331",
+    source: "produced: the senders' frame for session-adapters.ts:354",
     fields: { outcome: 'resume_unavailable' },
     worker: { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
     final: { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
@@ -322,7 +324,7 @@ const RECEIVED: {
   },
   {
     name: 'a listed provider error',
-    source: "produced: the senders' frame for session-adapters.ts:317–323",
+    source: "produced: the senders' frame for session-adapters.ts:289–296",
     fields: { outcome: 'agent_turn_failed', provider_error: listed },
     worker: { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
     final: { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
@@ -359,7 +361,7 @@ const RECEIVED: {
   {
     name: 'a registered cause',
     source:
-      "produced: the senders' frame for a line over the frame limit (child-lifecycle.ts:573), on either route",
+      "produced: the senders' frame for a line over the frame limit (child-lifecycle.ts:574), on either route",
     fields: { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
     worker: {
       type: 'NativeSessionError',
@@ -443,7 +445,7 @@ const RECEIVED: {
   },
   {
     name: 'a policy refusal',
-    source: "produced: the senders' frame for session-adapters.ts:584",
+    source: "produced: the senders' frame for session-adapters.ts:606",
     fields: { outcome: 'agent_policy_refused' },
     worker: { type: 'NativeSessionError', code: 'agent_policy_refused' },
     final: { type: 'NativeSessionError', code: 'agent_policy_refused' },
@@ -500,207 +502,6 @@ async function supervisorReads(
 }
 
 /** A frame's bytes on the wire: a four-byte big-endian length, then the JSON. */
-function frameBytes(value: Record<string, unknown>) {
-  const data = Buffer.from(JSON.stringify(value))
-  const header = Buffer.alloc(4)
-  header.writeUInt32BE(data.length)
-  return Buffer.concat([header, data])
-}
-
-/** Resolves when `socket` closes, or fails the test after `ms`. */
-function closes(socket: Duplex, ms = 5000) {
-  return new Promise<void>((settle, fail) => {
-    if (socket.destroyed) {
-      settle()
-      return
-    }
-    const timer = setTimeout(() => fail(new Error('connection_left_open')), ms)
-    timer.unref()
-    socket.once('close', () => {
-      clearTimeout(timer)
-      settle()
-    })
-  })
-}
-
-/**
- * The test's side of a connection: it keeps every byte the peer sends, so a test can read the
- * frames and then check that nothing follows them before the peer ends its stream.
- */
-function wire(socket: Duplex) {
-  let buffer = Buffer.alloc(0)
-  let ended = false
-  let wake = () => {}
-  socket.on('data', (chunk: Buffer) => {
-    buffer = Buffer.concat([buffer, chunk])
-    wake()
-  })
-  socket.on('end', () => {
-    ended = true
-    wake()
-  })
-  const whole = () => buffer.length >= 4 && buffer.length >= 4 + buffer.readUInt32BE()
-  const until = async (ready: () => boolean) => {
-    const deadline = Date.now() + 5000
-    while (!ready()) {
-      if (Date.now() > deadline || socket.destroyed) {
-        throw new Error('wire_timeout')
-      }
-      await new Promise<void>((settle) => {
-        wake = settle
-        setTimeout(settle, 50).unref()
-      })
-    }
-  }
-  const rawFrame = async () => {
-    await until(() => ended || whole())
-    if (!whole()) {
-      throw new Error('wire_ended')
-    }
-    const size = 4 + buffer.readUInt32BE()
-    const frame = buffer.subarray(0, size)
-    buffer = buffer.subarray(size)
-    return frame
-  }
-  return {
-    send: (value: Record<string, unknown>) => {
-      socket.write(frameBytes(value))
-    },
-    rawFrame,
-    frame: async () =>
-      JSON.parse((await rawFrame()).subarray(4).toString('utf8')) as Record<string, unknown>,
-    /** The bytes left after the frames read, once the peer has ended its stream. */
-    end: async () => {
-      await until(() => ended)
-      return buffer
-    },
-  }
-}
-
-/** A sealed session input for the guest, which validates the manifest it is sent. */
-function guestManifest(
-  profile: 'shared-vm-agent/1' | 'shared-vm-agent/3' | 'synthetic-session/1',
-  provider: Provider = 'claude',
-) {
-  const capture = manualInputFixture()
-  const lot = capture.lots[0].id
-  const media = emptyProcessingMedia(capture, lot)
-  return sessionInputV6(
-    sessionLotInputManifest(
-      capture,
-      lot,
-      'research',
-      { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      profile === 'synthetic-session/1'
-        ? { id: profile }
-        : {
-            id: profile,
-            agent: {
-              provider,
-              authentication: profile === 'shared-vm-agent/3' ? 'subscription' : 'api_key',
-              model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
-            },
-            settingsRevision: '1',
-          },
-    ),
-  )
-}
-
-/** One request and reply through the provider proxy to the controlled provider. */
-async function viaProxy(port: number) {
-  const socket = createConnection({ port, host: '127.0.0.1' })
-  try {
-    socket.write('ping')
-    const [reply] = (await once(socket, 'data')) as [Buffer]
-    return String(reply)
-  } finally {
-    socket.destroy()
-  }
-}
-
-type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
-
-/**
- * The real tool worker entrypoint, listening, with a real provider proxy relaying to a controlled
- * provider and `turn` in place of the provider CLI. `events` records, in order, each frame the
- * worker writes, its end of the connection and the proxy's close; the turn may add its own.
- */
-async function toolWorkerListening(t: TestContext, turn: ControlledTurn, provider: Provider) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  const egressRoot = join(root, 'egress')
-  await mkdir(egressRoot)
-  const upstream = createNetServer((socket) => {
-    socket.on('data', () => socket.write('pong'))
-    socket.on('error', () => {})
-  })
-  upstream.listen(join(egressRoot, provider + '.sock'))
-  await once(upstream, 'listening')
-  t.after(() => upstream.close())
-  const port = await freePort()
-  const proxy = await providerProxy(provider, { port, egressRoot })
-  t.after(() => proxy.close())
-
-  const events: string[] = []
-  const server = createNetServer()
-  server.on('connection', (socket: Socket) => {
-    const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
-    const end = socket.end.bind(socket) as (...args: unknown[]) => Socket
-    socket.write = ((chunk: Buffer, ...rest: unknown[]) => {
-      events.push('frame ' + chunk.subarray(4).toString('utf8'))
-      return write(chunk, ...rest)
-    }) as typeof socket.write
-    socket.end = ((...args: unknown[]) => {
-      events.push('socket end')
-      return end(...args)
-    }) as typeof socket.end
-  })
-  const socketPath = join(root, 'worker.sock')
-  server.listen(socketPath)
-  await once(server, 'listening')
-  t.after(() => server.close())
-
-  const running = runToolWorker({
-    provider,
-    delivery: 'file',
-    server,
-    proxy: {
-      close: () => {
-        events.push('proxy closed')
-        return proxy.close()
-      },
-    },
-    sessionsRoot: join(root, 'sessions'),
-    runNative: turn(port, events),
-  })
-  return { socketPath, events, running, port }
-}
-
-/** The entrypoint as above, with the test as its supervisor, the command already sent. */
-async function toolWorker(t: TestContext, turn: ControlledTurn, provider: Provider = 'claude') {
-  const worker = await toolWorkerListening(t, turn, provider)
-  const supervisor = createConnection(worker.socketPath)
-  t.after(() => supervisor.destroy())
-  await once(supervisor, 'connect')
-  const peer = wire(supervisor)
-  // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
-  peer.send({
-    manifest: guestManifest('shared-vm-agent/3', provider),
-    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
-    opening: { text: 'Opening', instructions: 'Rules', tools: [] },
-  })
-  return { ...worker, peer, supervisor }
-}
-
-/** A promise with its resolver, to hold a controlled turn until the test lets it go. */
-function deferred() {
-  let resolve = () => {}
-  const promise = new Promise<void>((settle) => {
-    resolve = settle
-  })
-  return { promise, resolve }
-}
-
 test("the tool worker's frame for each end, sent before it ends the connection and closes its proxy", async (t) => {
   const ends = async (error: unknown) => {
     const worker = await toolWorker(t, () => async () => {
@@ -737,7 +538,7 @@ test("the tool worker keeps its proxy through a held request, until its turn's e
   const events: string[] = []
   const worker = await toolWorker(t, (port) => async (_context, _opening, request) => {
     proxied.push(await viaProxy(port))
-    // A progress request (native-turn.ts:90), without its optional fields.
+    // A progress request (native-turn.ts:104), without its optional fields.
     const reply = await request({ progress: true })
     events.push('reply ' + JSON.stringify(reply))
     proxied.push(await viaProxy(port))
@@ -810,7 +611,7 @@ test(
 )
 
 test('a Codex rate limit crosses the real worker sender and the isolated guest with its detail', async (t) => {
-  // Produced: a Codex turn error (session-adapters.ts:640–655), normalized as codexTurnError does.
+  // Produced: a Codex turn error (session-adapters.ts:684–705), normalized as codexTurnError does.
   const codexFailure = () =>
     nse('agent_turn_failed', {
       providerError: providerError('codex', { kind: 'rateLimitExceeded', httpStatus: 429 }),
@@ -870,8 +671,8 @@ test('a Codex rate limit crosses the real worker sender and the isolated guest w
 })
 
 test('a memory kill crosses the real worker and the isolated guest, and its probe answer keeps it', async (t) => {
-  // Produced: a tool worker's memory kill (child-lifecycle.ts:531), which only the tool route
-  // reads (native-turn.ts:72–74).
+  // Produced: a tool worker's memory kill (child-lifecycle.ts:533), which only the tool route
+  // reads (native-turn.ts:76–77).
   const memoryKill = () => nse('agent_memory_exhausted')
   const worker = await toolWorkerListening(
     t,
@@ -932,52 +733,6 @@ test("the supervisor's reading of each worker frame", async (t) => {
     assert.deepEqual(decoded(error), received.worker, received.name)
   }
 })
-
-/** A paired TLS server standing in for the coordinator, and a connected guest socket. */
-async function pairedGuestSocket(t: TestContext, root: string) {
-  const accepted: TLSSocket[] = []
-  const server = createServer({
-    ...(await pairing(join(root, 'bench-coordinator'))),
-    requestCert: true,
-  })
-  server.on('secureConnection', (socket) => accepted.push(socket))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => server.close())
-  const socket = connect({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port: (server.address() as AddressInfo).port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
-  t.after(() => socket.destroy())
-  await once(socket, 'secureConnect')
-  while (!accepted.length) {
-    await new Promise((settle) => setTimeout(settle, 10))
-  }
-  const coordinator = wire(accepted[0])
-  t.after(() => accepted[0].destroy())
-  return { socket, coordinator, coordinatorSocket: accepted[0] }
-}
-
-async function guestRoot(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-guest-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await pairedCertificates(root)
-  await mkdir(join(root, 'sessions'))
-  return root
-}
-
-function guestOptions(root: string) {
-  return {
-    provider: undefined,
-    isolated: false,
-    reapProof: false,
-    sessionsRoot: join(root, 'sessions'),
-    reapPath: join(root, 'reap'),
-    policyPath: join(root, 'policy.json'),
-  }
-}
 
 /**
  * One turn served by the real guest handler, ending with `error` (or done), and the frames the
@@ -1130,7 +885,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   await probing
 
   // A later probe reads the record once it is published. Produced on the plain route: a line
-  // over the frame limit (child-lifecycle.ts:573).
+  // over the frame limit (child-lifecycle.ts:574).
   await writeFile(path + '.detail', digest + '\n{"cause":"agent_frame_capacity"}\n')
   const again = await pairedGuestSocket(t, root)
   const probingAgain = serveGuestTurn(again.socket, guestOptions(root))
@@ -1157,76 +912,13 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   await new Promise((resolve) => setTimeout(resolve, 300))
   // The coordinator's probe budget ends and closes the connection; the guest stops waiting.
   const closed = Date.now()
-  probe.coordinatorSocket.destroy()
+  probe.close()
   assert.equal(await probing, 'turn_requires_reconciliation')
   assert.ok(Date.now() - closed < 2000, 'stopped with the connection')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
 })
 
 /** Short waits, so a probe that finds no answer doesn't sit out a turn's full budget. */
-const TIMING = {
-  toolWorkerPeerWaitMs: 1500,
-  peerWaitMs: 1500,
-  startupHoldMs: 5000,
-  startupWaitMs: 5000,
-  startedIdleMs: 1000,
-}
-
-async function bridgeFixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await pairedCertificates(root)
-  const port = await freePort()
-  const bridge = await startSessionBridge(
-    join(root, 'bench-coordinator'),
-    port,
-    { protectedHosts: [] },
-    undefined,
-    undefined,
-    TIMING,
-  )
-  t.after(() => bridge.close())
-
-  /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
-  const guest = async (terminalProbe: boolean, provider: Provider = 'claude') => {
-    const socket: TLSSocket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
-    t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
-    const frames = new Frames(socket)
-    await frames.send({ ready: protocol, [`${provider}Subscription`]: true, terminalProbe })
-    return { socket, frames }
-  }
-
-  return { bridge, guest }
-}
-
-const coordinatorTurn = {
-  instructions: 'i',
-  text: 't',
-  tools: [],
-  toolUrl: 'http://127.0.0.1:1',
-  capability: 'c',
-  onStarted: async () => {},
-} as unknown as SessionTurn
-
-function coordinatorContext(provider: Provider = 'claude'): SessionDriverContext {
-  return {
-    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
-    manifest: {
-      profile_id: 'shared-vm-agent/1',
-      agent: { provider, authentication: 'subscription', model: 'haiku' },
-    } as unknown as SessionDriverContext['manifest'],
-    cwd: '/unused',
-    signal: AbortSignal.timeout(10_000),
-    recordChild: async () => {},
-  }
-}
-
 /** What the coordinator settles a turn with when its guest sends `frame` as its last. */
 async function coordinatorReadsFinal(
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,
@@ -1304,7 +996,7 @@ test("the coordinator's reading of each probe answer", async (t) => {
       { terminalOutcome: 'agent_turn_failed' },
       { type: 'NativeSessionError', code: 'agent_turn_failed' },
     ],
-    // Produced: session-adapters.ts:308.
+    // Produced: session-adapters.ts:279.
     [
       { terminalOutcome: 'agent_tool_refused' },
       { type: 'NativeSessionError', code: 'agent_tool_refused' },
@@ -1314,12 +1006,12 @@ test("the coordinator's reading of each probe answer", async (t) => {
       { terminalOutcome: 'agent_policy_refused' },
       { type: 'NativeSessionError', code: 'agent_policy_refused' },
     ],
-    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:573).
+    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
     [
       { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
       { type: 'NativeSessionError', code: 'agent_turn_failed', cause: 'agent_frame_capacity' },
     ],
-    // Produced: Claude's failed result (session-adapters.ts:317–323).
+    // Produced: Claude's failed result (session-adapters.ts:289–296).
     [
       { terminalOutcome: 'agent_turn_failed', provider_error: listed },
       { type: 'NativeSessionError', code: 'agent_turn_failed', provider_error: listed },
@@ -1379,8 +1071,8 @@ test("the coordinator's reading of each probe answer", async (t) => {
 test("a resent command gets the first report's outcome, cause and provider error, without running again", async (t) => {
   const root = await guestRoot(t)
   const cases: [string, unknown][] = [
-    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:573) and Claude's
-    // failed result (session-adapters.ts:316–323).
+    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574) and Claude's
+    // failed result (session-adapters.ts:289–296).
     ['a frame over the limit', nse('agent_turn_failed', { cause: nse('agent_frame_capacity') })],
     ['a failed result', nse('agent_turn_failed', { providerError: listed })],
     // Produced: an admission timeout (claude-session-admission.ts:110).
@@ -1469,7 +1161,7 @@ test('a replayed admission timeout carries its cause in the final frame', async 
 })
 
 test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
-  // Produced: a Codex turn's failed frame (session-adapters.ts:640–655, through workerFailure).
+  // Produced: a Codex turn's failed frame (session-adapters.ts:684–705, through workerFailure).
   const frame = { outcome: 'agent_turn_failed', provider_error: codexRateLimit }
   assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), {
     type: 'NativeSessionError',
@@ -1550,7 +1242,7 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     [dropped('worker', 'cause', 'not_accepted')],
   )
   // Produced on the tool route, which this supervisor serves: a memory kill's frame
-  // (child-lifecycle.ts:531) and Claude's failed result's (session-adapters.ts:317–323).
+  // (child-lifecycle.ts:533) and Claude's failed result's (session-adapters.ts:289–296).
   for (const frame of [
     { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     { outcome: 'agent_turn_failed', provider_error: listed },
@@ -1569,7 +1261,7 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     ),
     [dropped('final', 'cause', 'unregistered')],
   )
-  // Produced: the plain guest's final frames for a line over the frame limit (child-lifecycle.ts:573) and
+  // Produced: the plain guest's final frames for a line over the frame limit (child-lifecycle.ts:574) and
   // Claude's failed result.
   for (const frame of [
     { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' },

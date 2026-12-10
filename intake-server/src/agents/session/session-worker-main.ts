@@ -1,3 +1,12 @@
+import {
+  RAW_OUTPUT_CONNECTIONS,
+  RAW_OUTPUT_RETENTION,
+  rawOutputConnectionAvailable,
+  rawOutputRetentionAllowed,
+  startRawOutputSweep,
+  startRawOutputWriter,
+  type RawOutputWriter,
+} from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -141,7 +150,11 @@ async function main() {
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(process.env)
   await privateDirectory(host.stateRoot)
-  const db = database(localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL))
+  const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
+  const db = database(agentDatabaseUrl)
+  // Raw output's store, startup check and sweep get a connection of their own, so a slow store or
+  // sweep batch never holds one a claim, settlement or dispatch needs. The role's limit allows it.
+  const rawOutputDb = database(agentDatabaseUrl, RAW_OUTPUT_CONNECTIONS)
   // Without the `agent_writer` connection the lot-forming tools refuse and nothing else changes.
   const writer = process.env.INTAKE_AGENT_WRITER_DATABASE_URL
     ? database(localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL))
@@ -166,6 +179,8 @@ async function main() {
   let ownerLost = false
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
   let settledRecheck: Promise<void> | undefined
+  let rawOutputSweep: { close: () => Promise<void> } | undefined
+  let rawOutputWriter: RawOutputWriter | undefined
   try {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
@@ -263,6 +278,18 @@ async function main() {
       store,
       imageOperations: configuredImageOperations(process.env),
     })
+    // TODO(#537): no process test shows retention off runs no raw output work.
+    // With retention off no raw output work runs, so it opens no connection. On, it runs only if
+    // the role has room for its connection beside a full turns' pool, read before any dispatch,
+    // within its own deadline, on a connection that goes back to the turns.
+    const rawOutputRoom =
+      RAW_OUTPUT_RETENTION && (await rawOutputConnectionAvailable(db.pool, shutdown.signal))
+    // Records are stored only while the store's connection can't log a bound value.
+    const storesRawOutput =
+      rawOutputRoom && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
+    if (storesRawOutput) {
+      rawOutputWriter = startRawOutputWriter(rawOutputDb.pool, shutdown.signal)
+    }
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,
@@ -285,6 +312,7 @@ async function main() {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
+      rawOutputWriter,
     }
     DBOS.setConfig({
       name: processingApplication,
@@ -351,6 +379,9 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
+    if (rawOutputRoom) {
+      rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
+    }
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
@@ -415,6 +446,10 @@ async function main() {
     await turns.settle(UNCONFIRMED_SETTLE_MS)
     // The recheck uses the supervisor connection. Let it finish, or abort, before that connection closes.
     await settledRecheck
+    // Stops at its next batch once shutdown aborted, before the pool closes.
+    await rawOutputSweep?.close()
+    // Turns have handed over their records; the ones still queued are dropped.
+    await rawOutputWriter?.close()
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
     await credentialCommands?.close()
@@ -428,6 +463,7 @@ async function main() {
     await tools?.close()
     owner?.release(true)
     await writer?.close()
+    await rawOutputDb.close()
     await db.close()
   }
 }

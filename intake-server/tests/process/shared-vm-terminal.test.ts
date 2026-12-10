@@ -294,7 +294,7 @@ function retained(diagnostic: Record<string, unknown> | undefined) {
   }
 }
 
-// The rate limit is Claude's failed result's provider error (session-adapters.ts:317–323),
+// The rate limit is Claude's failed result's provider error (session-adapters.ts:289–296),
 // reduced to the list.
 const rateLimit = { kind: 'rate_limit', result: 'error_during_execution', http_status: 429 }
 
@@ -303,8 +303,8 @@ test(
   { timeout: 60000 },
   async (t) => {
     // Produced: the guest's probe answer (guest-turn.ts, probeAnswer of the journal's recorded
-    // end) for a tool worker's memory kill (child-lifecycle.ts:531), which only the tool route
-    // reads (native-turn.ts:72–74).
+    // end) for a tool worker's memory kill (child-lifecycle.ts:533), which only the tool route
+    // reads (native-turn.ts:76–77).
     const { state, diagnostic } = await settledFrom(
       t,
       lostReport({ terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }),

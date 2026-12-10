@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { once } from 'node:events'
-import type { PgTools } from '#/operations/pg-tools.ts'
+import { dumpArguments, type PgTools } from '#/operations/pg-tools.ts'
 import { PG } from '#/dev/pg-identity.ts'
 
 /** The shared development server's container, only for a URL that names that server. */
@@ -11,6 +11,16 @@ function sharedServerContainer(url: URL): string {
     throw new Error('owned_postgres_container_required')
   }
   return PG.container
+}
+
+/** The container running the test server at `databaseUrl`, for its tools and its log. */
+export function testPostgresContainer(databaseUrl: string) {
+  const container =
+    process.env.INTAKE_TEST_PG_CONTAINER ?? sharedServerContainer(new URL(databaseUrl))
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container)) {
+    throw new Error('owned_postgres_container_required')
+  }
+  return container
 }
 
 /** Same owned PostgreSQL17 binary, lease and database; no host package install or credential argv. */
@@ -22,9 +32,7 @@ async function postgres(
   input?: string,
 ) {
   const url = new URL(databaseUrl)
-  const container = process.env.INTAKE_TEST_PG_CONTAINER ?? sharedServerContainer(url)
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container))
-    throw new Error('owned_postgres_container_required')
+  const container = testPostgresContainer(databaseUrl)
   const child = spawn(
     'docker',
     [
@@ -64,13 +72,7 @@ async function postgres(
   if (code !== 0) throw new Error(`owned_postgres_tool_failed:${diagnostic}`)
 }
 export const ownedPgTools: PgTools = {
-  dump: (url, snapshot, output) =>
-    postgres(
-      'pg_dump',
-      url,
-      ['--format=custom', '--no-owner', '--no-acl', '--snapshot=' + snapshot],
-      output,
-    ),
+  dump: (url, snapshot, output) => postgres('pg_dump', url, dumpArguments(snapshot), output),
   restore: (url, source) =>
     postgres(
       'pg_restore',

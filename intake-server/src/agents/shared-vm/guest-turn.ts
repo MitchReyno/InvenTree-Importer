@@ -12,6 +12,8 @@ import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
 import { awaitRecordedEnd, commandDigest, journalTurnEnd } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, journalEnvelope, probeAnswer, type TurnEnd } from './turn-end.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
@@ -73,6 +75,8 @@ function nativeOpening(command: Record<string, unknown>) {
 export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOptions) {
   const { provider, isolated, reapProof } = options
   const frames = new Frames(socket)
+  // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
+  const greetedAt = performance.now()
   await frames.send({
     reapProof,
     ready: protocol,
@@ -90,9 +94,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     modelCatalog: true,
     // And they take credential commands from the paired worker on a command connection.
     credentialCommands: true,
+    // And send a turn's raw output record after its final frame when the command asks.
+    [RAW_OUTPUT_FIELD]: true,
     memoryBytes: options.memoryBytes,
   })
-  const packet = await frames.read()
+  const received = await frames.read()
+  // The cutoff travels beside the command, so the journal digests the command the coordinator
+  // recorded, and a recovery probe, which never carries it, still matches.
+  const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
   options.onClaimed?.()
   const probe = 'inspectTerminal' in packet
   if (
@@ -173,6 +182,13 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const opening = manifest.profile_id === 'synthetic-session/1' ? undefined : nativeOpening(command)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
+  // Set only when this turn ran; a journaled replay has only the recorded outcome.
+  let ran: TurnEnd | undefined
+  // Only a native turn whose coordinator asked for it keeps a record.
+  const cutoff = opening ? receivedCutoff(rawOutputField, () => greetedAt) : undefined
+  const rawOutput = cutoff === undefined ? undefined : new RawOutputSink(cutoff)
+  // A closed connection drops the record; the outcome it can no longer send is journaled.
+  abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })
   socket.once('close', () => abort.abort())
 
   const execute = async (): Promise<TurnEnd> => {
@@ -213,7 +229,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         return result
       }
 
-      return await nativeTurnOutcome({
+      ran = await nativeTurnOutcome({
         // The egress proxy allows only provider hosts until this file exists.
         publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
         run: async () => {
@@ -224,12 +240,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
               cwd,
               signal: abort.signal,
               identity,
+              ...(rawOutput ? { rawOutput } : {}),
             },
             opening,
             request,
           )
         },
       })
+      return ran
     } else {
       await frames.send({ started: true })
       if ((await frames.read()).ok !== true) {
@@ -255,13 +273,24 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       })
       // A synthetic turn has no provider, so it reports no provider error.
       const { providerError: _none, ...synthetic } = end
-      return synthetic
+      ran = synthetic
+      return ran
     }
   }
 
   // A replayed command gets the recorded end, with its detail when the entry has a record.
   const end = await journalTurnEnd(path, command, execute, { ...journal, signal: abort.signal })
+  // Finalized alongside the final frame; a replayed turn has none.
+  const capture = ran && rawOutput ? rawOutput.take() : undefined
+  if (!ran) {
+    rawOutput?.discard()
+  }
   await frames.send(finalFrame(end))
+  const record = await capture
+  const bytes = record && trailerBytes(record, 'final')
+  if (bytes) {
+    await frames.sendBytes(bytes).catch(() => {})
+  }
   socket.end()
 }
 

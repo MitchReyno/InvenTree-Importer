@@ -277,7 +277,7 @@ Accepted:
 ### Categories: let a VM cause describe its turn, and five remaps
 
 - **A VM cause describes its turn.** `described()` (`failure-model.ts:207–215`) uses the cause's category, summary and recovery for any `agent_turn_failed` with a cause other than itself, not only `agent_memory_exhausted`, and keeps the code. A turn with a provider error keeps `agent_turn_failed`'s category: the provider error is the more specific fact there (in practice the two don't occur together, since a provider error's cause is the outcome itself, `worker-outcome.ts:25–32`). An `agent_unknown` cause gives `internal`, which today reads as a provider connection problem. `DESCRIBING_CAUSES` goes.
-- **Five remaps**, from the table above: `agent_output_capacity` and `agent_frame_capacity` to `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` to `interrupted`. `agent_process_failed` gets its own summary and recovery naming the CLI stopping and suggesting resuming or running the step again, since the category's "wait until the process is confirmed stopped" doesn't fit a reaped CLI.
+- **Five remaps**, from the table above: `agent_output_capacity` and `agent_frame_capacity` to `resources`; `agent_process_failed`, `agent_input_closed` and `agent_delivery_failed` to `interrupted`. `agent_process_failed` gets its own summary naming the CLI stopping. Its stored recovery keeps its own text; every read of an `interrupted` failure, summary and details alike, gives the advice for the session as it is then ([#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490)), rendered from the session's continuation (below). A message continues an `interrupted` session in a live batch, and a `failed` one needs a fresh session.
 - **Typed no-connection errors.** `noConnection` (`coordinator.ts:1126–1139`) returns `agent_vm_unavailable` for a route that is neither a tool worker nor a subscription, in place of the untyped `paired_guest_unavailable`, and so does the check that the claimed connection is still open before sending (`coordinator.ts:884–886`). Both settle `failed`, as the untyped error does today.
 
 The admission timeout and the busy-route requeue are untouched: `failureCauseCode` and `SessionCapacityUnavailable` are not changed, and the regression tests pin both.
@@ -310,13 +310,64 @@ Why codec first is preferred: BI-029 then adds its trailer once rather than at e
 
 **Merging the two spec blocks.** BI-031 changes the requirement text ("unless output the CLI completed before the kill names another failure first") and the scenario "A write to the dying CLI fails first"; this change changes "The final report is lost" and the older-coordinator line of "The CLI is killed for memory". The edits don't overlap, so the merged block takes BI-031's text and that scenario, and this change's versions of those two scenarios. This change's own refused-write scenario, in "A delivery failure doesn't replace an earlier result", carries the same exception as BI-031's text: an authentication result the CLI completed before the kill wins, so the two specs agree.
 
+### The server works out how a session continues
+
+Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490) found advice worked out from part of the facts: the frontend and the failure reads each derived it from the session state and a few batch flags, and each round found a gate they missed (a committed cancel before the sweep, a requeued lot, a held group lot, a refused Start fresh). So the server alone decides. `decideContinuation` (`intake-server/src/agents/session/continuation.ts`) takes the facts, and `readContinuations` reads them in the caller's transaction. Round 3 found that even the server re-derived the runner's gates from membership and hold flags, so a lot the inbox took could still be parked by delivery or the claim. `readContinuations` now asks the runner's own predicates instead (below). Each read that shows a session carries the result as an optional `continuation` field: the Processing job, the Agents list row and its group lots, the history read's attempts and their group lots. `recoveryFor` renders an `interrupted` failure's recovery from it; the frontend renders it with the contracts' `continuationAdvice` and never works it out.
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `action` | What continues the session from this job's view | `message`, `queued`, `running`, `fresh`, `replaced`, `history`, `none` |
+| `needs` | Steps the operator takes first, in order | `resume_agents`, `unarchive`, `sign_in` |
+| `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login` |
+| `fresh_refusal` | Why Start fresh is refused now, other than an archived batch | a `StartFreshRefusal` |
+| `lot` | A group lot whose sends the inbox refuses: its standing, and a lot whose send it takes instead, or null | `held` or `departed`; `{ job_id, lot_id }` or null |
+| `waits_for` | Gates past the operator's steps that park the work: a message is queued but no turn reads it, or a queued turn's claim waits | `match`, `identity`, `inventory` |
+
+The gates `readContinuations` calls, past pause and archive (which are `needs`):
+
+| Gate | Predicate | File |
+| --- | --- | --- |
+| The inbox takes a lot's send naming the session | `inboxRefusal` (`readsLot`, then archive), with the batch read as unarchived | `agents/tools/inbox.ts` |
+| A group lot's items wake a turn | `deliveryLineages` (`memberRunnable`), named by `memberBlock` | `agents/session/lot-delivery.ts`, `group-turn.ts` |
+| The idle session wakes with no new message | `resumeOwed` (`pendingSessionInbox` or `groupNeedsWake`, and `turnOwed`) | `agents/session/lot-delivery.ts`, used by `queueSessionResume` |
+| A queued resume's claim puts the session back without a turn | `resumeWithdrawn` | `agents/session/lot-delivery.ts`, used by `runSessionTurn` |
+| The queued scan takes the attempt | `attemptNotHeld` | `processing/match/held.ts`, used by `session-execution.ts` |
+| A one-lot claim runs | `claimGate` with a pin check that only looks (`lookAtPin`) | `agents/session/claim-gate.ts`, used by `session-runner.ts` |
+| A group claim runs | `memberClaim` for each lot, as `claimGroupLots` | `agents/session/group-turn.ts` |
+
+Of those, `inboxRefusal`, `memberBlock`, `memberClaim`, `claimGate`, `resumeOwed` and `resumeWithdrawn` were inline in the inbox, `memberRunnable`, `claimGroupLots`, the runner's claim and `queueSessionResume`; they were extracted unchanged, and the runner calls them as before.
+
+The rule, in the order `decideContinuation` applies it:
+
+| Facts | Action |
+| --- | --- |
+| No session state | `none` |
+| The viewing job holds a newer attempt | `replaced` |
+| The job is back in the queue, or the attempt is `superseded` | `history` |
+| Attempt committed `cancelled` and the session not running or cancelling | `fresh`, stopped `cancelled` |
+| A claim would settle the session without a turn (a retired lot, a first turn whose identity broke, a group none remains in) | `history` |
+| `waiting_input`, `finished`, `interrupted`, and the sweep wakes it with no message | `queued`, as below |
+| `waiting_input`, `finished`, `interrupted` | `message`, waiting for the sending lot's gate; through a peer lot whose send the inbox takes (one with no gate first), or `none` with `match` when no lot's is taken |
+| `queued`, `waiting_for_capacity`, and the claim would run but finds nothing left to resume | as the idle session the claim leaves: `message` |
+| `queued`, `waiting_for_capacity` | `queued`, waiting for the queued scan's and the claim's gates; naming the viewing lot's standing when the inbox refuses its sends |
+| `running`, `cancelling` | `running` |
+| `failed`, `resume_unavailable`, `cancelled`, `waiting_for_login` | `fresh`, with what stopped it and any Start fresh refusal |
+
+`needs` puts `resume_agents` before `message` or `queued` in a paused batch, `unarchive` before `message`, `queued` or `fresh` in an archived one, and `sign_in` before a signed-out session's `fresh`. Start fresh's eligibility is read as if the batch were not archived, so an archived batch doesn't mask a second refusal such as `match_waiting`.
+
+This is not stored state: the field is derived on each read and never written. Nothing sets or clears it, so it has no lifecycle row.
+
+Older tabs validate every response against schemas that refuse unknown fields, so the field is negotiated, not merely optional. Every request from a current build sends `x-intake-read-level: 1` (`READ_LEVEL`, `contracts/src/client-level.ts`); the three reads that carry continuations take every `continuation` out for a request without it (`forReadLevel`, `intake-server/src/api/read-level.ts`), leaving the response otherwise identical. The write level is unchanged, so an old tab's writes are accepted as before. A newer tab on an older server gets no field: the session page and drawer give no next step and no send reason, and an unread answer says only that it hasn't been read. A step card falls back to its job state's own reason, as it does on that server today.
+
+Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 1 and 2 had. Each surface held only some facts, so each gate the rule missed came back as a new case.
+
 ## State, authority and failure behavior
 
 ### Wire and journal compatibility
 
 | Mix | First report (final frame) | Lost report, recovered by probe | Command replayed to a journalled entry |
 | --- | --- | --- | --- |
-| New host, new guest | unchanged fields; categories from the cause | each accepted field kept when a usable record is present at the read; a read before the guest publishes it, or after the guest was torn down while publishing, gets the outcome alone | the final frame carries the recorded detail; settled as the first report |
+| New host, new guest | unchanged fields; categories from the cause | each accepted field kept when a usable record is present at the read; a read before the guest publishes it, or after the guest was torn down before renaming it, gets the outcome alone | the final frame carries the recorded detail; settled as the first report |
 | New host, older guest | unchanged | the answer has only `terminalOutcome`; settled from that outcome alone, a generic failed turn for `agent_turn_failed`, as today | outcome only, settled the same way, as today |
 | Older host, new guest | the same fields and values as today, so settled as today; it already keeps a memory cause in `resources` (`failure-model.ts:204–214`) | the older coordinator reads only `terminalOutcome` (`coordinator.ts:1220`) and ignores the rest; settled from that outcome alone (a generic failed turn for `agent_turn_failed`), slot freed | **changed**: the older coordinator decodes the replayed `cause` and `provider_error` (`coordinator.ts:892–906`) and settles as it would the first report: it keeps a memory cause, and requeues an admission timeout while its retries remain (above) |
 | Guest image rolled back | unchanged | the journal file has today's bytes, so the older guest answers with the outcome; it never reads the detail record | the older guest replays the outcome alone, as today |
