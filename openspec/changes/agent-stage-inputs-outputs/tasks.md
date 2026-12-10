@@ -55,7 +55,7 @@
 | PR-I2 | Lot groups in the Processing read and session views | 13 | The UI over PR-I1's group model | PR-I1 | `main` ← `feat/agent-stage-inputs-outputs-lot-group-ui`; `feat(agent-stage-inputs-outputs): show the lots each session serves` | Intake tiers, frontend checks; demo video; review; CI |
 | PR-G1  | The profile scaffold, instruction packs and guides, behind the test-only switch | 7        | Lets the long pack and guide work start early; nothing selects the profile yet                                                                                   | PR-A                                                                                                                                                         | `main` ← `feat/agent-stage-inputs-outputs-profile-scaffold`; `feat(agent-stage-inputs-outputs): add the stage profile, packs and guides`           | Profile and guide tests, intake tiers; Mitch's review of the wording; review; CI                |
 | PR-G2a | The VM stage profile, behind the test switch | 14 | `/4` on the VM with its web gates, image tools and per-lot acknowledgements, reviewable before anything selects it (Mitch's split, 2026-12-08) | PR-I1, PR-I2, PR-E2; BI-023 PR-F | `main` ← `feat/agent-stage-inputs-outputs-vm-profile`; `feat(agent-stage-inputs-outputs): run the stage profile on the VM` | Contracts tests, intake PG and process tiers, frontend checks; Mitch's review of the pack wording; review; CI |
-| PR-G2b | The activity popover's Match row | 15 | Small UI change, independent of the VM work | BI-019 PR-F | `main` ← `feat/agent-stage-inputs-outputs-popover-match`; `feat(agent-stage-inputs-outputs): show Match in the activity popover` | Frontend checks; demo video; review; CI |
+| PR-G2b | Match within Examine and Research in the activity popover | 15 | Read and UI change, independent of the VM work | BI-019 PR-F | `main` ← `feat/agent-stage-inputs-outputs-popover-match`; `feat(agent-stage-inputs-outputs): show Match in the activity popover` | Intake PG files for the reads, contracts and frontend checks; demo video; review; CI |
 | PR-G2c | Activation, cutover and the live requalification | 11 | The behaviour change and its live proof together | All other PRs, PR-F2, PR-G2a and PR-G2b included; Mitch's go-ahead for the live run | `main` ← `feat/agent-stage-inputs-outputs-activation`; `feat(agent-stage-inputs-outputs): switch on the stage profile` | Activation tests, intake tiers, frontend checks; demo video; live evidence on the PR; review; CI |
 | PR-H   | The brief on the session page                                                   | 8        | UI over PR-A, after the page exists                                                                                                                              | PR-A; BI-019 PR-E                                                                                                                                            | `main` ← `feat/agent-stage-inputs-outputs-brief-page`; `feat(agent-stage-inputs-outputs): show the brief a session started from`                   | Intake tiers; frontend checks; demo video; review; CI                                           |
 
@@ -412,17 +412,23 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - [x] 14.4 The shared-VM send path re-checks Match holds at the real send point, after the coordinator acquires a peer, serialised against Match changes (was 11.4).
 - [x] 14.5 The VM relay reports each item the provider accepted, per lot, so a lot group's turn on the VM acknowledges each lineage through its accepted prefix (was 11.5, deferred from PR-I1's review round 2).
 
-## 15. The activity popover's Match row
+## 15. Match within Examine and Research in the activity popover
 
 - **PR delivery:** PR-G2b.
-- **Outcome:** the activity popover shows Match or Inventory by the same pipeline-version rule as Processing, as BI-019 PR-F's popover lists the steps; today it lists a fixed Examine, Research, Images, Inventory (`frontend/src/header/workSegments.ts`).
-- **Scope:** `frontend/src/header/workSegments.ts`, `frontend/src/components/masthead/ActivityPopover.tsx`, and the read field that names a batch's pipeline version if the popover lacks it.
+- **Outcome:** the activity popover and the masthead chip show a Match batch's Match work within its Examine and Research rows, as the design's "Match in the activity popover" describes (Mitch's decisions of 2026-12-10, canvas board `ActivityPopoverMatch`, design log M1 at v242). A Match batch shows three rows, Examine, Research and Images; an earlier batch keeps its four, Inventory included. Today the popover lists a fixed Examine, Research, Images, Inventory (`frontend/src/header/workSegments.ts`) and neither read it uses says whether a batch goes through Match.
+- **Scope:**
+  - contracts: a shared `MatchWork` object, optional `match_work` on the header read's `batch_steps` entries and on the attention read's `processing`, present only for a Match batch;
+  - intake server: one helper for a lot's owning stage, one for whether its Match has settled, and one that builds `MatchWork` from `batchMatchIn` and the batch's current jobs, used by `header/processing.ts` and `attention/projection.ts`;
+  - frontend: `workSegments.ts`, `ActivityPopover.tsx`, `StageRow.tsx` and `ActivityIndicator.tsx`.
+- **Not in scope:** Something else follow-ups, provisional answers and any other Match with Examine behaviour (the follow-up change "Match with Examine"); counts of lots matched or of existing and new Parts (Mitch chose none).
 - **Prerequisites:** BI-019 PR-F (merged).
-- **TDD approach:** frontend tests fail first, with the popover showing Match for `/7` leads and for lead-less batches under a configuration that seals `/7`, and Inventory for earlier leads and for lead-less batches under one that doesn't.
-- **Verification:** frontend checks, intake tiers if the read changes, and a demo video.
+- **TDD approach:**
+  - intake PG tests fail first: both reads carry `match_work` for a Match batch and omit it for an earlier one; a lot's Match counts under Examine until its Research has run and under Research after, an identifying lot under Research; `unsettled` counts a live lot with no Match row or one not clear or decided; `held_lots` counts lots whose Research or Images wait on an unsettled Match; a retired lot counts nowhere;
+  - frontend tests fail first: three rows for a Match batch and four for an earlier one, mixed in one popover and the chip; the owning row Waiting for you with the question reason, Working with the sheen while searching, Waiting for you with Check again for a search that couldn't run; Research and Images Queued for held lots; Examine's share and done counting only settled lots.
+- **Verification:** intake `tsc`, the PG files covering both reads, contracts check, frontend checks, and a demo video.
 
-- [ ] 15.1 RED: write the popover tests.
-- [ ] 15.2 GREEN: implement the Match row.
+- [ ] 15.1 RED: write the read and popover tests.
+- [ ] 15.2 GREEN: implement Match within Examine and Research.
 - [ ] 15.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up

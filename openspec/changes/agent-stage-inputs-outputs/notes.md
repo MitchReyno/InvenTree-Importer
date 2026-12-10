@@ -903,6 +903,11 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 
 ## Changes to the plan
 
+### Task 15 (PR-G2b)
+
+- **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.
+- The scope grows from a frontend change to a read change as well: neither the header read nor the attention read said whether a batch goes through Match or where its Match work sits, so both gain `match_work`, built by one server helper.
+
 ### Task 5 (PR-E1)
 
 - **2026-11-25T11:05+11:00, task 5 (PR-E1):** the design said the montage is a `sharp` composite and the 6.9 MB logo set is bundled. The montage takes `sharp` thumbnails onto a canvas, since its labels are drawn with canvas text in the decoder's bundled font (LiberationSans from `pdfjs-dist`), and the bundle is the set's index and logos (222,134 bytes of files); its grid pages are for reading by eye and stay with the skill. The design is updated to match.
@@ -919,6 +924,14 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **2026-11-25T09:39+11:00, task 5:** crop.py's own white balance turns saturated parts on the bench fixture (a gold band, a green part) by 7–9.5°, so on those crops the guard holds the gains back and parity can't apply. The parity fixtures use crops whose gains the guard leaves intact, and a third crop checks the guard on the script's gains.
 
 ## Decisions made during implementation
+
+### Task 15 (PR-G2b)
+
+- **Rows (Mitch chose "As proposed"):** a match question shows Waiting for you only on the owning row; Research and Images show held lots as Queued.
+- **Searching (Mitch chose "Working, animated"):** a row the app is searching for says Working with the sheen; a search that couldn't run says Waiting for you with Check again. This departs from "Only working stages animate", amended in the delta.
+- **Examine's share (Mitch chose "Done only once matched"):** a lot counts as past Examine only once its Match has settled. No counts of lots matched or of existing and new Parts.
+- **Minimise rework (Mitch):** this change must not build what the follow-up change "Match with Examine" removes. So one helper decides a lot's owning stage and one decides "settled", counts are by owning stage rather than decision kind, and no Something else or provisional UI is built here.
+- **Follow-up change (Mitch):** "Match with Examine" is its own change after PR-G2c, with Something else routing in it rather than as a task before PR-G2c ("your reasoning for a separate change makes sense"). Its look for the suggested option was approved on the canvas on 2026-12-10.
 
 ### Task 5 (PR-E1)
 
