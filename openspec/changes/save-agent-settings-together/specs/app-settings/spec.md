@@ -513,9 +513,9 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Sign-in changed outside the app
 
-- **GIVEN** the Codex sign-in changed in the agent VM without the app's dialog
-- **WHEN** 60 seconds pass
-- **THEN** Codex's list is marked as from an earlier sign-in, and a new read is requested.
+- **GIVEN** the Codex sign-in changed in the agent VM by one of today's commands, before PR-D removes them, while no page save has chosen a sign-in
+- **WHEN** the worker next checks the list against the sign-in in use
+- **THEN** Codex's list is marked as from an earlier sign-in, because it was read with another version, and a new read is due.
 
 #### Scenario: Check again
 

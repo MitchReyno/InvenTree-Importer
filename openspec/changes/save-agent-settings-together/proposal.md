@@ -169,7 +169,7 @@ None. The behaviour extends existing capabilities.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
 - `shared-vm/credential-catalog.ts`: the Claude reader calls the models endpoint with the saved token, falling back to the CLI read.
 - Guest credential processes (`shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`) and a new guest key store.
-- A migration for the save receipt's credential phase.
+- A migration adding hold records, the in-use rows and each VM attempt's credential version.
 
 **Deployment**
 

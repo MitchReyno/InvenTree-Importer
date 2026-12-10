@@ -114,6 +114,12 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 - **WHEN** an hour has passed
 - **THEN** the server's clean-up deletes that version, and no save could have chosen it
 
+#### Scenario: Remove while the agent VM is offline
+
+- **GIVEN** Codex on and the default provider, Claude off with its token in use, and the agent VM stopped
+- **WHEN** the operator removes Claude's token and saves
+- **THEN** the save succeeds without calling the guest, no new turn uses the token, and clean-up deletes its version once the VM is back
+
 #### Scenario: Two scopes change one credential
 
 - **GIVEN** two settings scopes on one agent VM, each saving a different Claude token at once
@@ -182,8 +188,8 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 #### Scenario: Management refusal
 
-- **WHEN** the VM is offline, the command is not an authorized Settings command, or the save has a stale revision
-- **THEN** the operation cannot report a successful write, never queues plaintext for later delivery, and reveals no token
+- **WHEN** the VM is offline while a check or a save choosing a new token runs, the command is not an authorized Settings command, or the save has a stale revision
+- **THEN** the operation cannot report a successful write, never queues plaintext for later delivery, and reveals no token. A save that only removes the token needs no guest and can succeed while the VM is offline.
 
 #### Scenario: Expired token
 
@@ -276,7 +282,7 @@ For a shared-VM profile, the session worker SHALL read each sign-in's model list
 
 ### Requirement: Credential changes go through the paired worker
 
-The intake server SHALL be the only component that asks a guest to check, confirm, list or delete a credential version. The credentials are a Claude token, a Claude or OpenAI API key, or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A save at a stale revision SHALL NOT change which version is in use. The answer SHALL carry no token or key. A guest without that endpoint, or without held credentials, SHALL refuse the change. One dispatch key SHALL reach the guest at most once while the worker process stays up.
+The intake server SHALL be the only component that asks a guest to check, confirm, list or delete a credential version. The credentials are a Claude token, a Claude or OpenAI API key, or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A save at a stale revision SHALL NOT change which version is in use. The answer SHALL carry no token or key. A guest without that endpoint or without credential versions SHALL refuse a check. Choosing a held version SHALL first confirm the guest still has it; a removal SHALL need no guest. One dispatch key SHALL reach the guest at most once while the worker process stays up.
 
 #### Scenario: Save at the current revision
 

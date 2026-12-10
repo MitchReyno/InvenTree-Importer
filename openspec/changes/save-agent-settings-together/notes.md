@@ -297,3 +297,23 @@ Mitch's instruction on 2026-12-10: fix all of round 6's findings and keep runnin
 
   One gap was fixed: the old default had no retirement time, so clean-up could delete it the moment the first row was written. It now counts as retired from that write.
 - **Cross-change:** BI-036 (prepared VM guests) starts guests before a turn is known. The limit is recorded on its plan and in design risks.
+
+## 2026-12-10T22:20+11:00 — Plan review round 7 (e7730961)
+
+GPT-6.2 Sol found no critical issues, 6 important and 1 minor, and confirmed that the one-transaction design should stay. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The `has` preflight could hide a committed save after a lost answer. | The receipt is checked before any guest call and again under the locks. |
+| 2 | Expired holds stayed `held` forever. | "Held" means `state = held` and unexpired, read under the VM credential lock, for the limit, for saves and for clean-up. |
+| 3 | Lanes were claimed by route only, and probes needed a credential. | A lane is started for one attempt's version, an attempt claims only a peer of its route and version, probes start with `go probe`, and a failed mount greets `credential_missing`. |
+| 4 | The fence and the pin stopped short of Docker's lifecycle. | Launchers hold `admission.lock` from the fence check through confirmed creation, and label containers with their version. Delete refuses while a labelled container remains, even if its launcher died. |
+| 5 | The replacement list read wasn't durable. | A version mismatch makes a read due on the worker's own schedule, for every scope; publication rechecks the version; the outside-app scenario is rewritten. |
+| 6 | Removal vs. the offline-refusal scenario. | A removal needs no guest; a new scenario covers removing while offline; the Management refusal scenario says so; provider-runtime wording now uses "in use". |
+| 7 | Stale wording. | The proposal migration, PR-B's checklist, and the attempt version in its own table `agent_attempt_credential`. |
+
+**Impact check:**
+
+- **The lane-per-version change** touches the coordinator in PR-A (task 2). Task 5's dispatch now reads the in-use row and starts no lane for `none`, and the verification table covers it.
+- **Readers of "held"** (search for `held`): the four-hold limit (decision 3), save validation (decision 2), clean-up (decision 4) and the state table row. All use the same definition.
+- **Removal without a guest:** the failure table, the spec scenario and task 5.2.6.

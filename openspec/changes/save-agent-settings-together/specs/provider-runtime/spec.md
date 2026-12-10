@@ -6,7 +6,7 @@ A native attempt SHALL use only its sealed authentication route, with no fallbac
 
 - a sealed Claude subscription turn MAY use a configured operator setup-token as its exclusive credential;
 - a Codex subscription turn MAY use the guest's managed ChatGPT login;
-- an API-key turn SHALL use the key committed in the guest, never a worker environment variable.
+- an API-key turn SHALL use the key version in use in the guest, named in its manifest at dispatch, never a worker environment variable.
 
 Without the credential required by the sealed route, the attempt SHALL settle `waiting_for_login` without starting a turn.
 
@@ -24,13 +24,13 @@ Without the credential required by the sealed route, the attempt SHALL settle `w
 
 #### Scenario: API key missing
 
-- **GIVEN** an attempt sealed for Codex API key, with no `OPENAI_API_KEY` in the worker environment on a host profile, or no OpenAI key committed in the guest on the shared VM profile
+- **GIVEN** an attempt sealed for Codex API key, with no `OPENAI_API_KEY` in the worker environment on a host profile, or no OpenAI key in use in the guest on the shared VM profile
 - **WHEN** the worker runs it
 - **THEN** no child is started and the attempt settles `waiting_for_login`.
 
 #### Scenario: Shared VM ignores the worker's key
 
-- **GIVEN** the shared VM profile, an attempt sealed for Claude API key, an `ANTHROPIC_API_KEY` in the worker environment and no key committed in the guest
+- **GIVEN** the shared VM profile, an attempt sealed for Claude API key, an `ANTHROPIC_API_KEY` in the worker environment and no key in use in the guest
 - **WHEN** the worker runs it
 - **THEN** the worker's key is not sent to the guest, no turn starts and the attempt settles `waiting_for_login`.
 
@@ -41,7 +41,7 @@ Without the credential required by the sealed route, the attempt SHALL settle `w
 
 #### Scenario: Refused API key
 
-- **WHEN** the provider rejects the committed API key during a turn
+- **WHEN** the provider rejects the API key in use during a turn
 - **THEN** the attempt reports authentication required and never retries with a subscription or the other provider.
 
 ### Requirement: Provider child environment allowlist
@@ -63,4 +63,4 @@ For existing host profiles a provider child SHALL receive only `PATH`, `HOME`, `
 #### Scenario: Shared VM token isolation
 
 - **WHEN** a shared VM provider process starts
-- **THEN** the runner injects the configured setup token only for the selected Claude subscription route and the committed API key only for that provider's API-key route, and strips unrelated credentials and endpoints.
+- **THEN** the runner injects the configured setup token only for the selected Claude subscription route and the API key version in use only for that provider's API-key route, and strips unrelated credentials and endpoints.
