@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mediaClient, IntakeRequestError } from '../generated/client.ts'
-import { CLIENT_LEVEL } from '../src/client-level.ts'
+import { CLIENT_LEVEL, READ_LEVEL } from '../src/client-level.ts'
 import {
   MEDIA_SOURCE_MAX_BYTES,
   isMediaLabel,
@@ -75,6 +75,7 @@ test('media facade preserves injected raw bytes, exact revision, UTF-8 label and
     'content-type': 'application/octet-stream',
     'idempotency-key': id,
     'x-intake-client-level': String(CLIENT_LEVEL),
+    'x-intake-read-level': String(READ_LEVEL),
     'x-intake-csrf': 'owned-csrf',
     'x-intake-media-revision': revision,
     'x-intake-media-label': '%C3%A9%20label%20%23%25%3F',

@@ -57,7 +57,14 @@ async function settledSession(
     attempt,
   ])
   // What the Agents list and session history show for the attempt.
-  const shown = (await latestSessionFailures(fixture.db.pool, [attempt])).get(attempt)
+  const shown = await transaction(fixture.db.pool, async (client) => {
+    const owner = await client.query<{ job_id: string }>(
+      'SELECT job_id FROM processing_attempt WHERE id=$1',
+      [attempt],
+    )
+    const view = { attemptId: attempt, jobId: owner.rows[0].job_id }
+    return (await latestSessionFailures(client, fixture.config, [view])).get(attempt)
+  })
   return {
     state: session.rows[0].session_state,
     failures: failures.rows.map((row) => row.diagnostic),

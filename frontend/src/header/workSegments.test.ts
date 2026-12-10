@@ -5,6 +5,7 @@ import {
   batchStages,
   stageLinkStep,
   mostPressing,
+  workPill,
   workState,
   processingSegments,
   stageCountText,
@@ -246,6 +247,20 @@ describe('stage rows', () => {
   })
 })
 
+describe('workPill', () => {
+  // Written out by hand: an interrupted attempt continues on a message, unless its session can't resume.
+  it.each([
+    ['interrupted', null, { state: 'waiting_for_you', label: 'Interrupted' }],
+    ['interrupted', 'interrupted', { state: 'waiting_for_you', label: 'Interrupted' }],
+    ['interrupted', 'resume_unavailable', { state: 'failed' }],
+    ['failed', 'failed', { state: 'failed' }],
+    ['resume_unavailable', null, { state: 'failed' }],
+    ['running', 'running', { state: 'working' }],
+  ] as const)('reads a %s attempt whose session is %s as %o', (state, sessionState, pill) => {
+    expect(workPill(state, sessionState)).toEqual(pill)
+  })
+})
+
 describe('workState', () => {
   it.each([
     // Processing jobs
@@ -258,7 +273,8 @@ describe('workState', () => {
     ['failed', 'failed'],
     ['cancelled', 'not_started'],
     ['superseded', 'queued'],
-    ['interrupted', 'failed'],
+    // A message or a fresh session continues it, so it waits for the operator.
+    ['interrupted', 'waiting_for_you'],
     // Sessions
     ['waiting_input', 'waiting_for_you'],
     ['finished', 'done'],

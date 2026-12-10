@@ -3,6 +3,8 @@ import type {
   HeaderWorkDto,
   MatchWorkDto,
   ProcessingJobDto,
+  SessionContinuationDto,
+  SessionStateDto,
 } from '@invimport/contracts'
 import { WORK_STATE, type ProgressStep, type WorkState } from '#/components/ui'
 
@@ -95,7 +97,8 @@ const RETAINED: Record<RetainedState, WorkState> = {
   confirmed: 'done',
   settled_complete: 'done',
   failed: 'failed',
-  interrupted: 'failed',
+  // A message or a fresh session continues it, and only the operator can give either.
+  interrupted: 'waiting_for_you',
   resume_unavailable: 'failed',
   settled_incomplete: 'failed',
   recovery_required: 'failed',
@@ -127,6 +130,66 @@ export function workState(
   }
 
   return context.paused && own === 'queued' ? 'paused' : own
+}
+
+/** A pill's state, and its own word where the shared one would say less. */
+export type WorkPill = { state: WorkState; label?: string }
+
+/**
+ * A job's or attempt's state with its session's taken into account: an interrupted attempt whose
+ * session can't resume has failed, while one a message or a fresh session continues waits for the
+ * operator. Every surface that classifies a job by its state reads it through this.
+ */
+export function sessionAwareState(
+  state: RetainedState,
+  sessionState: SessionStateDto | null | undefined,
+): RetainedState {
+  return state === 'interrupted' && sessionState === 'resume_unavailable' ? sessionState : state
+}
+
+/** An attempt's or session's pill; an interrupted one says so in its own word. */
+export function workPill(
+  state: RetainedState,
+  sessionState: SessionStateDto | null = null,
+  context: { occupiesLane?: boolean; paused?: boolean } = {},
+): WorkPill {
+  const own = sessionAwareState(state, sessionState)
+
+  return own === 'interrupted'
+    ? { state: workState(own, context), label: 'Interrupted' }
+    : { state: workState(own, context) }
+}
+
+/** A session that won't continue, in its headers' words. */
+const CONTINUATION_WORDS: Record<'replaced' | 'history', WorkPill> = {
+  replaced: { state: 'not_started', label: 'Replaced' },
+  history: { state: 'not_started', label: 'Ended' },
+}
+
+/** Words for states the shared work states would misname in a session's own header. */
+const OWN_WORDS: Partial<Record<string, string>> = {
+  cancelled: 'Cancelled',
+  cancelling: 'Cancelling',
+  superseded: 'Replaced',
+}
+
+/**
+ * The pill for one attempt in its session's headers, the page's and the drawer's: its work state,
+ * in the session's own words where they differ, so a replaced attempt reads Replaced.
+ */
+export function attemptPill(attempt: {
+  state: ProcessingJobDto['state']
+  session_state: SessionStateDto | null
+  continuation?: SessionContinuationDto
+}): WorkPill {
+  // A session kept as history reads so; a superseded attempt already says Replaced.
+  const action = attempt.continuation?.action
+  if (action === 'replaced' || (action === 'history' && attempt.state !== 'superseded')) {
+    return CONTINUATION_WORDS[action]
+  }
+  const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
+  const pill = workPill(own, attempt.session_state)
+  return { state: pill.state, label: OWN_WORDS[own] ?? pill.label }
 }
 
 const PRESSING: WorkState[] = [

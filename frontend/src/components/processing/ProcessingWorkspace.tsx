@@ -606,7 +606,7 @@ export function ProcessingWorkspace({
       return 'Start fresh is not available for this setup.'
     }
     if (batch.archived) {
-      return 'The batch is archived. Resume it to start a fresh session.'
+      return startFreshReason({ allowed: false, reason: 'batch_archived' })
     }
     const refusal = startFreshReason(job?.start_fresh)
     if (refusal) {

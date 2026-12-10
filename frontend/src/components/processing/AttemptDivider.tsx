@@ -45,10 +45,13 @@ export type FreshAction = {
 /** Where an attempt was queued in the conversation: how it ended, and its failure when it failed. */
 export function AttemptDivider({
   attempt,
+  jobId,
   loadFailure,
   startFresh,
 }: {
   attempt: SessionHistoryAttemptDto
+  /** The lot whose history shows it. */
+  jobId?: string
   loadFailure?: FailureLoader
   startFresh?: FreshAction
 }) {
@@ -72,6 +75,7 @@ export function AttemptDivider({
       {failed && (
         <SessionFailureDetails
           attemptId={attempt.id}
+          jobId={jobId}
           failure={attempt.failure}
           load={loadFailure}
         />

@@ -64,6 +64,7 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
         <SessionFailureDetails
           key={`${session.attempt_id}:${session.failure?.id ?? 'legacy'}`}
           attemptId={session.attempt_id}
+          jobId={session.job_id}
           failure={session.failure}
           load={loadFailure}
         />

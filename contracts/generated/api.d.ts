@@ -1393,7 +1393,10 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The lot whose view of the session the recovery is for: the attempt's own job by default, or a lot of its group. */
+                    job_id?: string;
+                };
                 header?: never;
                 path: {
                     attemptId: string;
@@ -25911,6 +25914,20 @@ export interface components {
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            continuation?: {
+                action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                waits_for?: ("match" | "identity" | "inventory")[];
+                stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                lot?: {
+                    standing: "held" | "departed";
+                    via: {
+                        job_id: string;
+                        lot_id: string;
+                    } | null;
+                };
+            };
             latest_status?: {
                 text: string;
                 at: string;
@@ -27627,6 +27644,20 @@ export interface components {
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+                continuation?: {
+                    action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                    needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                    waits_for?: ("match" | "identity" | "inventory")[];
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    lot?: {
+                        standing: "held" | "departed";
+                        via: {
+                            job_id: string;
+                            lot_id: string;
+                        } | null;
+                    };
+                };
                 latest_status?: {
                     text: string;
                     at: string;
@@ -30689,6 +30720,20 @@ export interface components {
                         at: string;
                     };
                 };
+                continuation?: {
+                    action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                    needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                    waits_for?: ("match" | "identity" | "inventory")[];
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    lot?: {
+                        standing: "held" | "departed";
+                        via: {
+                            job_id: string;
+                            lot_id: string;
+                        } | null;
+                    };
+                };
                 latest_status: {
                     text: string;
                     at: string;
@@ -30755,6 +30800,20 @@ export interface components {
                     membership: "active" | "released" | "finished" | "cancelled" | "failed";
                     held: boolean;
                     label?: string | null;
+                    continuation?: {
+                        action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                        needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                        waits_for?: ("match" | "identity" | "inventory")[];
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        lot?: {
+                            standing: "held" | "departed";
+                            via: {
+                                job_id: string;
+                                lot_id: string;
+                            } | null;
+                        };
+                    };
                 }[];
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
@@ -34767,6 +34826,20 @@ export interface components {
                             at: string;
                         };
                     };
+                    continuation?: {
+                        action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                        needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                        waits_for?: ("match" | "identity" | "inventory")[];
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        lot?: {
+                            standing: "held" | "departed";
+                            via: {
+                                job_id: string;
+                                lot_id: string;
+                            } | null;
+                        };
+                    };
                     lots?: {
                         job_id: string;
                         lot_id: string;
@@ -34774,6 +34847,20 @@ export interface components {
                         membership: "active" | "released" | "finished" | "cancelled" | "failed";
                         held: boolean;
                         label?: string | null;
+                        continuation?: {
+                            action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                            needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                            waits_for?: ("match" | "identity" | "inventory")[];
+                            stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                            fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                            lot?: {
+                                standing: "held" | "departed";
+                                via: {
+                                    job_id: string;
+                                    lot_id: string;
+                                } | null;
+                            };
+                        };
                     }[];
                 }[];
                 /** Format: int64 */

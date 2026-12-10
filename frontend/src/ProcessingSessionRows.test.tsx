@@ -584,7 +584,7 @@ test('an archived batch’s failed row gives the archive as the reason while the
   const card = await screen.findByRole('region', { name: 'Agent sessions' })
   const recovery = await within(card).findByRole('group', { name: /^Recover/ })
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
-    'The batch is archived. Resume it to start a fresh session.',
+    'The batch is archived. Press Resume archived batch to start a fresh session.',
   )
 })
 

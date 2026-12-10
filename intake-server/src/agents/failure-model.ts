@@ -5,6 +5,8 @@ import {
   CODEX_ERROR_KINDS,
   type SessionFailureCode,
   type SessionFailureDto,
+  continuationAdvice,
+  type SessionContinuationDto,
 } from '@invimport/contracts'
 
 type Category = SessionFailureDto['category']
@@ -78,6 +80,7 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
   },
   interrupted: {
     summary: 'The provider turn was interrupted.',
+    // Kept as stored; reads give `recoveryFor`'s advice for the session as it is then.
     recovery:
       'Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one.',
   },
@@ -191,6 +194,30 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
     recovery:
       'Check that the VM and its relays are running (pnpm dev starts them), then run the step again.',
   },
+}
+
+/** A turn still settling: its process must be confirmed gone before anything continues it. */
+const SETTLING =
+  'Wait until the process is confirmed stopped. The session then shows how to continue it.'
+
+/**
+ * A retained failure's advice for the session as it is now. An interruption settles in different
+ * states (a host crash `interrupted`, the same crash on a VM `failed`, a cancelled attempt
+ * `cancelled`), and its batch may be paused or archived or the session replaced since, so its
+ * advice is the session's continuation (`continuation.ts`); other categories keep their stored
+ * advice, as does a failure with no continuation to give.
+ */
+export function recoveryFor(
+  failure: Pick<SessionFailureDto, 'category' | 'recovery'>,
+  continuation: SessionContinuationDto | undefined,
+) {
+  if (failure.category !== 'interrupted' || continuation === undefined) {
+    return failure.recovery
+  }
+  if (continuation.action === 'running') {
+    return SETTLING
+  }
+  return continuationAdvice(continuation) ?? failure.recovery
 }
 
 function known(error: unknown) {

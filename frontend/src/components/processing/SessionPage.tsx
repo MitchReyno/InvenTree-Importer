@@ -18,6 +18,7 @@ import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
+import { continuationEnded } from '#/processing/continuation'
 import {
   newestInboxSeq,
   unreadPendingSends,
@@ -142,6 +143,9 @@ export function SessionPage(props: Props) {
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
+  // The shown session's continuation, pinned or not: one its lot moved on from is history.
+  const continuation = current?.continuation
+  const ended = continuationEnded(continuation)
   return (
     <Page>
       <SessionPageHeader
@@ -188,12 +192,17 @@ export function SessionPage(props: Props) {
             answerForm={props.answerForm}
             loadFailure={props.loadFailure}
             loadBrief={client.brief}
-            startFresh={{
-              attemptId: session.current_attempt_id,
-              run: props.startFresh,
-              disabled: props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
-              reason: freshReason,
-            }}
+            startFresh={
+              ended
+                ? undefined
+                : {
+                    attemptId: session.current_attempt_id,
+                    run: props.startFresh,
+                    disabled:
+                      props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
+                    reason: freshReason,
+                  }
+            }
           />
           {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
@@ -202,6 +211,8 @@ export function SessionPage(props: Props) {
             jobId={jobId}
             attemptId={sendAttempt ?? 'unpinned'}
             state={sessionState}
+            continuation={continuation}
+            lotLabel={(lotId) => props.subjectLabel(lotId)}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(entries)}
             send={(text, key) =>

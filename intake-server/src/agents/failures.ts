@@ -9,6 +9,10 @@ import {
   type SessionFailureSummaryDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { recoveryFor } from '#/agents/failure-model.ts'
+import { readContinuations, viewKey, type ContinuationView } from '#/agents/session/continuation.ts'
+import { groupMembers } from '#/agents/session/group-members.ts'
+import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 
@@ -68,33 +72,43 @@ export function failureCause(diagnostic: SessionFailureDto): SessionFailureCause
   }
 }
 
-/** Each attempt's failure for its current turn, with its cause and its last status line. */
-export async function latestSessionFailures(client: Pool | PoolClient, attemptIds: string[]) {
-  if (!attemptIds.length) {
-    return new Map<string, SessionFailureSummaryDto>()
+/**
+ * Each attempt's failure for its current turn, with its cause, its last status line and the
+ * advice for how its session continues now, from the job each view names.
+ */
+export async function latestSessionFailures(
+  client: PoolClient,
+  config: ProcessingConfig,
+  views: readonly ContinuationView[],
+) {
+  const summaries = new Map<string, SessionFailureSummaryDto>()
+  if (!views.length) {
+    return summaries
   }
   const result = await client.query<{ attempt_id: string; diagnostic: SessionFailureDto }>(
     `
-    SELECT failure.attempt_id, failure.diagnostic FROM agent_session_failure failure
+    SELECT failure.attempt_id, failure.diagnostic
+    FROM agent_session_failure failure
     JOIN agent_session session ON session.attempt_id = failure.attempt_id AND session.turn_count = failure.turn_count
     WHERE failure.attempt_id = ANY($1::uuid[])`,
-    [attemptIds],
+    [views.map((view) => view.attemptId)],
   )
-  const statuses = await latestStatuses(
-    client,
-    result.rows.map((row) => row.attempt_id),
-  )
-  const summaries = new Map<string, SessionFailureSummaryDto>()
+  const failed = new Set(result.rows.map((row) => row.attempt_id))
+  const failedViews = views.filter((view) => failed.has(view.attemptId))
+  const continuations = await readContinuations(client, config, failedViews)
+  const viewOf = new Map(failedViews.map((view) => [view.attemptId, view]))
+  const statuses = await latestStatuses(client, [...failed])
   for (const row of result.rows) {
     validate('SessionFailure', row.diagnostic)
-    const { id, category, summary, recovery, details_available, timestamp } = row.diagnostic
+    const { id, category, summary, details_available, timestamp } = row.diagnostic
     const cause = failureCause(row.diagnostic)
     const lastStatus = statuses.get(row.attempt_id)
+    const continuation = continuations.get(viewKey(viewOf.get(row.attempt_id)!))
     summaries.set(row.attempt_id, {
       id,
       category,
       summary,
-      recovery,
+      recovery: recoveryFor(row.diagnostic, continuation),
       details_available,
       failed_at: timestamp,
       ...(cause ? { cause } : {}),
@@ -105,23 +119,46 @@ export async function latestSessionFailures(client: Pool | PoolClient, attemptId
   return summaries
 }
 
-/** Read authority is the retained command's actor and complete target binding. */
+/**
+ * Read authority is the retained command's actor and complete target binding. Its advice is the
+ * session's continuation as `jobId` sees it, as the history read gives it for that lot: the
+ * attempt's own job by default, or a lot of its group; any other job is not found. It reads one
+ * snapshot, as the history and the list do.
+ */
 export async function readSessionFailure(
   pool: Pool,
   binding: ProcessingConfig,
   attemptId: string,
   failureId: string,
+  jobId?: string,
 ): Promise<SessionFailureDto> {
-  const result = await pool.query<{ diagnostic: SessionFailureDto }>(
-    `
-    SELECT failure.diagnostic FROM agent_session_failure failure
-    JOIN processing_attempt attempt ON attempt.id = failure.attempt_id
-    JOIN command command ON command.id = attempt.command_id
-    WHERE failure.id = $1 AND failure.attempt_id = $2
-      AND command.actor_id = $3 AND command.target_id = $4 AND command.target_context_id = $5`,
-    [failureId, attemptId, binding.actorId, binding.targetId, binding.targetContextId],
-  )
-  const diagnostic = result.rows[0]?.diagnostic ?? fail('session_failure_not_found', 404)
-  validate('SessionFailure', diagnostic)
-  return diagnostic
+  return transaction(pool, async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    const result = await client.query<{ diagnostic: SessionFailureDto; job_id: string }>(
+      `
+      SELECT failure.diagnostic, attempt.job_id
+      FROM agent_session_failure failure
+      JOIN processing_attempt attempt ON attempt.id = failure.attempt_id
+      JOIN command command ON command.id = attempt.command_id
+      WHERE failure.id = $1 AND failure.attempt_id = $2
+        AND command.actor_id = $3 AND command.target_id = $4 AND command.target_context_id = $5`,
+      [failureId, attemptId, binding.actorId, binding.targetId, binding.targetContextId],
+    )
+    const row = result.rows[0] ?? fail('session_failure_not_found', 404)
+    validate('SessionFailure', row.diagnostic)
+    const viewing = jobId ?? row.job_id
+    if (viewing !== row.job_id) {
+      const lots = (await groupMembers(client, [attemptId])).get(attemptId) ?? []
+      if (!lots.some((lot) => lot.jobId === viewing)) {
+        fail('session_failure_not_found', 404)
+      }
+    }
+    // Any turn's failure, as the details of an earlier one are read too, gets today's advice.
+    const view = { attemptId, jobId: viewing }
+    const continuations = await readContinuations(client, binding, [view])
+    return {
+      ...row.diagnostic,
+      recovery: recoveryFor(row.diagnostic, continuations.get(viewKey(view))),
+    }
+  })
 }
