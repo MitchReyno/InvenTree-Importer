@@ -194,3 +194,24 @@ test('after an overflow, a busy but healthy stderr still gets the dropped count 
     dropped: emitted - RAW_OUTPUT_EVENT_CAPACITY,
   })
 })
+
+test('drop reports never come twice in a row, so accepted events keep moving', async () => {
+  const held = heldWriter()
+  const sink = new RawOutputEvents(held.writer)
+  for (let index = 0; index < RAW_OUTPUT_EVENT_CAPACITY + 10; index += 1) {
+    sink.emit({ event: 'e', index })
+  }
+  // One new event arrives (and is dropped) during every write, while stderr keeps up.
+  for (let round = 0; round < 40; round += 1) {
+    sink.emit({ event: 'arriving', round })
+    await held.drainOne()
+  }
+  const kinds = events(held.lines).map((event) => event.event)
+  for (let index = 1; index < kinds.length; index += 1) {
+    const pair =
+      kinds[index - 1] === 'raw_output_events_dropped' &&
+      kinds[index] === 'raw_output_events_dropped'
+    assert.equal(pair, false, `two reports in a row at ${index}`)
+  }
+  assert.ok(kinds.filter((kind) => kind === 'e').length >= 15)
+})

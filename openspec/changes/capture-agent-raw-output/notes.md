@@ -754,3 +754,10 @@ PR-E code review round 8 (at `6d83e65b`): three findings and a low item, all fix
 4. **Low:** the pre-dial refusal when a pool is short now logs `raw_output_connection_unavailable`.
 
 Suites: unit 344; PG and process 106.
+
+PR-E code review round 9 (at `d3e0e0a1`): two findings, both fixed.
+
+1. **P1:** a prewarm that failed partway left the earlier pools holding their connections, with no idle timeout, so DBOS could be starved of the connections it needs (for its LISTEN self-test) even though raw output stayed off. When raw output stays off for any reason, the worker now returns every budgeted pool to ordinary use (`relax`): its idle timeout is restored (5 s for the app pools, 10 s as the SDK's own) and its idle connections are closed, so the worker holds what it would have held with retention off. Test with a stand-in pool.
+2. **P2:** after an overflow, drop reports could take every write while new events kept being dropped, starving events already queued. Two reports never go out in a row now. A test feeds one dropped event per write and checks queued events keep moving.
+
+Suites: unit 346; PG and process 106.

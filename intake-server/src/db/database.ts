@@ -85,6 +85,19 @@ export async function prewarm(pool: Pool, count: number) {
   }
 }
 
+/**
+ * Returns a pool kept open to ordinary use: idle connections time out again after
+ * `idleTimeoutMillis`, and those idle now are closed, so a warmup that failed holds nothing.
+ */
+export async function relax(pool: Pool, idleTimeoutMillis: number) {
+  pool.options.idleTimeoutMillis = idleTimeoutMillis
+  const idle = pool.idleCount
+  for (let index = 0; index < idle; index += 1) {
+    const client = await pool.connect()
+    client.release(true)
+  }
+}
+
 /** Where a protocol cancel finds the server: a pool's options, or a client's. */
 export interface ConnectionOptions {
   readonly options: PoolConfig

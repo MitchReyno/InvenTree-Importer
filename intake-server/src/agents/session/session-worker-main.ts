@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Pool, type PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
-import { DEFAULT_POOL_CONNECTIONS, database, prewarm } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, database, prewarm, relax } from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -290,14 +290,15 @@ async function main() {
     // connection is opened in full and held first, and raw output opens its one connection only
     // if the role, database and server still have room for it. Both happen before DBOS launches,
     // while nothing else uses the pools, so what the check counts is what the worker holds.
-    const budgetedPools: (readonly [Pool, number])[] = RAW_OUTPUT_RETENTION
+    // Each pool with its budget and the idle timeout it goes back to if raw output stays off.
+    const budgetedPools: BudgetedPool[] = RAW_OUTPUT_RETENTION
       ? [
-          [db.pool, DEFAULT_POOL_CONNECTIONS],
-          ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS] as const] : []),
+          [db.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS],
+          ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS] as const] : []),
           ...(schedulerPools
             ? ([
-                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
-                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
+                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS, SCHEDULER_IDLE_MS],
+                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS, SCHEDULER_IDLE_MS],
               ] as const)
             : []),
         ]
@@ -310,6 +311,11 @@ async function main() {
         shutdown.signal,
         () => poolsFull(budgetedPools),
       )
+    }
+    // Raw output stayed off: the pools go back to ordinary use, holding only what they need, as
+    // they would with retention off, so nothing the worker kept open crowds out DBOS.
+    if (RAW_OUTPUT_RETENTION && !rawOutputConnection) {
+      await relaxPools(budgetedPools)
     }
     // Records are stored only while the store's connection can't log a bound value. The sweep
     // binds no text, so it runs whenever the connection is open.
@@ -523,6 +529,20 @@ async function main() {
   }
 }
 
+/** A budgeted pool, its connection count, and the idle timeout of its ordinary use. */
+type BudgetedPool = readonly [Pool, number, number]
+
+/** The app pools' idle timeout (`database()`), and the SDK's own for its pools. */
+const ORDINARY_IDLE_MS = 5000
+const SCHEDULER_IDLE_MS = 10_000
+
+/** Returns every budgeted pool to ordinary use; one that fails is left as it is. */
+async function relaxPools(pools: readonly BudgetedPool[]) {
+  for (const [pool, , idleMs] of pools) {
+    await relax(pool, idleMs).catch(() => undefined)
+  }
+}
+
 /** DBOS's system database pool, and its client's, at the sizes the SDK was given before. */
 const SCHEDULER_SYSTEM_CONNECTIONS = 3
 const SCHEDULER_CLIENT_CONNECTIONS = 1
@@ -543,12 +563,12 @@ function schedulerPool(connectionString: string, max: number) {
 }
 
 /** Whether each pool still holds all of its budgeted connections, open or checked out. */
-function poolsFull(pools: readonly (readonly [Pool, number])[]) {
+function poolsFull(pools: readonly BudgetedPool[]) {
   return pools.every(([pool, count]) => pool.totalCount >= count)
 }
 
 /** Opens every pool in full. A failure leaves raw output off for the process, never the worker. */
-async function prewarmPools(pools: readonly (readonly [Pool, number])[]) {
+async function prewarmPools(pools: readonly BudgetedPool[]) {
   try {
     for (const [pool, count] of pools) {
       await prewarm(pool, count)

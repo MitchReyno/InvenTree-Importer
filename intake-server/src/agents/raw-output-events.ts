@@ -28,6 +28,7 @@ export class RawOutputEvents {
   private dropped = 0
   private closed = false
   private lastWritten = true
+  private lastWasReport = false
 
   constructor(private writer: EventWriter = threadPoolWriter) {}
 
@@ -66,13 +67,15 @@ export class RawOutputEvents {
     }
     // After a write that succeeded, a pending count goes ahead of the queue, so a busy queue
     // can't hold it back; after one that failed, it waits for a success.
-    const report = this.lastWritten ? this.droppedReport() : undefined
+    // Never two reports in a row, so events already accepted keep moving while drops continue.
+    const report = this.lastWritten && !this.lastWasReport ? this.droppedReport() : undefined
     const queued = report === undefined ? this.queue.shift() : undefined
     const next = report ?? (queued === undefined ? undefined : { line: queued, counts: 1 })
     if (next === undefined) {
       return
     }
     this.writing = true
+    this.lastWasReport = report !== undefined
     this.writer(next.line, (written) => {
       this.writing = false
       this.lastWritten = written
