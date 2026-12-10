@@ -85,12 +85,23 @@ const batchBase = {
   observations: [],
 } satisfies Omit<CaptureSnapshotDto, 'lots' | 'cursor'>
 
+/**
+ * Each attempt's sealed input digest. The manifest seals the subject and its facts
+ * (`processing/model.ts:181-193`, `processing/attempts.ts:129-143`), so every distinct input has its own.
+ */
+const INPUT = {
+  estimated: 'a'.repeat(64),
+  asking: 'b'.repeat(64),
+  continuing: 'c'.repeat(64),
+  researchedA: 'd'.repeat(64),
+  researchedB: 'e'.repeat(64),
+}
+
 /** A job the deterministic runner holds: `fixture_only` (`processing/read.ts:494,797-810`). */
 const jobBase = {
   id: jobId,
   subject_id: lotId,
   attempt_id: attemptId,
-  input_sha256: 'a'.repeat(64),
   attempt_number: '1',
   qualification: 'fixture_only',
   proposals: [],
@@ -127,6 +138,7 @@ const estimated: ProcessingSnapshotDto = {
     {
       ...jobBase,
       stage: 'research',
+      input_sha256: INPUT.estimated,
       // Inserted at 1 (0006:28), then +1 to running and +1 to ready (`processing/state.ts:162`).
       revision: '3',
       state: 'ready',
@@ -136,7 +148,8 @@ const estimated: ProcessingSnapshotDto = {
         {
           id: '60000000-0000-4000-8000-000000000006',
           message_id: '70000000-0000-4000-8000-000000000007',
-          // `/4` quantity estimates come from the deterministic runner (`processing/messages.ts:87`).
+          // A scripted `/4` envelope: the runner protocol accepts it and checks its sources and
+          // estimate against the sealed input (`processing/messages.ts:73-77,86-92`).
           value: {
             schema_version: 'bench-intake-proposal/4',
             subject_id: lotId,
@@ -240,7 +253,7 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   id: questionId,
   job_id: jobId,
   attempt_id: attemptId,
-  input_sha256: jobBase.input_sha256,
+  input_sha256: INPUT.asking,
   // Inserted at 1 (0006:88); `asked_at` defaults to now (`processing/schema.ts:148`).
   revision: '1',
   state: 'open',
@@ -260,6 +273,7 @@ const asking: ProcessingSnapshotDto = {
     {
       ...jobBase,
       stage: 'reading',
+      input_sha256: INPUT.asking,
       // 1 queued, 2 running, 3 waiting on the question (`processing/messages.ts:281-282`).
       revision: '3',
       state: 'waiting_for_user',
@@ -288,7 +302,7 @@ const continuing: ProcessingSnapshotDto = {
       state: 'queued',
       attempt_id: continuationAttemptId,
       attempt_number: '2',
-      input_sha256: 'c'.repeat(64),
+      input_sha256: INPUT.continuing,
       can_cancel: true,
       questions: [
         {
@@ -415,12 +429,20 @@ const researched: ProcessingSnapshotDto = {
   runner_status: 'fixture_only',
   cursor: twoReels.cursor,
   jobs: [
-    { ...jobBase, stage: 'research', revision: '3', state: 'ready', can_cancel: false },
+    {
+      ...jobBase,
+      stage: 'research',
+      input_sha256: INPUT.researchedA,
+      revision: '3',
+      state: 'ready',
+      can_cancel: false,
+    },
     {
       ...jobBase,
       id: '31000000-0000-4000-8000-000000000003',
       subject_id: reelBId,
       attempt_id: '42000000-0000-4000-8000-000000000004',
+      input_sha256: INPUT.researchedB,
       stage: 'research',
       revision: '3',
       state: 'ready',
@@ -429,26 +451,68 @@ const researched: ProcessingSnapshotDto = {
   ],
 }
 
+/**
+ * Revision 9: Reel B renamed. The lot edit bumps the lot and the batch and publishes one event
+ * (`capture/repository.ts:848-855,953-959`).
+ */
+const renamedReels: CaptureSnapshotDto = {
+  ...twoReels,
+  revision: '9',
+  updated_at: '2026-11-02T00:20:00Z',
+  lots: [twoReels.lots[0], { ...twoReels.lots[1], label: 'Reel B (cut tape)', revision: '4' }],
+  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 6),
+}
+
+/**
+ * Processing at revision 9: Reel B's sealed input holds its old lot, so its job now reads as
+ * superseded and can't be cancelled (`processing/job-state.ts:140-142`, `processing/state.ts:25-33`);
+ * Reel A's input is unchanged (`processing/authority.ts:178-220`).
+ */
+const researchedAfterRename: ProcessingSnapshotDto = {
+  ...researched,
+  capture_revision: '9',
+  cursor: renamedReels.cursor,
+  jobs: [researched.jobs[0], { ...researched.jobs[1], state: 'superseded' }],
+}
+
 let cache: QueryClient
 
-/** `onAnswer` runs as the server saves the answer, before its receipt returns. */
-function processingClient(read: ProcessingClient['read'], onAnswer = () => {}) {
+/** A test that doesn't answer refuses any answer sent. */
+function processingClient(
+  read: ProcessingClient['read'],
+  answer: ProcessingClient['answer'] = async () => {
+    throw new Error('unexpected answer')
+  },
+) {
   return {
     read: vi.fn(read),
     start: vi.fn(),
     cancel: vi.fn(),
-    answer: vi.fn(async () => {
-      onAnswer()
-      return receipt
-    }),
+    answer: vi.fn(answer),
   } satisfies ProcessingClient
 }
 
 function manualClient(): ManualClient {
   return {
     workspace: vi.fn(async () => workspace),
+    // No approval has run, so the actor has no runs (`review/repository.ts:120-140`).
     activity: vi.fn(async () => ({ runs: [], truncated: false })),
   } as unknown as ManualClient
+}
+
+/** For pages that must not read Review: any call fails the test at its end. */
+function unusedManual() {
+  const calls: string[] = []
+  onTestFinished(() => expect(calls).toEqual([]))
+  return new Proxy({} as ManualClient, {
+    get: (_target, name) =>
+      typeof name === 'string'
+        ? (...args: unknown[]) => {
+            calls.push(name)
+            return Promise.reject(new Error(`unexpected manual.${name}(${args.length})`))
+          }
+        : undefined,
+  })
 }
 
 /** jsdom has no scrolling; the stub records which element was brought into view. */
@@ -472,10 +536,10 @@ beforeAll(async () => {
   expect(
     Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''),
   ).toBe(noteDigest)
-  for (const capture of [estimatedBatch, reviewedBatch, answeredBatch, twoReels]) {
+  for (const capture of [estimatedBatch, reviewedBatch, answeredBatch, twoReels, renamedReels]) {
     validate('CaptureSnapshot', capture)
   }
-  for (const processing of [estimated, asking, continuing, researched]) {
+  for (const processing of [estimated, asking, continuing, researched, researchedAfterRename]) {
     validate('ProcessingSnapshot', processing)
   }
   validate('ManualWorkspace', workspace)
@@ -548,8 +612,23 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   } as unknown as Client
   const processing = processingClient(
     async () => (answeredOnServer ? continuing : asking),
-    () => {
+    async (_batch, id, body) => {
+      // The server takes a runner answer only for the open question of the waiting attempt, on
+      // its sealed input and Capture revision (`processing/answers.ts:131-143,165-178,232-234`).
+      const accepted =
+        !answeredOnServer &&
+        id === questionId &&
+        body.schema_version === 'bench-intake-answer/1' &&
+        body.attempt_id === question.attempt_id &&
+        body.expected_question_revision === question.revision &&
+        body.expected_capture_revision === reviewedBatch.revision &&
+        body.input_sha256 === question.input_sha256 &&
+        body.value.kind === question.spec.kind
+      if (!accepted) {
+        throw new Error('stale_question')
+      }
       answeredOnServer = true
+      return receipt
     },
   )
   const attention = {
@@ -558,16 +637,12 @@ test('the Overview doesn’t list the previous revision’s attention items whil
     ),
   }
 
+  const manual = unusedManual()
+
   // No polling, so only the answer moves the reads on.
   const ui = (route: string) => (
     <RetainedPollIntervalContext.Provider value={false}>
-      <Batch
-        id={batchId}
-        client={client}
-        manual={{} as ManualClient}
-        route={route}
-        onDirtyChange={vi.fn()}
-      />
+      <Batch id={batchId} client={client} manual={manual} route={route} onDirtyChange={vi.fn()} />
     </RetainedPollIntervalContext.Provider>
   )
 
@@ -593,6 +668,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
         attempt_id: attemptId,
         expected_capture_revision: '8',
         expected_question_revision: '1',
+        input_sha256: INPUT.asking,
       }),
       expect.any(String),
     ),
@@ -620,22 +696,25 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   expect(within(landed).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
 })
 
-test('a step address naming a lot focuses it from the restored snapshot and keeps it once Capture lands', async () => {
+test('a step address naming a lot focuses it from the restored snapshot and keeps it once a newer Capture revision lands', async () => {
   const scroll = stubScroll()
   snapshots.write('batch', fixtureScope, batchId, twoReels)
   snapshots.write('processing', fixtureScope, batchId, researched)
   const capture = deferred<CaptureSnapshotDto>()
   const processingRead = deferred<ProcessingSnapshotDto>()
+  const captureClient = { read: vi.fn(() => capture.promise) }
+  const processing = processingClient(() => processingRead.promise)
   render(
     <Batch
       id={batchId}
-      client={{ read: vi.fn(() => capture.promise) } as unknown as Client}
-      manual={{} as ManualClient}
+      client={captureClient as unknown as Client}
+      manual={unusedManual()}
       route={`${batchId}/processing/research?lot=${reelBId}`}
       onDirtyChange={vi.fn()}
     />,
-    { cache, clients: { processing: processingClient(() => processingRead.promise) } },
+    { cache, clients: { processing } },
   )
+  await waitFor(() => expect(captureClient.read).toHaveBeenCalled())
 
   const fence = document.querySelector('[data-display-only]')
   expect(fence).toHaveAttribute('inert')
@@ -644,14 +723,16 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
   expect(fence!.querySelectorAll('[data-highlighted]')).toHaveLength(1)
   await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(restoredCard))
 
-  await act(async () => capture.resolve(twoReels))
+  // The server moved on while the tab was closed: Reel B was renamed.
+  await act(async () => capture.resolve(renamedReels))
   await waitFor(() => expect(document.querySelector('[data-display-only]')).toBeNull())
   const liveCard = document.querySelector('[data-highlighted]')
-  expect(liveCard).toHaveTextContent('Reel B · research')
+  expect(liveCard).toHaveTextContent('Reel B (cut tape) · research')
   expect(document.querySelectorAll('[data-highlighted]')).toHaveLength(1)
   await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(liveCard))
 
-  await act(async () => processingRead.resolve(researched))
+  await waitFor(() => expect(processing.read).toHaveBeenCalled())
+  await act(async () => processingRead.resolve(researchedAfterRename))
   // Processing's own read now verifies the page, so its commands open.
   await waitFor(() =>
     expect(
@@ -659,5 +740,7 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
     ).not.toHaveAttribute('aria-disabled', 'true'),
   )
   expect(document.querySelectorAll('[data-highlighted]')).toHaveLength(1)
-  expect(document.querySelector('[data-highlighted]')).toHaveTextContent('Reel B · research')
+  expect(document.querySelector('[data-highlighted]')).toHaveTextContent(
+    'Reel B (cut tape) · research',
+  )
 })

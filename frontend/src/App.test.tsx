@@ -14,7 +14,7 @@ import { clearPendingSends } from './processing/pending-sends'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import App from './App'
 import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
@@ -22,13 +22,17 @@ import type { Client } from './capture/client'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import {
   LIVE_PROTOCOL,
+  projectRecords,
   validate,
+  type BatchAttentionDto,
   type CaptureSnapshotDto,
+  type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
+import { builtinModelCatalog } from '#/test/model-catalog'
 import { stubSubsectionLayout } from '#/test/subsection-layout'
 import { freshReads } from './queries/fresh-reads'
 import { snapshots } from './queries/snapshots'
@@ -2823,12 +2827,86 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   validate('CaptureSnapshot', restored)
   validate('CaptureSnapshot', live)
   validate('ProcessingSnapshot', processing)
-  const [job] = processing.jobs
-  // The header as the server projects it now (`intake-server/src/header/work.ts:20-54`): the
-  // runner holds the lane with this attempt (`processing/read.ts:586-600,688-690`), a rename keeps
-  // its input current (`processing/authority.ts:178-220`), and the batch's steps count it
-  // (`header/processing.ts:27-35`, `processing/steps.ts:88-121`). No import has run.
-  const idle = {
+  // What the server answers now, at revision 9: every reply this page asks for, and only those.
+  const identity = {
+    actor_id: fixture.actor_id,
+    target_id: 'a0000000-0000-4000-8000-00000000000a',
+    target_context_id: fixture.target_context_id,
+  }
+  // A configured development server always sends `media_enabled` (`intake-server/src/config.ts:62-83`).
+  const bootstrapReply = {
+    mode: 'development-key',
+    banner: 'Single-operator development mode — not a verified human session',
+    status: 'configured',
+    ...identity,
+    mutation_enabled: false,
+    media_enabled: false,
+    permission_gate: 'deferred_T11',
+    csrf_token: 'a'.repeat(64),
+    history_id: fixtureHistory,
+  }
+  const healthReply = { status: 'ok', api_version: 'bench-intake-app/1' } // `api/server.ts:179-182`
+  // A configured server probes its target (`header/routes.ts:30-41`, `header/connection.ts:194-235,284-293`);
+  // the format-2 read keeps `root_responded` (`header/routes.ts:14-21`). The URL and version are free values.
+  const connectionReply = {
+    ...identity,
+    target: {
+      state: 'reachable',
+      freshness: 'fresh',
+      observed_at: new Date().toISOString(),
+      root_responded: true,
+      failure_code: null,
+      navigation_url: 'http://inventree.test/',
+      label: 'inventree.test',
+      version: '0.17.0',
+      kind: 'configured',
+      credential_source: 'environment',
+      credential_saved_at: null,
+    },
+  }
+  const liveProcessing: ProcessingSnapshotDto = {
+    ...processing,
+    capture_revision: live.revision,
+    cursor: live.cursor,
+  }
+  // The operator projection (`operator-review/projection.ts:137-191`): the unchosen Part is the
+  // lot's one blocking issue (`review/model.ts:393-400`), its note spares it the evidence warning
+  // (`review/model.ts:167-186,494-497`), and nothing has been reviewed or approved.
+  const operatorReview: OperatorReviewDto = {
+    batch_id: batchId,
+    revision: live.revision,
+    lots: [
+      {
+        lot_id: lotId,
+        label: 'Packet A',
+        part_subject_id: partId,
+        shared_lot_ids: [],
+        review_state: 'unreviewed',
+        approved: false,
+        issues: [
+          {
+            code: 'part_choice_required',
+            severity: 'blocking',
+            message: 'Explicitly choose a new Part or an observed existing Part for this lot.',
+            subject_id: lotId,
+            lot_id: lotId,
+            run_id: null,
+            dependency_digest: null,
+            disposition: null,
+          },
+        ],
+        predecessor_lot_ids: [],
+      },
+    ],
+    retired_lots: [],
+    instructions: [],
+    cursor: live.cursor,
+  }
+  // With media off, the records are those `projectRecords` makes (`attention/reader.ts:22-33`).
+  const { records } = projectRecords({ capture: live, processing: liveProcessing, lotGroups: null })
+  const decisions = records.filter((record) => record.state === 'choose')
+  expect(decisions.map((record) => record.key)).toEqual([`part:${partId}`])
+  const idleStep = {
     jobs: 0,
     ready: 0,
     running: 0,
@@ -2838,11 +2916,44 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     failed: 0,
     ready_lots: 0,
   }
+  const steps = {
+    examine: idleStep,
+    research: { ...idleStep, jobs: 1, running: 1 },
+    images: idleStep,
+    inventory: idleStep,
+  }
+  // Counted as `attention/projection.ts:185-235` counts them; the decision item is :142-157.
+  const attention: BatchAttentionDto = {
+    batch_id: batchId,
+    revision: live.revision,
+    processing: { questions: 0, failed: 0, running: 1, lots: 1, paused: false, steps },
+    review: {
+      to_check: 1,
+      changed_after_review: 0,
+      needs_answer: 0,
+      to_decide: 1,
+      records: records.length,
+    },
+    changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+    items: [
+      {
+        key: `decision:part:${partId}`,
+        group: 'decision',
+        tab: 'review',
+        title: decisions[0].decision!.detail,
+        detail: 'Shared resistor',
+        route: `${batchId}/review/records/part/${partId}`,
+      },
+    ],
+    items_truncated: false,
+  }
+  // The runner holds the lane with this attempt (`header/work.ts:20-54`,
+  // `processing/read.ts:586-600,688-690`); a rename keeps its input current
+  // (`processing/authority.ts:178-220`); the batch's steps count it (`header/processing.ts:27-35`).
+  const [job] = processing.jobs
 
   const headerWork = () => ({
-    actor_id: fixture.actor_id,
-    target_id: 'a0000000-0000-4000-8000-00000000000a',
-    target_context_id: fixture.target_context_id,
+    ...identity,
     observed_at: new Date().toISOString(),
     work: [
       {
@@ -2861,19 +2972,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     ],
     // A runner attempt has no agent session (`header/active-sessions.ts:24-37`).
     active_sessions: [],
-    batch_steps: [
-      {
-        batch_id: batchId,
-        paused: false,
-        lots: 1,
-        steps: {
-          examine: idle,
-          research: { ...idle, jobs: 1, running: 1 },
-          images: idle,
-          inventory: idle,
-        },
-      },
-    ],
+    batch_steps: [{ batch_id: batchId, paused: false, lots: 1, steps }],
     paused_batches: [],
     paused_truncated: false,
     work_truncated: false,
@@ -2881,7 +2980,26 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     lane_occupied: true,
   })
 
+  // A runner job keeps no session history (`agents/tools/activity.ts:113-146`), and the runner's
+  // profile runs no sessions (`agents/session/sessions.ts:46-48,602-620`).
+  const activityReply = { entries: [] }
+  const sessionsReply = sessionList({ paused_batch_ids: [], sessions_supported: false })
+  // No settings saved (`agents/settings.ts:51-65,116-118`), so each provider has its built-in list
+  // (`agents/model-catalog/api.ts:78-96,108-117`).
+  const settingsReply = agentSettings('0', null)
+  const modelsReply = builtinModelCatalog(settingsReply)
+  validate('Bootstrap', bootstrapReply)
+  validate('Health', healthReply)
+  validate('ConnectionStatus', connectionReply)
+  validate('ProcessingSnapshot', liveProcessing)
+  validate('OperatorReview', operatorReview)
+  validate('BatchAttention', attention)
   validate('HeaderWork', headerWork())
+  validate('BatchActivity', activityReply)
+  validate('AgentSessionList', sessionsReply)
+  validate('AgentSettings', settingsReply)
+  validate('AgentModelCatalog', modelsReply)
+
   const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
   // The warm-up's earlier writes would otherwise hold these back behind the write throttle.
   snapshots.clear()
@@ -2890,24 +3008,46 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   location.hash = `${batchId}/processing/research`
   const bootstrap = deferred<void>()
   const batchRead = deferred<void>()
+  const processingRead = deferred<void>()
+  // Settled after the test, so no read is left hanging.
+  onTestFinished(() => processingRead.resolve())
   let bootstrapRequested = false
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  let processingRequested = false
+  const unexpected: string[] = []
+  const api = '/api/v1'
+  const batchPath = `${api}/batches/${batchId}`
+  const replies: Record<string, () => unknown> = {
+    [`${api}/health`]: () => healthReply,
+    [`${api}/connection-status`]: () => connectionReply,
+    [`${api}/header-work`]: headerWork,
+    [`${batchPath}/attention`]: () => attention,
+    [`${batchPath}/operator-review`]: () => operatorReview,
+    [`${batchPath}/processing/activity`]: () => activityReply,
+    [`${api}/agent-sessions`]: () => sessionsReply,
+    [`${api}/agent-settings`]: () => settingsReply,
+    [`${api}/agents/models`]: () => modelsReply,
+  }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname
+    const method = init?.method ?? 'GET'
     // Each request gets its own response body once released.
-    if (path.endsWith('bootstrap')) {
+    if (method === 'GET' && path === `${api}/bootstrap`) {
       bootstrapRequested = true
-      return bootstrap.promise.then(bootstrapRead)
+      return bootstrap.promise.then(() => response(bootstrapReply))
     }
-    if (path.endsWith(`/batches/${batchId}`)) {
+    if (method === 'GET' && path === batchPath) {
       return batchRead.promise.then(() => response(live))
     }
-    if (path.endsWith(`/batches/${batchId}/processing`)) {
-      return new Promise<Response>(() => undefined)
+    if (method === 'GET' && path === `${batchPath}/processing`) {
+      processingRequested = true
+      return processingRead.promise.then(() => response(liveProcessing))
     }
-    if (path.endsWith('/header-work')) {
-      return response(headerWork())
+    const reply = method === 'GET' ? replies[path] : undefined
+    if (!reply) {
+      unexpected.push(`${method} ${path}`)
+      throw new Error(`unexpected request: ${method} ${path}`)
     }
-    return headerRead(path) ?? notFound()
+    return response(reply())
   })
   // As main.tsx mounts it: App's own scope, once bootstrap names it, is the only one.
   renderPage(
@@ -2939,10 +3079,12 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   ).toBeInTheDocument()
   expect(document.querySelector('[data-display-only]')).toBeNull()
   // The live page, still waiting for Processing's own read before its commands open.
+  await waitFor(() => expect(processingRequested).toBe(true))
   expect(screen.getByText('Packet A · research')).toBeInTheDocument()
   expect(
     screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
   ).toHaveAttribute('aria-disabled', 'true')
+  expect(unexpected).toEqual([])
 }, 30_000)
 
 test('a restored-history boundary revokes FreshReadRegistry verification synchronously while keeping cached data', () => {
