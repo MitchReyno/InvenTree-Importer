@@ -26,3 +26,4 @@ Also still to settle:
 
 - **Sync order.** `catch-version-skew-early` modifies "Relays start guests only on demand" too, so the two changes' sync order must be agreed.
 - **Validator compile.** Whether to compile validators while idle or to generate Ajv standalone code.
+- **Credential version at start.** If `save-agent-settings-together` lands first, each turn mounts the credential version named in its lane start line, `go <version_id>`, which isn't known until the turn starts. A prepared guest must mount that version after `go`, or stay bound to the version in use when it started and be discarded when that changes.
