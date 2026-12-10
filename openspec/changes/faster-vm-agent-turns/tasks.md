@@ -86,7 +86,7 @@
 - [x] 1.5 Update the deployment README and agents architecture. In the README, cover the matched-version rules, the rule that only one checkout drives a VM at a time (stop the other checkout's relays before refreshing; enforcement is BI-039), the one version-switch order for every switch, in place or across checkouts (drain, stop the relays, refresh or restore the image and provider services, start the matching launchers, confirm one turn), and the "Verify a release or roll back the image pair" section's matching launcher checkout and provider reprovision.
 - [x] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, on the four subscription routes, in two matched `pnpm dev` configurations with `INTAKE_VM_AGENT_TOOLS` on and off (PR-1 measured both revisions through the L1 and L2 harnesses instead, which time the same routes with the same events; `notes.md` records the departure). `none:plain` is not timed. Also run a separately labelled cold-validation probe, before and after: a fresh process on each launch path validating the same manifest, reporting the contracts load and the first `ProcessingInputV6` validation as two separate times. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [x] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
-- [ ] 1.8 CI green and PR-1 merged.
+- [x] 1.8 CI green and PR-1 merged.
 
 ## 2. No database layer in the guest
 
@@ -108,16 +108,16 @@
   - `pnpm typecheck:intake`
   - `pnpm lint:readability`
   - `pnpm lint:unused`
-  - Every qualification matrix row on a rebuilt runner.
+  - Every qualification matrix row on a rebuilt runner whose bundles changed (L3 excepted; see 2.4).
   - Both timing intervals (acquisition to admission by sample ID, and `vm_guest_go` to `vm_guest_greeted`), before and after, attached to the PR.
 - **Risks and decisions:** this task edits files BI-022 also edits. Keep the move mechanical and in its own commit, and rebase on whichever BI-022 PR lands first.
 
-- [ ] 2.1 Re-read the code guidelines. Check BI-022's open PRs for `native-turn.ts`, `session-runner.ts` and `tool-worker.ts`, and record the result in `notes.md`.
-- [ ] 2.2 RED: add the guard test and record its failure naming the database packages.
-- [ ] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
-- [ ] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row.
-- [ ] 2.5 Measure both timing intervals before and after on the same four routes and two configurations as 1.6, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
-- [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
+- [x] 2.1 Re-read the code guidelines. Check BI-022's open PRs for `native-turn.ts`, `session-runner.ts` and `tool-worker.ts`, and record the result in `notes.md`.
+- [x] 2.2 RED: add the guard test and record its failure naming the database packages.
+- [x] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
+- [x] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row whose bundles changed. The VM rows ran on ffbbe47f; the review fixes after it were not requalified on the VM. L3 was not rerun: its `credential-main` and `catalog-main` bundles have the same code before and after this task (see `notes.md`).
+- [x] 2.5 Measure both timing intervals before and after on the same four routes and two configurations as 1.6, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
+- [x] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
 
 ## 3. Archive
