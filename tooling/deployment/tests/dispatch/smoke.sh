@@ -419,7 +419,7 @@ run_body() {
     # An inert Codex account the CLI loads (`codex login status` reports it signed in): an ID token
     # with a placeholder subject and signature, and an opaque canary for its access token.
     guest install -d -o 1000 -g 1000 -m 0700 "$remote/codex-state" "$remote/codex-state/account"
-    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiJpbmVydC1maXh0dXJlIn0.aW5lcnQ","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert","account_id":"inert"}}' |
+    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiJpbmVydC1maXh0dXJlIn0.aW5lcnQ","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert"}}' |
       guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/codex-state/account/auth.json"
   fi
   pw=$(openssl rand -hex 32)
