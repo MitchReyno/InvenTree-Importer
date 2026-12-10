@@ -761,3 +761,11 @@ PR-E code review round 9 (at `d3e0e0a1`): two findings, both fixed.
 2. **P2:** after an overflow, drop reports could take every write while new events kept being dropped, starving events already queued. Two reports never go out in a row now. A test feeds one dropped event per write and checks queued events keep moving.
 
 Suites: unit 346; PG and process 106.
+
+PR-E code review round 10 (at `814db7ea`): one finding, fixed.
+
+1. **P1:** `relax` released each idle client as broken but didn't wait for its socket to end. pg-pool drops it from its count at once, so startup could open new connections while PostgreSQL still counted the old ones. `relax` now waits for each client's `end` event, at most 2 s each, before releasing the next.
+   - Tests: the stand-in pool's clients end after release, and `relax` must finish well inside the fallback wait. A real-PG test (`tests/pg/db-relax.test.ts`) fills a role's limit of four, relaxes the pool and logs in again at once; it passed three times.
+   - Departure: on loopback that test also passes without the wait, since PostgreSQL frees the slot faster than a new login completes, so it checks the boundary but can't catch the race. The fix rests on waiting for `end`.
+
+Suites: unit 346; PG and process 107.

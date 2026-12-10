@@ -49,10 +49,20 @@ test('relaxing a pool closes its idle connections and restores its idle timeout'
     },
     connect: async () => {
       idle -= 1
-      return { release: (broken?: boolean) => closed.push(Boolean(broken)) }
+      const client = Object.assign(new EventEmitter(), {
+        // As the pool does, the socket ends after the release returns.
+        release: (broken?: boolean) => {
+          closed.push(Boolean(broken))
+          setImmediate(() => client.emit('end'))
+        },
+      })
+      return client
     },
   }
+  const started = performance.now()
   await relax(pool as unknown as Pool, 5000)
+  // Each close was waited for until it ended, not for the fallback timeout.
+  assert.ok(performance.now() - started < 1000)
   assert.equal(pool.options.idleTimeoutMillis, 5000)
   assert.deepEqual(closed, [true, true, true])
 })

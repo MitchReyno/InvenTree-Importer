@@ -1,3 +1,5 @@
+import { once, type EventEmitter } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -94,9 +96,16 @@ export async function relax(pool: Pool, idleTimeoutMillis: number) {
   const idle = pool.idleCount
   for (let index = 0; index < idle; index += 1) {
     const client = await pool.connect()
+    // The pool drops the client at once but ends its socket later: wait for the end, so the
+    // server has the slot back before startup goes on to open others.
+    const ended = once(client as unknown as EventEmitter, 'end')
     client.release(true)
+    await Promise.race([ended, delay(RELAX_END_WAIT_MS)])
   }
 }
+
+/** How long `relax` waits for one closed connection to end before going on. */
+const RELAX_END_WAIT_MS = 2000
 
 /** Where a protocol cancel finds the server: a pool's options, or a client's. */
 export interface ConnectionOptions {
