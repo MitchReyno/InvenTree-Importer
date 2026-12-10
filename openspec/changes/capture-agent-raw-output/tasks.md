@@ -232,8 +232,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [x] 6.1 Read the frontend code guidelines, and check the dialog and button patterns in `components/ui`.
 - [x] 6.2 RED: add the component tests above.
 - [x] 6.3 GREEN: build the button, dialog and client methods, and place the button.
-- [ ] 6.4 Check light and dark themes, keyboard focus and escape, and how long the largest fixture takes to render.
-- [ ] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer, page header and earlier-attempt entry points.
+- [x] 6.4 Check light and dark themes, keyboard focus and escape, and how long the largest fixture takes to render.
+- [x] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer, page header and earlier-attempt entry points.
 
 ## 7. Retention on
 
