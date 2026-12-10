@@ -3,13 +3,12 @@
  * install (which fences turns first and leaves admission closed), reopening admission once the
  * relays run, and the per-VM serialisation of `pnpm vm:setup` and `pnpm dev`.
  */
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { mkdirSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs')
+const { mkdirSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
-const { processStartedAt } = require('./supervisor-lock.cjs')
 
 /** The keeper's files, as `turn-keeper.sh` copies them into the VM. */
 const KEEPER_FILES = [
@@ -24,7 +23,10 @@ const KEEPER_FILES = [
 const KEEPER_DIRECTORY = 'tooling/deployment/keeper'
 const INSTALLED_MARKER = '/opt/bench-turn-keeper/.installed'
 const INSTALLED_CONFIG = '/var/lib/bench-turn-keeper/config.json'
-const PROBE = `cat ${INSTALLED_MARKER} 2>/dev/null; echo; cat ${INSTALLED_CONFIG} 2>/dev/null; true`
+// The marker, the config, and `ready` when the keeper answers: installed bytes alone don't prove a
+// running keeper after an interrupted install.
+const PROBE = `cat ${INSTALLED_MARKER} 2>/dev/null; echo; cat ${INSTALLED_CONFIG} 2>/dev/null; echo; bench-turn status >/dev/null 2>&1 && echo ready; true`
+const FENCE = 'bench-turn close >/dev/null && bench-turn drain 60000 >/dev/null'
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
 
@@ -60,8 +62,9 @@ async function keeperCurrent(context) {
     ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', PROBE, 'sh'],
     { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
   )
-  const [marker = '', config = ''] = output.split('\n')
+  const [marker = '', config = '', ready = ''] = output.split('\n')
   return (
+    ready.trim() === 'ready' &&
     marker.trim() === (await keeperMarker(repository)) &&
     config.trim() === keeperConfig({ guestDir, image: plan.image, digest })
   )
@@ -85,6 +88,14 @@ async function installKeeper(context) {
     ],
     { timeout: INSTALL_TIMEOUT_MS, env, stderr: (line) => write?.err(`turn keeper: ${line}\n`) },
   )
+}
+
+/** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
+async function fenceTurns({ exec, plan, env }) {
+  await exec('limactl', ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', FENCE], {
+    timeout: INSTALL_TIMEOUT_MS,
+    env,
+  })
 }
 
 /** Opens admission for the runner image the relays use; the keeper refuses any other digest. */
@@ -145,61 +156,54 @@ function lockPath(vm, env = process.env) {
 }
 
 /**
- * Takes the host lock for `vm`, which `pnpm vm:setup` and `pnpm dev` share across checkouts. A
- * lock whose holder is gone, or is another process now using its pid, is taken over. Resolves a
- * release function; the lock is also released when this process exits.
+ * Holds an exclusive `flock` on the file named by its argument for as long as its standard input
+ * stays open, so the kernel frees the lock when the claiming process exits, however it exits.
+ * Prints `locked` once held; exits 3 if another process holds it.
  */
-function claimVmLock(vm, { env, startedAt = processStartedAt } = {}) {
+const LOCK_HOLDER = [
+  'use Fcntl qw(:flock);',
+  'open(my $lock, ">>", $ARGV[0]) or exit 2;',
+  'flock($lock, LOCK_EX | LOCK_NB) or exit 3;',
+  '$| = 1; print "locked\\n";',
+  '1 while <STDIN>;',
+].join(' ')
+
+/**
+ * Takes the host lock for `vm`, which `pnpm vm:setup` and `pnpm dev` share across checkouts. The
+ * lock is a kernel file lock, so a crashed holder never leaves it taken and two claims can't both
+ * succeed. Resolves a release function; the lock is also released when this process exits.
+ */
+async function claimVmLock(vm, { env = process.env } = {}) {
   const path = lockPath(vm, env)
   mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
-  const record = JSON.stringify({ pid: process.pid, started_at: startedAt(process.pid) ?? null })
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      writeFileSync(path, record, { flag: 'wx', mode: 0o600 })
-      let held = true
-      const release = () => {
-        if (held) {
-          held = false
-          process.off('exit', release)
-          try {
-            if (readFileSync(path, 'utf8') === record) {
-              unlinkSync(path)
-            }
-          } catch {}
-        }
-      }
-      process.once('exit', release)
-      return release
-    } catch (error) {
-      if (error.code !== 'EEXIST') {
-        throw error
-      }
+  const holder = spawn('perl', ['-e', LOCK_HOLDER, path], { stdio: ['pipe', 'pipe', 'ignore'] })
+  const outcome = await new Promise((resolve) => {
+    let output = ''
+    holder.stdout.on('data', (bytes) => {
+      output += bytes
+      if (output.includes('locked\n')) resolve('locked')
+    })
+    holder.once('error', () => resolve('unavailable'))
+    holder.once('exit', (code) => resolve(code === 3 ? 'held' : 'unavailable'))
+  })
+  if (outcome !== 'locked') {
+    holder.kill()
+    throw new VmKeeperError(
+      outcome === 'held' ? 'vm_refresh_lock_held' : 'vm_refresh_lock_unavailable',
+      vm,
+    )
+  }
+  // Held for the process's life without keeping it running.
+  holder.stdout.destroy()
+  holder.stdin.unref?.()
+  holder.unref()
+  let held = true
+  return function release() {
+    if (held) {
+      held = false
+      holder.stdin.end()
     }
-    const holder = readHolder(path)
-    if (holder && holderLive(holder, startedAt)) {
-      throw new VmKeeperError('vm_refresh_lock_held', `${vm} by pid ${holder.pid}`)
-    }
-    try {
-      unlinkSync(path)
-    } catch {}
   }
-  throw new VmKeeperError('vm_refresh_lock_held', vm)
-}
-
-function readHolder(path) {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return null
-  }
-}
-
-function holderLive(holder, startedAt) {
-  if (!Number.isInteger(holder.pid) || holder.pid <= 0) {
-    return false
-  }
-  const live = startedAt(holder.pid)
-  return live !== undefined && (holder.started_at === null || live === holder.started_at)
 }
 
 module.exports = {
@@ -207,6 +211,7 @@ module.exports = {
   VmKeeperError,
   checkNoRelays,
   claimVmLock,
+  fenceTurns,
   hostRelays,
   installKeeper,
   keeperConfig,

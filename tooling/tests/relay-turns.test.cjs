@@ -41,11 +41,13 @@ function numberValue(node) {
 // Stands in for Lima. A turn launch through the keeper's client runs FAKE_LANE; asking the keeper to
 // stop a run succeeds; the status and
 // catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
-// logged to FAKE_LIMACTL_LOG, when set, before it runs.
+// logged to FAKE_LIMACTL_LOG, when set, before it runs, and its exact arguments to
+// FAKE_LIMACTL_ARGS as one JSON array a line.
 const FAKE_LIMACTL = `#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
 if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
+if [ -n "$FAKE_LIMACTL_ARGS" ]; then node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@" >> "$FAKE_LIMACTL_ARGS"; fi
 case "$1" in
   bench-turn) case "$2" in launch) exec node -e "$FAKE_LANE" ;; stop) exit 0 ;; esac; exit 2 ;;
   docker) exit 1 ;;
@@ -71,6 +73,20 @@ process.stdin.on('data', (bytes) => {
     process.stderr.write('x'.repeat(5000))
     setTimeout(() => process.stderr.write('${MARKER}\\n'), 200)
   }
+  if (text.includes('record\\n') && !claimed) {
+    claimed = true
+    // A claim, then a long launch record written in two parts, with a pause between.
+    process.stderr.write('${MARKER}\\n')
+    const record = JSON.stringify({ event: 'guest_launch', run_id: 'long', role: 'worker', args: ['x'.repeat(6000)] })
+    process.stderr.write(record.slice(0, 5000))
+    setTimeout(() => process.stderr.write(record.slice(5000) + '\\n'), 1000)
+  }
+  if (text.includes('diag\\n') && !claimed) {
+    claimed = true
+    // A claim, then an overlong diagnostic finished a second later.
+    process.stderr.write('${MARKER}\\n' + 'y'.repeat(5000))
+    setTimeout(() => process.stderr.write('tail\\n'), 1000)
+  }
   if (text.includes('exit\\n')) process.exit(0)
 })
 process.stdin.on('end', () => process.exit(0))
@@ -80,7 +96,7 @@ process.stdin.on('end', () => process.exit(0))
  * A coordinator stand-in that records every connection the relay opens; with `autoStart` it asks
  * for each offer's guest at once.
  */
-async function coordinator(t, { autoStart = false } = {}) {
+async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
   const sockets = []
   const received = new Map()
   const server = createServer((socket) => {
@@ -88,7 +104,7 @@ async function coordinator(t, { autoStart = false } = {}) {
     received.set(socket, '')
     socket.on('data', (bytes) => {
       received.set(socket, received.get(socket) + bytes)
-      if (autoStart && received.get(socket) === OFFER) {
+      if (autoStart && received.get(socket) === offer) {
         socket.write('go\n')
       }
     })
@@ -105,7 +121,7 @@ async function coordinator(t, { autoStart = false } = {}) {
   const open = () => sockets.filter((socket) => !socket.destroyed)
   /** Waits for the socket's offer, then asks for its guest and sends it `text`. */
   const start = async (socket, text) => {
-    await until(() => received.get(socket) === OFFER, 'lane offer')
+    await until(() => received.get(socket) === offer, 'lane offer')
     socket.write('go\n' + (text ?? ''))
   }
   return {
@@ -241,6 +257,48 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
     .find((entry) => entry.event === 'guest_launch')
   assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
   assert.equal(launch.lane_port, server.sockets[0].remotePort)
+  // The turn keeper's launch client records each container it was given.
+  assert.equal(launch.role, 'dispatch')
+  assert.equal(launch.args, undefined)
+  assert.equal(launch.image, undefined)
+})
+
+/** The `guest_launch` records in a relay's standard error. */
+function launches(stderr) {
+  return stderr
+    .split('\n')
+    .map((line) => (line.startsWith('{') ? JSON.parse(line) : {}))
+    .filter((entry) => entry.event === 'guest_launch')
+}
+
+test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
+  const server = await coordinator(t, { autoStart: true, offer: 'bench-lane/1 claude plain\n' })
+  const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const argsLog = join(root, 'args.jsonl')
+  const relayed = await relay(t, server.port, {
+    INTAKE_VM_BUILTIN_TOOLS: '',
+    INTAKE_VM_RELAY_TURNS: '1',
+    FAKE_LIMACTL_ARGS: argsLog,
+  })
+  await until(() => launches(relayed.stderr()).length > 0, 'launch record')
+  const [launch] = launches(relayed.stderr())
+  assert.equal(launch.role, 'dispatch')
+  assert.equal(launch.lane_port, server.sockets[0].remotePort)
+  const deadline = Date.now() + 10_000
+  let calls = []
+  while (calls.length === 0) {
+    assert.ok(Date.now() < deadline, 'guest args')
+    await delay(25)
+    const text = await readFile(argsLog, 'utf8').catch(() => '')
+    calls = text
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((call) => call[0] === 'bench-turn' && call[1] === 'launch')
+  }
+  assert.deepEqual(calls[0].slice(2, 5), [launch.run_id, 'claude', 'plain'])
+  assert.equal(calls[0].at(-1), 'runner:test')
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {
@@ -251,7 +309,37 @@ test('the marker text ending an overlong line is forwarded, not taken as a claim
   await until(() => relayed.stderr().includes(MARKER), 'forwarded marker text')
   // The marker is not taken out of the forwarded text.
   await delay(500)
-  assert.ok(relayed.stderr().includes('x'.repeat(100) + MARKER), 'one forwarded line')
+  assert.ok(relayed.stderr().includes('x'.repeat(100) + '\n' + MARKER + '\n'), 'forwarded lines')
+})
+
+test("a long launch record is forwarded whole while another lane's launch is logged", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_RELAY_TURNS: '2' })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'record\n')
+  // The claim opens the next lane, whose launch the relay logs while the record is half written.
+  await until(() => server.open().length === 2, 'second connection')
+  await server.start(server.open()[1])
+  await until(
+    () => launches(relayed.stderr()).some((entry) => entry.run_id === 'long'),
+    'long record',
+  )
+  const runs = launches(relayed.stderr()).map((entry) => entry.run_id)
+  assert.equal(runs.length, 3, relayed.stderr().slice(0, 300))
+  assert.equal(runs[2], 'long')
+})
+
+test("another lane's launch logged during an overlong diagnostic starts its own line", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_RELAY_TURNS: '2' })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'diag\n')
+  await until(() => server.open().length === 2, 'second connection')
+  // The next lane starts once the diagnostic's first part has been forwarded.
+  await until(() => relayed.stderr().includes('y'.repeat(4097)), 'diagnostic fragment')
+  await server.start(server.open()[1])
+  await until(() => relayed.stderr().includes('tail\n'), 'diagnostic finished')
+  assert.equal(launches(relayed.stderr()).length, 2, relayed.stderr().slice(0, 300))
 })
 
 test('SIGTERM closes every connection and the relay exits', async (t) => {

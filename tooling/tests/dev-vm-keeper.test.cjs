@@ -1,9 +1,13 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, readFile, rm, stat, writeFile } = require('node:fs/promises')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
+const { mkdtemp, rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
-const { claimVmLock, hostRelays, lockPath } = require('../dev/vm-keeper.cjs')
+const { join, resolve } = require('node:path')
+
+const KEEPER = resolve(__dirname, '../dev/vm-keeper.cjs')
+const { claimVmLock, hostRelays } = require(KEEPER)
 
 test("relays are found by their VM argument, from any checkout, and other VMs' are not", () => {
   const ps = () => [
@@ -22,33 +26,60 @@ async function limaHome(t) {
   return { LIMA_HOME: home }
 }
 
-test('a VM lock held by a live process refuses a second claim, and its release frees it', async (t) => {
+test('a VM lock refuses a second claim until released, and is separate per VM', async (t) => {
   const env = await limaHome(t)
-  const startedAt = () => 'Thu Dec 10 10:00:00 2026'
-  const release = claimVmLock('bench-agent-a', { env, startedAt })
-  assert.throws(() => claimVmLock('bench-agent-a', { env, startedAt }), {
-    code: 'vm_refresh_lock_held',
-  })
-  // Another VM's lock is separate.
-  claimVmLock('bench-agent-b', { env, startedAt })()
+  const release = await claimVmLock('bench-agent-a', { env })
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  ;(await claimVmLock('bench-agent-b', { env }))()
   release()
-  await assert.rejects(stat(lockPath('bench-agent-a', env)))
-  claimVmLock('bench-agent-a', { env, startedAt })()
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
 })
 
-test('a VM lock left by a dead process, or by one whose pid was reused, is taken over', async (t) => {
+test('a VM lock is freed when its holder dies, however it dies', async (t) => {
   const env = await limaHome(t)
-  const path = lockPath('bench-agent-a', env)
-  await writeFile(path, JSON.stringify({ pid: process.pid, started_at: 'earlier' })).catch(
-    async () => {
-      const { mkdir } = require('node:fs/promises')
-      await mkdir(join(path, '..'), { recursive: true })
-      await writeFile(path, JSON.stringify({ pid: process.pid, started_at: 'earlier' }))
-    },
+  const holder = spawn(
+    process.execPath,
+    [
+      '-e',
+      `require(${JSON.stringify(KEEPER)}).claimVmLock('bench-agent-a', { env: { LIMA_HOME: ${JSON.stringify(env.LIMA_HOME)} } }).then(() => { console.log('held'); setInterval(() => {}, 1000) })`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
   )
-  const release = claimVmLock('bench-agent-a', { env, startedAt: () => 'now' })
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).started_at, 'now')
-  release()
-  await writeFile(path, JSON.stringify({ pid: 999999, started_at: 'whenever' }))
-  claimVmLock('bench-agent-a', { env, startedAt: (pid) => (pid === 999999 ? undefined : 'now') })()
+  t.after(() => holder.kill('SIGKILL'))
+  await once(holder.stdout, 'data')
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  holder.kill('SIGKILL')
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
 })
+
+test('of many claims racing for a free VM lock, exactly one wins', async (t) => {
+  const env = await limaHome(t)
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 8 }, () => claimVmLock('bench-agent-a', { env })),
+  )
+  const won = outcomes.filter((outcome) => outcome.status === 'fulfilled')
+  assert.equal(won.length, 1)
+  won[0].value()
+})
+
+async function waitFor(check, ms = 5000) {
+  const deadline = Date.now() + ms
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, 'timed out')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}

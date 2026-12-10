@@ -12,8 +12,9 @@ export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const GUEST_DIR = /^\/[a-zA-Z0-9_./-]+$/
 export const IMAGE = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]+$/
 
-const GUEST_ENTRY = ['node', '--import', 'tsx', 'src/agents/shared-vm/guest-main.ts']
-const WORKER_ENTRY = ['node', '--import', 'tsx', 'src/agents/shared-vm/tool-worker.ts']
+const NODE = ['node', '--no-experimental-strip-types', '--enable-source-maps']
+const GUEST_ENTRY = [...NODE, 'dist/guest/guest-main.mjs']
+const WORKER_ENTRY = [...NODE, 'dist/guest/tool-worker.mjs']
 const EGRESS_ENTRY = ['python3', '/opt/guest-tools/guest-egress.py']
 
 /** Every container name a launch can create, so removal never depends on how far a create got. */
@@ -55,6 +56,8 @@ export function plainTurn({ runId, route, guestDir, image }) {
   }
   return {
     attach: turn,
+    role: 'supervisor',
+    name: turn,
     create: [
       'create',
       '-i',
@@ -191,5 +194,11 @@ export function toolTurn({ runId, route, guestDir, image, delivery, turnDir, sec
     image,
     ...GUEST_ENTRY,
   ]
-  return { attach: names.peer, egress, worker, peer, workerSocket: `${dirs.rpc}/worker.sock` }
+  return {
+    attach: names.peer,
+    egress: { role: 'egress', name: names.egress, args: egress },
+    worker: { role: 'worker', name: names.worker, args: worker },
+    peer: { role: 'supervisor', name: names.peer, args: peer },
+    workerSocket: `${dirs.rpc}/worker.sock`,
+  }
 }

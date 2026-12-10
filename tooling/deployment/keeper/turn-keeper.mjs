@@ -16,10 +16,13 @@ const { values: options } = parseArgs({
   options: {
     state: { type: 'string', default: '/var/lib/bench-turn-keeper' },
     socket: { type: 'string', default: '/run/bench-turn-keeper.sock' },
-    turns: { type: 'string', default: '/run/bench-turn-keeper/turns' },
+    // On disk, not /run: a tool run's reap claim must outlive a guest reboot.
+    turns: { type: 'string', default: '/var/lib/bench-turn-keeper/turns' },
     docker: { type: 'string', default: 'docker' },
     'restart-docker': { type: 'string', default: 'rc-service docker restart' },
     'guest-files': { type: 'string', default: 'owned' },
+    // Tests shorten it to reach a create that outlives its call.
+    'create-timeout-ms': { type: 'string', default: '60000' },
   },
 })
 
@@ -34,6 +37,7 @@ const keeper = new TurnKeeper({
   turnsDir: options.turns,
   log,
   ownsGuestFiles: options['guest-files'] === 'owned',
+  createTimeoutMs: Number(options['create-timeout-ms']),
 })
 
 /** Runs one request; `owner` stands for the connection, which owns the runs it starts. */
@@ -84,7 +88,10 @@ async function respond(connection, line, owner) {
     const request = JSON.parse(line)
     reply = { ok: true, ...(await answer(request, owner)) }
   } catch (error) {
-    reply = { ok: false, error: error instanceof KeeperError ? error.code : 'internal_error' }
+    reply =
+      error instanceof KeeperError
+        ? { ok: false, error: error.code, ...error.detail }
+        : { ok: false, error: 'internal_error' }
     if (!(error instanceof KeeperError)) {
       log({ event: 'request_failed', error: error.message })
     }

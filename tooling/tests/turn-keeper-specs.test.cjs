@@ -5,7 +5,7 @@ const { resolve, posix } = require('node:path')
 const SPECS = resolve(__dirname, '../deployment/keeper/container-specs.mjs')
 const RUN = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const GUEST = '/home/lima/bench-intake-guest'
-const TURN = `/run/bench-turn-keeper/turns/${RUN}`
+const TURN = `/var/lib/bench-turn-keeper/turns/${RUN}`
 
 async function toolTurn(route, delivery = 'file') {
   const { toolTurn } = await import(SPECS)
@@ -45,9 +45,9 @@ function exposes(source, target) {
 test('file delivery reaches only the tool worker', async () => {
   for (const route of ['claude', 'codex']) {
     const spec = await toolTurn(route)
-    assert.ok(spec.worker.includes('INTAKE_VM_EVIDENCE_DELIVERY=file'))
-    assert.ok(!spec.peer.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
-    assert.ok(!spec.egress.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
+    assert.ok(spec.worker.args.includes('INTAKE_VM_EVIDENCE_DELIVERY=file'))
+    assert.ok(!spec.peer.args.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
+    assert.ok(!spec.egress.args.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
   }
 })
 
@@ -55,14 +55,14 @@ test('the policy is writable by the supervisor, readable by egress only, and nev
   for (const route of ['claude', 'codex']) {
     const spec = await toolTurn(route)
     const policy = `${TURN}/policy`
-    assert.ok(spec.peer.includes(`${policy}:/run/policy`))
-    assert.ok(spec.egress.includes(`${policy}:/run/policy:ro`))
-    const sources = bindSources(spec.worker)
+    assert.ok(spec.peer.args.includes(`${policy}:/run/policy`))
+    assert.ok(spec.egress.args.includes(`${policy}:/run/policy:ro`))
+    const sources = bindSources(spec.worker.args)
     assert.ok(sources.length > 0)
     for (const source of sources) {
       assert.ok(!exposes(source, policy), `worker binds ${source}`)
     }
-    assert.ok(!spec.worker.join(' ').includes('/run/policy'))
+    assert.ok(!spec.worker.args.join(' ').includes('/run/policy'))
   }
 })
 
@@ -82,18 +82,21 @@ test('the exposure check sees through equivalent paths', () => {
 
 test('only the peer binds the reap directory and the pairing identity', async () => {
   const spec = await toolTurn('claude')
-  for (const [name, args] of Object.entries({ worker: spec.worker, egress: spec.egress })) {
+  for (const [name, args] of Object.entries({
+    worker: spec.worker.args,
+    egress: spec.egress.args,
+  })) {
     const sources = bindSources(args)
     assert.ok(!sources.some((source) => exposes(source, `${TURN}/reap`)), name)
     assert.ok(!sources.some((source) => exposes(source, `${GUEST}/guest`)), name)
   }
-  assert.ok(spec.peer.includes(`${TURN}/reap:/run/reap`))
-  assert.ok(spec.peer.includes(`${GUEST}/guest:/run/bench-pair:ro`))
+  assert.ok(spec.peer.args.includes(`${TURN}/reap:/run/reap`))
+  assert.ok(spec.peer.args.includes(`${GUEST}/guest:/run/bench-pair:ro`))
 })
 
 test('no container mounts a document reader or receives protected hosts', async () => {
   const spec = await toolTurn('codex')
-  for (const args of [spec.worker, spec.peer, spec.egress]) {
+  for (const args of [spec.worker.args, spec.peer.args, spec.egress.args]) {
     assert.ok(!args.join(' ').includes('/run/web'))
     assert.ok(!args.join(' ').includes('INTAKE_VM_PROTECTED_HOSTS'))
   }
@@ -104,15 +107,45 @@ test('every container of a launch has the run in its name and runs the given ima
   const spec = await toolTurn('claude')
   const names = containerNames(RUN, 'tools')
   for (const [key, args] of Object.entries({
-    worker: spec.worker,
-    egress: spec.egress,
-    peer: spec.peer,
+    worker: spec.worker.args,
+    egress: spec.egress.args,
+    peer: spec.peer.args,
   })) {
     assert.equal(args[args.indexOf('--name') + 1], names[key])
+    assert.equal(spec[key].name, names[key])
     assert.ok(args.includes('runner:test'))
   }
   assert.equal(spec.attach, names.peer)
   const plain = plainTurn({ runId: RUN, route: 'none', guestDir: GUEST, image: 'runner:test' })
   assert.equal(plain.attach, `bench-turn-${RUN}`)
   assert.deepEqual(bindSources(plain.create), [`${GUEST}/guest`, `${GUEST}/sessions`])
+})
+
+test('each container is recorded under its role and starts its bundle, as the launch check requires', async () => {
+  const { plainTurn } = await import(SPECS)
+  const { launchProblems } = require('../deployment/tests/dispatch/check-launches.cjs')
+  const NODE = ['node', '--no-experimental-strip-types', '--enable-source-maps']
+  for (const route of ['claude', 'codex']) {
+    const spec = await toolTurn(route)
+    assert.deepEqual(spec.worker.args.slice(-4), [...NODE, 'dist/guest/tool-worker.mjs'])
+    assert.deepEqual(spec.peer.args.slice(-4), [...NODE, 'dist/guest/guest-main.mjs'])
+    assert.deepEqual(spec.egress.args.slice(-2), ['python3', '/opt/guest-tools/guest-egress.py'])
+    const records = [spec.egress, spec.worker, spec.peer].map(
+      ({ role, name, args }) =>
+        JSON.stringify({
+          event: 'guest_launch',
+          run_id: RUN,
+          role,
+          name,
+          image: 'runner:test',
+          args,
+        }) + '\n',
+    )
+    const started = [spec.egress.name, spec.worker.name, spec.peer.name, 'end'].join('\n') + '\n'
+    assert.deepEqual(launchProblems(records.join(''), started, 'end'), [])
+  }
+  const plain = plainTurn({ runId: RUN, route: 'claude', guestDir: GUEST, image: 'runner:test' })
+  const record = { event: 'guest_launch', run_id: RUN, role: plain.role, name: plain.name }
+  const log = JSON.stringify({ ...record, image: 'runner:test', args: plain.create }) + '\n'
+  assert.deepEqual(launchProblems(log, `${plain.name}\nend\n`, 'end'), [])
 })

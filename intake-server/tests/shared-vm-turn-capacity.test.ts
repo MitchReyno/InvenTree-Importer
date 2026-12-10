@@ -405,3 +405,169 @@ test('a guest that never greets within the wait is unavailable, not busy', async
     String(error),
   )
 })
+
+type TimingRecord = Record<string, unknown> & { event: string; at_ms: number }
+
+const TIMING_EVENTS = new Set([
+  'vm_guest_go',
+  'vm_guest_greeted',
+  'vm_turn_acquiring',
+  'vm_turn_admitted',
+])
+
+/** Collects the timing events the coordinator writes to standard error until the test ends. */
+function timingEvents(t: TestContext) {
+  const events: TimingRecord[] = []
+  const write = process.stderr.write
+  const capture = (chunk: unknown, ...rest: unknown[]) => {
+    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString()
+    const record = text.startsWith('{"event":"vm_') ? (JSON.parse(text) as TimingRecord) : undefined
+    if (record && TIMING_EVENTS.has(record.event)) {
+      events.push(record)
+      return true
+    }
+    return (write as (...args: unknown[]) => boolean).call(process.stderr, chunk, ...rest)
+  }
+  process.stderr.write = capture as typeof process.stderr.write
+  t.after(() => {
+    process.stderr.write = write
+  })
+  return (event: string) => events.filter((record) => record.event === event)
+}
+
+async function until(condition: () => boolean, what: string) {
+  const deadline = Date.now() + 3000
+  while (!condition()) {
+    assert.ok(Date.now() < deadline, what)
+    await delay(25)
+  }
+}
+
+const IDENTITY = { provider: { providerSessionId: 'p', actualModel: 'haiku' } }
+
+test('a failed acquisition logs its wait and no admission', async (t) => {
+  const events = timingEvents(t)
+  const { bridge } = await bridgeFixture(t)
+  const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
+  await assert.rejects(bridge.driver(turn, turnContext.value), NativeSessionError)
+  assert.equal(events('vm_turn_acquiring').length, 1)
+  assert.deepEqual(events('vm_turn_admitted'), [])
+})
+
+test('a retried turn is admitted under its own sample, with a probe in between', async (t) => {
+  const events = timingEvents(t)
+  const { root, port, bridge } = await bridgeFixture(t)
+  const manifest = claudeManifest('shared-vm-agent/3')
+  await assert.rejects(
+    bridge.driver(turn, context(manifest, new AbortController().signal).value),
+    NativeSessionError,
+  )
+  // A removal probe claims a guest between the two tries.
+  const probed = await guest(t, root, port)
+  const proof = bridge.confirmReaped(JSON.stringify({ manifest }), AbortSignal.timeout(3000))
+  await probed.frames.read()
+  await probed.frames.send({ terminalOutcome: 'worker_removed' })
+  assert.equal(await proof, true)
+
+  const retried = await guest(t, root, port)
+  // Its greeting is admitted, so it is idle when the retry starts looking.
+  await delay(200)
+  const running = bridge.driver(turn, context(manifest, new AbortController().signal).value)
+  await retried.frames.read()
+  await retried.frames.send(IDENTITY)
+  await retried.frames.read()
+  await retried.frames.send({ done: true })
+  await running
+
+  const [first, second] = events('vm_turn_acquiring')
+  assert.notEqual(first.sample_id, second.sample_id)
+  const admitted = events('vm_turn_admitted')
+  assert.equal(admitted.length, 1)
+  assert.equal(admitted[0].sample_id, second.sample_id)
+  assert.equal(admitted[0].route, 'claude:tools')
+  assert.equal(admitted[0].peer, `127.0.0.1:${retried.socket.localPort}`)
+  assert.equal(admitted[0].was_idle, true)
+  // It connected without a lane offer, as a relay from before offers does.
+  assert.equal(admitted[0].started_by, 'older_relay')
+  assert.ok(admitted[0].at_ms >= second.at_ms)
+})
+
+test('an effort frame before the session frame admits the turn once, at the effort frame', async (t) => {
+  const events = timingEvents(t)
+  const { root, port, bridge } = await bridgeFixture(t)
+  const peer = await guest(t, root, port)
+  const manifest = claudeManifest('shared-vm-agent/3')
+  ;(manifest.agent as Record<string, unknown>).effort = 'high'
+  const running = bridge.driver(
+    { ...turn, onEffortSent: async () => {} } as SessionTurn,
+    context(manifest, new AbortController().signal).value,
+  )
+  await peer.frames.read()
+  await peer.frames.send({ sentEffort: 'high' })
+  await peer.frames.read()
+  assert.equal(events('vm_turn_admitted').length, 1)
+  await peer.frames.send(IDENTITY)
+  await peer.frames.read()
+  await peer.frames.send({ done: true })
+  await running
+  assert.equal(events('vm_turn_admitted').length, 1)
+})
+
+test('a turn that waited for a probe-started guest names the probe as its starter', async (t) => {
+  const events = timingEvents(t)
+  const { root, port, bridge } = await bridgeFixture(t)
+  const lane = await offer(t, port)
+  const manifest = claudeManifest('shared-vm-agent/3')
+  const probing = new AbortController()
+  const proof = bridge.confirmReaped(JSON.stringify({ manifest }), probing.signal)
+  await until(() => lane.received() === 'go\n', 'the probe asks for a guest')
+  const running = bridge.driver(turn, context(manifest, new AbortController().signal).value)
+  await until(() => events('vm_turn_acquiring').length === 1, 'the turn is waiting')
+  // The probe gives up before the guest greets; the waiting turn takes the guest.
+  probing.abort()
+  assert.equal(await proof, false)
+  lane.socket.removeAllListeners('data')
+  const started = await guest(t, root, port, {}, lane.socket)
+  await started.frames.read()
+  await started.frames.send(IDENTITY)
+  await started.frames.read()
+  await started.frames.send({ done: true })
+  await running
+
+  const [go] = events('vm_guest_go')
+  assert.equal(go.asked_by, 'probe')
+  const [greeted] = events('vm_guest_greeted')
+  assert.equal(greeted.launch_id, go.launch_id)
+  assert.equal(greeted.peer, go.peer)
+  const [admitted] = events('vm_turn_admitted')
+  assert.equal(admitted.started_by, 'probe')
+  assert.equal(admitted.launch_id, go.launch_id)
+  assert.equal(admitted.was_idle, false)
+  assert.ok(go.at_ms <= greeted.at_ms && greeted.at_ms <= admitted.at_ms)
+})
+
+test('a turn admitted on the guest it asked for names itself as the starter', async (t) => {
+  const events = timingEvents(t)
+  const { root, port, bridge } = await bridgeFixture(t)
+  const lane = await offer(t, port)
+  const running = bridge.driver(
+    turn,
+    context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
+  )
+  await until(() => lane.received() === 'go\n', 'the turn asks for a guest')
+  lane.socket.removeAllListeners('data')
+  const started = await guest(t, root, port, {}, lane.socket)
+  await started.frames.read()
+  await started.frames.send(IDENTITY)
+  await started.frames.read()
+  await started.frames.send({ done: true })
+  await running
+
+  const [acquiring] = events('vm_turn_acquiring')
+  const [go] = events('vm_guest_go')
+  assert.equal(go.asked_by, 'turn')
+  assert.equal(go.sample_id, acquiring.sample_id)
+  const [admitted] = events('vm_turn_admitted')
+  assert.equal(admitted.started_by, 'this_attempt')
+  assert.equal(admitted.sample_id, acquiring.sample_id)
+})

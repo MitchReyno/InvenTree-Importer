@@ -51,6 +51,13 @@ async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image
     guest_dir: guestDir,
     image,
   })
+  // One `guest_launch` line per container the keeper created for this run, standard error only:
+  // standard output carries the turn's TLS stream.
+  for (const launched of started.launches ?? []) {
+    process.stderr.write(
+      JSON.stringify({ event: 'guest_launch', run_id: runId, ...launched }) + '\n',
+    )
+  }
   if (!started.ok) {
     process.stderr.write(JSON.stringify({ event: 'turn_refused', error: started.error }) + '\n')
     return EXIT_REFUSED

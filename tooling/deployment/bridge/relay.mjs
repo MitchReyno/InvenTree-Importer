@@ -196,6 +196,7 @@ async function openStatusPeer(container, socketPath) {
   peer.stdin.on('error', () => {})
   const settled = new AbortController()
   const ready = await Promise.race([
+    // TODO(#540): a Lima multiplexing warning before `ready` makes a working pump count as failed.
     once(peer.stderr, 'data').then(
       ([data]) => data.toString().trim() === 'ready',
       () => false,
@@ -312,6 +313,10 @@ function stopRun(runId, options) {
 
 /** A longer unfinished line can't be the claim report, so it is forwarded instead of kept. */
 const MAX_HELD_LINE_CHARS = 4096
+// A launch record is held whole, so another lane's output can't land inside it; its paths make it
+// longer than other lines, but each argument is bounded by the VM's own path and argument limits.
+const MAX_HELD_LAUNCH_CHARS = 65_536
+const LAUNCH_RECORD_START = '{"event":"guest_launch"'
 
 /** Forwards the guest's standard error by line, except its claim report, which calls `onClaimed`. */
 function watchGuestErrors(stream, onClaimed) {
@@ -335,8 +340,12 @@ function watchGuestErrors(stream, onClaimed) {
       }
       midLine = false
     }
-    if (partial.length > MAX_HELD_LINE_CHARS) {
-      forward(partial)
+    const limit = partial.startsWith(LAUNCH_RECORD_START)
+      ? MAX_HELD_LAUNCH_CHARS
+      : MAX_HELD_LINE_CHARS
+    if (partial.length > limit) {
+      // Ended as a line of its own, so no other lane's line can land inside it.
+      forward(partial + '\n')
       partial = ''
       midLine = true
     }
@@ -457,15 +466,22 @@ async function abandonGuest(child, exited, runId) {
   await stopChild(child, exited)
 }
 
+/**
+ * Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+ * operator or a smoke test can tie a guest's containers to the connection that asked for them. The
+ * turn keeper creates the containers, and `bench-turn launch` records each one under this run.
+ */
+function launchRecord(runId, socket) {
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  return { event: 'guest_launch', run_id: runId, ...lane, role: 'dispatch' }
+}
+
 /** Carries one turn connection until its guest exits; resolves whether the guest was claimed. */
 async function carryTurn(socket, onClaimed) {
   const runId = randomUUID()
   let claimed = false
   const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
-  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
-  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
-  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
-  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
+  process.stderr.write(JSON.stringify(launchRecord(runId, socket)) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)

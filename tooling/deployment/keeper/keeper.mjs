@@ -18,7 +18,6 @@ import {
 } from './container-specs.mjs'
 
 /** Bounds on single Docker calls; a create pulls nothing, the runner image is already loaded. */
-const CREATE_TIMEOUT_MS = 60_000
 const REMOVE_TIMEOUT_MS = 30_000
 const LIST_TIMEOUT_MS = 15_000
 const RESTART_TIMEOUT_MS = 120_000
@@ -35,9 +34,11 @@ const DIGEST = /^[0-9a-f]{64}$/
 const SESSION_RELATIVE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}-[1-9][0-9]{0,18}$/
 
 export class KeeperError extends Error {
-  constructor(code) {
+  /** `detail` joins the error answer, such as the launches a failed start made. */
+  constructor(code, detail = {}) {
     super(code)
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -65,6 +66,27 @@ function checkStartRequest(request) {
   }
 }
 
+/** A file's text, or null when it doesn't exist; any other failure rejects. */
+async function readIfPresent(path) {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+}
+
+async function syncDirectory(path) {
+  const handle = await open(path, 'r')
+  try {
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
 async function exists(path) {
   return (await stat(path).catch(() => null)) !== null
 }
@@ -82,7 +104,16 @@ export class TurnKeeper {
    * `docker(args, { timeoutMs })` and `restartDocker({ timeoutMs })` resolve `{ code, stdout }`.
    * `ownsGuestFiles` is false only in tests that can't change file ownership.
    */
-  constructor({ journal, docker, restartDocker, turnsDir, log, ownsGuestFiles = true }) {
+  constructor({
+    journal,
+    docker,
+    restartDocker,
+    turnsDir,
+    log,
+    ownsGuestFiles = true,
+    createTimeoutMs = 60_000,
+  }) {
+    this.createTimeoutMs = createTimeoutMs
     this.journal = journal
     this.docker = docker
     this.restartDocker = restartDocker
@@ -112,7 +143,7 @@ export class TurnKeeper {
         this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
       )
       for (const entry of entries) {
-        await this.finishRemoval(entry)
+        await this.finishRemoval(entry, { dockerRestarted: true })
       }
     }
     await this.journal.pruneRecords()
@@ -153,9 +184,9 @@ export class TurnKeeper {
       phase: 'creating',
       ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
     }
-    const run = { entry, owner, removal: undefined }
+    const run = { entry, owner, removal: undefined, launches: [] }
     this.runs.set(entry.run_id, run)
-    run.created = this.create(entry)
+    run.created = this.create(run)
     // A launcher that died before its start was read never sees an answer: stop the run now.
     if (owner?.gone) {
       this.ownerGone(owner)
@@ -166,39 +197,42 @@ export class TurnKeeper {
     } catch (error) {
       this.log({ event: 'start_failed', run_id: entry.run_id, error: error.message })
       await this.stop(entry.run_id)
-      throw new KeeperError('start_failed')
+      throw new KeeperError('start_failed', { launches: run.launches })
     }
     // Its owner may have gone, or `stop` arrived, while the containers were being created.
     if (run.removal) {
-      throw new KeeperError('stopped')
+      throw new KeeperError('stopped', { launches: run.launches })
     }
-    return { attach }
+    return { attach, launches: run.launches }
   }
 
-  async create(entry) {
+  async create(run) {
+    const { entry } = run
     if (await this.journal.removed(entry.run_id)) {
       throw new Error('run_already_removed')
     }
     await this.journal.write(entry)
     const attach =
-      entry.kind === 'tools' ? await this.createToolTurn(entry) : await this.createPlainTurn(entry)
+      entry.kind === 'tools' ? await this.createToolTurn(run) : await this.createPlainTurn(run)
     entry.phase = 'running'
     await this.journal.write(entry)
     return attach
   }
 
-  async createPlainTurn(entry) {
+  async createPlainTurn(run) {
+    const { entry } = run
     const spec = plainTurn({
       runId: entry.run_id,
       route: entry.route,
       guestDir: entry.guest_dir,
       image: entry.image,
     })
-    await this.dockerOrThrow(spec.create, CREATE_TIMEOUT_MS)
+    await this.launch(run, { role: spec.role, name: spec.name, args: spec.create })
     return spec.attach
   }
 
-  async createToolTurn(entry) {
+  async createToolTurn(run) {
+    const { entry } = run
     const owned = this.ownsGuestFiles
     await mkdir(entry.turn_dir, { mode: 0o700 })
     for (const path of Object.values(toolTurnDirectories(entry.turn_dir))) {
@@ -215,19 +249,28 @@ export class TurnKeeper {
       turnDir: entry.turn_dir,
       seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
     })
-    await this.dockerOrThrow(spec.egress, CREATE_TIMEOUT_MS)
-    await this.dockerOrThrow(spec.worker, CREATE_TIMEOUT_MS)
+    await this.launch(run, spec.egress)
+    await this.launch(run, spec.worker)
     await this.waitForSocket(spec.workerSocket)
-    await this.dockerOrThrow(spec.peer, CREATE_TIMEOUT_MS)
+    await this.launch(run, spec.peer)
     return spec.attach
   }
 
-  async dockerOrThrow(args, timeoutMs) {
-    const result = await this.docker(args, { timeoutMs })
+  /**
+   * Records one container's launch for the launcher to log, then creates it. A call that ends
+   * without Docker's answer may still finish in the daemon, so the entry is marked `uncertain` and
+   * its removal restarts Docker before trusting an empty list.
+   */
+  async launch(run, { role, name, args }) {
+    run.launches.push({ role, name, image: run.entry.image, args })
+    const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
+    if (result.code === null) {
+      run.entry.uncertain = true
+      await this.untilWritten(() => this.journal.write(run.entry))
+    }
     if (result.code !== 0) {
       throw new Error(`docker_${args[0]}_failed`)
     }
-    return result
   }
 
   async waitForSocket(path) {
@@ -286,14 +329,18 @@ export class TurnKeeper {
     this.notifyIdle()
   }
 
-  async finishRemoval(entry) {
+  async finishRemoval(entry, { dockerRestarted = false } = {}) {
     entry.phase = 'removing'
     await this.untilWritten(() => this.journal.write(entry))
+    if (entry.uncertain && !dockerRestarted) {
+      this.log({ event: 'uncertain_create_docker_restart', run_id: entry.run_id })
+      await this.untilSucceeded('docker_restart', () =>
+        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
+      )
+    }
     await this.removeContainers(entry)
     if (entry.kind === 'tools' && entry.turn_dir) {
-      await this.writeReapReceipt(entry).catch((error) => {
-        this.log({ event: 'reap_receipt_failed', run_id: entry.run_id, error: error.message })
-      })
+      await this.untilSucceeded('reap_receipt', () => this.reapReceiptAttempt(entry))
     }
     if (entry.turn_dir) {
       await rm(entry.turn_dir, { recursive: true, force: true })
@@ -332,22 +379,42 @@ export class TurnKeeper {
   }
 
   /**
+   * One attempt at the receipt. A missing, malformed or mismatched claim is final and logged; any
+   * other failure, such as a full disk, is retried, so a valid claim is never dropped.
+   */
+  async reapReceiptAttempt(entry) {
+    try {
+      const outcome = await this.writeReapReceipt(entry)
+      if (outcome !== 'written' && outcome !== 'no_claim') {
+        this.log({ event: 'reap_receipt_refused', run_id: entry.run_id, reason: outcome })
+      }
+      return { code: 0 }
+    } catch (error) {
+      return { code: null, stderr: error.message }
+    }
+  }
+
+  /**
    * Writes the digest-bound `.reaped` receipt the coordinator needs to release the slot, only
-   * after the worker is confirmed gone and only for the session file the peer named.
+   * after the worker is confirmed gone and only for the session file the peer named. Resolves
+   * `written`, or why no receipt is due; rejects only on a failure worth retrying.
    */
   async writeReapReceipt(entry) {
-    const claim = await readFile(join(entry.turn_dir, 'reap/turn'), 'utf8').catch(() => null)
+    const claim = await readIfPresent(join(entry.turn_dir, 'reap/turn'))
     if (claim === null) {
-      return
+      return 'no_claim'
     }
     const [digest, relative] = claim.split('\n')[0].trim().split(/\s+/)
     if (!DIGEST.test(digest ?? '') || !SESSION_RELATIVE.test(relative ?? '')) {
-      throw new Error('reap_claim_invalid')
+      return 'claim_invalid'
     }
     const session = join(entry.guest_dir, 'sessions', relative)
-    const firstLine = (await readFile(session, 'utf8')).split('\n')[0]
-    if (firstLine !== digest) {
-      throw new Error('reap_claim_mismatch')
+    const contents = await readIfPresent(session)
+    if (contents === null) {
+      return 'session_missing'
+    }
+    if (contents.split('\n')[0] !== digest) {
+      return 'claim_mismatch'
     }
     const temporary = `${session}.reaped.tmp`
     await rm(temporary, { force: true })
@@ -359,6 +426,8 @@ export class TurnKeeper {
       await handle.close()
     }
     await rename(temporary, `${session}.reaped`)
+    await syncDirectory(join(session, '..'))
+    return 'written'
   }
 
   async close() {

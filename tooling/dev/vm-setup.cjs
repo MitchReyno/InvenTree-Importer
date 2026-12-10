@@ -41,6 +41,7 @@ const {
 const {
   checkNoRelays,
   claimVmLock,
+  fenceTurns,
   installKeeper,
   keeperCurrent,
   openTurns,
@@ -66,6 +67,7 @@ const NAMED_FAILURES = new Set([
   'vm_setup_cancelled',
   'vm_relays_running',
   'vm_refresh_lock_held',
+  'vm_refresh_lock_unavailable',
 ])
 
 /** How a step's result reads; `changed` and anything else read as done. */
@@ -136,11 +138,13 @@ async function ensureRunnerLoaded(context) {
 
 /**
  * Installs this checkout's turn keeper before the runner image changes. The install closes
- * admission and drains the keeper's runs first, and leaves it closed for `pnpm dev` to reopen.
+ * admission and drains the keeper's runs first, and leaves it closed for `pnpm dev` to reopen. A
+ * current keeper is still closed and drained, since later steps may change policy or services.
  */
 async function ensureTurnKeeper(context) {
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   if (imageCurrent && (await keeperCurrent(context))) {
+    await fenceTurns(context)
     return 'done'
   }
   await installKeeper(context)
@@ -152,8 +156,8 @@ async function ensureTurnKeeper(context) {
  * refuses while any relay for the VM runs, which catches a `pnpm dev` from an older release too.
  * Resolves the lock's release.
  */
-function serialiseVm(plan, { env }) {
-  const release = claimVmLock(plan.name, { env })
+async function serialiseVm(plan, { env }) {
+  const release = await claimVmLock(plan.name, { env })
   try {
     checkNoRelays(plan.name)
   } catch (error) {
@@ -215,7 +219,7 @@ async function runVmSetup({
   const context = { plan, repository, exec, env, write, signal, settleMs }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
-  const release = serialise(plan, { env })
+  const release = await serialise(plan, { env })
   try {
     await setupSerialised(context, digestOf)
   } finally {
@@ -455,7 +459,7 @@ async function startManagedVm(plan, options) {
   // A reserved runner tag is refused before the build could overwrite the image it names.
   checkRunnerTag(plan)
   // Held until this launcher exits, so no `pnpm vm:setup` refreshes the VM under its relays.
-  serialise(plan, { env })
+  await serialise(plan, { env })
   const localBuild = startBuild({ plan, repository, env, signal })
   let guestDir
   try {

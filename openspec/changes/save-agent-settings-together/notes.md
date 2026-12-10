@@ -453,7 +453,7 @@ Mitch decided after round 11 to merge, then review the merged plan and register 
   - The three moved or modified requirements keep the main spec's scenario names.
   - A search for "saves it", "saves at once" and "choose Save" in the main app-settings spec finds no remaining unmodified immediate-save scenario in Settings › Agents. The InvenTree token rows are a separate, explicit Save.
 
-## 2026-12-11T10:30+11:00 — Implementation starts; PR-A's limits resolved and task 2 split
+## 2026-12-10T19:00+11:00 — Implementation starts; PR-A's limits resolved and task 2 split
 
 Mitch authorised implementation on 2026-12-11. Task 2.0 resolved PR-A's deferred limits in the design:
 
@@ -480,7 +480,7 @@ The moved checklist items are now 13.2.x and 14.2.x.
 - The malformed-token probe answered `401 authentication_error`, "Invalid bearer token".
 - The valid and revoked probes wait for Mitch's tokens.
 
-## 2026-12-11T11:10+11:00 — How the turn keeper runs
+## 2026-12-10T19:10+11:00 — How the turn keeper runs
 
 Task 13 departs from the design's wording in three places. None of them changes what the design guarantees.
 
@@ -488,7 +488,7 @@ Task 13 departs from the design's wording in three places. None of them changes 
 - **Launchers attach; they don't create.** The keeper creates each turn container. The client, `bench-turn launch`, then attaches with `docker start -ai` and holds the keeper connection for the run. Attaching is neither a create nor a remove, so every create and remove call still comes from the keeper.
 - **The keeper owns the tool turn's directory.** The launcher doesn't pass the reap receipt's path in `start`. The keeper creates the tool turn's working directory, so it reads the receipt from there.
 
-## 2026-12-11T13:40+11:00 — Turn keeper built; smaller decisions
+## 2026-12-10T19:25+11:00 — Turn keeper built; smaller decisions
 
 The keeper, its client, the installer and the refresh changes are in place, with tests for 13.2.1 to 13.2.4.
 
@@ -498,10 +498,41 @@ The keeper, its client, the installer and the refresh changes are in place, with
 - **The fresh-boot sweep stays.** The main spec `development-launcher` has the launcher remove stopped turn containers left by a stopped VM. That sweep removes exited containers only, by ID and without force, so it can't race a run the keeper is creating. It stays as it is, and the keeper still confirms each of its runs gone.
 - **Other plans cite `tool-turn.sh`.** `faster-vm-agent-turns`, `prepared-vm-guests`, `automatic-qualification-cleanup` and `name-agent-failure-causes` describe launches through the retired `tool-turn.sh`. Their launch steps now belong in `tooling/deployment/keeper/` (container specs and the keeper). Those plans need updating before their delivery PRs; that is listed in PR-A0's body as an open item for them.
 
-## 2026-12-11T14:20+11:00 — Real-VM refresh; qualification runs through the keeper
+## 2026-12-10T19:38+11:00 — Real-VM refresh; qualification runs through the keeper
 
 `bench-agent-m1-local` was refreshed from the current release. The first install ran `turn-keeper.sh` directly. Its later upgrade ran through `pnpm vm:setup`, which went through the close, drain and config path and left admission closed. `open` then refused the old digest and accepted the new one. The keeper was also exercised on the VM: real launches, a keeper `SIGKILL` with a tool run journaled, and a launcher `SIGKILL`. Results are on the PR.
 
 **Departure:** a start names its own guest directory and image. The first build refused any start whose directory or image differed from the managed installation's. That would have refused every `tests/dispatch/smoke.sh` run, since each one uses its own pairing directory and runner image. The keeper now checks only their shape, as the relay checks its arguments. Admission still gates every start, and `open` still takes only the installed digest. `smoke.sh` opens a closed keeper for its run and closes it again at cleanup only if it opened it.
 
 **Mistake, cleaned up:** a first `pnpm vm:setup` from the worktree ran without the root `.env`. It fell back to the default VM name and created a new `bench-agent` VM. I stopped it and deleted that VM and the three image tags the run had made; nothing else was touched. Later runs used `INTAKE_ENV_FILE` pointing at the root `.env`, after printing the resolved plan.
+
+## 2026-12-10T20:30+11:00 — PR-A0 review round 1 (GPT-6.2 Sol, 7d0aa114) and the merge of #549
+
+The scope, the bar and the checks already run were given to the reviewer, as the PR body lists them. It found four blocking findings and three non-blocking ones; all seven are fixed in this PR.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A create call killed by its timeout can still finish in the daemon after the run is cleared. | A call that ends without Docker's answer marks the entry `uncertain` in the journal. Its removal restarts Docker before trusting an empty list, as recovery does. A test with a daemon that registers the container after the CLI is given up on fails without the fix. |
+| 2 | A reap claim under `/run` is lost on a guest reboot, and a failed receipt write dropped a valid claim. | Tool run directories live under `/var/lib/bench-turn-keeper/turns`. A missing, malformed or mismatched claim (or a missing session file) is final and logged. Any other failure is retried, and the run stays journaled until the receipt is written; the receipt's directory is synced. |
+| 3 | Two refreshes can both take over a stale host lock. | The lock is a kernel `flock` held by a small `perl` child for the claimant's life. The kernel frees it when the claimant exits however it exits, and only one claim can hold it. This supersedes the stale-holder takeover in the 19:25 entry. |
+| 4 | An interrupted install wedges later refreshes. | `install.sh` starts an installed keeper that isn't running (it recovers its journal) before closing and draining it. It writes the client wrapper before the init script, and publishes the code marker only once the keeper answers. The host's probe takes the keeper as current only when `bench-turn status` answers. |
+| 5 | A `vm:setup` that only changes policy or services skips the fence. | `vm:setup`'s keeper step closes and drains a current keeper as well. This supersedes "the keeper is refreshed only when something changes" in the 19:25 entry, for `vm:setup`. `pnpm dev`'s refresh still installs (and so fences) whenever anything is stale. |
+| 6 | Smoke runs bypassed the keeper. | Smoke cleanup stops each of its runs with `bench-turn stop`. The keeper admits a run's own guest directory and image (19:38 entry). |
+| 7 | The branch predates #549 (prebuilt guest bundles, launch records). | Merged `main`. The keeper's containers start the bundles (`node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`). `bench-turn launch` writes a `guest_launch` record for each container the keeper created, from the keeper's answer, including a refused start's. The relay writes only its `dispatch` record. `relayLaunches` counts only `dispatch` records. `tool-turn.sh` and its Python test stay deleted, with #549's new checks ported to `turn-keeper-specs.test.cjs`, which runs the records through `check-launches.cjs`. |
+
+**Impact check before round 2:**
+
+- Readers of the changed state:
+  - `entry.uncertain` is set only by `launch()` and read only by `finishRemoval`. Recovery passes `dockerRestarted`, so a recovered uncertain run doesn't restart Docker twice.
+  - The new `turns` default is read by `createToolTurn`, `finishRemoval` (receipt, `rm`) and the init script's `checkpath`; `/run/bench-turn-keeper` is no longer made.
+  - A refused start's answer now carries `launches`, read only by `bench-turn launch`.
+  - The probe's third line is read only by `keeperCurrent`.
+- Sibling call sites: `rg "tool-turn|CREATE_TIMEOUT_MS|claimVmLock|run_guests|role === 'supervisor'"` across `tooling`, `intake-server/tests` and the deployment README.
+  - `claimVmLock` has two callers, `vm:setup` and the managed launcher; both now await it.
+  - `run_guests` is used in smoke cleanup and its post-mode check; the check still reads Docker's list, which is right.
+  - The remaining `tool-turn` hits are archived changes and other active plans (open item below).
+- Moved code: the fence now runs in `vm:setup` before the runner load and services; the marker is written after the keeper answers instead of before the restart.
+- Set and cleared:
+  - `uncertain` is cleared when the entry leaves the journal.
+  - The lock is cleared by the kernel on exit, or by `release()`.
+  - A turn directory is removed in `finishRemoval` after the receipt, never before.

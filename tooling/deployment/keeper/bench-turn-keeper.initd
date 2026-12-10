@@ -15,5 +15,5 @@ depend() {
 }
 
 start_pre() {
-  checkpath -d -m 0700 -o root:root /var/lib/bench-turn-keeper /run/bench-turn-keeper
+  checkpath -d -m 0700 -o root:root /var/lib/bench-turn-keeper
 }

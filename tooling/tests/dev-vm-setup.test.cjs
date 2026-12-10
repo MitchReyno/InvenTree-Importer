@@ -116,6 +116,8 @@ async function world(t, initial = {}) {
     memoryHash: null,
     // The installed turn keeper's code marker and config, as its probe prints them.
     keeper: { marker: '', config: '' },
+    // Closes and drains of a keeper left as it is.
+    fences: 0,
     containers: {},
     reader: false,
     fail: new Set(),
@@ -162,7 +164,13 @@ async function world(t, initial = {}) {
     const [first, second] = args
     if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn-keeper')) {
       failIf('keeper probe')
-      return `${state.keeper.marker}\n${state.keeper.config}\n`
+      const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
+      return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`
+    }
+    if (first === 'sudo' && second === 'sh' && args[3].startsWith('bench-turn close')) {
+      failIf('fence')
+      state.fences += 1
+      return ''
     }
     if (first === 'sh' && args.includes('printf %s "$HOME"')) {
       return '/home/dev'
@@ -560,6 +568,8 @@ test('a rerun on a prepared VM reports every step done and changes nothing', asy
   fake.output.length = 0
   await fake.setup({ plan: { keepRunning: true } })
   assert.deepEqual(fake.actions, [])
+  // The current keeper is still closed and drained before later steps could change anything.
+  assert.equal(fake.state.fences, 1)
   const lines = fake.output.join('').split('\n')
   for (const name of [
     'VM size',
@@ -1704,6 +1714,13 @@ test('a keeper from another checkout or for another image is reinstalled, closed
   fake.actions.length = 0
   assert.equal(await fake.refresh(), false)
   assert.deepEqual(fake.actions, [])
+})
+
+test('a keeper that is installed but not answering is reinstalled by the refresh', async (t) => {
+  const fake = await prepared(t)
+  fake.state.keeper = { ...fake.state.keeper, ready: false }
+  assert.equal(await fake.refresh(), true)
+  assert.deepEqual(fake.actions, ['turn-keeper.sh'])
 })
 
 test('a failed keeper install fails the refresh by name before the image or services change', async (t) => {
