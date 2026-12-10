@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
+import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
@@ -330,6 +331,7 @@ test('a turn the next supervisor recovers from a lost worker counts toward the c
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
+  const latches = testLatches()
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -340,15 +342,16 @@ test('a turn the next supervisor recovers from a lost worker counts toward the c
       assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
     }
     // The third turn's worker stops answering while it holds the slot.
-    let stop!: () => void
-    const stopped = new Promise<void>((resolve) => (stop = resolve))
+    const stopped = latches.latch()
     const { enqueued, scheduler } = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
     assert.deepEqual(enqueued, [session.attempt])
-    const lost = runner.claim(session.attempt, async () => {
-      await stopped
-      throw new NativeSessionError('agent_process_failed')
-    })
+    const lost = latches.track(
+      runner.claim(session.attempt, async (_turn, context) => {
+        await stopped.wait(context.signal)
+        throw new NativeSessionError('agent_process_failed')
+      }),
+    )
     for (
       let waited = 0;
       (await sessionState(fixture, session.attempt)) !== 'running';
@@ -369,12 +372,13 @@ test('a turn the next supervisor recovers from a lost worker counts toward the c
     } finally {
       owner.release(true)
     }
-    stop()
+    stopped.release()
     await lost
     assert.equal(await sessionState(fixture, session.attempt), 'interrupted')
     assert.equal((await crashStreak(fixture, session.attempt)).streak, CRASHED_TURN_LIMIT)
     assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'not woken')
   } finally {
+    await latches.drain()
     await runner.dispose()
     await fixture.dispose()
   }
@@ -685,19 +689,23 @@ test("a claim holding the slot lock doesn't hold up a message to another batch's
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
+  const latches = testLatches()
+  let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
   try {
     const first = await fixture.seedCapture()
     const second = await fixture.seedCapture()
     const a = await lotSession(fixture, first, first.packetA, { state: 'queued' })
     const b = await lotSession(fixture, second, second.packetA, { state: 'queued' })
     // A's claim pauses just after its slot write, holding the actor's slot lock.
-    const pause = await slotWritePause(fixture)
-    try {
+    pause = await slotWritePause(fixture)
+    {
       let aSettled = false
-      const claimA = runner.claim(a.attempt, finishes).finally(() => (aSettled = true))
+      const claimA = latches.track(
+        runner.claim(a.attempt, finishes).finally(() => (aSettled = true)),
+      )
       await until(() => pausedSlotWriter(fixture), "A's claim paused holding the slot lock")
       // B's claim finds the slot lock held, and rolls back rather than waiting with B's job held.
-      const claimB = runner.claim(b.attempt, finishes)
+      const claimB = latches.track(runner.claim(b.attempt, finishes))
       assert.equal(
         await within(
           tracked.seen.then(() => 'rolled back'),
@@ -713,10 +721,11 @@ test("a claim holding the slot lock doesn't hold up a message to another batch's
       assert.equal(sent, 'accepted', "the message to B's session is taken while A's claim is open")
       // B tries again once A commits; the limit leaves it a free slot.
       assert.deepEqual([await claimA, await claimB], ['finished', 'finished'])
-    } finally {
-      await pause.release()
     }
   } finally {
+    // The pause first, then the claims drain, then teardown.
+    await pause?.release()
+    await latches.drain()
     await runner.dispose()
     await fixture.dispose()
   }
@@ -865,6 +874,7 @@ test('a turn cancelled before its lost worker is recovered adds nothing to the c
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
+  const latches = testLatches()
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -875,15 +885,16 @@ test('a turn cancelled before its lost worker is recovered adds nothing to the c
       assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
     }
     // The third turn's worker stops answering while it holds the slot, and the operator cancels.
-    let stop!: () => void
-    const stopped = new Promise<void>((resolve) => (stop = resolve))
+    const stopped = latches.latch()
     const { enqueued, scheduler } = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
     assert.deepEqual(enqueued, [session.attempt])
-    const lost = runner.claim(session.attempt, async () => {
-      await stopped
-      throw new NativeSessionError('agent_process_failed')
-    })
+    const lost = latches.track(
+      runner.claim(session.attempt, async (_turn, context) => {
+        await stopped.wait(context.signal)
+        throw new NativeSessionError('agent_process_failed')
+      }),
+    )
     for (
       let waited = 0;
       (await sessionState(fixture, session.attempt)) !== 'running';
@@ -908,11 +919,12 @@ test('a turn cancelled before its lost worker is recovered adds nothing to the c
     } finally {
       owner.release(true)
     }
-    stop()
+    stopped.release()
     await lost
     assert.equal(await sessionState(fixture, session.attempt), 'cancelled')
     assert.equal((await crashStreak(fixture, session.attempt)).streak, CRASHED_TURN_LIMIT - 1)
   } finally {
+    await latches.drain()
     await runner.dispose()
     await fixture.dispose()
   }
@@ -1001,30 +1013,29 @@ test("a delivery that replays another's item counts no wake, though the session 
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
+  const latches = testLatches()
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     // A turn running until told to crash.
-    let crash!: () => void
+    const crashed = latches.latch()
+    const crash = crashed.release
     let entered!: () => void
-    const crashed = new Promise<void>((resolve) => (crash = resolve))
     const started = new Promise<void>((resolve) => (entered = resolve))
-    const turn = runner.claim(session.attempt, async () => {
-      entered()
-      await crashed
-      throw new NativeSessionError('agent_process_failed')
-    })
+    const turn = latches.track(
+      runner.claim(session.attempt, async (_turn, context) => {
+        entered()
+        await crashed.wait(context.signal)
+        throw new NativeSessionError('agent_process_failed')
+      }),
+    )
     // The driver's entry, raced against the claim ending without a turn and a deadline.
     const entry = await within(
       Promise.race([started.then(() => 'running'), turn.then((ended) => `ended ${ended}`)]),
       30_000,
     )
-    if (entry !== 'running') {
-      crash()
-      await turn.catch(() => undefined)
-      assert.fail(`the turn didn't start: ${entry}`)
-    }
+    assert.equal(entry, 'running', "the turn didn't start")
     await fixture.db.pool.query(
       `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
        VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
@@ -1051,6 +1062,7 @@ test("a delivery that replays another's item counts no wake, though the session 
     assert.equal(retry.state.landed, true)
     assert.deepEqual(await crashStreak(fixture, session.attempt), { streak: 1, turns: 1 })
   } finally {
+    await latches.drain()
     await runner.dispose()
     await fixture.dispose()
   }

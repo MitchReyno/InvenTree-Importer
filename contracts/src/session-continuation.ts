@@ -44,8 +44,8 @@ export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as 
 export const CRASHED_TURN_LIMIT = 3
 
 /**
- * Why a session that a fresh one replaces won't run again. `crashed` is read level 2's; a level-1
- * read gets `failed` in its place.
+ * Why a session that a fresh one replaces won't run again. `crashed` is read level 3's; a level-1
+ * or level-2 read gets `failed` in its place.
  */
 export const SESSION_STOPPED_CAUSES = [
   'cancelled',

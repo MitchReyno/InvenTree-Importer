@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
+import { testLatches } from '../support/latches.ts'
 import { lotSession } from '../support/sessions.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -192,21 +193,25 @@ interface Writer {
   allowed: readonly string[]
 }
 
-/** A turn that waits until told to finish, so the session stays `running`. */
-function heldTurn() {
-  let finish!: () => void
+/**
+ * A turn that waits until told to finish, so the session stays `running`. Its latch is the
+ * overlap's, so cleanup always lets it go, and it stops if its turn is aborted.
+ */
+function heldTurn(latches: Latches) {
+  const latch = latches.latch()
   let entered!: () => void
-  const released = new Promise<void>((resolve) => (finish = resolve))
   const started = new Promise<void>((resolve) => (entered = resolve))
-  const driver: SessionDriver = async (session) => {
+  const driver: SessionDriver = async (session, context) => {
     entered()
-    await released
+    await latch.wait(context.signal)
     for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
       session.onDelivered(item.seq)
     }
   }
-  return { driver, finish, started }
+  return { driver, finish: latch.release, started }
 }
+
+type Latches = ReturnType<typeof testLatches>
 
 const reads: SessionDriver = async (session) => {
   for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
@@ -319,6 +324,7 @@ const WRITERS: Writer[] = [
 async function sessionIn(
   fixture: Fixture,
   runner: Runner,
+  latches: Latches,
   capture: Awaited<ReturnType<Fixture['seedCapture']>>,
   lot: { id: string },
   state: State,
@@ -328,7 +334,7 @@ async function sessionIn(
     return session
   }
   if (state === 'idle') {
-    assert.equal(await runner.claim(session.attempt, reads), 'finished')
+    assert.equal(await latches.track(runner.claim(session.attempt, reads)), 'finished')
     // An unread message, so a wake has work.
     await submitSessionInbox(fixture.db.pool, {
       binding: fixture.config,
@@ -342,10 +348,13 @@ async function sessionIn(
     })
     return session
   }
-  const held = heldTurn()
-  // Started in the settlement's context, so its settlement can be paused once armed.
-  session.turn = writerContext.run(`settlement:${session.attempt}`, () =>
-    runner.claim(session.attempt, held.driver),
+  const held = heldTurn(latches)
+  // Started in the settlement's context, so its settlement can be paused once armed; tracked at
+  // once, so cleanup drains it whatever fails next.
+  session.turn = latches.track(
+    writerContext.run(`settlement:${session.attempt}`, () =>
+      runner.claim(session.attempt, held.driver),
+    ),
   )
   session.finish = held.finish
   // The driver's entry, raced against the claim ending without a turn and a deadline.
@@ -453,37 +462,48 @@ async function overlap(
   at: number,
 ) {
   const { fixture, runner, current } = context
-  const capture = await fixture.seedCapture()
-  const batchId = capture.batch.id
-  const shared = sharedState(first, second)
-  const own = await sessionIn(fixture, runner, capture, capture.packetA, shared ?? first.acts[0])
-  const other = shared
-    ? own
-    : await sessionIn(fixture, runner, capture, capture.packetB, second.acts[0])
-  // A saved instruction not yet delivered, so delivery appends and locks.
-  await fixture.db.pool.query(
-    `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-     VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
-    [batchId, 'Keep the packets apart.', fixture.identity.actor],
-  )
-  const run: Run = { fixture, runner, api: context.api, runnerPool: context.runnerPool, batchId }
-  await first.prepare?.(run, own)
-  await second.prepare?.(run, other)
-  const firstContext = first.name === 'settlement' ? `settlement:${own.attempt}` : 'first'
-  let onHit!: () => void
-  let go!: () => void
-  const pause: Pause = {
-    writer: firstContext,
-    at,
-    seen: 0,
-    hit: new Promise<void>((resolve) => (onHit = resolve)),
-    onHit: () => onHit(),
-    release: new Promise<void>((resolve) => (go = resolve)),
-    go: () => go(),
-  }
-  current.pause = pause
+  const latches = testLatches()
+  let batchId: string | undefined
+  let pause: Pause | undefined
   const label = `${first.name} paused at its locking statement ${at}, then ${second.name}`
+  // Setup and the overlap share one cleanup, so a failure anywhere still lets every held turn go.
   try {
+    const capture = await fixture.seedCapture()
+    batchId = capture.batch.id
+    const shared = sharedState(first, second)
+    const own = await sessionIn(
+      fixture,
+      runner,
+      latches,
+      capture,
+      capture.packetA,
+      shared ?? first.acts[0],
+    )
+    const other = shared
+      ? own
+      : await sessionIn(fixture, runner, latches, capture, capture.packetB, second.acts[0])
+    // A saved instruction not yet delivered, so delivery appends and locks.
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the packets apart.', fixture.identity.actor],
+    )
+    const run: Run = { fixture, runner, api: context.api, runnerPool: context.runnerPool, batchId }
+    await first.prepare?.(run, own)
+    await second.prepare?.(run, other)
+    const firstContext = first.name === 'settlement' ? `settlement:${own.attempt}` : 'first'
+    let onHit!: () => void
+    let go!: () => void
+    pause = {
+      writer: firstContext,
+      at,
+      seen: 0,
+      hit: new Promise<void>((resolve) => (onHit = resolve)),
+      onHit: () => onHit(),
+      release: new Promise<void>((resolve) => (go = resolve)),
+      go: () => go(),
+    }
+    current.pause = pause
     const firstDone = outcome(
       first.name === 'settlement'
         ? first.run(run, own)
@@ -531,22 +551,21 @@ async function overlap(
     checkOutcome(label, second, secondResult)
     return true
   } finally {
-    pause.go()
+    pause?.go()
     current.pause = undefined
-    // Lets any turn still held settle, so the next overlap starts with free slots.
-    for (const session of new Set([own, other])) {
-      session.finish?.()
-      await within(outcome(session.turn ?? Promise.resolve()), FINISH_MS, `${label}: cleanup`)
+    // Every held turn's latch released, then its claim drained (bounded), before the next case.
+    await latches.drain()
+    if (batchId) {
+      // A session a wake queued, or a slot a stopped turn kept, would hold later claims back:
+      // archived work holds no place in the queue, and its slots are freed.
+      await fixture.db.pool.query('UPDATE capture_batch SET archived=true WHERE id=$1', [batchId])
+      await fixture.db.pool.query(
+        `UPDATE agent_slot SET attempt_id=NULL, claimed_at=NULL, turn=NULL, turn_child=NULL,
+           vm_command=NULL
+         WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1)`,
+        [batchId],
+      )
     }
-    // A session a wake queued, or a slot a stopped turn kept, would hold later claims back:
-    // archived work holds no place in the queue, and its slots are freed.
-    await fixture.db.pool.query('UPDATE capture_batch SET archived=true WHERE id=$1', [batchId])
-    await fixture.db.pool.query(
-      `UPDATE agent_slot SET attempt_id=NULL, claimed_at=NULL, turn=NULL, turn_child=NULL,
-         vm_command=NULL
-       WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1)`,
-      [batchId],
-    )
   }
 }
 

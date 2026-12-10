@@ -1565,3 +1565,32 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 12 (at 30b0e74a)
+
+Three findings introduced by this branch: one High (read level 2 clashed with main's), two Medium.
+
+### Findings and decisions
+
+1. **High: read level 2 meant different things here and on main.** Merged `origin/main` (whose level 2 reads Match work and parked jobs). `forReadLevel` now uses main's field table (`FIELD_LEVEL`), adds `lot_group: 3`, and gives any request below level 3 `failed` for a continuation stopped `crashed`; `READ_LEVEL` is 3. Main's level-2 behaviour is unchanged (its fields keep their levels and the same filter). Contracts regenerated. Both rollout directions are checked against the schemas main shipped: `tests/read-level-schemas.test.ts` checks that today's three session reads without the crash vocabulary equal `origin/main`'s generated `AgentSessionList`, `ProcessingSnapshot` and `SessionHistory` (saved as `tests/fixtures/level-2-reads.schema.json`), so a level-2 tab takes this server's level-2 response and a tab from this build takes everything a level-2 server sends; and that the continuation equals the level-1 one shipped before (`level-1-session-continuation.schema.json`). The crash-wakes test reads all three reads at levels 1 and 2 and validates them (`beforeCrashIssues`); at level 2 the response is today's with `crashed` read as `failed`. The group crash test reads each lot at levels 1 and 2. design.md, the spec and `agents/ARCHITECTURE.md` describe level 3.
+2. **Held drivers escaped cleanup.** A shared helper (`tests/support/latches.ts`) gives each test latches its drivers wait on, honouring the turn's abort signal, and tracks each claim as soon as it starts; `drain` releases every latch, then waits (bounded, 15 s) for the tracked work, in the same `finally` as the fixture's disposal and before it. Held drivers in this PR's tests, by `grep -n "await stopped\|await crashed\|await released\|heldTurn\|await held\b"`:
+   - `session-crash-wakes`: "a turn the next supervisor recovers…" (`stopped`), "a turn cancelled before its lost worker…" (`stopped`), "a delivery that replays another's item…" (`crashed`): each now a latch with `wait(context.signal)`, its claim tracked, drained in `finally`. The cross-batch test now tracks both claims and releases the pause and drains them in its outer `finally`; the stale-wake test already took its pause before the wake and drains its claim and wake after releasing it.
+   - `session-lock-pairs`: `heldTurn` uses the overlap's latches; `sessionIn` tracks each claim as it starts; the whole overlap, setup included, sits under one `finally` that releases the pause and every latch, drains, then archives the batch and frees its slots.
+3. **Test-only page override.** `pendingGroups` is private again with its page fixed at `WAKE_PAGE`. The regression now runs the real sweep through a test-side pool that notes the lineage of every wake it starts (the latest-session read `queueSessionResume` makes first): the healthy group is woken and enqueued, and the stopped group never reaches a wake. Mutation M7b, the page counting groups `resumeOwed` refuses, fails it.
+
+### Merge conflicts checked
+
+Conflicts in `client-level.ts` and `read-level.ts`, resolved as above. Main's changes elsewhere in the runner, continuation, inbox and sweep, by `git diff --stat <merge>^1 <merge> -- intake-server/src`: none in `session-runner.ts`, `session-execution.ts`, `continuation.ts`, `lot-delivery.ts`, `inbox.ts` or `instructions.ts`. Main's `processing/read.ts`, `processing/steps.ts` and `header/processing.ts` now classify an `interrupted` job as waiting for the operator's message unless its session is `resume_unavailable`, in step counts and the header's `resume_unavailable` flag. A crash-limited `interrupted` session can't continue on a message either, so those counts and the header show it waiting rather than failed, though its continuation (and advice) says Start fresh. Not changed here; reported to the coordinator for a decision.
+
+### Mutations (round 12)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL3 | A level-2 request keeps `crashed` (`CRASHED_STOP = 2`) | "the sweep stops waking a session whose turns keep crashing on the same message" (its level-2 reads) |
+| M7b | `pendingGroups` keeps groups `resumeOwed` refuses | "crash-limited groups take no place in the sweep's page of groups" (the stopped group reached a wake) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567. New, pending a decision: main's step counts and header treat a crash-limited interrupted session as waiting.

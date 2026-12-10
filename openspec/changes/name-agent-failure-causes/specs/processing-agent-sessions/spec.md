@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from the runner's gates (inbox, delivery, wake sweep, claim), pause, archive and Start fresh's eligibility. Processing, session list and history reads SHALL carry it as `continuation` by read level: none at 0 or unset, `failed` for `crashed` at 1, all at 2. Failure reads SHALL keep their shape, render an interruption's `recovery` from it when it advises, and otherwise keep the stored one (as for `resources` or `provider_network`).
+The server alone SHALL work out how a session continues, from the runner's gates (inbox, delivery, wake sweep, claim), pause, archive and Start fresh's eligibility. Processing, session list and history reads SHALL carry it as `continuation` by read level: none below 1, `crashed` as `failed` below 3. Failure reads SHALL keep their shape, render an interruption's `recovery` from it when it advises, and otherwise keep the stored one (as for `resources` or `provider_network`).
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -186,9 +186,9 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 
 #### Scenario: An older tab reads the stopped session
 
-- **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1
-- **WHEN** it reads that session
-- **THEN** its continuation is `fresh`, stopped `failed`, which it can validate
+- **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1 or 2
+- **WHEN** it reads that session, alone or in a lot group
+- **THEN** its continuation is `fresh`, stopped `failed`, with no `lot_group`, which it can validate
 
 ### Requirement: A wake queues only a session owed a turn
 
@@ -258,15 +258,15 @@ Every surface that says how a session continues SHALL render only the continuati
 
 #### Scenario: A newer tab on a server older than continuations
 
-- **GIVEN** a tab declaring read level 2, and a server from before continuations, which ignores the level
+- **GIVEN** a tab declaring read level 3, and a server from before continuations, which ignores the level
 - **WHEN** the tab reads a session
 - **THEN** no read carries `continuation`, so the tab gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
 
-#### Scenario: A newer tab on a server at read level 1
+#### Scenario: A newer tab on a server at read level 1 or 2
 
-- **GIVEN** a tab declaring read level 2, and a server that knows read level 1 but not `crashed`
+- **GIVEN** a tab declaring read level 3, and a server that knows read level 1 or 2 but not `crashed`
 - **WHEN** the tab reads a session
-- **THEN** each read carries the continuation in the level-1 vocabulary, which the tab validates, since every level-1 value is also a level-2 value
+- **THEN** each read carries that server's continuation and fields, which the tab validates, since level 3 only adds to them
 
 #### Scenario: A pill kept as history
 

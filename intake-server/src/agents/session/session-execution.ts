@@ -281,7 +281,7 @@ export async function wakePendingSessions(
  * work on now. A held lot's items don't count, unless its `match` item ends the wait, and a
  * crash-limited group's don't either (`resumeOwed`).
  */
-export async function pendingGroups(pool: Pool, config: ProcessingConfig, page = WAKE_PAGE) {
+async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   const idle = await pool.query<{ attempt_id: string }>(
     `SELECT s.attempt_id FROM public.agent_session s
      JOIN public.processing_lot_group g ON g.attempt_id=s.attempt_id
@@ -319,7 +319,7 @@ export async function pendingGroups(pool: Pool, config: ProcessingConfig, page =
     })
     if (pending) {
       lineages.push(pending)
-      if (lineages.length >= page) {
+      if (lineages.length >= WAKE_PAGE) {
         break
       }
     }

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import type { Pool, PoolClient } from 'pg'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -13,10 +14,11 @@ import {
 } from '@invimport/contracts'
 import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.ts'
 import { clientLevel } from '../support/client-level.ts'
+import { PLAN_READ } from '../support/landing.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { pendingGroups, wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
@@ -808,14 +810,69 @@ test("crash-limited groups take no place in the sweep's page of groups", async (
     [[attemptId, healthy.attempt_id]],
   )
   const lineageOf = new Map(lineages.rows.map((row) => [row.attempt_id, row.lineage_id]))
-  // Both have a message past their cursor; only the healthy one may take the one place.
-  assert.deepEqual(await pendingGroups(fixture.runner.pool, fixture.config, 1), [
-    lineageOf.get(healthy.attempt_id),
-  ])
-  assert.deepEqual(await pendingGroups(fixture.runner.pool, fixture.config, 2), [
-    lineageOf.get(healthy.attempt_id),
-  ])
+  // Both have a message past their cursor. The real sweep, with its own page, tries to queue only
+  // the healthy one: the stopped group never reaches a wake, so it takes no place in the page.
+  const observed = plannedWakes(fixture.runner.pool)
+  const next = recordingScheduler()
+  await wakePendingSessions(observed.pool, fixture.config, next.scheduler)
+  assert.deepEqual(next.enqueued, [healthy.attempt_id])
+  assert.ok(observed.planned.has(lineageOf.get(healthy.attempt_id)!), 'the healthy group is woken')
+  assert.ok(
+    !observed.planned.has(lineageOf.get(attemptId)!),
+    'the stopped group never reaches a wake',
+  )
 })
+
+/**
+ * A pool that notes the lineage of every wake the sweep starts: the latest-session read each
+ * `queueSessionResume` makes first, with the lineage as its parameter.
+ */
+function plannedWakes(pool: Pool) {
+  const planned = new Set<string>()
+  const note = (args: unknown[]) => {
+    const query = args[0] as string | { text?: string; values?: unknown[] }
+    const text = typeof query === 'string' ? query : query?.text
+    // Drizzle passes the parameters beside its query object; plain calls inside it or beside a string.
+    const values = (typeof query === 'string' ? args[1] : (query?.values ?? args[1])) as
+      unknown[] | undefined
+    if (text?.includes(PLAN_READ)) {
+      for (const value of values ?? []) {
+        if (typeof value === 'string') {
+          planned.add(value)
+        }
+      }
+    }
+  }
+  const wrapClient = (client: PoolClient) =>
+    new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return (...args: unknown[]) => {
+            note(args)
+            return (target.query as (...given: unknown[]) => unknown)(...args)
+          }
+        }
+        const value = Reflect.get(target, property, target) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  const wrapped = new Proxy(pool, {
+    get(target, property) {
+      if (property === 'connect') {
+        return async () => wrapClient(await target.connect())
+      }
+      if (property === 'query') {
+        return (...args: unknown[]) => {
+          note(args)
+          return (target.query as (...given: unknown[]) => unknown)(...args)
+        }
+      }
+      const value = Reflect.get(target, property, target) as unknown
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { pool: wrapped, planned }
+}
 
 test("a delivery counts an idle group's wake once, never more wakes than sessions, and a replay none", async (t) => {
   const { batch, members, attemptId } = await arrangeGroup(t, {
