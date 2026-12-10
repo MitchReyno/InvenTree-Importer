@@ -46,7 +46,7 @@ Each package file says how the kind shows in a path or a file name.
 - A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
 - Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported.
 - A `local` file reaches no database support. A `pg` file does.
-- A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early.
+- A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
 - ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, so the editor shows it at once. Type-only imports are allowed.
 

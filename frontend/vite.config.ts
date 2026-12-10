@@ -271,7 +271,13 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: 'scripts', include: ['scripts/**/*.test.mjs'], environment: 'node' },
+        test: {
+          name: 'scripts',
+          include: ['scripts/**/*.test.mjs'],
+          environment: 'node',
+          // Restoration and the one-at-a-time rule; the placement guard is not loaded here.
+          runner: RUNNER,
+        },
       },
     ],
   },

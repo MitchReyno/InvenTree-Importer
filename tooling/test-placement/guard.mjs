@@ -176,21 +176,26 @@ function wrapClass(target, name, capability, label, shouldBlock = () => true) {
     return
   }
   const state = guardState()
-  const Guarded = class extends Original {
-    constructor(...args) {
-      if (shouldBlock(args)) {
-        block(state, capability, label)
-      }
-      super(...args)
-    }
-
-    // Objects Node builds with the original class must still pass `instanceof`.
-    static [Symbol.hasInstance](value) {
-      return value instanceof Original
+  const check = (args) => {
+    if (shouldBlock(args)) {
+      block(state, capability, label)
     }
   }
-  Object.defineProperty(Guarded, 'name', { value: Original.name })
-  Guarded[GUARDED] = true
+  // A proxy keeps everything else about the original: calls without `new` (`fs.ReadStream(path)`),
+  // subclassing, statics, `instanceof` and its name.
+  const Guarded = new Proxy(Original, {
+    apply(original, thisArg, args) {
+      check(args)
+      return Reflect.apply(original, thisArg, args)
+    },
+    construct(original, args, newTarget) {
+      check(args)
+      return Reflect.construct(original, args, newTarget === Guarded ? original : newTarget)
+    },
+    get(original, property, receiver) {
+      return property === GUARDED ? true : Reflect.get(original, property, receiver)
+    },
+  })
   replace(target, name, Guarded)
 }
 

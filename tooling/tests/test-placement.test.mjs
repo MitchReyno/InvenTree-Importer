@@ -394,7 +394,34 @@ test('passes, then cleans up at exit', () => {})
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/callable-read-stream.test.ts': `
+import test from 'node:test'
+import fs from 'node:fs'
+
+test('reads through the stream class called without new', async () => {
+  const stream = (fs.ReadStream as unknown as (path: string) => fs.ReadStream)(${TARGET})
+  for await (const chunk of stream) {
+    void chunk
+  }
+})
+`,
+  'tests/unit/local/callable-write-stream.test.ts': `
+import test from 'node:test'
+import fs from 'node:fs'
+
+test('writes through the stream class called without new', () => {
+  try {
+    ;(fs.WriteStream as unknown as (path: string) => fs.WriteStream)(${TARGET}).end('changed')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/callable-write-stream.test.ts': 'fs-write',
   'tests/unit/local/exit-cleanup.test.ts': 'process',
   'tests/unit/local/dns-query.test.ts': 'network',
   'tests/unit/local/file-database.test.ts': 'fs-write',
@@ -431,6 +458,7 @@ test('opens a file to read with the callback overload', async () => {
 })
 
 const MUST_PASS = [
+  'tests/unit/local/callable-read-stream.test.ts',
   'tests/unit/local/memory-database.test.ts',
   'tests/unit/local/open-to-read.test.ts',
   'tests/unit/local/reads-and-logs.test.ts',
@@ -508,6 +536,7 @@ test('blocked writes left their target unchanged', () => {
     'tests/unit/local/write-stream-class.test.ts',
     'tests/unit/local/handle-metadata.test.ts',
     'tests/unit/local/truncating-open.test.ts',
+    'tests/unit/local/callable-write-stream.test.ts',
   ]) {
     runControl(file)
     assert.equal(readFileSync(WRITE_TARGET, 'utf8'), 'original', file)
@@ -985,10 +1014,12 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 
 // The guard under Vitest: a probe file run by the real `unit` project config.
 
-function runVitestProbe(source) {
+function runVitestProbe(source, { project = 'unit' } = {}) {
   const frontend = join(root, 'frontend')
-  const name = `placement-probe-${process.pid}-${Date.now()}.test.ts`
-  const file = join(frontend, 'src', name)
+  const scripts = project === 'scripts'
+  const name = `placement-probe-${process.pid}-${Date.now()}.test.${scripts ? 'mjs' : 'ts'}`
+  const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
+  const file = join(frontend, relativeFile)
   const reportDirectory = mkdtempSync(join(tmpdir(), 'placement-probe-report-'))
   const reportFile = join(reportDirectory, 'report.json')
   const env = { ...process.env }
@@ -1000,10 +1031,10 @@ function runVitestProbe(source) {
       [
         'run',
         '--project',
-        'unit',
+        project,
         '--reporter=json',
         `--outputFile.json=${reportFile}`,
-        `src/${name}`,
+        relativeFile,
       ],
       { cwd: frontend, env, encoding: 'utf8', timeout: 120_000 },
     )
@@ -1220,6 +1251,37 @@ test('second', { concurrent: true }, () => {})
 `)
   assert.notEqual(status, 0, output)
   assert.match(output, /concurrent tests are not allowed here: first, second/)
+})
+
+test('Vitest scripts project: stubs are restored after the last test, and concurrency fails', () => {
+  const restored = runVitestProbe(
+    `
+import { afterAll, test, vi } from 'vitest'
+
+test('stubs an environment variable', () => {
+  vi.stubEnv('PLACEMENT_PROBE_ENV', 'stubbed')
+})
+
+afterAll(() => {
+  if (process.env.PLACEMENT_PROBE_ENV !== undefined) {
+    throw new Error('the stub outlived its test')
+  }
+})
+`,
+    { project: 'scripts' },
+  )
+  assert.equal(restored.status, 0, restored.output)
+  const concurrent = runVitestProbe(
+    `
+import { test } from 'vitest'
+
+test('first', { concurrent: true }, () => {})
+test('second', { concurrent: true }, () => {})
+`,
+    { project: 'scripts' },
+  )
+  assert.notEqual(concurrent.status, 0, concurrent.output)
+  assert.match(concurrent.output, /concurrent tests are not allowed here/)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {

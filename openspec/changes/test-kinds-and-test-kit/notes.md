@@ -493,3 +493,16 @@ Three blocking findings, all fixed:
 Each regression failed against `2687cc00`'s guard, static check and runner.
 
 Impact check: the frame change affects every guarded call. The full frontend run and the placement suites are the check that no toolchain call is newly refused. tsx, Vitest and esbuild frames still match `TOOLCHAIN_FRAME`. The `require` rule reads only string-literal arguments. The runner's concurrency check runs on every file in `unit`, `unit-dom`, `component`, `feature` and `policy`, and no current test is concurrent.
+
+### PR-A round 9 (2026-12-11, GPT-6.2 Sol, reviewed `a042135f`)
+
+Three blocking findings and one Low:
+
+1. **The guard broke `fs.ReadStream(path)` called without `new`.** A guarded class was a subclass, and a class cannot be called without `new`. Fixed by design: `wrapClass` returns a `Proxy` of the original. Calls without `new`, subclassing, statics, `instanceof` and the name all behave as before, and both `apply` and `construct` are checked. The regressions read through the callable `ReadStream` and refuse the callable `WriteStream`, leaving the target unchanged.
+2. **The static check missed `require('node:fs').promises` and nested destructuring.** **Decision: not fixed, recorded as a Low known issue after merge.** This is the fourth round in a row of syntax forms the static support rule does not follow. That rule is early warning only: `TESTING.md` says the runtime guard decides a unit or policy file's effects, and the guard refuses these writes when they run. `TESTING.md` now lists the forms the static check recognises.
+3. **The `scripts` project lacked the frontend runner.** Fixed: `scripts` uses it too, for restoration and the one-at-a-time check, without the placement guard. A regression in that project checks that a stubbed environment variable is gone by `afterAll`, and that concurrent cases fail the file.
+4. **Low, below the bar: diagnostic writers** (`process.report.writeReport`, `v8.writeHeapSnapshot`) write files without the `fs` exports. To be filed as a Low known issue after merge.
+
+Findings 1 and 3 failed against `a042135f`.
+
+Impact check: every `blockedClasses`, `openFlags` and `fileDatabase` class now goes through the proxy: `Worker`, `BoundSocket`, the fs stream classes, `DatabaseSync` and `Resolver`. The coverage test reads `GUARDED` through the proxy's `get` trap. The full frontend run, the placement suites and `pnpm test:intake` were run on the change.
