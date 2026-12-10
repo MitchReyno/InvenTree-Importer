@@ -624,3 +624,15 @@ Two blocking findings: one fixed, one recorded below the bar.
 2. **Decided, not fixed: Vite's and esbuild's build APIs write from native code past the guard.** No test in the repository calls either. This is the same class as `@napi-rs/canvas` `savePng` (round 13): a dependency writing natively. Under the 2026-12-11 bar, a native writer that no ordinary test reaches is a Low known issue, to be filed after merge with `savePng`. Sharp was fixed only because tests already use it.
 
 Impact check: `restore()` runs before each test, after it, and after a test skipped while running. Each now also restores the remembered globals. Only stubs made through `vi.stubGlobal`, and spies made through `vi.spyOn` on `globalThis` or `window`, are remembered. A stub made in a setup file is still undone before the first test, as before.
+
+
+### PR-A round 20 (2026-12-11, GPT-6.2 Sol, reviewed `a32af14e`)
+
+One blocking finding, fixed as a class. One non-blocking finding is recorded below the bar.
+
+1. **A getter spy and a setter spy on one property left the getter mocked.** Vitest restores each spy from a descriptor taken when that spy was made, so the second restore put back the first spy's getter. This is the second round in a row to find restoration-order cases (round 19: a spy on a stubbed global). The shared rule is that every property a stub or spy touches must end the test as it was before the first touch, whatever order Vitest's registries replay in. Fixed as that rule, not as another case: the frontend runner wraps `vi.stubGlobal` and `vi.spyOn`, keeps the original own descriptor for each object and property, and puts every one back after the bulk cleanup. A property that had none is deleted. A property Vitest could not replace either, such as a module namespace export, is left unchanged. The regression checks both accessors in `afterAll`; it failed against `a32af14e`. Round 19's regression still passes.
+2. **Non-blocking, Low: the speed report decodes a literal character reference in a test name.** Node 24 writes a test named `&#65;` into JUnit without escaping it, and the report decodes it to `A`. Two such names could then look the same in the speed artifact. File totals and the run itself are unaffected. To be filed as a Low known issue after merge.
+
+The reviewer agreed that round 19's Vite and esbuild decision fits the bar.
+
+Impact check: `restore()` runs at the same three points as before. A spy on an inherited method had no own property, so its own property is deleted, which leaves the object as it was. A test that assigns to a property it spied on now has that property reset after the test, which matches the rule. A stub made in a setup file is still undone before the first test.

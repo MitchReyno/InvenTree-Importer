@@ -7,24 +7,47 @@ import { vi } from 'vitest'
 
 import PlacementRunner from '../../tooling/test-placement/vitest-runner.mjs'
 
-// A global's own property as it was before its first stub or spy. Bulk cleanup alone can leave
-// a stub in place: a spy taken on a stubbed global restores the stub after the unstub.
-const originalGlobals = new Map()
+// Every property a stub or spy touches is put back as it was before the first touch. Vitest's
+// own restoration replays each registry in turn, so overlapping stubs and spies on one property
+// (a spy on a stubbed global, a getter spy and a setter spy) can leave a mock behind.
+const originals = new Map()
 
-function rememberGlobal(target, key) {
-  if ((target === globalThis || target === globalThis.window) && !originalGlobals.has(key)) {
-    originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+function remember(target, key) {
+  if ((typeof target !== 'object' && typeof target !== 'function') || target === null) {
+    return
   }
+  const keys = originals.get(target) ?? new Map()
+  originals.set(target, keys)
+  if (!keys.has(key)) {
+    keys.set(key, Object.getOwnPropertyDescriptor(target, key))
+  }
+}
+
+function putBack() {
+  for (const [target, keys] of originals) {
+    for (const [key, descriptor] of keys) {
+      try {
+        if (descriptor) {
+          Object.defineProperty(target, key, descriptor)
+        } else {
+          delete target[key]
+        }
+      } catch {
+        // A property Vitest could not replace either is unchanged.
+      }
+    }
+  }
+  originals.clear()
 }
 
 const stubGlobal = vi.stubGlobal.bind(vi)
 vi.stubGlobal = (key, value) => {
-  rememberGlobal(globalThis, key)
+  remember(globalThis, key)
   return stubGlobal(key, value)
 }
 const spyOn = vi.spyOn.bind(vi)
 vi.spyOn = (target, key, ...rest) => {
-  rememberGlobal(target, key)
+  remember(target, key)
   return spyOn(target, key, ...rest)
 }
 
@@ -32,14 +55,7 @@ function restore() {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
-  for (const [key, descriptor] of originalGlobals) {
-    if (descriptor) {
-      Object.defineProperty(globalThis, key, descriptor)
-    } else {
-      delete globalThis[key]
-    }
-  }
-  originalGlobals.clear()
+  putBack()
 }
 
 function concurrentTasks(tasks) {
