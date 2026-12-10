@@ -139,3 +139,35 @@ test('a write that fails, as a full nonblocking pipe does, is counted as dropped
     [{ event: 'kept' }],
   )
 })
+
+test('a refused write is not retried on its own; its count waits for the next event', async () => {
+  let attempts = 0
+  const sink = new RawOutputEvents((_line, done) => {
+    attempts += 1
+    done(false)
+  })
+  sink.emit({ event: 'refused' })
+  await sleep(50)
+  assert.equal(attempts, 1)
+  sink.emit({ event: 'next' })
+  await sleep(50)
+  // The new event is tried once; the report of both waits for a write that succeeds.
+  assert.equal(attempts, 2)
+})
+
+test('once a write succeeds again, the dropped count follows it', async () => {
+  const lines: string[] = []
+  let failing = true
+  const sink = new RawOutputEvents((line, done) => {
+    lines.push(line)
+    done(!failing)
+  })
+  sink.emit({ event: 'refused' })
+  failing = false
+  sink.emit({ event: 'kept' })
+  await sleep(10)
+  assert.deepEqual(events(lines).slice(-2), [
+    { event: 'kept' },
+    { event: 'raw_output_events_dropped', dropped: 1 },
+  ])
+})

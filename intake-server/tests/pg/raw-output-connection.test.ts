@@ -149,6 +149,8 @@ test('losing the connection fails waiting work, never reconnects, and is reporte
   const logged = await events(async () => {
     const lease = await connection.connect()
     const waiting = connection.connect()
+    // Handled at once: the loss below can reject it before the check further down is attached.
+    waiting.catch(() => undefined)
     const [pid] = await rawOutputBackends(fixture)
     assert.ok(pid)
     // An idle disconnect, as the server sees it.

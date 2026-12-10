@@ -73,6 +73,10 @@ export class RawOutputEvents {
       this.writing = false
       if (!written) {
         this.dropped += next.counts
+        // A refused write isn't retried on its own: the count waits for the next event.
+        if (!this.queue.length) {
+          return
+        }
       }
       this.pump()
     })

@@ -55,7 +55,7 @@ export class Frames {
 
   /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */
   async readBytes(maxBytes = limit, beforeCopy?: () => Promise<void>): Promise<Buffer> {
-    const size = (await this.bytes(4)).readUInt32BE()
+    const size = (await this.bytes(4, beforeCopy)).readUInt32BE()
     if (size === 0 || size > maxBytes) {
       throw new Error('invalid_runner_frame')
     }

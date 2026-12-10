@@ -710,3 +710,14 @@ PR-E code review round 3 (at `8616edc5`): four findings, again in the same class
 4. **P2:** on a writer close or connection loss, records already queued still finished their capture work. Each pending record now carries its sink's `discard`. Closing discards every queued record and the one in progress, and the writer rechecks after each unit wait. Test added.
 
 Suites at the fix: unit 336, PG and process 60.
+
+PR-E code review round 4 (at `154c8f4a`): four findings, in the same three classes, all fixed (Mitch: keep looping).
+
+1. **P1:** a failed drop report retried itself at once, without end. After a refused write, the sink now writes again only when another event is queued; the count waits for a write that succeeds. Tests: two attempts at most with every write failing, and the report following once a write succeeds.
+2. **P2:** turns recovered during `DBOS.launch()` could capture, since the writer existed before launch. Pools are still prewarmed before launch. Raw output's check, connection, writer and sweep now start after launch and the scheduler client, and the writer is set on the runner's dependencies only then.
+3. **P2:** the trailer's frame header copy, and the record's final join, encoding and check, ran outside their own unit. The header read is paced too, and finalize takes a unit before joining stdout and before building the record.
+4. **P2:** the tool worker took its record after a terminal send failed. It now sends exactly one terminal frame and takes the record only if that send succeeds, otherwise discarding it. A pending reap still sends no frame. Test added.
+
+Also fixed: the connection test's queued checkout could reject before the test attached its check (an unhandled rejection), so it's now handled at creation.
+
+Suites: unit 339, PG and process 60 (the connection file three times).

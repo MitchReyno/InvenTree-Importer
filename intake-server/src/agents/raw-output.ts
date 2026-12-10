@@ -469,6 +469,11 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (!checkedStdout || !(await slice())) {
       return undefined
     }
+    // Joining and measuring the whole text is a unit of its own.
+    await nextCaptureUnit()
+    if (lost()) {
+      return undefined
+    }
     const stdoutText = checkedStdout.join('\n')
     // Stderr's redaction is a unit of its own, as it reads the whole accepted stream at once.
     await nextCaptureUnit()
@@ -478,6 +483,11 @@ export class RawOutputRecorder implements ChildOutputTap {
     const stderr = this.stderrText()
     const checkedStderr = await this.checked(stderr.text.split('\n'), slice)
     if (!checkedStderr) {
+      return undefined
+    }
+    // So is building and checking the whole record.
+    await nextCaptureUnit()
+    if (lost()) {
       return undefined
     }
     stderr.text = checkedStderr.join('\n')

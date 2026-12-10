@@ -840,3 +840,28 @@ test('a trailer still unread at the cutoff has its socket closed', async (t) => 
   assert.equal(reads, 0)
   assert.equal(await sink.take(), undefined)
 })
+
+test('a tool worker whose terminal frame fails to send keeps no record', async () => {
+  const socket = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      done(new Error('peer gone'))
+    },
+    final(done) {
+      done()
+    },
+  })
+  socket.on('error', () => undefined)
+  let taken = 0
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const take = sink.take.bind(sink)
+  sink.take = (...args) => {
+    taken += 1
+    return take(...args)
+  }
+  await serveWorkerTurn(socket, async (_frames, raw) => {
+    raw.sink = sink
+  })
+  assert.equal(taken, 0)
+  assert.equal(sink.discarded.aborted, true)
+})
