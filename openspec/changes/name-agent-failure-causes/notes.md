@@ -1338,6 +1338,8 @@ Six findings. Classification: finding 1 is a defect already on main; findings 2â
 5. **Medium: the stale-grant code was not logged.** `session_role_grants_stale` is in the worker's startup allowlist. A process test starts the real worker under a role without `UPDATE(crash_streak)` and asserts it exits 1 with `{event: session_agent_stopped, code: session_role_grants_stale}`.
 6. **Medium: the lock rule still put the session row before the slot.** design.md now gives the shared order through the attempt, then branches: the claim tries the slot lock and a free slot row before its session update; settlement and held-slot recovery update the session row, then release their own slot row; every other writer updates the session row and takes no slot. Checked against `session-runner.ts` (claim, settlement), `held-capacity.ts` (`releaseConfirmedSlot`) and `slots.ts`.
 
+Found while rerunning checks: round 3 added `lot_group` to the contract without regenerating `contracts/generated` (its drift check ran before that edit). Regenerated here; `generate.cjs --check` passes.
+
 ### Mutations (round 4)
 
 Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.

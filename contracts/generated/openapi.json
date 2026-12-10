@@ -112909,6 +112909,10 @@
                   }
                 ]
               },
+              "lot_group": {
+                "const": true,
+                "type": "boolean"
+              },
               "fresh_refusal": {
                 "anyOf": [
                   {
@@ -123242,6 +123246,10 @@
                           "type": "string"
                         }
                       ]
+                    },
+                    "lot_group": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "fresh_refusal": {
                       "anyOf": [
@@ -141824,6 +141832,10 @@
                         }
                       ]
                     },
+                    "lot_group": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "fresh_refusal": {
                       "anyOf": [
                         {
@@ -142986,6 +142998,10 @@
                                 "type": "string"
                               }
                             ]
+                          },
+                          "lot_group": {
+                            "const": true,
+                            "type": "boolean"
                           },
                           "fresh_refusal": {
                             "anyOf": [
@@ -167346,6 +167362,10 @@
                             }
                           ]
                         },
+                        "lot_group": {
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "fresh_refusal": {
                           "anyOf": [
                             {
@@ -167683,6 +167703,10 @@
                                     "type": "string"
                                   }
                                 ]
+                              },
+                              "lot_group": {
+                                "const": true,
+                                "type": "boolean"
                               },
                               "fresh_refusal": {
                                 "anyOf": [
