@@ -274,10 +274,19 @@ watched() {
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
 
-# Fails unless every guest run the relays launched recorded its containers, each with its bundle
-# command; see check-launches.mjs.
+# Docker's own list of the containers that start in the VM from now on: the launch check's witness
+# of what really ran. Replaying from the start time covers the stream's own start-up.
+start_witness() {
+  local since
+  since=$(guest date +%s)
+  guest docker events --since "$since" --filter type=container --filter event=start \
+    --format '{{.Actor.Attributes.name}}' > "$state/started.log" &
+}
+
+# Fails unless every guest container Docker saw start has its own launch record with its bundle
+# command; see check-launches.cjs.
 check_launches() {
-  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.mjs" "$state/relay.log"
+  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log"
 }
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
 # was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
@@ -439,6 +448,7 @@ run_body() {
     relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
     test_node=(node)
   fi
+  start_witness
   if [[ -n $target ]]; then
     export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote" INTAKE_TEST_VM_RELAY_LOG="$state/relay.log"
     : > "$state/relay.log"

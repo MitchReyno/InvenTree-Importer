@@ -8,7 +8,7 @@
 //   node scripts/build-guest.cjs --entry <file> --name <basename> --outdir <dir>
 
 const { execFile } = require('node:child_process')
-const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { basename, extname, join, resolve } = require('node:path')
 const { promisify } = require('node:util')
@@ -34,6 +34,8 @@ const RESOLVE_RUN_MS = 30_000
 // Kept beside the bundles, for tracing an import edge later.
 const METAFILE = 'metafile.json'
 const RESOLVE_CHECK = '.resolve-check.mjs'
+// How esbuild defines its require shim in an ESM output.
+const REQUIRE_SHIM = 'var __require = '
 // Run from the output directory: resolves each external as Node will when a bundle loads it.
 // import.meta.resolve doesn't check the file exists, so the check stats what it returns.
 const RESOLVE_CHECK_SOURCE = `import { statSync } from 'node:fs'
@@ -159,6 +161,25 @@ function refuseTypeScriptImports(metafile) {
  * Fails when Node can't resolve an external import from the output directory. esbuild's resolver
  * is looser: it finds `ajv/dist/2020` as `2020.js`, which Node's ESM loader does not.
  */
+/**
+ * Fails when an output defines esbuild's require shim, which throws when called from ESM. It is
+ * emitted for any require call, including a computed one the metafile doesn't list.
+ */
+async function refuseRequireShim(metafile) {
+  const found = []
+  for (const output of Object.keys(metafile.outputs)) {
+    if (
+      output.endsWith('.mjs') &&
+      (await readFile(join(PACKAGE_ROOT, output), 'utf8')).includes(REQUIRE_SHIM)
+    ) {
+      found.push(output)
+    }
+  }
+  if (found.length > 0) {
+    throw new Error(`guest_bundle_require_shim:\n${found.join('\n')}`)
+  }
+}
+
 async function checkNodeResolution(metafile, outdir) {
   const externals = new Set()
   const required = []
@@ -235,6 +256,7 @@ async function main() {
   const result = await esbuild.build(buildOptions(entries, outdir))
   refuseTypeScriptImports(result.metafile)
   await checkNodeResolution(result.metafile, outdir)
+  await refuseRequireShim(result.metafile)
   await checkSourceMaps()
   await writeFile(join(outdir, METAFILE), JSON.stringify(result.metafile))
 }
