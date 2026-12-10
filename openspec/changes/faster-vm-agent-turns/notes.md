@@ -146,8 +146,8 @@ None yet.
   - **O rows:** O1, O2, O3-capacity, O3-admission and O3-greeting-cancel passed on this branch's fixtures. O3-gate-cancel passed its normal half, then failed its control half once: the cancel landed just after the bypassed guest started, both probes for the turn's end answered `guest_turn_refused`, and the turn failed with `research_reap_unconfirmed`. The row passed on rerun. PR-2 touches neither path, so this is filed as [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554) (Medium), linked to #441 and #443.
   - **L1 and L2:** each case ran on main's image and then on this branch's, alternately, so both saw the same VM load. All passed with launch checks and no leftovers. One L2 Codex web-off case on main's image got a wrong image answer from the model; the pair was rerun and both passed, and the failed run is left out of the timings.
   - **L3 not rerun (departure).** The management and catalogue services run `credential-main` and `catalog-main`. Their bundles' code is identical before and after PR-2: only path comments differ, from the local copy's linked `node_modules`. So L3 would retest PR-1's services. `guest-main` and `tool-worker`, the bundles that changed, are what L1 and L2 run.
-  - **Timings:** both intervals, before and after, for all four routes are in the PR description. Guest start-up (go→greeted) fell by about 1 s on most runs; admission moved less and the ranges overlap, because it also includes the provider CLI's own start.
-- **2026-12-10T21:05+11:00, PR-2 review round 1 (GPT-6.2 Sol, bde42191).** One blocking and three non-blocking findings, all fixed:
+  - **Timings:** both intervals, before and after, for all four routes go in the PR description. Guest start-up (go→greeted) fell by about 1 s on most runs; admission moved less and the ranges overlap, because it also includes the provider CLI's own start.
+- **2026-12-10T20:31+11:00, PR-2 review round 1 (GPT-6.2 Sol, bde42191).** One blocking and three non-blocking findings, all fixed:
   - **Blocking: `encoding.ts` now ran contract registration at import.** Its `canonicalMedia` re-export loaded `input-manifest.ts`, which imports `@invimport/contracts/media` and so registers the `int64` format. `canonicalMedia` now has its own module, `media/canonical.ts`, which imports only `@invimport/contracts/json`. `encoding.ts`, `inputs.ts` and `input-manifest.ts` import it from there.
   - **The guard copied the build's entry list.** `build-guest.cjs` now accepts `--outdir` alone, building the entries the image ships into that directory. The guard runs that build once and checks every bundle it produces, so a new or renamed entry is covered. The usage test refuses `--outdir` with only `--name`, and a bare `--outdir`. Mutation check: pointing `synthetic-turn.ts`'s `sha256` back at `db/authority.ts` fails the guard on `guest-main.mjs`.
   - **Task 2.4 claimed every matrix row.** It now names L3's exception, which the notes already gave.
@@ -162,6 +162,11 @@ None yet.
   - **`--outdir --entry` was accepted,** with `--entry` taken as the directory. The parser now refuses an option whose value starts with `--`; the usage test covers `--outdir --entry` and `--outdir --name`.
   - **The task's verification list still said every row ran,** and left the VM evidence's commit implicit. Both places now name L3's exception, and 2.4 says the VM rows ran on ffbbe47f and the review fixes were not requalified there.
   - **Impact check.** `databaseImports` has one caller, the guard; the shipped-build test still checks every bundle's emitted imports. The value check applies to all three flags; the runner image and fixture pass ordinary values. Checks: `guest-bundle-imports` and `build-guest` (9 passed), `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tooling`.
+- **2026-12-10T20:55+11:00, PR-2 review round 3 (GPT-6.2 Sol, 8b11ec51), the last round.** Nothing blocking. Three non-blocking findings, all fixed:
+  - The negative control now also asserts that the control bundle's own inputs leave out `src/db/storable-text.ts`, so it keeps testing a source that tree-shaking dropped.
+  - Task 2.5 stays unchecked until the timings are attached at publication; the note now says they go in the PR description.
+  - Round 1's entry had a time later than round 2's; it now carries the round 1 fix commit's time.
+  - Checks: `guest-bundle-imports` and `build-guest` pass, and Prettier. The stopping rule ends the loop here; the round 3 fixes were not reviewed again.
 
 ## Plan review
 

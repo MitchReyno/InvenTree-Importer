@@ -83,5 +83,11 @@ test('the guard sees a database source that tree-shaking drops from the bundle',
     `import { storableText } from ${JSON.stringify(unused)}\nconsole.log('guest')\n`,
   )
   const metafile = build(buildOutdir(t, 'control'), '--entry', entry, '--name', 'control')
+  const [bundle] = Object.entries(metafile.outputs).filter(([output]) => output.endsWith('.mjs'))
+  assert.equal(
+    Object.hasOwn(bundle[1].inputs, 'src/db/storable-text.ts'),
+    false,
+    'the fixture must leave the database source out of the bundle',
+  )
   assert.deepEqual(databaseImports(metafile).sources, ['src/db/storable-text.ts'])
 })
