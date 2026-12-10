@@ -1776,7 +1776,8 @@ export async function runSessionTurn(
     // it apart from the turn, which returns without waiting for either.
     // A record that would not be kept is never finalized: no stale turn's or dropped record's
     // parsing and redaction competes with the turns.
-    const stored = Boolean(rawOutputWriter?.accepts() && settlement.stores && rawOutput.provider)
+    // Eligibility first, so only a record the writer's capacity refuses counts as dropped.
+    const stored = Boolean(settlement.stores && rawOutput.provider && rawOutputWriter?.accepts())
     const capture =
       signal.aborted || !(stored || deps.onRawOutput)
         ? Promise.resolve(undefined)

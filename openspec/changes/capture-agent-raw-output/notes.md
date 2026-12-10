@@ -340,3 +340,12 @@ Round 7 (GPT-6.2 Sol, on `fa84f055`): one finding blocking before retention is o
 - Open (Minor, Low known issue at merge): no process test shows that a worker with retention off runs no probe or sweep; the PG tests call those directly.
 
 Round-8 impact check: `rawOutputConnectionAvailable`'s only caller is the worker, behind retention; `accepts()`'s only production caller is the runner, once per settled turn with a capture, so the event fires once per dropped record, as `enqueue`'s does.
+
+Round 8 (GPT-6.2 Sol, on `2dafce75`): nothing reachable with retention off; two retention-on blockers and two minor.
+
+- Deferred to PR-D (plan limit, design.md "Risks and open decisions", task 6.4.1): a store cut at its deadline discards its client, and a replacement can be counted against the login limit before the old backend goes.
+- Fixed: a refusal no longer writes to stderr on the turn's path; drops are counted and reported once per event-loop turn with their count (`raw_output_queue_full`, `dropped`).
+- Fixed (Minor): the runner checks a record's eligibility before asking the writer, so only a capacity refusal counts as a drop.
+- Fixed (Minor): the record being stored counts toward the writer's capacity of 8; the writer test now uses a capacity of two with one in flight.
+
+Round-9 impact check: `accepts()` and `enqueue()` share `held()` and `drop()`; `storing` is set and cleared inside the one store loop, in a `finally`. The only reader of the drop event is the log.

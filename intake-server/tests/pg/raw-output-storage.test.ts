@@ -1101,14 +1101,14 @@ test('a full writer drops a record, and a closed one takes none', async (t) => {
     )
   }
   const shutdown = new AbortController()
-  const writer = startRawOutputWriter(fixture.runner.pool, shutdown.signal, { capacity: 1 })
+  const writer = startRawOutputWriter(fixture.runner.pool, shutdown.signal, { capacity: 2 })
   const row = (attemptId: string) =>
     ({ attemptId, turn: 1n, provider: 'claude', state: 'failed' }) as const
   let release: (value: RawOutputCaptureDto) => void = () => undefined
   const held = new Promise<RawOutputCaptureDto>((resolve) => {
     release = resolve
   })
-  // The first is being stored, the second fills the queue, and the third has no room.
+  // The first is being stored and counts toward the two, the second fills them, the third has no room.
   writer.enqueue({ row: row(attempts[0]!), capture: held })
   writer.enqueue({ row: row(attempts[1]!), capture: Promise.resolve(capture('queued')) })
   // A turn asks first, and finalizes no record the writer would drop.

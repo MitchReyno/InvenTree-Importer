@@ -511,11 +511,32 @@ export function startRawOutputWriter(
 
   const stopped = () => closed || signal.aborted
 
+  // The record being stored counts toward the capacity with the queued ones.
+  let storing = false
+  // Drops are counted on the turn's path and reported later, so a refusal does no I/O there.
+  let dropped = 0
+
+  const drop = () => {
+    if (dropped++ === 0) {
+      setImmediate(() => {
+        process.stderr.write(JSON.stringify({ event: 'raw_output_queue_full', dropped }) + '\n')
+        dropped = 0
+      })
+    }
+  }
+
+  const held = () => queue.length + (storing ? 1 : 0)
+
   const storeQueued = async () => {
     for (let next = queue.shift(); next && !stopped(); next = queue.shift()) {
-      const capture = await next.capture
-      if (capture && !stopped()) {
-        await retainRawOutput(pool, { ...next.row, capture }, { signal })
+      storing = true
+      try {
+        const capture = await next.capture
+        if (capture && !stopped()) {
+          await retainRawOutput(pool, { ...next.row, capture }, { signal })
+        }
+      } finally {
+        storing = false
       }
     }
     queue.length = 0
@@ -536,8 +557,8 @@ export function startRawOutputWriter(
       if (stopped()) {
         return false
       }
-      if (queue.length >= capacity) {
-        report('raw_output_queue_full')
+      if (held() >= capacity) {
+        drop()
         return false
       }
       return true
@@ -546,8 +567,8 @@ export function startRawOutputWriter(
       if (stopped()) {
         return
       }
-      if (queue.length >= capacity) {
-        report('raw_output_queue_full')
+      if (held() >= capacity) {
+        drop()
         return
       }
       queue.push(pending)
