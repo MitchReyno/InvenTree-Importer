@@ -457,6 +457,17 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 - Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
 - OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
 
+#### BI-041 — Test kinds and a shared test kit
+
+The TypeScript tests are grouped by the environment they need, not by kind. The "fast" suites mix unit tests with process and functional tests, and rules are mostly checked through large feature suites that every change has to edit. Seeded harnesses, fixtures and fakes are rebuilt file by file, and nothing runs the UI against the real server. The tests move to directories and Vitest projects by kind (unit, integration, functional, system, policy), checked by lint and a placement check, with speed budgets and run profiles. A shared test kit, contract-validated builders and a contract-checked fake transport replace the duplicates, and the largest files are split. A few Playwright journeys add an end-to-end layer.
+
+- Change: `test-kinds-and-test-kit`
+- Status: Planned
+- Size: L — about 600 files moved, a test-kit package, builders and a fake transport, five large files split, and an end-to-end package, in eight delivery PRs and a final sync-and-archive PR; no product change.
+- Prerequisites: None. The move PRs rename most TypeScript test paths, so other changes' open branches pick up the renames on their next merge from `main`.
+- Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
+- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
