@@ -259,6 +259,16 @@ Settings › Agents saves each control as it changes and each credential as its 
 
 ### Medium
 
+#### BI-044 — Frame photos by shape
+
+Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
+
+- Change: `frame-photos-by-shape`
+- Status: Planned
+- Size: L — shared frame components and geometry applied across about fifteen image surfaces, in four PRs after the plan.
+- Prerequisites: None.
+- OpenSpec: [frame-photos-by-shape](../openspec/changes/frame-photos-by-shape/)
+
 #### BI-009 — Local development InvenTree
 
 Developers have no real InvenTree to run Bench Intake or the importer against locally; the only options are the fake inventory or a read-only external server. Add a repository-owned Docker Compose stack, built on the pinned local InvenTree image, that starts in a ready state with generated credentials and API tokens, seeded from the importer config and a small fixture. The intake app's dev databases move onto that stack's own PostgreSQL (`inventree-db`). `pnpm dev` starts the stack when `INTAKE_USE_LOCAL_INVENTREE=true`.
