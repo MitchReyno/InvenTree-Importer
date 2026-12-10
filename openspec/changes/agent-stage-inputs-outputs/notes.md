@@ -860,6 +860,13 @@ From round 4 the split plan is reviewed only for the split itself: nothing from 
 - **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`. (Owners after the 2026-12-11 split: `pnpm dev`'s `/3` drain phase is task 17's, PR-G2c2, and selecting `/4` when the drain setting is false is task 11's, PR-G2c.)
 - **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
 
+### Split review round 4 (2026-12-11, gpt-6.2-sol on 559d5caf)
+
+- **Blocking 1, the drain could persist a fence before PR-G2c:** task 17 now ships behind `VM_AGENT_DRAIN_ENABLED`, `false` until task 11 flips it; while false, both children refuse a true drain setting without writing a fence. Design "Cutover" and 11.6 follow.
+- **Blocking 2, verification profiles:** design "Synthetic drivers on `/7`" now names the three configurations PR-G2c2–PR-G2c4 test under the switch and build gate.
+- **Non-blocking, for task 11:** a direct server start with `INTAKE_PROCESSING_PROFILE` unset tests the fallback independently of `pnpm dev`; added to task 11's TDD list with a check that both build constants are flipped.
+- **Impact check:** searched `EFFECTS_ACTIVATION_ENABLED`, `INTAKE_VM_AGENT_DRAIN` and `PR-G2c2 to PR-G2c4` across the change and the index. The drain setting's other mentions (task 17 outcome and scope, the fence row, "Admission after the drain") describe behaviour with the constant true, which still holds in the PR-G2c build; tasks.md:15 lists PR-G2c2–PR-G2c4 under the test switch, which stays true.
+
 ### PR-G2a pre-review impact check (round 1, 2026-12-08)
 
 - **Readers of the socket:** searched `INTAKE_MEDIA_DISPATCH_SOCKET` and `imageOperations:` in `intake-server/src` and `tooling`. Matches: `decoder-runner.ts` (uses the socket when set), `decoder-admission.ts`, `render-worker-main.ts` (media and figure children; dev passes them no socket, deployment unchanged), `dispatcher-main.ts` (now reads it, defaulting to the deployment path), `session-worker-main.ts` (now through `configuredImageOperations`), `tools/server.ts` (passes the option through). No other reader.
