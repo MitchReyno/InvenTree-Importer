@@ -1474,6 +1474,35 @@ test('a control sequence ending in a backslash does not end a Bearer span', asyn
   }
 })
 
+test('a token that reads as an escape after a backslash-final sequence is redacted whole', async () => {
+  const csi = '\u001b[0\\'
+  const token = 'u00e9DemoOpaqueValue876541'
+  const variants = {
+    raw: `${csi}${token}`,
+    'quoted once': JSON.stringify(`${csi}${token}`).slice(1, -1),
+    // Padding quoted twice before a sequence and token quoted not at all.
+    'mixed depth': `\\\\t${csi}${token}`,
+  }
+  for (const [name, tailText] of Object.entries(variants)) {
+    const text = `prefix Bearer${' '.repeat(65)}${tailText}, diagnostic tail`
+    for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+      const rec = recorder({ secrets: [] })
+      if (route === 'stdout') {
+        line(rec, toolResult(text))
+      } else if (route === 'stderr') {
+        err(rec, `${text}\n`)
+      } else {
+        err(rec, text)
+        rec.endedEarly()
+      }
+      const record = (await finish(rec)) as RawOutputCaptureDto
+      const kept = record.stdout.text + record.stderr.text
+      assert.ok(!kept.includes('Opaque'), `${route}, ${name}`)
+      assert.ok(kept.includes('diagnostic'), `${route}, ${name}`)
+    }
+  }
+})
+
 test('a colour code escaped as unicode and quoted again does not end a Bearer span', async () => {
   const rec = recorder({ secrets: [] })
   const token = 'G'.repeat(30)

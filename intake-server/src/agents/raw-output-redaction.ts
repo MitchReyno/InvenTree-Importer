@@ -154,9 +154,12 @@ function bearerEnd(text: string, from: number) {
 
 /**
  * Each `Bearer` word in the kept text and what `bearerEnd` reaches after it, as kept-text spans.
- * The reach and the padding are read in the raw text's unquoted view, so no quoting can end a
- * span before its token, and each span's end is mapped through the raw text to the first kept
- * character at or after it. Nothing within the reach is parsed, so no formatting there can hide a
+ * The reach and the padding are read in the raw text's unquoted view, and each span's end is
+ * mapped through the raw text to the first kept character at or after it. No reading can tell
+ * every quoted escape from the token after it, so a span that ends anywhere but at whitespace or
+ * the end of the view runs on to the view's next whitespace: undoing quoting changes only
+ * characters at a backslash, and a token holds none, so no rest of a token reads as whitespace
+ * there. Nothing within the reach is parsed, so no formatting there can hide a
  * token. A text quoted too deeply to read loses everything after each word. Linear once the view
  * is built: words come in order, so forward cursors find their positions, and a word whose reach
  * ends inside an earlier span takes that span's end, so no stretch is read twice.
@@ -183,6 +186,9 @@ function bearerSpansIn(raw: string, kept: MappedText): Array<[number, number]> {
     }
     if (from + BEARER_REACH >= reached) {
       reached = Math.max(reached, bearerEnd(view.text, from))
+      while (reached < view.text.length && !/\s/.test(view.text[reached]!)) {
+        reached += 1
+      }
     }
     const end = startOf(view, reached)
     while (keptEnd < kept.text.length && startOf(kept, keptEnd) < end) {

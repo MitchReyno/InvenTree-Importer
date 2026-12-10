@@ -317,6 +317,10 @@ function bearerPadding(random: Random, units: number) {
         : random.pick([' ', '\t', '\n', '\r', '\f', '\b', ' '])
     parts.push(quotedLayers(random, unit, random.int(5)))
   }
+  // A sequence ending in `\` just before the token, where its final byte can pair with the token.
+  if (random.int(3) === 0) {
+    parts.push(quotedLayers(random, `\u001b[${random.int(10)}\\`, random.int(3)))
+  }
   return parts.join('')
 }
 
@@ -342,7 +346,9 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
     const random = generator(seed)
     const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
     const units = random.int(120)
-    const token = `${random.word(4)}q${random.word(random.int(20) + 20)}`
+    // A token may begin with what reads as the rest of an escape after a sequence's final `\`.
+    const lead = random.pick(['', '', 'u00e9', 'u0009', 'u005c', 'u0041', 'n', 't', 'b', 'f', 'r'])
+    const token = `${lead}${random.word(4)}q${random.word(random.int(20) + 20)}`
     const ending = random.pick([` ${tail}`, `, ${tail}`, `\t${tail}`, `" ${tail}`])
     const text = `header: ${word}${bearerPadding(random, units)}${token}${ending}`
     const quoted = random.int(4)
