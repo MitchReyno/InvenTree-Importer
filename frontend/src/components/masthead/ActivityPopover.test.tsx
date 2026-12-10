@@ -620,6 +620,9 @@ describe('ActivityPopover Resume', () => {
 
     expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
     expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
+    expect(group).toHaveTextContent(
+      'If it is archived, resume the archived batch from its page first.',
+    )
   })
 
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {

@@ -1066,9 +1066,7 @@ test('an import of some of the open batch’s lots doesn’t take the pill from 
   expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
 })
 
-test('a lot parked for its search after its group’s turn reads as queued, not waiting for you', async () => {
-  const user = userEvent.setup()
-  const api = client()
+function parkedSearchWork(): HeaderWorkDto {
   const step = {
     jobs: 0,
     ready: 0,
@@ -1080,7 +1078,7 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
     ready_lots: 0,
   }
   const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
-  vi.mocked(api.work).mockResolvedValue({
+  return {
     ...processingWork(),
     // Check again ran while the Research group worked; its turn ended before the search settled.
     work: [
@@ -1120,7 +1118,13 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
         },
       },
     ],
-  })
+  }
+}
+
+test('a lot parked for its search after its group’s turn reads as queued, not waiting for you', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(parkedSearchWork())
   render(<HeaderStatus client={api} batchId={batchId} />)
 
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -1131,6 +1135,16 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
   const job = within(panel).getAllByRole('region')[0]
   expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
   expect(job).not.toHaveTextContent('Waiting for you')
+})
+
+test('away from any batch, a parked lot’s Match search reads as searching, as its bars show', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(parkedSearchWork())
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Match searching InvenTree/))
+  expect(trigger).not.toHaveAccessibleDescription(/Research queued/)
 })
 
 const quietStep = {

@@ -3,6 +3,7 @@ import type { WorkState } from '#/components/ui'
 import {
   type BatchCounts,
   batchStages,
+  batchStepCounts,
   capitalised,
   jobState,
   PLANNED,
@@ -271,14 +272,18 @@ export function workSummary({
   const laneHeld =
     data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
   const active = working(work, sessions, data.sessions_truncated)
-  if (inBatch && counts) {
+  // Outside a batch, the headline's batch is counted in the same read when the header counts it,
+  // so its headline and bars resolve from the same rows.
+  const scopeCounts = inBatch ? counts : batchStepCounts(data, scope, undefined)
+  if (scopeCounts) {
     return countedSummary({
-      counts,
+      counts: scopeCounts,
       work,
       laneHeld,
       scope,
       batchTitle,
       data,
+      inBatch,
     })
   }
   const counted = !data.work_truncated
@@ -350,6 +355,8 @@ function countedSummary(input: {
   scope: string | undefined
   batchTitle: string | undefined
   data: HeaderWorkDto
+  /** Outside a batch the read leaves out settled failures, so none is named and idle isn't proven. */
+  inBatch: boolean
 }): WorkSummary {
   const { counts, scope } = input
   const segments = processingSegments(input.work, counts, counts.paused)
@@ -361,7 +368,9 @@ function countedSummary(input: {
   const running = first('agent_running')
   // The row's pill gives how many are working, from the counts; sessions name no agents here.
   const active = running && `${running.step.label} working`
-  const needs = countedNeeds(rows, counts, imports)
+  const needs = countedNeeds(rows, counts, imports).filter(
+    (need) => input.inBatch || need.state !== 'failed',
+  )
   const waits = secondaryWaits(rows, counts)
   if (needs.length > 0) {
     return needsSummary(needs, active, scope, waits)
@@ -403,6 +412,9 @@ function countedSummary(input: {
   }
   if (imports.queued) {
     return summary('Import queued', 'queued')
+  }
+  if (!input.inBatch) {
+    return { headline: 'Agent activity', idle: false }
   }
   // The counts don't cover imports, so a cut work list can't prove the batch idle.
   if (input.data.work_truncated) {

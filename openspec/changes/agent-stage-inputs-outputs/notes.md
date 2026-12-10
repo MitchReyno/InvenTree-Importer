@@ -1170,6 +1170,16 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
   - **Fixed — an unlisted paused batch's reason said to wait for a read**, which never clears for an archived batch. It now says the read doesn't list the batch as paused and that an archived batch is restored from its page first.
   - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. `TODO(#579)` at the reason.
 
+### PR-G2b review round 20 (Codex gpt-6.2-sol, `7d511669`, 2026-12-11)
+
+- **One blocking.** Round 19's fixes held.
+  - **Fixed — away from any batch, the headline read a parked Research job as "Research queued" while the bars showed its Match search.** Outside a batch, `workSummary` resolves the headline's batch from the header's own counts for it (same read) when it has them, naming no failure and claiming no idle, as the uncounted path does there. Test: the parked-search fixture rendered with no batch open (red on `7d511669`).
+- **Non-blocking, fixed — the unlisted Resume test now asserts the archive-first sentence too.** Driving the two-read transition through the component is still not done.
+
+### PR-G2b pre-review impact check (round 21)
+
+- **`workSummary` outside a batch:** callers are the chip (no `batchId`) and the popover's idle check (never idle outside a batch). `focusBatch` still picks the batch; only its wording now comes from counts when the header has them. Failures stay unnamed outside a batch: `countedNeeds`'s failed entries are dropped there.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
