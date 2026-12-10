@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A (tasks 1 and 2) merged; PR-B (task 3) and PR-C (tasks 4 and 5) in review; PR-D (tasks 6 and 7) in progress.
+PR-A (tasks 1 and 2), PR-B (task 3) and PR-C (tasks 4 and 5) merged; PR-D (tasks 6 and 7) in review.
 
 ## Changes to the plan
 
@@ -112,6 +112,65 @@ PR-A (tasks 1 and 2) merged; PR-B (task 3) and PR-C (tasks 4 and 5) in review; P
 - **2026-12-11T05:21+11:00, pre-review impact check for round 9 (these fixes):** searched the change for `sizer`, `scroller`, `Measured`, `stub`, `measure` and `clientWidth`. Matches: design.md D5 (rewritten), D5's zoom-scroller composition paragraph (about centring, not measurement: unchanged), the stub note, the state table row, the test plan and D1's row (all rewritten); tasks.md TDD line, 4.3 and 4.4 (rewritten); notes.md history entries (left as history). No spec text names a mechanism.
 
 - Headless Chrome kept overlay scrollbars even with `--hide-scrollbars=false`, so the classic-scrollbar check in 4.4 was not exercised in the browser; the stable gutter is what keeps a document's fit inside the scroller there.
+
+- **2026-12-11T06:13+11:00, PR-D implemented (tasks 6 and 7):**
+  - **Red step:** the nine new regressions each fail against PR-C's source:
+    - Review and unassigned chip widths;
+    - the chip's own `sizes` and fallback;
+    - the history crop box;
+    - `PhotoStage` with an image of unknown size;
+    - thumbnail ratios and the tall-picture cap;
+    - the region editor's tall page;
+    - the Capture viewer's contain stage.
+  - **Departure, history crops:** they have no size, so `PhotoStage` now takes an image without dimensions and fits it with `object-fit` across the whole box, with no overlays (D6).
+  - **Departure, region editor:** it keeps its marks on the page by sizing the surface from `--page-ratio` within the band, instead of a measured fit.
+  - **Departure, backdrop order:** a question picture's blurred copy follows the picture, so the picture stays the card's first image for readers and tests. The badges sit above it.
+  - **Deferred PR-A nits, done:** the gallery's tile box uses `ITEM_ROW_THUMB`, which is now declared beside `ItemRowProps`.
+  - **Screenshot diff:** against a fresh PR-C baseline, the processing, components and batch-capture pages are unchanged.
+  - **Browser, on the batch-capture fixture with `?agents` and stand-in images:**
+    - Review chips are 87 × 64 px (a 300 × 220 region);
+    - Examine chips are 76 × 56 px;
+    - the region editor shows a 4:3 page whole, centred over its copy, with marks on the page;
+    - the four-picture question's thumbnails share 56 px (74 px on compact) with clamped widths, and its picture is capped at 320 px;
+    - session-history crops are 240 × 160 boxes fitted whole.
+
+- **2026-12-11T06:16+11:00, pre-review impact check for PR-D round 1:**
+  - `<PhotoStage` callers: ItemRow, ReadyToAdd, ProposedLotsGlance, RegionChip, ProcessingImageCard, MediaEvidenceCard, the two history crops and the gallery. Only the history crops pass an image without dimensions, and every other caller still passes width and height, so the new unsized branch reaches nothing else.
+  - `<RegionChip` callers: Examine, `LotObservations`, `UnassignedObservations` and the gallery.
+  - `observationImage(` outside the chip: none.
+  - `EntryCrop`: its two callers only.
+  - The thin crop in a Changes row is covered by `ItemRow.test` (contain on a slip).
+
+- **2026-12-11T06:28+11:00, PR-D code review round 1 (96c3e214):** four blocking findings, fixed:
+  - Examine's reading had a zero basis, so on a phone it squeezed beside a wide chip and overlapped the lot pill. It now wraps below (`flex: 1 1 14rem`); checked at 390 px with a 168 px chip.
+  - A question picture's z-indexes competed at the page root and painted over the condensed phone header. The picture's button now isolates its stack.
+  - A failed history crop left an empty box. It now shows `▧` and "The crop couldn’t be loaded", with a test.
+  - The thumbnails copied the strip clamp. They now use `clampRatio`, and one `ratioStyle` helper sets every inline ratio variable.
+  - The reviewer also checked the region editor in the browser at 4:3, portrait, tall document and 10:1 pages: outlines stay on the page, which completes 6.4's shapes.
+  - **Left as non-blocking:**
+    - After a question picture retries, its blurred copy keeps the first URL, so the bands show flat. This is low priority and is deferred to the PR body.
+    - Four thumbnails scroll on a phone strip, by design.
+    - Layout caps are checked in the browser rather than by jsdom tests.
+    - The chip borders follow the shared chip.
+- **2026-12-11T06:28+11:00, pre-review impact check for PR-D round 2:**
+  - `z-index` added in this PR: FigureTile only (searched the diff), and now isolated.
+  - `as string]` ratio casts: FigureThumbnails, FigureTile, RegionStage and PhotoStage all use `ratioStyle`.
+  - `<PhotoStage` without dimensions: the two history crops, both with the fallback.
+  - Rows with a chip and a reading: Examine fixed; Review's two lists already wrap.
+
+- **2026-12-11T06:36+11:00, PR-D code review round 2 (af101a8b):** one blocking finding, fixed. `ratioStyle` was imported by deep path in three files, against the import-path rule ("other code imports from the barrels"). It and `photoFocusRing` are now exported from `#/components/ui`, and the viewer's deep `photo-focus` import from PR-C uses the barrel too. All four round-1 fixes were confirmed in the browser. Non-blocking points, also fixed:
+  - The architecture line now names the Images cards and Changes rows.
+  - Round 1's impact check missed that `ObservationReading` also renders in a formed lot's history (`LotDetails`), which gets the same box. That is in scope.
+- **2026-12-11T06:36+11:00, pre-review impact check for PR-D round 3:** searched `#/components/ui/` outside `ui/`, `forms/`, `context/` and fixtures; no matches remain.
+
+- **2026-12-11T06:42+11:00, PR-D code review round 3 (ba21ac02):** nothing blocking. Round 2's barrel fix was confirmed, along with the browser checks at 1440 and 390 px.
+  - **Non-blocking, fixed here:** a failed region chip dropped its alt text. Its `▧` fallback now has `role="img"` and the chip's name, with the test updated.
+  - **Non-blocking, left:** the "couldn't be loaded" placeholder is styled three times (Capture's file viewer, history crops and the region editor). It could become one `components/ui` fallback. Low priority.
+- **2026-12-11T06:42+11:00, pre-review impact check for PR-D round 4:**
+  - `<RegionChip` callers: Examine, `LotObservations`, `UnassignedObservations` and the gallery. They all pass `alt`, so each fallback is named.
+  - Tests that query images after a chip fails: `RegionChip.test` only, now updated. The `ui`, `operator` and `processing` suites pass (701 tests).
+
+- **2026-12-11T06:44+11:00, PR-D code review round 4 (c677f78f):** nothing blocking and no findings. Every caller names the chip's fallback, and the range-diff since round 3 shows only the chip fix, its test and these notes.
 
 ## Open items
 

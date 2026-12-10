@@ -1,8 +1,15 @@
 import styled from 'styled-components'
-import { radius, space } from '#/theme/generated/tokens'
+import { space } from '#/theme/generated/tokens'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { coverSizes, observationImage } from '#/media/images'
-import { HelpButton, Small, Subheading, Button } from '#/components/ui'
+import { observationImage } from '#/media/images'
+import {
+  HelpButton,
+  Small,
+  Subheading,
+  Button,
+  RegionChip,
+  REGION_CHIP_HEIGHT,
+} from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
 import { observationNames } from './observation-names'
@@ -56,16 +63,14 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
           return (
             <li key={observation.id}>
               {observation.region.kind === 'pixels' && (
-                <Crop
-                  {...observationImage(
+                <RegionChip
+                  image={observationImage(
                     batch.id,
                     { ...observation, region: observation.region },
                     'thumbnail',
-                    coverSizes({ width: 64, height: 64 }, observation.region),
                   )}
-                  loading="lazy"
-                  decoding="async"
                   alt={`Region: ${describe(observation)}`}
+                  height={REGION_CHIP_HEIGHT.review}
                 />
               )}
               <span>{describe(observation)}</span>
@@ -174,12 +179,4 @@ const List = styled.ul`
     align-items: center;
     gap: ${space[4]};
   }
-`
-
-const Crop = styled.img`
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border: 1px solid currentColor;
-  border-radius: ${radius.thumb};
 `
