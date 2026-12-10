@@ -124,6 +124,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - Codex `app-server` behaviour in a version home beside the one in use is assumed from today's staging. The tests run it with the fake app-server, and task 11 checks it live.
   - Node's `fetch` needs a proxy route to reach the egress socket. Task 2.1 picks `NODE_USE_ENV_PROXY` or a CONNECT tunnel through `node:https`; neither adds a package.
 
+- [ ] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch.
 - [ ] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
 - [ ] 2.2 RED: add failing guest tests:
   - [ ] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, stores a version, and answers its ID and model count with no token. A revoked token stores nothing, an unreachable provider reads as unavailable, and the OAuth refusal stores a version checked by shape only, marked as such. An unknown 401 body is a refusal, never the fallback.
@@ -184,6 +185,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause.
 
+- [ ] 3.0 Resolve deferred limit PM-6 in design.md "Risks and open decisions" before the isolation tests are written.
 - [ ] 3.1 Confirm the turn launcher, `catalogRoute`, the egress host sets and the tool worker mounts against the design.
 - [ ] 3.2 RED: add the failing tests in the TDD approach, with a fake provider HTTP server for checks and lists.
 - [ ] 3.3 GREEN: implement the key store, checks, injection, the catalogue route and egress.
@@ -266,6 +268,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Risks and decisions: Behaviour around existing rows that break the new rules: they load and are refused only on save.
 
+- [ ] 5.0 Resolve deferred limits PM-3 and PM-8 (PR-C's parts), PM-7 (PR-C's part) and PM-9 in design.md "Risks and open decisions".
 - [ ] 5.1 Confirm `saveAgentSettings`, `writeSettings`, the lock, receipts and pruning, and where dispatch builds the manifest, against design decision 4.
 - [ ] 5.2 RED: add the failing validation, failure-table and sequence tests.
   - [ ] 5.2.1 Each validation rule, including a held removal counted as gone, a hold of the wrong provider refused, and an expired, released or `deleting` hold refused.
@@ -350,6 +353,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Risks and decisions: Dirty reporting must come from input events, not an Effect watching `isDirty`.
 
+- [ ] 7.0 Resolve deferred limit PM-4 in design.md "Risks and open decisions".
 - [ ] 7.1 Confirm the current subsection forms, the guard and the tests against the design.
 - [ ] 7.2 RED: add the failing page-level tests.
 - [ ] 7.3 GREEN: implement the page form, bar, refusal marks, rebase, outcome states and leave prompt, and remove the queue and autosave status.
@@ -392,6 +396,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Risks and decisions: Fixes #402 (host steps on VM profiles), #496 (polls no longer promote a login) and #502 (Use is offered only for the checked text).
 
+- [ ] 8.0 Resolve deferred limits PM-4 (the dialogs' release) and PM-7 (PR-D's part) in design.md "Risks and open decisions".
 - [ ] 8.1 Confirm the card, dialogs and status words against the S1–S3 boards.
 - [ ] 8.2 RED: add the failing card and dialog tests, including Check again sending the method and version the card shows, and re-reading on `credential_changed`, a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
 - [ ] 8.3 GREEN: implement the cards, help buttons, dialogs and API key dialogs.

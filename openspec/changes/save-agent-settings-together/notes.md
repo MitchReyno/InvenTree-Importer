@@ -441,3 +441,14 @@ On 2026-12-11, Mitch decided: fix round 11's seven findings, merge the plan PR, 
 - Searched for `left as they were`; none left.
 - Searched for `retired`; clean-up's steps 2 and 4 share one rule.
 - The observed default is read by the catalogue due set and the scope's projection, and is listed in the state table and migration.
+
+## 2026-12-11T03:40+11:00 — Post-merge review of the merged plan (caeb6839)
+
+Mitch decided after round 11 to merge, then review the merged plan and register its findings. GPT-6.2 Sol confirmed round 11's clean-up predicate and the guest-free transaction. It found 10 important issues and no critical ones.
+
+- **Fixed here (finding 10):** the rewritten "Effort beside every model picker" sat under `## REMOVED Requirements`, so sync would have deleted it. It is moved under MODIFIED. "One searchable model picker" and "Instructions for each step" are modified too, so no main scenario still saves a picker choice or step text at once.
+- **Registered (findings 1–9):** deferred limits PM-1 to PM-9 in design.md "Risks and open decisions", each with its owning PR and a priority. Tasks 2.0, 3.0, 5.0, 7.0 and 8.0 make each one block its delivery PR. These are limits of unbuilt behaviour, not known issues, per AGENTS.md.
+- **Impact check:**
+  - `openspec validate --strict` and the overlap check pass.
+  - The three moved or modified requirements keep the main spec's scenario names.
+  - A search for "saves it", "saves at once" and "choose Save" in the main app-settings spec finds no remaining unmodified immediate-save scenario in Settings › Agents. The InvenTree token rows are a separate, explicit Save.
