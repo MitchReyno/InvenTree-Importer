@@ -2,6 +2,8 @@ import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   batchStepCounts,
+  jobGroup,
+  otherOpenJobs,
   hasActiveRow,
   mostPressing,
   processingSegments,
@@ -9,6 +11,8 @@ import {
   type StageStep,
 } from './workSegments'
 import { workSummary, type WorkSummary } from './workSummary'
+
+type WorkItem = HeaderWorkDto['work'][number]
 
 export type OpenBatchInput = {
   data: HeaderWorkDto | undefined
@@ -69,4 +73,27 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
     summary,
     spinning: fresh && active.includes('working'),
   }
+}
+
+/**
+ * Work under way apart from the job the chip names: the header's imports and other batches, and the
+ * open batch's Processing only when its counted rows are active, whatever the header still lists.
+ */
+export function otherOpenWork(
+  view: OpenBatchView,
+  work: WorkItem[],
+  batchId: string | undefined,
+  named: WorkItem | undefined,
+) {
+  if (!batchId || !view.counts) {
+    return otherOpenJobs(work, named)
+  }
+  const own = `processing:${batchId}`
+  const others = otherOpenJobs(
+    work.filter((item) => jobGroup(item) !== own),
+    named,
+  )
+  const ownNamed = !!named && jobGroup(named) === own
+
+  return others + (view.listed && !ownNamed ? 1 : 0)
 }

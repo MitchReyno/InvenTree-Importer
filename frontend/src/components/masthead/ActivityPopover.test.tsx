@@ -408,6 +408,46 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
+  it('says Working for a newer Match search, not an older read’s held slot', async () => {
+    // The header read still has a cancelled attempt holding its slot; attention since has Check
+    // again searching InvenTree.
+    const held = { ...job('research', 'queued', 1), occupies_lane: true }
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    await popover(workingBatch({ work: [held] }), {
+      attention: {
+        batch_id: batch,
+        revision: '5',
+        processing: {
+          questions: 0,
+          failed: 0,
+          running: 0,
+          lots: 12,
+          paused: false,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: none,
+            images: none,
+            inventory: none,
+          },
+          match_work: {
+            examine: { ...quiet, searching: 1, unsettled: 1 },
+            research: quiet,
+            open_questions: 0,
+            held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+          },
+        },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    expect(group.firstElementChild).toHaveTextContent('Working')
+    expect(group.firstElementChild).not.toHaveTextContent('slot held')
+  })
+
   it('gives the heading no Working pill once the newer counts show every stage done', async () => {
     // The older header read still lists Research running; attention since counts it done.
     const data = workingBatch({ work: [job('research', 'running', 1)] })

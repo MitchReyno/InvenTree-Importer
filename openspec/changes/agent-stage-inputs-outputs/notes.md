@@ -1119,6 +1119,17 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Uncounted open batch:** `view.counts` is absent, so the chip and popover use their existing paths.
 - **Agents in the headline:** the header's sessions are dropped when the counts are attention's, so a running row reads "Research working" rather than "2 agents working" until the header read is newer.
 
+### PR-G2b review round 15 (Codex gpt-6.2-sol, `de1c52ea`, 2026-12-11)
+
+- **Two blocking: consumers that still read the header beside the view.** The design held; two parts didn't use it yet.
+  - **Fixed — an older read's held slot relabelled a newer Match search** ("slot held" on the pill, "Slot held" on the phone chip). A counted open batch's pill and phone word come from its rows only. Test: popover pill (red on `de1c52ea`).
+  - **Fixed — the chip's `+N` counted the open batch's finished Processing from the older header.** `otherOpenWork` counts it only when the view's rows are active; the seeded test checks it.
+- **Non-blocking, fixed — the generator made impossible states** (waiting questions outside `open_questions`, missing holds). It now builds each read from a per-lot server snapshot counted as `matchWork` counts it (`intake-server/src/processing/match/work.ts`: holds per unfinished successor, identifying holds only Images, every open question counted), and the header lists its snapshot's open jobs. 1000 seeds; six mutations each fail it. Not done: driving the chip and popover components through two reads in sequence; the rules are checked on the view both call.
+
+### PR-G2b pre-review impact check (round 16)
+
+- **Open-batch display parts, searched in `ActivityIndicator` and `ActivityPopover` for header reads (`data.work`, `slotHeld`, `jobs`, `otherOpenJobs`):** headline, glyph, detail, bars, spinner, pill, phone word and `+N` now come from the view; `progress` reads the same counts; Details still lists the header's jobs, labelled as diagnostics; `showMark` and the named job come from the header's listing, which says what is listed, not its state.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

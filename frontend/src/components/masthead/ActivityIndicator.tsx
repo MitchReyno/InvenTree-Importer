@@ -12,14 +12,13 @@ import {
   batchStepCounts,
   isMatchBatch,
   jobGroup,
-  otherOpenJobs,
   processingProgress,
   processingSegments,
   segmentSteps,
   slotHeld,
 } from '#/header/workSegments'
 import { type WorkSummary } from '#/header/workSummary'
-import { openBatchView } from '#/header/openBatch'
+import { openBatchView, otherOpenWork } from '#/header/openBatch'
 import {
   AiMark,
   Skeleton,
@@ -142,10 +141,11 @@ export function ActivityIndicator({
           ? segments.some((step) => step.state === 'working')
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress = fresh && preferred?.kind === 'processing' ? processingProgress(counts) : ''
-  const more = fresh && data ? otherOpenJobs(data.work, preferred) : 0
+  const more = fresh && data ? otherOpenWork(view, data.work, batchId, preferred) : 0
   const compact = !fresh
     ? compactWord(unavailable, !!data)
-    : compactSummaryWord(summary, !!preferred && slotHeld(preferred))
+    : // A counted batch's rows say what it is doing; a held lane is said apart from them.
+      compactSummaryWord(summary, !ownCounted && !!preferred && slotHeld(preferred))
   // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
   const held = fresh && compact === 'Slot held'
   const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'

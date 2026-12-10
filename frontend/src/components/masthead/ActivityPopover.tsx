@@ -240,8 +240,10 @@ function ProcessingJob({
   }
   // The open batch's pill is its most pressing active row, with none when no row is active.
   const pill = view ? view.pill : state
-  // A slot held by a job that stopped working says so beside Working.
-  const held = !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
+  // A slot held by a job that stopped working says so beside Working; a counted open batch's pill
+  // is its rows', which a slot from another read can't explain.
+  const held =
+    !view && !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
   let detail: string | undefined
   if (pill === 'waiting_for_you' && questions > 0) {
     detail = String(questions)

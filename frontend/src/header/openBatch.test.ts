@@ -1,8 +1,8 @@
 import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import type { WorkState } from '#/components/ui'
-import { openBatchView } from './openBatch'
-import { mostPressing, workState, type BatchCounts } from './workSegments'
+import { openBatchView, otherOpenWork } from './openBatch'
+import { mostPressing, otherOpenJobs, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -31,42 +31,95 @@ type Random = ReturnType<typeof random>
 const uuid = (prefix: string, index: number) =>
   `${prefix}0000000-0000-4000-8000-${String(index).padStart(12, '0')}`
 
-/**
- * One server state's counts, derived from each lot's outcome so they can't exceed what the server
- * counts: Examine is one batch-level lead job; later stages have at most one job per lot; Match's
- * subcounts are lots it hasn't settled, each in one state, and holds only stages after the owner.
- */
-function serverCounts(rng: Random): BatchCounts {
-  const lots = rng.pick([1, 2, 3])
+type MatchState =
+  | 'none'
+  | 'settled'
+  | 'searching'
+  | 'kept_question'
+  | 'unavailable'
+  | 'answerable'
+  | 'unanswerable'
+  | 'something_else'
+  | 'identifying'
+
+/** One lot as the server holds it: a job outcome per lot stage and its Match. */
+type Lot = { jobs: Record<'research' | 'images' | 'inventory', Outcome>; match: MatchState }
+
+/** One server snapshot: Examine's batch-level lead job, the batch's lots and its pause. */
+type Server = { lead: Exclude<Outcome, 'none'>; lots: Lot[]; paused: boolean; archived: boolean }
+
+function server(rng: Random): Server {
   // A quarter are finished batches, so idle and its proof are exercised.
   const finished = rng.chance(0.25)
   const outcomes: Outcome[] = finished
     ? ['none', 'ready']
     : ['none', 'ready', 'running', 'waiting', 'queued', 'failed']
-  const steps = Object.fromEntries(
-    stages.map((stage) => {
-      const jobs = stage === 'examine' ? [rng.pick(outcomes.slice(1))] : []
-      if (stage !== 'examine') {
-        for (let lot = 0; lot < lots; lot += 1) {
-          jobs.push(rng.pick(outcomes))
-        }
-      }
+  const states: MatchState[] = [
+    'none',
+    'settled',
+    'searching',
+    'kept_question',
+    'unavailable',
+    'answerable',
+    'unanswerable',
+    'something_else',
+    'identifying',
+  ]
+  const lots = Array.from({ length: rng.pick([1, 2, 3]) }, () => ({
+    jobs: {
+      research: rng.pick(outcomes),
+      images: rng.pick(outcomes),
+      inventory: rng.pick(outcomes),
+    },
+    match: finished || rng.chance(0.5) ? ('settled' as const) : rng.pick(states),
+  }))
 
-      const count = (outcome: Outcome) => jobs.filter((own) => own === outcome).length
+  return {
+    lead: finished ? 'ready' : rng.pick(outcomes.slice(1) as Exclude<Outcome, 'none'>[]),
+    lots,
+    paused: !finished && rng.chance(0.2),
+    archived: rng.chance(0.15),
+  }
+}
 
-      const own = {
-        jobs: jobs.filter((outcome) => outcome !== 'none').length,
-        ready: count('ready'),
-        running: count('running'),
-        waiting: count('waiting'),
-        queued: count('queued'),
-        failed: count('failed'),
-        questions: count('waiting'),
-        ready_lots: stage === 'examine' ? 0 : count('ready'),
-      }
-      return [stage, own]
-    }),
-  ) as BatchCounts['steps']
+/**
+ * The counts the intake server reads from a snapshot: stage counts per job, and Match work as
+ * `matchWork` counts it (`intake-server/src/processing/match/work.ts`). An unsettled lot (no Match
+ * row included) holds each successor it hasn't finished, as a choice when its question can be
+ * answered or it is Something else; identifying holds only Images; every open question counts in
+ * `open_questions`; a searching lot counts as searching (its search requested).
+ */
+function countsOf(snapshot: Server): BatchCounts {
+  const stage = (outcomes: Outcome[], lotStage: boolean) => {
+    const count = (outcome: Outcome) => outcomes.filter((own) => own === outcome).length
+
+    return {
+      jobs: outcomes.filter((outcome) => outcome !== 'none').length,
+      ready: count('ready'),
+      running: count('running'),
+      waiting: count('waiting'),
+      queued: count('queued'),
+      failed: count('failed'),
+      questions: count('waiting'),
+      ready_lots: lotStage ? count('ready') : 0,
+    }
+  }
+
+  const steps = {
+    examine: stage([snapshot.lead], false),
+    research: stage(
+      snapshot.lots.map((lot) => lot.jobs.research),
+      true,
+    ),
+    images: stage(
+      snapshot.lots.map((lot) => lot.jobs.images),
+      true,
+    ),
+    inventory: stage(
+      snapshot.lots.map((lot) => lot.jobs.inventory),
+      true,
+    ),
+  }
 
   const empty = () => ({
     questions: 0,
@@ -82,38 +135,90 @@ function serverCounts(rng: Random): BatchCounts {
     open_questions: 0,
     held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
   }
-  for (let lot = 0; lot < lots; lot += 1) {
-    if (finished || !rng.chance(0.4)) {
+  for (const lot of snapshot.lots) {
+    if (lot.match === 'settled') {
       continue
     }
-    const owner = rng.pick(['examine', 'research'] as const)
-    const own = match[owner]
-    own.unsettled += 1
-    const state = rng.pick(['questions', 'waiting_questions', 'searching', 'unavailable', 'plain'])
-    if (state !== 'plain') {
-      own[state as keyof typeof own] += 1
-    }
-    match.open_questions += state === 'questions' ? 1 : 0
-    // A hold is a queued successor job Match keeps waiting, so there must be one to hold.
-    const kind = state === 'questions' ? 'choice' : 'other'
-    for (const successor of owner === 'examine'
-      ? (['research', 'images'] as const)
-      : (['images'] as const)) {
-      const held = match.held[successor]
-      if (held.choice + held.other < steps[successor].queued) {
-        held[kind] += 1
+    const choice = lot.match === 'answerable' || lot.match === 'something_else'
+    for (const successor of ['research', 'images'] as const) {
+      const holds = lot.match !== 'identifying' || successor === 'images'
+      if (holds && lot.jobs[successor] !== 'ready') {
+        match.held[successor][choice ? 'choice' : 'other'] += 1
       }
     }
+    // Research owns a lot it has started; a lot with no Match row is Examine's.
+    const own = match[lot.match !== 'none' && lot.jobs.research !== 'none' ? 'research' : 'examine']
+    own.unsettled += 1
+    if (lot.match === 'searching' || lot.match === 'kept_question') {
+      own.searching += 1
+    }
+    if (lot.match === 'unavailable') {
+      own.unavailable += 1
+    }
+    if (
+      lot.match === 'answerable' ||
+      lot.match === 'unanswerable' ||
+      lot.match === 'kept_question'
+    ) {
+      match.open_questions += 1
+    }
+    if (lot.match === 'answerable') {
+      own.questions += 1
+    }
+    if (lot.match === 'unanswerable') {
+      own.waiting_questions += 1
+    }
   }
-  if (rng.chance(0.15)) {
+  if (snapshot.archived) {
     match.archived_batch = true
   }
 
-  return { paused: !finished && rng.chance(0.2), lots, steps, match }
+  return { paused: snapshot.paused, lots: snapshot.lots.length, steps, match }
 }
 
-function headerRead(rng: Random, counts: BatchCounts): HeaderWorkDto {
-  const work: Work[] = []
+const RETAINED: Partial<Record<Outcome, string>> = {
+  running: 'running',
+  waiting: 'waiting_for_user',
+  queued: 'queued',
+  failed: 'failed',
+}
+
+/** The snapshot's open Processing jobs, as the header lists them. */
+function listedJobs(snapshot: Server): Work[] {
+  const jobs: [string, Outcome][] = [
+    ['examine', snapshot.lead],
+    ...snapshot.lots.flatMap((lot) =>
+      (['research', 'images', 'inventory'] as const).map(
+        (stage) => [stage, lot.jobs[stage]] as [string, Outcome],
+      ),
+    ),
+  ]
+  return jobs.flatMap(([stage, outcome], index) => {
+    const state = RETAINED[outcome]
+    if (!state) {
+      return []
+    }
+    return [
+      {
+        kind: 'processing',
+        id: uuid('f', index),
+        batch_id: batch,
+        attempt_id: uuid('9', index),
+        stage,
+        state,
+        input_current: true,
+        occupies_lane: outcome === 'running',
+        blocked_code: null,
+        steps: [],
+        steps_complete: true,
+      } as Work,
+    ]
+  })
+}
+
+function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
+  const counts = countsOf(snapshot)
+  const work: Work[] = listedJobs(snapshot)
   for (const [index, state] of ['running', 'queued', 'recovery_required', 'settled_complete']
     .filter(() => rng.chance(0.1))
     .entries()) {
@@ -179,11 +284,11 @@ function attentionRead(counts: BatchCounts): BatchAttentionDto {
 
 describe('openBatchView over two reads in either order', () => {
   it('derives the pill, spinner, headline state and idle from the one set of counts it shows', () => {
-    for (let seed = 1; seed <= 600; seed += 1) {
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const rng = random(seed)
       // Two server states seen at different times: the header read's, and the attention read's.
-      const header = headerRead(rng, serverCounts(rng))
-      const attention = attentionRead(serverCounts(rng))
+      const header = headerRead(rng, server(rng))
+      const attention = attentionRead(countsOf(server(rng)))
       const countsFromAttention = rng.chance(0.5)
       const fresh = rng.chance(0.85)
       const view = openBatchView({
@@ -211,12 +316,22 @@ describe('openBatchView over two reads in either order', () => {
       expect(view.pill, context).toBe(activeRows.length ? mostPressing(activeRows) : undefined)
       expect(view.listed, context).toBe(activeRows.length > 0)
       expect(view.spinning, context).toBe(fresh && rows.includes('working'))
+      // Other work counts the open batch's Processing only when its counted rows are active.
+      const importsOpen = otherOpenJobs(
+        header.work.filter((item) => item.kind === 'import'),
+        undefined,
+      )
+      expect(otherOpenWork(view, header.work, batch, undefined), context).toBe(
+        importsOpen + (view.listed ? 1 : 0),
+      )
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])
         continue
       }
-      const imports = header.work.map((item) => workState(item.state))
+      const imports = header.work
+        .filter((item) => item.kind === 'import')
+        .map((item) => workState(item.state))
       const laneHeld =
         header.lane_occupied || header.active_sessions.some((session) => session.occupies_lane)
       const states = [
