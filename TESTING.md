@@ -48,7 +48,7 @@ Each package file says how the kind shows in a path or a file name.
 - A `local` file reaches no database support. A `pg` file does.
 - A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
-- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, so the editor shows it at once. Type-only imports are allowed.
+- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed.
 
 **Real waits** are not blocked, because the runners use timers themselves. Use fake timers in unit tests: `t.mock.timers` in `node:test` and `vi.useFakeTimers()` in Vitest. A real wait shows up in the speed report.
 
@@ -56,7 +56,7 @@ Each package file says how the kind shows in a path or a file name.
 
 `tooling/test-budgets/report.cjs` puts each file's time against its kind's budget, and each run's elapsed time against its gate, on the CI job summary.
 
-- A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time.
+- A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own, and a project declared empty is skipped; component and feature share one run.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`. They will be set at twice the 95th percentile CI measures for each kind. Every budget is report-only until the move pull requests switch on enforcement for unit and component files.

@@ -48,7 +48,7 @@
     "workflow-sync": "uv run --directory backend pytest tests/test_project_workflow_sync.py",
     "lint:readability": "eslint --config eslint.config.mjs frontend/src intake-server/src media-decoder/src contracts/src --max-warnings 0",
     "lint:tooling": "eslint --config eslint.config.mjs tooling intake-server/scripts --max-warnings 0",
-    "lint:tests": "node tooling/test-placement/check.cjs && eslint --config eslint.config.mjs --no-error-on-unmatched-pattern --max-warnings 0 '{intake-server,contracts,media-decoder}/tests/{unit,policy}/**/*.ts'",
+    "lint:tests": "node tooling/test-placement/check.cjs && eslint --config eslint.config.mjs --no-error-on-unmatched-pattern --max-warnings 0 '{intake-server,contracts,media-decoder}/tests/{unit,policy}/**/*.ts' && pnpm --filter @invimport/frontend exec eslint --max-warnings 0 'src/**/*.test.ts'",
     "lint:unused": "node tooling/unused-code/check.mjs",
     "test:readability": "node --test tooling/tests/readability.test.mjs",
     "test:unused": "node --test tooling/tests/unused-code.test.mjs",

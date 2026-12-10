@@ -650,3 +650,14 @@ Three blocking findings, all in the restoration class, plus one out-of-scope Low
 `frontend/TESTING.md` now states the restoration rule and names limits 2 and 3, with guidance to avoid both. Vitest's own `restoreMocks` and `unstubGlobals` options, which this change replaced, behave the same in those cases. Items 2, 3 and 4 are to be filed as Low known issues after merge.
 
 Impact check: the key normalisation changes only how the runner records a property, not what Vitest is given.
+
+
+### PR-A round 22 (2026-12-11, GPT-6.2 Sol, reviewed `1c845d0d`)
+
+Three blocking findings: two fixed, and one documented as a limit and recorded as Low.
+
+1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
+2. **`pnpm lint:tests` did not run the frontend placement rule.** Only `lint:frontend` ran it. Fixed: `lint:tests` also runs the frontend ESLint config over `src/**/*.test.ts`, which takes about 6 seconds. CI's `Lint / TypeScript` job runs `lint:tests`; it is selected by frontend and intake changes and installs the whole workspace. A regression checks the command; it failed against `1c845d0d`'s `package.json`. `TESTING.md` now says that the rule covers frontend unit files.
+3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
+
+The round 22 full local run had one frontend timeout, in `OperatorReview.test.tsx` ("Batch keeps an autosaved instruction draft after a foreign revision…"), at the 5-second limit while the machine was loaded. The file then passed 66 of 66 three times in a row, run alone. This is the same load-timeout class as #419 (full-flow component tests), and is to be added to that issue after merge.

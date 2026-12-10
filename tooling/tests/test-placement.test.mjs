@@ -17,6 +17,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { allowedCapabilities } from '../test-placement/guard.mjs'
+import { frontendUnitTestFiles } from '../test-placement/eslint.mjs'
 
 const require = createRequire(import.meta.url)
 const {
@@ -1119,17 +1120,34 @@ test('ESLint leaves an intake integration file alone', async () => {
   assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
 })
 
-test('ESLint flags a runtime pg import in a frontend unit file', async () => {
+// Typed linting needs a file on disk in the frontend project, so each probe writes its own.
+async function lintFrontendUnit(t, source) {
   const frontend = join(root, 'frontend')
-  // Typed linting needs a file in the frontend project, so this reuses a real unit test's path.
-  const file = join(frontend, 'src/lifecycle/write-gate.test.ts')
-  const rules = await lintAt(
-    frontend,
-    join(frontend, 'eslint.config.js'),
-    file,
-    "import pg from 'pg'\nexport const client = pg\n",
-  )
+  const file = join(frontend, `src/placement-lint-probe-${process.pid}-${Date.now()}.test.ts`)
+  writeFileSync(file, source)
+  t.after(() => rmSync(file, { force: true }))
+  return lintAt(frontend, join(frontend, 'eslint.config.js'), file, source)
+}
+
+test('ESLint flags a runtime pg import in a frontend unit file', async (t) => {
+  const rules = await lintFrontendUnit(t, "import pg from 'pg'\nexport const client = pg\n")
   assert.ok(rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
+})
+
+test('ESLint allows a type-only pg import in a frontend unit file', async (t) => {
+  const rules = await lintFrontendUnit(t, TYPE_ONLY_POOL)
+  // A parse error has no rule id; the file must have been linted.
+  assert.ok(!rules.includes(null), 'the probe file did not parse')
+  assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
+})
+
+test('lint:tests runs the frontend placement rule on frontend unit files', () => {
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
+  assert.match(
+    scripts['lint:tests'],
+    /pnpm --filter @invimport\/frontend exec eslint --max-warnings 0 'src\/\*\*\/\*\.test\.ts'/,
+  )
+  assert.deepEqual(frontendUnitTestFiles, ['src/**/*.test.ts'])
 })
 
 // The frontend's Vitest collection.
