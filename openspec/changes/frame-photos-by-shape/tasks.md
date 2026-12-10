@@ -134,11 +134,11 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 4.1 Baseline: screenshot baseline; existing viewer tests pass.
 
-- [ ] 4.2 RED: add rail placement and fit regressions; see them fail.
+- [ ] 4.2 RED: add rail placement and fit regressions, and one that focus stays in `LotObservations` across a portrait to landscape page change; see them fail.
 
-- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; update existing viewer tests with height stubs and the rewritten density case; run the tests.
+- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; measure an unshortened sizer for the fit; update existing viewer tests with height stubs and the rewritten density case; run the tests.
 
-- [ ] 4.4 Check Review › Lots in the browser with portrait and landscape lots; attach captures.
+- [ ] 4.4 Check Review › Lots in the browser with portrait, landscape, strip and document pages; attach captures.
 
 - [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
 
@@ -154,7 +154,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Acceptance: spec stage scenarios for Processing › Images, "Open a Processing › Images card" and "Image fails"; `capture-media` "Open on its own".
 
-- TDD approach: a test expects one stage per file with the file name and the per-version preview links, and that opening it shows a dialog with the viewer's version choice; it fails while each file embeds a viewer.
+- TDD approach: a test expects one stage per file with the file name and the per-version preview links, and that opening it shows a dialog with the viewer's version choice, on the card's version when that is a ready crop; it fails while each file embeds a viewer.
 
 - Verification: Processing tests, browser captures.
 
@@ -164,7 +164,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 5.2 RED: add the card regression; see it fail.
 
-- [ ] 5.3 GREEN: implement the cards and their viewer dialog; run the tests.
+- [ ] 5.3 GREEN: implement the cards, an initial-version prop on `EvidenceViewer`, and the viewer dialog; run the tests.
 
 - [ ] 5.4 Check Processing › Images in the browser; attach captures.
 
