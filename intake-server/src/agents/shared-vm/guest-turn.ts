@@ -9,7 +9,7 @@ import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
-import { awaitRecordedEnd, commandDigest, journalTurnEnd } from './journal.ts'
+import { awaitRecordedEnd, commandDigest, commitTurnEnd, type JournalFiles } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, journalEnvelope, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
@@ -48,6 +48,8 @@ export interface GuestTurnOptions {
   onClaimed?: () => void
   /** The VM's total memory, which the coordinator sizes concurrent turns by; absent if unread. */
   memoryBytes?: number
+  /** Replaces the journal's file operations. */
+  journalFiles?: JournalFiles
 }
 
 /** Serves exactly one turn or terminal probe on `socket`, then ends it. */
@@ -149,7 +151,10 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
   // A recorded provider error is checked against the route the turn ran on.
-  const journal = { envelope: journalEnvelope(manifest.agent?.provider) }
+  const journal = {
+    envelope: journalEnvelope(manifest.agent?.provider),
+    ...(options.journalFiles ? { files: options.journalFiles } : {}),
+  }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
   if (probe) {
@@ -279,19 +284,27 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   }
 
   // A replayed command gets the recorded end, with its detail when the entry has a record.
-  const end = await journalTurnEnd(path, command, execute, { ...journal, signal: abort.signal })
-  // Finalized alongside the final frame; a replayed turn has none.
-  const capture = ran && rawOutput ? rawOutput.take() : undefined
-  if (!ran) {
-    rawOutput?.discard()
+  const { end, detail } = await commitTurnEnd(path, command, execute, {
+    ...journal,
+    signal: abort.signal,
+  })
+  // The report goes out while the detail record publishes, so its I/O uses no report budget.
+  try {
+    // Finalized alongside the final frame; a replayed turn has none.
+    const capture = ran && rawOutput ? rawOutput.take() : undefined
+    if (!ran) {
+      rawOutput?.discard()
+    }
+    await frames.send(finalFrame(end))
+    const record = await capture
+    const bytes = record && trailerBytes(record, 'final')
+    if (bytes) {
+      await frames.sendBytes(bytes).catch(() => {})
+    }
+    socket.end()
+  } finally {
+    await detail
   }
-  await frames.send(finalFrame(end))
-  const record = await capture
-  const bytes = record && trailerBytes(record, 'final')
-  if (bytes) {
-    await frames.sendBytes(bytes).catch(() => {})
-  }
-  socket.end()
 }
 
 /** Aborts once `socket` closes, as the coordinator's probe deadline closes it. */

@@ -382,6 +382,12 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 - **WHEN** the journal probe or a re-sent command reads the entry while the record is still at the final name
 - **THEN** the turn keeps the record's cause and provider error, since the record's bytes were synced before the rename
 
+#### Scenario: The report doesn't wait for the record
+
+- **GIVEN** a guest whose failed turn's outcome line is synced and whose record is still being published
+- **WHEN** the guest reports the turn
+- **THEN** it sends its final frame and, when the turn negotiated one, its raw-output trailer without waiting for the record, and finishes only once the record's publication has ended
+
 #### Scenario: A probe while the guest completes the entry
 
 - **GIVEN** a guest still completing a turn's entry for the probed command when the probe arrives

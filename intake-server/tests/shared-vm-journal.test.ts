@@ -863,3 +863,27 @@ test('a record keeps a field the reader accepts beside one it drops', async (t) 
   }
   assert.deepEqual(events, [unregistered, unregistered])
 })
+
+test('a record keeps its cause beside a provider error the reader drops', async (t) => {
+  const { path } = await journalRoot(t)
+  await journalTurn(path, command, async () => 'agent_turn_failed')
+  // Produced on the plain route: a line over the frame limit (child-lifecycle.ts:574). The
+  // provider error that isn't an object is injected.
+  await writeFile(
+    path + '.detail',
+    commandDigest(command) +
+      '\n' +
+      JSON.stringify({ provider_error: 'rate_limit', cause: 'agent_frame_capacity' }) +
+      '\n',
+  )
+  const { events, value } = await withEvents(() => recovered(path))
+  const kept = { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+  assert.deepEqual(value, { probe: kept, replay: kept })
+  const dropped = {
+    event: 'turn_end_field_dropped',
+    hop: 'journal',
+    field: 'provider_error',
+    reason: 'not_an_object',
+  }
+  assert.deepEqual(events, [dropped, dropped])
+})

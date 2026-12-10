@@ -1429,3 +1429,45 @@ Checks on the merged tree:
 | `pnpm test:intake` | 292, 114 and 1335, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 4 (at 35127f67)
+
+Four blocking findings, all introduced by this change and all fixed. Mitch's rule from this round: rounds continue until one finds no blocking problem the change introduced, and findings already on `main` become known issues. Both findings the reviewer marked as on `main` as well (the probe test's missing end-of-stream check, the envelope wording in `design.md`) are fixed here, so neither needs an issue.
+
+### Findings and fixes
+
+1. **The record's I/O delayed the first report and its trailer (High).** After the outcome line was synced, the guest waited for the record's write, syncs and rename before sending its final frame or taking the raw-output capture. A failure near the capture cutoff could lose its trailer, and a storage stall past the turn deadline could replace the known failure with the coordinator's cancellation path.
+   - **Fix.** `journalEntry` now resolves once the entry is complete and returns the record's publication as a promise that never rejects. The guest calls the new `commitTurnEnd`, sends its final frame and trailer and ends its half of the stream, and only then waits for the publication before it returns. `journalTurnEnd` still waits for the publication, so the deployment scripts and the journal tests see the same results.
+   - **Why this order.** The outcome-first rule is unchanged: the abort check, then the submitted outcome line, then publication. Publication starts at the same point as before, so the chance that a record survives a lost report is the same. The probe and replay story is unchanged too: a reader that finds a complete entry before its record gets the outcome alone, as already specified. A bounded publication was rejected: an in-flight `fsync` can't be cancelled, so a deadline would only stop the wait, and the guest needs the cutoff and the turn deadline to compute it.
+   - **Moved.** The entry's file handle now closes before publication, where it used to close after it. A failed close still fails the turn before any report, as on `main`.
+   - **Regression.** "the guest's report and trailer don't wait for its detail record" (`shared-vm-raw-output`) holds the record's temporary-file `open` after the outcome sync. The final frame, the trailer and the end of the stream all arrive while it is held, the guest hasn't returned, and after release the record is on disk. A new guest option, `journalFiles`, passes the journal's file operations through for the test.
+   - **Mutation.** With the old order restored (awaiting the publication before the report), the test fails.
+2. **The probe test didn't check for a trailer.** "a probe of a turn asked for its trailer matches the journaled command, and sends none" now runs a failed turn whose probe answer carries its cause, and checks that nothing follows the answer. **Mutation:** a trailer written after the probe answer fails it.
+3. **Docs.**
+   - The wire shape is now `raw_output: { cutoff_ms }` beside the command, and the greeting's `raw_output: true`, in task 6.2.4 and `design.md`'s two trailer rows.
+   - Task 6.2.1, the runbook and the `shared-vm-execution` spec name the three crash points: before the outcome line (reconciliation), after it and before the rename (the outcome alone), and after the rename (the record's fields).
+   - The fallback is described per field. A new scenario and journal test, "a record keeps its cause beside a provider error the reader drops", cover the case the reviewer named.
+   - `processing-agent-sessions` gains "The report doesn't wait for the record". The design's "When" and crash-point bullets, the state table and ARCHITECTURE describe `commitTurnEnd`.
+   - The trailing blank line at the end of `prepared-vm-guests/draft-design.md` is removed.
+4. **No bundled-guest smoke.** The VM section below records the bundled runner's smoke.
+
+### Impact check
+
+- **Callers.** `git grep -n -E "journalTurnEnd\(|commitTurnEnd\(|journalEntry\(|journalTurn\(" -- intake-server/src intake-server/tests tooling`:
+  - `guest-turn.ts` is the only `commitTurnEnd` caller.
+  - Every `journalTurnEnd` caller waits for the publication as before: the journal tests, `tests/fixtures/journal-writer.ts` and `guest-restart.sh`.
+  - `journalTurn`'s callers (tests, `process/shared-vm-terminal`, both deployment scripts) get no record, as before.
+- **Between the calls.** A connection that closes after the outcome line makes the frame sends fail. The guest still waits for the publication, then rethrows, as an unsent report did before. An abort after the check doesn't reach publication, which takes no signal. On the tool route the coordinator's close after the report lets the relay remove the supervisor mid-publication. That loses only a record that no one needs once the report has arrived.
+- **Readers of the record.** Unchanged. Before this round the record could already appear after a complete entry. It still never sits beside an incomplete one.
+- **Round 1–3 tests.** The order tests (outcome first, the microtask boundary at the guest, the kill points, the probe waits) pass unchanged.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `shared-vm-raw-output`, `guest-bundle-imports`, `build-guest`) | 92 of 92 |
+| `pnpm test:intake` | 292 and 114 passing; 1336 of 1337 in the third suite. The failure was `synthetic-lead`'s random-sequence test timing out at 60 s, known issue #484, in a file this change doesn't touch; run alone afterwards, it passed twice (46 s and 21 s) |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

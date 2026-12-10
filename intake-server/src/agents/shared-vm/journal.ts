@@ -281,19 +281,23 @@ async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
   return buffer.subarray(0, length)
 }
 
+/** A committed turn's end, and the publication of its detail record, which never rejects. */
+export type CommittedTurn = { end: TurnEnd; detail: Promise<void> }
+
 /**
  * Runs a turn at most once for its exact command. The entry's digest is synced before any
- * provider effect, and the turn's outcome line completes it. A failed turn's detail record is
- * published after that, best effort. A partial entry requires reconciliation. A command that
+ * provider effect, and the turn's outcome line completes it. This resolves once the entry is
+ * complete; a failed turn's detail record is then published, best effort, so a caller can
+ * report the end without waiting on it. A partial entry requires reconciliation. A command that
  * finds its entry gets the recorded end without running again.
  */
-export async function journalTurnEnd(
+export async function commitTurnEnd(
   path: string,
   command: Record<string, unknown>,
   execute: () => Promise<TurnEnd>,
   options: JournalOptions = {},
-): Promise<TurnEnd> {
-  return journalEntry(
+): Promise<CommittedTurn> {
+  const { result, detail } = await journalEntry(
     path,
     command,
     execute,
@@ -301,6 +305,19 @@ export async function journalTurnEnd(
     options,
     () => recordedEnd(path, command, options),
   )
+  return { end: result, detail }
+}
+
+/** `commitTurnEnd`, resolving once the detail record's publication has finished too. */
+export async function journalTurnEnd(
+  path: string,
+  command: Record<string, unknown>,
+  execute: () => Promise<TurnEnd>,
+  options: JournalOptions = {},
+): Promise<TurnEnd> {
+  const { end, detail } = await commitTurnEnd(path, command, execute, options)
+  await detail
+  return end
 }
 
 /**
@@ -314,7 +331,7 @@ export async function journalTurn(
   signal?: AbortSignal,
 ): Promise<TurnOutcome> {
   const files = fileSystem
-  return journalEntry(
+  const { result } = await journalEntry(
     path,
     command,
     execute,
@@ -322,14 +339,16 @@ export async function journalTurn(
     { signal, files },
     () => recordedOutcome(path, command, files),
   )
+  return result
 }
 
 /**
  * The journal's one write path. `execute`'s result is awaited directly and the abort checked
  * straight after, then the outcome line is submitted at once: a guest torn down after the check
  * (a relay removes a tool supervisor as soon as its connection closes, `relay.mjs`
- * `stopGuest`) has already started the write that completes the entry. Only then is the detail
- * record published, so losing the guest during it loses the detail, never the outcome.
+ * `stopGuest`) has already started the write that completes the entry. Only then does the detail
+ * record's publication start, so losing the guest during it loses the detail, never the
+ * outcome. It resolves without waiting for that publication, which it returns.
  */
 async function journalEntry<Result>(
   path: string,
@@ -338,7 +357,7 @@ async function journalEntry<Result>(
   endOf: (result: Result) => TurnEnd,
   options: JournalOptions,
   recorded: () => Promise<Result>,
-): Promise<Result> {
+): Promise<{ result: Result; detail: Promise<void> }> {
   const files = options.files ?? fileSystem
   const digest = commandDigest(command)
   const file = await files.open(path, 'wx', 0o600).catch((error) => {
@@ -348,25 +367,29 @@ async function journalEntry<Result>(
     return undefined
   })
   if (!file) {
-    return recorded()
+    return { result: await recorded(), detail: Promise.resolve() }
   }
+  let result: Result
+  let end: TurnEnd
   try {
     await file.writeFile(digest + '\n')
     await file.sync()
     await syncDirectory(files, dirname(path))
-    const result = await execute()
+    result = await execute()
     options.signal?.throwIfAborted()
-    const end = endOf(result)
+    end = endOf(result)
     await file.writeFile(end.outcome + '\n')
     await file.sync()
-    // The detail takes no signal, and a failure in it doesn't fail the completed entry.
-    const detail = options.envelope?.detail(end)
-    if (detail) {
-      await publishDetail(files, path, digest + '\n' + JSON.stringify(detail) + '\n')
-    }
-    return result
   } finally {
     await file.close()
+  }
+  // The detail takes no signal, and a failure in it doesn't fail the completed entry.
+  const detail = options.envelope?.detail(end)
+  return {
+    result,
+    detail: detail
+      ? publishDetail(files, path, digest + '\n' + JSON.stringify(detail) + '\n')
+      : Promise.resolve(),
   }
 }
 

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
+import * as fs from 'node:fs/promises'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +21,7 @@ import {
 } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import { commandDigest, type JournalFiles } from '#/agents/shared-vm/journal.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
@@ -29,6 +31,7 @@ import {
   closes,
   coordinatorContext,
   coordinatorTurn,
+  deferred,
   frameBytes,
   guestManifest,
   guestOptions,
@@ -409,17 +412,22 @@ test('the guest offers the trailer and sends it after the final frame when asked
   }
 })
 
-test('a probe of a turn asked for its trailer matches the journaled command', async (t) => {
+test('a probe of a turn asked for its trailer matches the journaled command, and sends none', async (t) => {
   const root = await guestRoot(t)
   const command = directCommand()
+  // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
+  const failed = new NativeSessionError('agent_turn_failed', {
+    cause: new NativeSessionError('agent_frame_capacity'),
+  })
   const first = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
-    runNative: leaves(capture()),
+    runNative: leaves(capture(), failed),
   })
   await first.coordinator.frame()
   first.coordinator.send({ ...command, raw_output: { cutoff_ms: 10_000 } })
-  assert.deepEqual(await first.coordinator.frame(), { done: true })
+  const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+  assert.deepEqual(await first.coordinator.frame(), final)
   assert.deepEqual(await first.coordinator.frame(), { raw_output: capture() })
   await serving
   // The coordinator's recovery probe resends the command it recorded, with no cutoff.
@@ -427,7 +435,11 @@ test('a probe of a turn asked for its trailer matches the journaled command', as
   const probing = serveGuestTurn(second.socket, guestOptions(root))
   await second.coordinator.frame()
   second.coordinator.send({ inspectTerminal: command })
-  assert.deepEqual(await second.coordinator.frame(), { terminalOutcome: 'done' })
+  assert.deepEqual(await second.coordinator.frame(), {
+    terminalOutcome: 'agent_turn_failed',
+    cause: 'agent_frame_capacity',
+  })
+  assert.deepEqual(await second.coordinator.end(), Buffer.alloc(0))
   await probing
 })
 
@@ -463,6 +475,53 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   assert.deepEqual(await again.coordinator.frame(), final)
   assert.deepEqual(await again.coordinator.end(), Buffer.alloc(0))
   await replaying
+})
+
+test("the guest's report and trailer don't wait for its detail record", async (t) => {
+  const root = await guestRoot(t)
+  const journalled = directCommand()
+  const command = { ...journalled, raw_output: { cutoff_ms: 10_000 } }
+  // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
+  const failed = new NativeSessionError('agent_turn_failed', {
+    cause: new NativeSessionError('agent_frame_capacity'),
+  })
+  // The record's publication starts after the outcome line is synced, and is held there.
+  const held = deferred()
+  let detailStarted = false
+  const journalFiles: JournalFiles = {
+    ...fs,
+    open: async (file, flags, mode) => {
+      if (/\.detail\.tmp-[0-9a-f]+$/.test(String(file))) {
+        detailStarted = true
+        await held.promise
+      }
+      return fs.open(file, flags, mode)
+    },
+  }
+  const turn = await pairedGuestSocket(t, root)
+  let served = false
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    runNative: leaves(capture(), failed),
+    journalFiles,
+  }).then(() => {
+    served = true
+  })
+  await turn.coordinator.frame()
+  turn.coordinator.send(command)
+  const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+  assert.deepEqual(await turn.coordinator.frame(), final)
+  assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() })
+  assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0))
+  assert.ok(detailStarted, 'the record is publishing')
+  assert.equal(served, false, 'the guest waits for the record before it finishes')
+  held.resolve()
+  await serving
+  const entry = join(root, 'sessions', command.lineage, command.attemptId + '-1')
+  assert.equal(
+    await fs.readFile(entry + '.detail', 'utf8'),
+    commandDigest(journalled) + '\n{"cause":"agent_frame_capacity"}\n',
+  )
 })
 
 test('the coordinator asks a guest that offers it, settles at once and keeps the trailer', async (t) => {
