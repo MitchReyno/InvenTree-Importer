@@ -20,7 +20,9 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | Task | Type | Outcome | Prerequisites |
 | --- | --- | --- | --- |
 | 1 | Investigation | Recorded answers of Anthropic's models endpoint to a valid, revoked and malformed setup token, pinning the refusal and fallback classifier | None |
-| 2 | Guest behaviour | Credential versions, the guest default and its first-start import, the turn keeper, `list` and `delete` in the guest; turns mounting the version their start line names; version 2 command, catalogue and status protocols; today's commands kept until task 9; a draining refresh; Claude's subscription list read from the models endpoint | Task 1's recorded answers |
+| 13 | Guest behaviour | The turn keeper owns every turn container, journals runs and keeps removal records; the refresh helper and per-VM serialisation | None |
+| 2 | Guest behaviour | Credential versions, the guest default and its import, `list` and `delete` in the guest; turns mounting the version their start line names; version 2 command, catalogue and status protocols; today's commands kept until task 9; a draining refresh; Claude's subscription list read from the models endpoint | Tasks 1 and 13 |
+| 14 | Guest behaviour | Lanes started for one credential version; the turn command carries the version and run; probes read removal records | Tasks 2 and 13 |
 | 3 | Guest behaviour | API keys kept in the guest, checked, used only by their route, listed in the guest; the VM API-key route from coordinator to worker; egress for OpenAI | Task 2 (versions and mounts) |
 | 4 | Server behaviour | Contracts, hold records and the check, release and status routes; the hold, in-use and attempt-version migration | Task 2 (guest commands) |
 | 5 | Server behaviour | Whole-page validation, gated by the page-save marker; the one-transaction save writing in-use rows; dispatch naming the version in use; clean-up | Task 4 |
@@ -32,13 +34,15 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 11 | Qualification | Real-VM smoke of every credential route and the save failure paths | Tasks 3, 9 and 10 |
 | 12 | Sync and archive | Specs synced and change archived | Every other PR merged |
 
-Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can also run in parallel.
+Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 can also run in parallel.
 
 ## PR delivery map
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | Guest keeps credential versions: check and hold Claude tokens and ChatGPT sign-ins as versions, `list` and `delete`, the turn keeper, and turns mounting the version their start line names (`default` until PR-C). Today's app keeps working through today's commands, which move the guest default. The app and guest move together (design decision 10). Claude's subscription list is read from Anthropic's models endpoint | Tasks 1 and 2 | The guest contract can be reviewed and tested alone, and today's Settings keeps working on the new image. | None. Base `main`. | Branch `feat/save-agent-settings-together-guest-holds`. Subject `feat(save-agent-settings-together): hold credentials in the guest`. | Intake unit tests for the credential process, process tests covering the command socket, `pnpm lint:readability`, typecheck. Task 1's probe record on the PR. Independent review, CI green, merge authorized. |
+| PR-A0 | The turn keeper: every turn container created and removed by `bench-turn-keeper`, removal records, the refresh helper with first install and per-VM serialisation. Turns keep today's mounts. | Task 13 | Container ownership is a self-contained guest change that later credential work relies on, and it can be qualified on the real VM before credentials move. | None. Base `main`. | Branch `feat/save-agent-settings-together-turn-keeper`. Subject `feat(save-agent-settings-together): own turn containers in a guest keeper`. | Bridge and tooling tests, `pnpm lint:readability`, typecheck, a real-VM refresh. Independent review, CI green, merge authorized. |
+| PR-A | Guest keeps credential versions: check and hold Claude tokens and ChatGPT sign-ins as versions, `list` and `delete`, the import, and turns mounting the default through the keeper. Today's app keeps working through today's commands, which move the guest default. The app and guest move together (design decision 10). Claude's subscription list is read from Anthropic's models endpoint | Tasks 1 and 2 | The guest contract can be reviewed and tested alone, and today's Settings keeps working on the new image. | None. Base `main`. | Branch `feat/save-agent-settings-together-guest-holds`. Subject `feat(save-agent-settings-together): hold credentials in the guest`. | Intake unit tests for the credential process, process tests covering the command socket, `pnpm lint:readability`, typecheck. Task 1's probe record on the PR. Independent review, CI green, merge authorized. |
+| PR-A2 | Lanes started for one credential version, the turn command's credential field, probes reading removal records. | Task 14 | It changes the coordinator's lane contract, separately reviewable from the guest stores. | PR-A merged. | Branch `feat/save-agent-settings-together-version-lanes`. Subject `feat(save-agent-settings-together): start each lane for one credential version`. | Intake unit and process tests for the coordinator, `pnpm lint:readability`, typecheck. Independent review, CI green, merge authorized. |
 | PR-B | API keys in the guest as versions: check, status and Check again by version, the API-key turn route from coordinator to worker, catalogue reads, Codex egress for OpenAI | Task 3 | It reverses a security rule, so it gets its own review with egress and isolation tests. | PR-A merged. | Branch `feat/save-agent-settings-together-guest-keys`. Subject `feat(save-agent-settings-together): keep API keys in the agent VM`. | Intake tests, `pnpm test:deployment` (egress), turn environment tests. Independent review, CI green, merge authorized. |
 | PR-C | Server: contracts, hold records, check and release routes, whole-page validation and the one-transaction save, both used only by requests marked `page_save: 1`; its credential writes are built and tested against a scripted guest but stay off, so a marked request with `credentials` is refused and writes no in-use row; dispatch naming the version in use, clean-up with its sequence test, and the readiness read. The old routes and today's autosave keep working. | Tasks 4, 5 and 6 | One server boundary, reviewable against a scripted guest before any UI depends on it | PR-A merged. PR-B is not needed: API-key holds are refused until it merges. | Branch `feat/save-agent-settings-together-page-save`. Subject `feat(save-agent-settings-together): save agent settings and credentials together`. | `pnpm contracts:check`, intake unit tests, the seeded sequence test with its seed search, the PG test files for the hold, in-use and receipt writes, typecheck, `pnpm lint:readability`. Independent review, CI green (full PG and process tiers), merge authorized. |
 | PR-D | Settings › Agents with one Save: the page form, cards, dialogs and sign-out. The page-save marker becomes required, and credential changes are turned on in the same commit that removes today's commands. The old intake routes and their guest commands are removed together, with docs. | Tasks 7, 8 and 9 | Saving and the dialogs must change together, or credentials would still apply before Save. Removing the old routes needs the new dialogs. | PR-B and PR-C merged. | Branch `feat/save-agent-settings-together-settings-page`. Subject `feat(save-agent-settings-together): save Settings › Agents with one Save`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, intake tests for the removed routes. Demo recording on the PR. Independent review, CI green, merge authorized. |
@@ -82,7 +86,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 - Outcome:
   - The guest credential processes check a Claude token or a ChatGPT sign-in and keep it as a version (design decision 3). They answer `list` and an idempotent `delete`, and never delete a version on their own clock.
   - On first start, the image imports Claude's stored token and Codex's `account` home as versions and makes them the defaults.
-  - Each turn mounts the one version its start line names, `go <version_id>` or `go default`, started and stopped by the turn keeper, which holds the version until Docker reports the turn's containers gone. The guest reports the version it mounted at turn start.
+  - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The guest reports the version it mounted at turn start. Task 14 lets a lane name a version.
   - The command, catalogue and status protocols move to version 2, and a worker admits no version 1 connection for them (design decision 10). Status and catalogue requests name a version.
   - Today's `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, creating versions and moving the default, until task 9 removes them with their last caller. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
   - A Claude subscription token is checked against Anthropic's models endpoint through the Anthropic-only egress socket, falling back to a shape-only hold only on the OAuth refusal.
@@ -91,14 +95,13 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 - Scope and approach:
   - `intake-server/src/agents/shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`, `native-turn.ts` (read the token from the mounted version) and `credential-status.ts`.
   - Bridge scripts: `personal-claude.sh` creates `claude-versions` and mounts it, with the egress directory, only into `bench-claude-management`, which starts `providerProxy` for its checks, and read-only into the Claude catalogue container. The Codex counterpart creates `codex-versions` and mounts it only into `bench-codex-management`. Each mounts its directories by name.
-  - Both launchers, `tool-turn.sh` and the relay's plain-turn arguments, ask the turn keeper (`bench-turn-keeper`, a new guest service with its journal and root-only socket) to start and stop every container of a launch, and no longer call Docker themselves; the relay's overdue path asks the keeper to stop; `session/session-adapters.ts` drops its `use.lock` `flock` wrapper (design decision 7). `lane-offers.ts` and the coordinator start a lane for one attempt's version with `go <version_id>`, record the version a peer greets with, and let an attempt claim only a peer of its route and version; journal and reap probes start with `go probe`, mounting nothing; a failed mount greets `credential_missing`. The worker sends `go default` until task 5 names the version in use.
+  - Turns mount the guest default through the turn keeper (task 13), which resolves `default` when it journals a run and holds the version until the run's containers are gone; `session/session-adapters.ts` drops its `use.lock` `flock` wrapper (design decision 7). Task 14 adds `go <version_id>` and `go probe`.
   - The rollback conversion (design decision 7).
-  - `tooling/dev/vm-setup.cjs`: one refresh helper for `vm:setup` and `pnpm dev`'s auto-refresh, closing admission and draining through the turn keeper's `close` and `drain`, and admission reopened only once the matching relays are active (design decision 10).
   - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.ts`) keep each read's own `source` and version. `shared-vm/model-catalog.ts` and `credential-catalog.ts`: the version 2 catalogue protocol, with `default` resolved by the guest and the concrete version in each answer, and the trimmed models-endpoint answer (design decision 6).
   - Contracts for the guest command frames.
   - Follow design decisions 3, 5, 7 and 10, the Claude subscription list in decision 6, and the state table rows for credential version, guest default and turn keeper journal.
 
-- Prerequisites: Task 1's recorded answers, for the fixtures.
+- Prerequisites: Task 1's recorded answers, for the fixtures; task 13 merged (the keeper mounts the default).
 
 - Acceptance: the shared-vm-execution delta's scenarios for:
   - "Held credentials in the guest";
@@ -124,27 +127,22 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - Codex `app-server` behaviour in a version home beside the one in use is assumed from today's staging. The tests run it with the fake app-server, and task 11 checks it live.
   - Node's `fetch` needs a proxy route to reach the egress socket. Task 2.1 picks `NODE_USE_ENV_PROXY` or a CONNECT tunnel through `node:https`; neither adds a package.
 
-- [ ] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch.
+- [ ] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch. Split the turn keeper and version lanes into tasks 13 and 14, so each top-level task fits one PR.
 - [ ] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
 - [ ] 2.2 RED: add failing guest tests:
   - [ ] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, stores a version, and answers its ID and model count with no token. A revoked token stores nothing, an unreachable provider reads as unavailable, and the OAuth refusal stores a version checked by shape only, marked as such. An unknown 401 body is a refusal, never the fallback.
   - [ ] 2.2.2 A version isn't used by a turn, a catalogue read or status unless named. A turn container mounts only its named version, never a versions directory. The 33rd version of a kind is refused. The guest deletes nothing on its own clock.
   - [ ] 2.2.3 `list` reports versions with their age and the default; `delete` is idempotent, answers an unknown ID as deleted, refuses a version the turn keeper's journal names, including after its launcher was killed, and refuses the default unless told an in-use row exists. A retired version is never started, and a version deleted before mount fails the turn as waiting for login.
   - [ ] 2.2.4 A ChatGPT sign-in completed while another account is in use becomes a version, not promoted, and closing its dialog cancels a pending login through `cancel_sign_in_hold`. A turn mounts its sign-in version read-write and keeps it; deleting a sign-in version logs it out first. The rollback conversion leaves `codex-state/account`, or none after a sign-out, and the Claude store token that the old image's promotion, disconnect and turns work with.
-  - [ ] 2.2.5 The first start imports today's Claude token and Codex `account` as versions and defaults, resumably: copy, verify, record done, then remove the secret from `claude-store` and the sign-in from `codex-state/account` after moving threads; an import interrupted at each step finishes on the next start. Today's commands create versions and move the default, and `go default` turns follow it.
+  - [ ] 2.2.5 Every start imports legacy material present in `claude-store` or `codex-state/account`: threads moved first, the version found by content hash or created, made the default, then the legacy secret removed; an import interrupted at each step finishes on the next start; upgrade, paired rollback, a token changed on the older release, then upgrade again imports the new token as the default. Today's commands create versions and move the default, and `go default` turns follow it.
   - [ ] 2.2.6 For a catalogue request, Claude's guest list reads every page of the models endpoint with the named token version, trims each entry to the fields the normaliser reads, and answers `source: 'api'` and the version; the stored row keeps `api`, with exact IDs and efforts, not `not_listed`. The pinned OAuth refusal falls back to the CLI read, and a setup token's aliases are then `not_listed`. Any other 401 or 403 answers `signed_out`.
-  - [ ] 2.2.7 A Claude or Codex subscription turn's start record carries its route and the version it mounted. Two waiting attempts of one route across a credential save each claim a peer of their own version. A reap after a sign-out starts with `go probe` and succeeds.
   - [ ] 2.2.11 Codex threads live in `codex-threads/<route>`, bind-mounted over the thread paths in `CODEX_HOME`. A second turn resumes its thread after the sign-in is replaced and the old version deleted, and after an API-key rotation; the import moves existing threads out of `account` first.
-  - [ ] 2.2.12 The start line carries `<version_id>`, `default` or `probe`; `default` resolves once, when the keeper journals the run; a greeting binds to its offer, and only that attempt claims it; a start line split across reads is read whole.
-  - [ ] 2.2.16 First install: from the current release's image, both refresh entry points stop the old relays and launchers, restart Docker so a create that outlived its launcher settles, remove every turn container in any state and install the keeper closed before any new turn starts.
-  - [ ] 2.2.17 A launcher whose keeper connection closes without `stop` has its run stopped; a tool worker removed by the keeper, including after its launcher died, gets the digest-checked reap receipt; a keeper restart with a run in any phase restarts Docker, writes receipts and keeps retirements, and the interrupted attempt settles through the exact-journal probe: with a terminal record, as recorded; with only the reap receipt, as interrupted with its slot released, never as succeeded.
-  - [ ] 2.2.13 With a fake Docker: a launcher killed between `start` and Docker's answer leaves the run journaled, so delete and the drain wait for it; an overdue `stop` after its launcher died still removes every container of the run; a keeper restarted with a create in flight restarts Docker and clears its journal before answering.
   - [ ] 2.2.14 A poll that completed a login answers the same version to a later poll under a new dispatch key, and the device code is never stored.
+  - [ ] 2.2.18 The versions store keeps `epoch` and `generation`; every default change bumps `generation`; `list`, status and legacy command answers carry both; catalogue `/2` requests always name a concrete version, found through `list` when no version is named.
   - [ ] 2.2.15 Codex account checks run for one version: a status read naming another version, or a delete of the checked version, stops the running check without waiting, and its result is never reported for another version.
   - [ ] 2.2.8 The Codex management container mounts `codex-versions` by name only, and the Claude management container `claude-versions` and the egress directory only; the Claude catalogue container mounts `claude-versions` read-only.
   - [ ] 2.2.9 The guest opens command, catalogue and status connections as version 2. A version 2 worker admits no version 1 connection, and a check then answers `credential_guest_outdated` with nothing sent. Status facts name their version.
-  - [ ] 2.2.10 Both refresh paths close admission and drain through the keeper, which answers drained only with an empty journal, before installing; a `start` in flight when `close` arrives is either journaled first and drained, or refused; a start for an outstanding lane offer during the refresh is refused; no turn from the older launcher runs after it.
-- [ ] 2.3 GREEN: implement versions, the import, the turn keeper and mounts, the commands, the Claude check through the egress proxy, and the Claude list from the models endpoint.
+- [ ] 2.3 GREEN: implement versions, the import, default mounts through the keeper, the commands, the Claude check through the egress proxy, and the Claude list from the models endpoint.
 - [ ] 2.4 Refactor shared framing between old and new commands without giving the status socket a mutating action, and share the models-endpoint request shape between the host key reader and the guest Bearer reads.
 - [ ] 2.5 Run the checks above, and record results and limits in the PR description. Update #405's body: the `not_listed` path is now the fallback, and its live check still stands. #405 stays open (see the proposal's known issues).
 
@@ -490,6 +488,69 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 - [ ] 11.3 Swap the Codex sign-in during a running turn and confirm the turn finishes on its sign-in.
 - [ ] 11.4 Replace a token while a turn uses the old one, and confirm clean-up refuses to delete it until the turn ends, then deletes it.
 - [ ] 11.5 Attach the record to PR-E, and note any departure in `notes.md`.
+
+## 13. The turn keeper
+
+- PR delivery: PR-A0.
+
+- Outcome:
+  - One guest service, `bench-turn-keeper`, creates and removes every turn container for both launchers, journals each run before calling Docker, and keeps a removal record for every run (design decision 7).
+  - Launchers keep their keeper connection open for the run; its close stops the run. A keeper restart with runs journaled restarts Docker and settles them.
+  - The refresh helper closes and drains through the keeper; `vm:setup` and `pnpm dev` are serialised per VM; only the managed launcher reopens admission (design decision 10).
+  - Turns mount exactly what they mount today. Credentials don't change in this task.
+
+- Scope and approach:
+  - A new guest service with its journal, root-only socket and systemd unit, installed by the guest image.
+  - `tool-turn.sh` and the relay's plain-turn launch (`relay.mjs`) ask the keeper to `start` and `stop`, and no longer call Docker; the relay's overdue path asks the keeper to stop. The keeper writes the tool worker's digest-checked reap receipt.
+  - `tooling/dev/vm-setup.cjs` and `vm.cjs`: the per-VM host lock, the running-relay check, first install, close, drain and install, and the managed launcher's `open`.
+  - The coordinator's interruption path asks for a run's removal record through a `go probe` lane once task 14 adds it; until then, it reads the reap receipt as today.
+
+- Prerequisites: None. Base `main`.
+
+- Acceptance: shared-vm-execution "Committing held credentials" ("A launcher dies while its turn starts", "Delete while a turn uses the version") as far as the keeper's side, and the main spec's "Fenced resumes" kept.
+
+- TDD approach: bridge tests of the keeper with a fake Docker; tooling tests of the refresh helper with a fake `limactl`; RED first, then GREEN.
+
+- Verification: the bridge and tooling test suites, `pnpm lint:readability`, typecheck, and a real-VM refresh of `bench-agent-m1-local` from the current release.
+
+- Risks and decisions: a keeper restart with runs journaled ends every turn on the VM. That path is only for a keeper crash.
+
+- [ ] 13.1 Confirm the relay's plain launch and overdue path, `tool-turn.sh`'s cleanup and reap receipt, and both refresh entry points against design decisions 7 and 10.
+- [ ] 13.2 RED: add failing tests:
+  - [ ] 13.2.1 First install: from the current release's image, `vm:setup` refuses while any relay for the VM runs on the host, of either release; with none running, both refresh entry points restart Docker so a create that outlived its launcher settles, remove every turn container in any state and install the keeper closed before any new turn starts.
+  - [ ] 13.2.2 A launcher whose keeper connection closes without `stop` has its run stopped; a tool worker removed by the keeper, including after its launcher died, gets the digest-checked reap receipt; a keeper restart with a run in any phase restarts Docker, writes receipts and keeps retirements, and every removed run, plain or tool, gets a `runs/<run_id>.removed` record kept for seven days. Settling an interrupted attempt from that record is task 14.2.3.
+  - [ ] 13.2.3 With a fake Docker: a launcher killed between `start` and Docker's answer leaves the run journaled, so delete and the drain wait for it; an overdue `stop` after its launcher died still removes every container of the run; a keeper restarted with a create in flight restarts Docker and clears its journal before answering.
+  - [ ] 13.2.4 `vm:setup` and `pnpm dev` take one host lock per VM, so two refreshes, or a refresh and a relay start, never overlap; after `vm:setup` alone the keeper stays closed, and `pnpm dev` reopens it with `open` and its image digest only after `confirmChildren`, which a wrong digest can't open. Both refresh paths close admission and drain through the keeper, which answers drained only with an empty journal, before installing; a `start` in flight when `close` arrives is either journaled first and drained, or refused; a start for an outstanding lane offer during the refresh is refused; no turn from the older launcher runs after it.
+- [ ] 13.3 GREEN: implement the keeper, the launchers through it, and the refresh helper.
+- [ ] 13.4 Refresh `bench-agent-m1-local` from the current release with both entry points, and record the result on the PR.
+
+## 14. Lanes started for one credential version
+
+- PR delivery: PR-A2.
+
+- Outcome:
+  - A lane is started for one waiting attempt with `go <version_id>`, `go default` or `go probe`. Its greeting names the offer, the mounted version and the keeper's `run_id`, and only that attempt can claim it (design decision 6).
+  - The turn command carries the route, version and `run_id`, recorded before it is sent. The guest refuses a command whose version doesn't match its mount. Probes resend the recorded command unchanged and read the keeper's removal record.
+  - The worker sends `go default` until task 5 names the version in use.
+
+- Scope and approach: `lane-offers.ts`, `coordinator.ts`, `relay.mjs`'s start-line reader, `guest-turn.ts`, `worker-turn.ts`, and the turn command's protocol.
+
+- Prerequisites: tasks 2 and 13 merged.
+
+- Acceptance: shared-vm-execution "Committing held credentials" ("A running Codex turn during a swap") and the main spec's "Fenced resumes".
+
+- TDD approach: coordinator, lane-offer and relay tests; RED first, then GREEN.
+
+- Verification: intake unit and process tests for the coordinator, `pnpm lint:readability`, typecheck.
+
+- Risks and decisions: none beyond design decision 6.
+
+- [ ] 14.1 Confirm the lane offer, greeting, claim and probe paths against design decision 6.
+- [ ] 14.2 RED: add failing tests:
+  - [ ] 14.2.1 A Claude or Codex subscription turn's start record carries its route and the version it mounted. Two waiting attempts of one route across a credential save each claim a peer of their own version. A reap after a sign-out starts with `go probe` and succeeds.
+  - [ ] 14.2.2 The start line carries `<version_id>`, `default` or `probe`; `default` resolves once, when the keeper journals the run; a greeting binds to its offer, and only that attempt claims it; a start line split across reads is read whole.
+  - [ ] 14.2.3 The turn command names the route, version and `run_id`, is recorded before it is sent, and is refused by a guest that mounted another version; a probe after a rotation resends it byte for byte. An interrupted attempt settles through the exact-journal probe: with a terminal record, as recorded; with none but the keeper's removal record for its `run_id`, as interrupted with its slot released, never as succeeded or replayed, for plain and tool launches, including a guest that never read the command.
+- [ ] 14.3 GREEN: implement selectors, greetings, the command's credential field and probe lanes.
 
 ## 12. Sync specs and archive
 

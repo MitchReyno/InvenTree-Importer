@@ -452,3 +452,30 @@ Mitch decided after round 11 to merge, then review the merged plan and register 
   - `openspec validate --strict` and the overlap check pass.
   - The three moved or modified requirements keep the main spec's scenario names.
   - A search for "saves it", "saves at once" and "choose Save" in the main app-settings spec finds no remaining unmodified immediate-save scenario in Settings › Agents. The InvenTree token rows are a separate, explicit Save.
+
+## 2026-12-11T10:30+11:00 — Implementation starts; PR-A's limits resolved and task 2 split
+
+Mitch authorised implementation on 2026-12-11. Task 2.0 resolved PR-A's deferred limits in the design:
+
+| Limit | Resolution |
+| --- | --- |
+| PM-1 | `vm:setup` and `pnpm dev` share a per-VM host lock. `vm:setup` refuses while any relay for the VM runs on the host, found by its `relay.mjs <vm>` command line, so an older release's `pnpm dev` is caught too. Only the managed launcher reopens the keeper, with its image digest, after `confirmChildren`. |
+| PM-2 | The keeper writes a `runs/<run_id>.removed` record for every removed run. The guest's greeting gives the coordinator the `run_id`, which it records in the command before sending, so the proof is bound to the exact command for plain and tool launches. |
+| PM-3 | The versions store keeps `epoch` and `generation`. Observations are kept only if newer by generation within an epoch, or by request order across epochs. Catalogue `/2` has one request shape with a concrete version. |
+| PM-5 | No import marker: legacy material is the trigger, and the version is found by content hash, so the import is idempotent across rollback and re-upgrade. |
+| PM-8 | The existing turn command, already recorded before sending, is the dispatch envelope; it gains a `credential` field, and the manifest is unchanged. |
+
+**Departure:** task 2 bundled the turn keeper, versions and lane selectors, which is too broad for one PR under the schema's one-task-one-PR rule. I split it:
+
+- **Task 13 (PR-A0, first):** the turn keeper and the refresh helper.
+- **Task 2 (PR-A):** versions, commands, the import, and default mounts through the keeper.
+- **Task 14 (PR-A2):** lanes per version, the command's credential field, and probes reading removal records.
+
+The moved checklist items are now 13.2.x and 14.2.x.
+
+**Task 1:**
+
+- The pinned CLI is 2.1.319.
+- The reader sends `anthropic-version: 2023-06-01` (`readers.ts:327`).
+- The malformed-token probe answered `401 authentication_error`, "Invalid bearer token".
+- The valid and revoked probes wait for Mitch's tokens.
