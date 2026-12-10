@@ -116,6 +116,34 @@ const canarySecrets = () =>
     .join(' ')
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
 const canary = mode === 'raw-output-canary' || settings.canary === true
+/**
+ * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
+ * started with laid over the file's, as the real app-server's `config/read` reports them.
+ */
+const withOverrides = (config) => {
+  if (mode !== 'guest-tools') {
+    return config
+  }
+  args.forEach((arg, index) => {
+    if (arg !== '-c') {
+      return
+    }
+    const [key, ...rest] = args[index + 1].split('=')
+    let value = rest.join('=')
+    try {
+      value = JSON.parse(value)
+    } catch {
+      // A bare TOML string.
+    }
+    const parts = key.split('.')
+    let node = config
+    for (const part of parts.slice(0, -1)) {
+      node = node[part] = node[part] && typeof node[part] === 'object' ? node[part] : {}
+    }
+    node[parts[parts.length - 1]] = value
+  })
+  return config
+}
 const sessionsDir = path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
@@ -360,7 +388,15 @@ function threadReply(id) {
     // `invalid-model` names a model the session record refuses, so recording the start fails.
     model: mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
     approvalPolicy: 'never',
-    sandbox: { type: mode === 'loose-policy' ? 'workspaceWrite' : 'readOnly' },
+    // The sandbox it was started with, as the real app-server reports it.
+    sandbox: {
+      type:
+        mode === 'loose-policy'
+          ? 'workspaceWrite'
+          : args.includes('sandbox_mode="danger-full-access"')
+            ? 'dangerFullAccess'
+            : 'readOnly',
+    },
     modelProvider: apiKey ? 'bench_openai' : 'openai',
   }
 }
@@ -534,6 +570,10 @@ if (args[0] === 'app-server') {
         userAgent:
           mode === 'unknown-version' ? 'bench_intake/0.166.1' : 'bench_intake/0.166.0 (test)',
       })
+    // A subscription turn checks its ChatGPT sign-in first.
+    if (frame.method === 'account/read') {
+      reply({ account: { type: 'chatgpt', email: 'fixture@example.invalid' } })
+    }
     if (frame.method === 'thread/start') {
       log({ event: 'thread-start', keys: Object.keys(frame.params).sort() })
       threadId = `fake-thread-${Date.now()}`
@@ -551,7 +591,7 @@ if (args[0] === 'app-server') {
     }
     if (frame.method === 'config/read') {
       reply({
-        config: {
+        config: withOverrides({
           mcp_servers: { intake: {} },
           approval_policy: 'never',
           sandbox_mode: 'read-only',
@@ -569,7 +609,7 @@ if (args[0] === 'app-server') {
             request_permissions_tool: false,
           },
           skills: { bundled: { enabled: false }, include_instructions: mode === 'skills-enabled' },
-        },
+        }),
       })
     }
     if (frame.method === 'mcpServerStatus/list') {

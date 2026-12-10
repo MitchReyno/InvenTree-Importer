@@ -20,6 +20,7 @@ import { RawOutputSink } from '#/agents/raw-output.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import {
   bridgeFixture,
@@ -567,4 +568,44 @@ test("a worker shutting down during the coordinator's wait keeps the failure and
   assert.equal(error.code, 'agent_turn_failed')
   await peer.frames.send({ raw_output: capture() })
   assert.equal(await sink.take(), undefined)
+})
+
+test('a turn whose resume is unavailable keeps its outcome and its record across both hops', async (t) => {
+  handshake(t, '1')
+  const worker = await toolWorkerListening(
+    t,
+    () => leaves(capture(), new SessionResumeUnavailable(), 100),
+    'claude',
+    true,
+  )
+  const atGuest = new RawOutputSink(performance.now() + 10_000)
+  const ended = await isolatedToolTurnAt(worker.socketPath)(
+    {
+      manifest: guestManifest('shared-vm-agent/3', 'claude'),
+      identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+      cwd: '/unused',
+      signal: AbortSignal.timeout(10_000),
+      rawOutput: atGuest,
+    },
+    { text: 'Opening', instructions: 'Rules', tools: [] },
+    async () => ({}),
+  ).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  assert.ok(ended instanceof SessionResumeUnavailable)
+  assert.deepEqual(await atGuest.take(), capture())
+  await worker.running
+
+  const root = await guestRoot(t)
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    runNative: leaves(capture(), new SessionResumeUnavailable()),
+  })
+  await turn.coordinator.frame()
+  turn.coordinator.send(directCommand({ cutoff_ms: 10_000 }))
+  assert.equal((await turn.coordinator.frame()).failure, 'resume_unavailable')
+  assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() })
+  await serving
 })

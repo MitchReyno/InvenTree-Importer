@@ -6,6 +6,7 @@ import {
   before,
   configureFakeCli,
   deadline,
+  failureCodes,
   progress,
   saveClaudeToken,
   sessionFileExists,
@@ -96,7 +97,9 @@ test(
       canary: true,
       printFiles: ['/run/codex-state/account/auth.json'],
     })
-    assert.equal(await before(world.run(session), deadline(TURN_MS), 'the turn'), 'finished')
+    const outcome = await before(world.run(session), deadline(TURN_MS), 'the turn')
+    const failures = await failureCodes(world.pool, session.attempt)
+    assert.equal(outcome, 'finished', `failure codes: ${JSON.stringify(failures)}`)
     const rows = await world.rawOutputRows(session)
     assert.equal(rows.length, 1)
     const capture = JSON.parse(rows[0].capture) as { stdout: string; stderr: string }
