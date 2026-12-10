@@ -326,10 +326,12 @@ async function main() {
     if (storesRawOutput) {
       rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
     }
-    // Losing the connection ends raw output for the process; nothing reopens it.
+    // Losing the connection ends raw output for the process; nothing reopens it, and the pools
+    // kept open for its budget go back to ordinary use, whenever that happens.
     rawOutputConnection?.onLost(() => {
       void rawOutputWriter?.close()
       void rawOutputSweep?.close()
+      void relaxPools(budgetedPools)
     })
     // Started only once raw output's connection is settled: its LISTEN connection then comes from
     // the pool's open connections, never a dial still in flight while the budget is counted.
@@ -537,8 +539,14 @@ type BudgetedPool = readonly [Pool, number, number]
 const ORDINARY_IDLE_MS = 5000
 const SCHEDULER_IDLE_MS = 10_000
 
-/** Returns every budgeted pool to ordinary use; one that fails is left as it is. */
+const relaxed = new WeakSet<readonly BudgetedPool[]>()
+
+/** Returns every budgeted pool to ordinary use, once; one that fails is left as it is. */
 async function relaxPools(pools: readonly BudgetedPool[]) {
+  if (relaxed.has(pools)) {
+    return
+  }
+  relaxed.add(pools)
   for (const [pool, , idleMs] of pools) {
     await relax(pool, idleMs).catch(() => undefined)
   }

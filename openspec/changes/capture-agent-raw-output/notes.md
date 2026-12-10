@@ -792,3 +792,13 @@ PR-E code review round 13 (at `1bcb7654c`): two findings, both fixed.
 2. **P2:** whether to relax the pools was decided before the logging check. A connection lost during that check left every pool pinned for the worker's life. The pools are now relaxed after the check, whenever raw output's connection isn't available.
 
 Suites: unit 348; PG and process 107.
+
+PR-E code review round 14 (at `9b3f0b5a3`): two findings, both fixed.
+
+1. **P2:** a cut startup check closed its borrowed turn connection and took the local socket's `end` as proof the server's slot was free; it isn't, while the cancel may not have landed. The check no longer gives up the connection.
+   - With `confirmClose`, a statement cut at the deadline is cancelled and waited for, up to 10 s. A `ROLLBACK` then confirms the connection is usable, and it goes back to its pool healthy, so its slot never moves.
+   - Only a connection whose socket failed, or one that doesn't recover in time, is closed, through `closeClient`.
+   - Tests: a cut check returns its connection unbroken once the statement stops and the rollback completes; a socket error closes the connection and waits for its end.
+2. **P2:** a raw output connection lost during `DBOS.launch()`, after the post-check decision, left the pools pinned. Losing the connection at any time now relaxes the pools. `relaxPools` runs once, so a loss before the handler is registered can't relax them twice.
+
+Suites: unit 349; PG and process 107.

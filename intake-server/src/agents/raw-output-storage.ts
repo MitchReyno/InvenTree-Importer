@@ -233,7 +233,11 @@ async function boundedClient<T>(
   until: number,
   signal: AbortSignal | undefined,
   work: (client: Statements) => Promise<T>,
-  /** Waits for a broken connection to end before returning, so its slot is back first. */
+  /**
+   * For a connection borrowed from another pool's budget: a cut statement is cancelled and its
+   * end awaited, and the connection goes back to its pool healthy, so its slot never moves.
+   * Only a connection that can't recover is closed, waiting for its end.
+   */
   { confirmClose = false }: { confirmClose?: boolean } = {},
 ): Promise<T> {
   if (signal?.aborted) {
@@ -245,9 +249,14 @@ async function boundedClient<T>(
     throw new StoreDeadline()
   }
   let broken: Error | undefined
+  // A socket error, as opposed to a deadline or abort: the connection can't be reused then.
+  let socketFailed = false
+  // The statement last sent, so a cut one can be waited for.
+  let sent: Promise<unknown> = Promise.resolve()
 
   // A dropped socket also emits `error`; unhandled, it would end the worker.
   const onError = (error: Error) => {
+    socketFailed = true
     broken ??= error
   }
 
@@ -268,7 +277,12 @@ async function boundedClient<T>(
       if (!broken && (signal?.aborted || performance.now() >= until)) {
         broken = new StoreDeadline()
       }
-      return broken ? Promise.reject(broken) : client.query(text, values)
+      if (broken) {
+        return Promise.reject(broken)
+      }
+      const result = client.query(text, values)
+      sent = result.catch(() => undefined)
+      return result
     },
   }
   const running = work(statements)
@@ -286,10 +300,16 @@ async function boundedClient<T>(
     if (broken) {
       cancelRunningStatement(pool, client)
     }
-    client.removeListener('error', onError)
     if (broken && confirmClose) {
-      await closeClient(client)
+      const recovered = !socketFailed && (await recoverConnection(client, sent))
+      client.removeListener('error', onError)
+      if (recovered && !socketFailed) {
+        client.release()
+      } else {
+        await closeClient(client)
+      }
     } else {
+      client.removeListener('error', onError)
       client.release(broken)
     }
   }
@@ -463,6 +483,35 @@ export class RawOutputConnection implements ConnectionSource {
         handler()
       }
     }
+  }
+}
+
+/** How long a cut statement on a borrowed connection is given to stop after its cancel. */
+const RECOVER_WAIT_MS = 10_000
+
+/**
+ * Whether a connection whose statement was cancelled is usable again: the statement has
+ * stopped and a `ROLLBACK` (a no-op outside a transaction) completes, both within the wait.
+ */
+async function recoverConnection(client: PoolClient, sent: Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const given = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), RECOVER_WAIT_MS)
+  })
+  try {
+    const stopped = await Promise.race([sent.then(() => true), given])
+    if (!stopped) {
+      return false
+    }
+    return await Promise.race([
+      client.query('ROLLBACK').then(
+        () => true,
+        () => false,
+      ),
+      given,
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
