@@ -6,7 +6,7 @@ import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import { captureBatches, captureInstructions } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
-import { appendSessionInbox } from './tools/inbox.ts'
+import { appendSessionInboxItem } from './tools/inbox.ts'
 import { activeMediaGroups } from '#/media/context.ts'
 import { resumeOwed } from './session/lot-delivery.ts'
 import { lotGroupOfLineage } from '#/processing/lot-groups.ts'
@@ -80,8 +80,7 @@ export async function deliverInstructions(
       )
       const delivered = new Set(earlier.rows.map((row) => row.id))
       const fresh = saved.filter((item) => !delivered.has(item.id))
-      await appendInstructions(client, config, batchId, lineage, fresh)
-      if (fresh.length) {
+      if (await appendInstructions(client, config, batchId, lineage, fresh)) {
         given.add(destination.attempt_id)
       }
     }
@@ -95,10 +94,10 @@ export async function deliverInstructions(
 type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'>
 
 /**
- * How many of the sessions given a new item the wake sweep is due to wake, by the gate a wake
- * itself asks (`resumeOwed`), read under the job locks the appends took: idle, in a batch not
- * paused, and owed a turn. A turn that settled meanwhile, such as a crash reaching the limit, is
- * counted as it now stands.
+ * How many of the sessions this request inserted a new item for (never one it only replayed) the
+ * wake sweep is due to wake, by the gate a wake itself asks (`resumeOwed`), read under the job
+ * locks the appends took: idle, in a batch not paused, and owed a turn. A turn that settled
+ * meanwhile, such as a crash reaching the limit, is counted as it now stands.
  */
 async function wakesDue(client: PoolClient, attemptIds: string[]) {
   let due = 0
@@ -149,8 +148,10 @@ async function appendInstructions(
   instructions: Awaited<ReturnType<typeof currentInstructions>>,
   attemptId?: string,
 ) {
+  // Whether this call inserted any item; a replay of one another request inserted is not ours.
+  let inserted = false
   for (const instruction of instructions) {
-    await appendSessionInbox(
+    const appended = await appendSessionInboxItem(
       client,
       {
         binding,
@@ -170,7 +171,9 @@ async function appendInstructions(
       },
       { publish: false },
     )
+    inserted ||= appended.inserted
   }
+  return inserted
 }
 
 /**

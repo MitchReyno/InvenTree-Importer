@@ -1370,3 +1370,37 @@ Each restored from a copy taken before it and checked with `cmp` (all 0), run al
 - Planned worker restarts count toward the limit (Medium); to be filed at merge.
 - #559, the claim's group-gate lock order (Medium).
 - #567, the claim's cancel exit supersedes before locking its job (Medium).
+
+## 2026-12-11 — #527 review round 5 (at d4bc6495)
+
+Three findings, all introduced by this branch and fixed here. The receipt has drawn a finding three rounds running, so this round closes the class: design.md now states one rule for the delivery receipt, "it reports only this request's own effects", and checks each field against it.
+
+### Findings and decisions
+
+1. **Important: a concurrent replay took credit for another request's wake.** The retry read no committed copy, another delivery then inserted the item and the session crashed below the limit, and the retry's append replayed that item but still counted the session. **Decision:** `appendSessionInboxItem` (`tools/inbox.ts`) returns, beside the unchanged wire receipt, whether this call inserted the item or replayed one, decided under the lineage's append lock; `appendSessionInbox` returns only the receipt, so its other callers are unchanged. Delivery counts `woken` only for sessions it inserted an item for that `resumeOwed` owes a turn, idle in a batch not paused, under the append locks. `sessions` is a state, not an effect (how many live sessions hold the current instructions after the request), so the rule doesn't apply to it; design.md says so. Regressions: a concurrent replay (the other delivery inserts and the turn crashes between the retry's copy check and its append) reports `woken: 0`; a sequential replay before the sweep reports `woken: 0`; the group regression now asserts the exact receipt (the batch's other sessions queued, so the group is the only one counted: `{sessions: 3, woken: 1}`, then `{sessions: 3, woken: 0}`).
+2. **Medium: the injected-error cases didn't prove the next lineage is woken.** Each SQLSTATE case (`40P01`, `40001`, `55P03`, `57014`) now starts with two fresh idle sessions, asserts the second is `interrupted` before the pass and `queued` after it, then archives both batches so the next case starts clean. The `XX000` case asserts the second stays `interrupted`. The real held-lock regression is kept.
+3. **Medium: design drift.** The bound now says an admission-timeout requeue leaves the streak and a committed interruption adds one whether or not its diagnostic was kept (`recordCrashStreak` follows the state `setSessionState` returned). The lock table splits held-slot recovery (session row, then its own slot) from idle cancellation (session row, no slot). The whole state table and lock table were re-read against the code: the streak's readers now name `crashLimited` in `resumeOwed` (delivery no longer reads `crashLimitSql` itself), and recovery reaches `lockSessionAttempt` through `interruptSessionState`.
+
+### Mutations (round 5)
+
+Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| M1 | A replayed item counts as inserted | "a delivery that replays another's item counts no wake, though the session crashed meanwhile" (`woken: 1`) |
+| D1b | `woken` counted per destination row | the group regression's exact receipt (`woken: 3`) |
+| M2 | The wake loop stops after a contended wake (`wakeLineage` returns `stop`, the loop breaks) | "a wake that loses a deadlock leaves its session for the next sweep" (`40P01: the next is woken`) |
+
+### Pre-review impact check
+
+- **Callers of the append**, by `grep -rn "appendSessionInbox(\|appendSessionInboxItem(" intake-server/src`: `examine-trigger.ts`, `currentness.ts`, `session-answers.ts` and `submitSessionInbox` use `appendSessionInbox`, whose return is unchanged; delivery's `appendInstructions` uses `appendSessionInboxItem`. `appendInstructions`'s other callers (`instructNewSession`, `deliverMissingInstructions`) ignore its new boolean.
+- **Readers of `woken`:** the agents route, Operator Review's delivery (ignores it), the frontend (no longer shows it).
+- **Other receipt fields against the rule:** `sessions` is a state, as above; the inbox receipt (`item_id`, `seq`) names the item whichever request inserted it, which is its documented replay meaning.
+- **What moved:** nothing in the runner; the wake loop and the lock order are unchanged this round.
+
+### Open items
+
+- Fixes #578: an idle sequential replay claimed a wake (on main); the sequential replay test covers it.
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559, the claim's group-gate lock order (Medium).
+- #567, the claim's cancel exit supersedes before locking its job (Medium).

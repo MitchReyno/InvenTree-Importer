@@ -659,37 +659,62 @@ test('a wake that loses a deadlock leaves its session for the next sweep, and th
       END $$;
       CREATE TRIGGER test_contend_wake BEFORE INSERT ON agent_session_resume
         FOR EACH ROW EXECUTE FUNCTION test_contend_wake();`)
-    const sessions = []
-    for (const packet of ['packetA', 'packetB'] as const) {
-      const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture[packet], { state: 'queued' })
-      assert.equal(await runner.claim(session.attempt, crashes), 'interrupted')
-      assert.equal(await send(fixture, capture.batch.id, session.job, session.attempt), 'accepted')
-      sessions.push(session)
+    /** Two idle sessions owed a turn; the first is the lineage the sweep takes first. */
+    const twoIdle = async () => {
+      const sessions = []
+      for (const packet of ['packetA', 'packetB'] as const) {
+        const capture = await fixture.seedCapture()
+        const session = await lotSession(fixture, capture, capture[packet], { state: 'queued' })
+        assert.equal(await runner.claim(session.attempt, crashes), 'interrupted')
+        assert.equal(
+          await send(fixture, capture.batch.id, session.job, session.attempt),
+          'accepted',
+        )
+        sessions.push(session)
+      }
+      return [...sessions].sort((left, right) => left.job.localeCompare(right.job))
     }
-    // The first lineage the sweep takes loses a deadlock; the second must still be woken.
-    const [first, second] = [...sessions].sort((left, right) => left.job.localeCompare(right.job))
-    const contend = (code: string | null) =>
-      fixture.db.pool.query(
-        code
-          ? 'INSERT INTO test_contended_wake VALUES($1,$2) ON CONFLICT (attempt_id) DO UPDATE SET code=$2'
-          : 'DELETE FROM test_contended_wake WHERE attempt_id=$1',
-        code ? [first.attempt, code] : [first.attempt],
-      )
+    /** Makes only `attemptId`'s wake fail with `code`. */
+    const contend = async (attemptId: string | null, code?: string) => {
+      await fixture.db.pool.query('DELETE FROM test_contended_wake')
+      if (attemptId) {
+        await fixture.db.pool.query('INSERT INTO test_contended_wake VALUES($1,$2)', [
+          attemptId,
+          code,
+        ])
+      }
+    }
+    // For each contended code, the first lineage's wake fails and the same pass still moves the
+    // second from `interrupted` to `queued`.
     for (const code of ['40P01', '40001', '55P03', '57014']) {
-      await contend(code)
+      const [first, second] = await twoIdle()
+      await contend(first.attempt, code)
+      assert.equal(await sessionState(fixture, second.attempt), 'interrupted', code)
       const { enqueued, scheduler } = recordingScheduler()
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-      assert.ok(enqueued.includes(second.attempt), `${code}: the next lineage is woken`)
+      assert.equal(
+        await sessionState(fixture, second.attempt),
+        'queued',
+        `${code}: the next is woken`,
+      )
+      assert.ok(enqueued.includes(second.attempt), code)
       assert.ok(!enqueued.includes(first.attempt), `${code}: the contended one is not`)
       assert.equal(await sessionState(fixture, first.attempt), 'interrupted', code)
+      // Archived, so neither stands in the sweep or the queue for the next case.
+      await fixture.db.pool.query(
+        `UPDATE capture_batch SET archived=true
+         WHERE id IN (SELECT batch_id FROM processing_attempt WHERE id = ANY($1::uuid[]))`,
+        [[first.attempt, second.attempt]],
+      )
     }
     // Any other failure still ends the sweep.
-    await contend('XX000')
+    const [first, second] = await twoIdle()
+    await contend(first.attempt, 'XX000')
     const { scheduler } = recordingScheduler()
     await assert.rejects(wakePendingSessions(fixture.runner.pool, fixture.config, scheduler), {
       code: 'XX000',
     })
+    assert.equal(await sessionState(fixture, second.attempt), 'interrupted')
     // The next sweep wakes it.
     await contend(null)
     const { enqueued, scheduler: next } = recordingScheduler()
@@ -799,6 +824,91 @@ test('cancelling a crash-limited idle session keeps its run, and Start fresh sta
       [session.job],
     )
     assert.equal((await crashStreak(fixture, fresh.rows[0].current_attempt_id)).streak, 0)
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a delivery replayed before the sweep counts no second wake', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the two resistor packets apart.', fixture.identity.actor],
+    )
+    assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+      sessions: 1,
+      woken: 1,
+    })
+    // The same instruction again, before the sweep woke the session: this request gave nothing.
+    assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+      sessions: 1,
+      woken: 0,
+    })
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test("a delivery that replays another's item counts no wake, though the session crashed meanwhile", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    // A turn running until told to crash.
+    let crash!: () => void
+    let entered!: () => void
+    const crashed = new Promise<void>((resolve) => (crash = resolve))
+    const started = new Promise<void>((resolve) => (entered = resolve))
+    const turn = runner.claim(session.attempt, async () => {
+      entered()
+      await crashed
+      throw new NativeSessionError('agent_process_failed')
+    })
+    await started
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the two resistor packets apart.', fixture.identity.actor],
+    )
+    // The retry finds no copy yet; before it appends, the other delivery inserts one and the
+    // turn crashes, below the limit.
+    const retry = landingAfterQuery(
+      fixture.api.pool,
+      "payload->>'instruction_id' = ANY",
+      async () => {
+        assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+          sessions: 1,
+          woken: 0,
+        })
+        crash()
+        assert.equal(await turn, 'interrupted')
+      },
+    )
+    assert.deepEqual(await deliverInstructions(retry.pool, fixture.config, batchId), {
+      sessions: 1,
+      woken: 0,
+    })
+    assert.equal(retry.state.landed, true)
+    assert.deepEqual(await crashStreak(fixture, session.attempt), { streak: 1, turns: 1 })
   } finally {
     await runner.dispose()
     await fixture.dispose()

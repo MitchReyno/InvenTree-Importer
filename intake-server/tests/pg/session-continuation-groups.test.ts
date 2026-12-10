@@ -784,14 +784,22 @@ test("a delivery counts an idle group's wake once, never more wakes than session
     [batchId],
   )
   assert.ok(live.rows[0].rows > live.rows[0].attempts, 'some session has several lots')
-  const delivered = await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-  assert.equal(delivered.sessions, live.rows[0].attempts)
-  assert.ok(delivered.woken >= 1, 'the idle group is due a wake')
-  assert.ok(delivered.woken <= delivered.sessions, JSON.stringify(delivered))
+  // The batch's other sessions wait in the queue, which a delivery never wakes, so the group is
+  // the only session it can count.
+  await fixture.db.pool.query(
+    `UPDATE agent_session SET session_state='queued', queued_since=now()
+     WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1) AND attempt_id<>$2
+       AND session_state IN ('waiting_input','finished','interrupted')`,
+    [batchId, attemptId],
+  )
   assert.ok(['finished', 'waiting_input'].includes((await sessionState(fixture, attemptId))!))
+  assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+    sessions: live.rows[0].attempts,
+    woken: 1,
+  })
   // A replay gives nothing new, so it wakes nothing.
   assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
-    sessions: delivered.sessions,
+    sessions: live.rows[0].attempts,
     woken: 0,
   })
 })

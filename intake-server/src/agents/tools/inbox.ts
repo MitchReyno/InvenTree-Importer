@@ -50,8 +50,20 @@ export async function appendSessionInbox(
   client: PoolClient,
   submission: InboxSubmission,
   /** False when the caller publishes its own batch event last. */
-  { publish = true }: { publish?: boolean } = {},
+  options: { publish?: boolean } = {},
 ): Promise<SessionInboxReceiptDto> {
+  return (await appendSessionInboxItem(client, submission, options)).receipt
+}
+
+/**
+ * `appendSessionInbox`, also saying whether this call inserted the item or replayed one already
+ * there, decided under the lineage's append lock. Internal: the wire receipt is the same either way.
+ */
+export async function appendSessionInboxItem(
+  client: PoolClient,
+  submission: InboxSubmission,
+  { publish = true }: { publish?: boolean } = {},
+): Promise<{ receipt: SessionInboxReceiptDto; inserted: boolean }> {
   const db = queryDatabase(client)
   // A lineage is a job's own or a lot group's (`agent_session_lineage`).
   const owner = await client.query<{ batch_id: string }>(
@@ -154,7 +166,10 @@ export async function appendSessionInbox(
       // An outdated tab gets only an exact receipt; anything else tells it to reload.
       fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
     }
-    return { item_id: existing[0].id, seq: existing[0].seq.toString() }
+    return {
+      receipt: { item_id: existing[0].id, seq: existing[0].seq.toString() },
+      inserted: false,
+    }
   }
   if (submission.receiptOnly) {
     fail('update_required', 409)
@@ -217,7 +232,7 @@ export async function appendSessionInbox(
   if (publish) {
     await appendEvent(client, job.streamId, 'session_inbox_changed', { batch_id: job.batchId })
   }
-  return { item_id: id, seq: seq.toString() }
+  return { receipt: { item_id: id, seq: seq.toString() }, inserted: true }
 }
 
 export function submitSessionInbox(pool: Pool, submission: InboxSubmission) {
