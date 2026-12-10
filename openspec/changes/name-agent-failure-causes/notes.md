@@ -754,3 +754,11 @@ Each mutation was applied to a copy-backed source, the named tests run, and the 
 ### Checks on the fixes
 
 Run on the working tree that became the round's fix commit: the focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`), 52 of 52; `pnpm test:intake`, 292, 114 and 1269, all passing; `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check`, remark on the changed Markdown and `openspec validate --strict`, all passing. The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900`: 64 of 64.
+
+### VM runs at 8041160e
+
+The probe's read changed, so the smoke and `journal-recovery.sh` ran again on `bench-agent-m1-local`, the `controlled-provider` runner built from `8041160e`, forwarding off, under the shared VM lock. `guest-restart.sh` did not run, in any form, as it is held.
+
+- `smoke.sh` default mode: exit 0, with no `turn_end_field_dropped` or `journal_detail_unavailable` event. The output goes on the PR.
+- `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass.
+- The personal `bench-*` services kept their start times. A personal tool worker that had started 12 s before the run ended during it, as a turn's worker does; the run started none of them. Both test images were removed from the VM.
