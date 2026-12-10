@@ -532,3 +532,15 @@ Tasks 6.4 and 6.5 (2026-12-11, on `pnpm dev` from this branch with a local, unco
 Plan (2026-12-11), with Mitch's two decisions: close the connection limits with runtime checks on the one runner role (no new login role), and move all parsing and redaction after settlement, in yielding slices (no worker thread). #533 is set to In progress. #532 and #534 are being fixed in their own PRs by another agent and are prerequisites for task 7.6.
 
 A constraint that shaped the plan: a check needs a connection, and opening one is the very thing that can take the last slot. So every check borrows an idle connection from the worker's turn pool and never opens one; with none idle, raw output work waits.
+
+PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
+
+- Three showed that runtime headroom checks can't meet their guarantee, whatever the patch:
+  1. a check observes a spare slot but can't reserve it;
+  2. a backend leaves `pg_stat_activity` before its slot is freed, and a sweep queued behind a cut store can dial a replacement before any check runs;
+  3. node-postgres has no idle-only checkout.
+
+  The loop wouldn't converge on these, so the design changed: Mitch chose a fixed budget opened once at startup, with raw output off for the process after any cut.
+- VM capture and trailer reads still ran before settlement: the order is now fixed at each hop, and the coordinator waits on settlement.
+- Writes to stderr on a file or terminal are synchronous in Node: the sink writes with asynchronous `fs.write`.
+- The live tap kept bytes after the cutoff: it now stops at the cutoff.

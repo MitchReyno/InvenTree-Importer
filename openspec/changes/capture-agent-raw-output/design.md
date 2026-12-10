@@ -308,15 +308,38 @@ The dialog:
 
 ### Turning retention on safely (PR-E)
 
-Retention is switched on only after the four limits below and #533 are closed. #532 and #534, the redaction gaps, are fixed in their own PRs first. Decisions are Mitch's, 2026-12-11.
+Retention is switched on only after the four limits below and #533 are closed. #532 and #534, the redaction gaps, are fixed in their own PRs first. Decisions are Mitch's, 2026-12-11. The connection decision was revised the same day after plan review round 1 showed runtime checks can't reserve a slot.
 
-- **No raw output work on the event loop during a turn (#533).** The live tap only copies and counts bytes: the head keeps raw lines, as the ring already does, up to its byte budget. Every line is parsed and redacted in `finalize`, after settlement, in the same yielding slices the tail uses, with the final token already learned. This drops `liveWalkBytes` and the head rescan. A turn's success can no longer be delayed by capture work before it settles. Rejected: a worker thread for parsing and redaction, which adds a thread, message passing and a new failure mode.
-- **Checks run on a connection that is already open.** Every check below runs on an idle connection of the worker's turn pool (`pool.idleCount > 0`), borrowed for one query and returned at once. A check never opens a connection. With no idle connection, raw output work waits for the next store or sweep batch, which may lose a record.
-- **Database and server headroom.** Before the raw output connection is opened (at startup, and after a cut), a check reads the spare connections at three levels: the server (`max_connections` less the reserved slots and `pg_stat_activity`'s count), the database (`datconnlimit`) and the login role (`rolconnlimit`). It opens the connection only if each has at least two spare: its own and one for a dispatch. Otherwise raw output work is skipped and `raw_output_connection_unavailable` is logged. Once open, the raw output connection is kept for the worker's life, so later stores need no check.
-- **A cut store's backend.** A store cut at its deadline records its backend's PID (`pg_backend_pid()`, read when the connection opens). Before a replacement opens, the check also requires that PID to be gone from `pg_stat_activity`. Until then, raw output work waits, so the two never count against the role's limit together.
-- **Events off the event loop's critical path.** Raw output events (storage reports, `raw_output_queue_full`, `raw_output_dropped`) go to a bounded event sink. It writes asynchronously, honours backpressure, holds at most 64 events, and drops and counts the rest. A slow stderr can delay only the sink.
+- **No capture work ahead of a turn's settlement (#533).** The live tap only copies and counts bytes:
+  - the head keeps raw lines within its byte budget, as the ring already does, and a line over the per-line limit is counted, not copied;
+  - once the turn's capture cutoff has passed, the tap keeps nothing more, only counts;
+  - every line is parsed and redacted in `finalize`, which starts only after settlement, in yielding slices of at most `SLICE_MS`, with the final token already learned;
+  - `liveWalkBytes` and the head rescan go.
 
-Rejected: a separate login role for raw output, with its own connection limit. It closes the cut-backend case outright, but every deployment would need a new role, password and grants, and the server-wide cap would still need a headroom check.
+  `AgentChild` still parses each operational frame before settlement, as it must.
+- **The same order at each VM hop.**
+  - The guest and the tool worker send their terminal frame and wait for the write before taking their record.
+  - The guest reads the tool worker's trailer only after sending its own final frame.
+  - The coordinator reads the guest's trailer only after the runner's settlement commits: the hand-off waits on the settlement, within the cutoff.
+
+  So no trailer is parsed or checked before the turn has settled.
+- **A fixed connection budget, opened once.** At startup, before it claims any work, the worker opens every connection it will use:
+  1. its turn pool to its maximum, kept open (no idle timeout);
+  2. the other connections it holds (DBOS and the scheduler client, inventoried in task 7.2);
+  3. last, the one raw output connection, also kept for the process's life.
+
+  The raw output connection opens only if the login role, the database and the server each have room for it, beyond everything the worker already holds. This check runs on one of the worker's own turn connections before any turn runs. Otherwise raw output stays off for the process (`raw_output_connection_unavailable`). After startup, raw output never opens a connection, so it can't take one a dispatch needs, and the server-wide limit becomes a deployment sizing requirement that the startup check enforces.
+- **A cut store ends raw output for the process.** A store cut at its deadline destroys its connection. The raw output pool is then ended, so no queued checkout can dial a replacement. The writer and the sweep stop, logging `raw_output_disabled_after_cut`. Raw output resumes only when the worker restarts. Cuts are rare (a store over its 2-second deadline), and this needs no knowledge of when PostgreSQL frees the old slot.
+- **Events written off the event loop.** Raw output events (storage reports, `raw_output_queue_full`, `raw_output_dropped`) go to a sink:
+  - it holds at most 64 events and writes one at a time with asynchronous `fs.write` on fd 2, which runs on libuv's thread pool, so a stalled terminal, file or pipe can't block the event loop;
+  - when full, it drops events and later reports how many were dropped;
+  - at shutdown, it flushes within a short deadline and then gives up.
+
+Rejected:
+
+- Runtime headroom checks before each open (round 1's design). A check can't reserve a slot, a backend leaves `pg_stat_activity` before its slot is freed, and node-postgres has no idle-only checkout.
+- A separate login role for raw output. It needs new credentials per deployment and still doesn't cover the server-wide limit.
+- A worker thread for parsing and redaction. It adds a thread, message passing and a new failure mode.
 
 ## State, authority and failure behavior
 
