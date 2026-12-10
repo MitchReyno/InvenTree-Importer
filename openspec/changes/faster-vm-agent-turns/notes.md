@@ -125,6 +125,14 @@ None yet.
   - **Fixed (low):** the design said the launch ID is assigned when the offer arrives; the code assigns it when the coordinator asks the relay to start the guest. `tasks.md`'s verification list now names the L1/L2 harness measurement too.
   - **Recorded:** `witness_stop` waits on the shell running `guest`, not the transport it starts, and `smoke.sh`'s cleanup tries the VM-side stop once. Both are more cases of the cleanup class in [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546), added there. Neither was seen in any row.
   - **Recorded:** a computed dynamic `import(path)` isn't in esbuild's metafile, so a `.ts` target would pass the build ([#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548), Low, `TODO(#548)` in `build-guest.cjs`). No current entry has one, and detecting them in dependency code needs its own allowlist design.
+- **2026-12-10T18:45+11:00, PR-2 started (tasks 2.1 and 2.2).** Guidelines re-read: `CODE_GUIDELINES.md` and `intake-server/CODE_GUIDELINES.md`. Of the open PRs, only [#547](https://github.com/MitchReyno/InvenTree-Importer/pull/547) (`capture-agent-raw-output`) touches files on these edges: `shared-vm/guest-turn.ts` and `shared-vm/native-turn.ts`. None touches `session-runner.ts` or `tool-worker.ts`. The move stays mechanical and is rebased on whichever lands first.
+  - **Edges, from PR-1's metafile.** `guest-main` and `tool-worker` each take four `src/db/` sources and `pg`/`drizzle-orm`. `credential-main` and `catalog-main` take none. There are three edges:
+    - `synthetic-turn.ts` and `synthetic-lead.ts` take only `sha256` from `db/authority.ts`.
+    - `shared-vm/native-turn.ts` takes `nativeDriver` (and a type) from `session/session-runner.ts`.
+    - `session-runner.ts` reaches `db/storable-text.ts` through `processing/stable-identity.ts` and `agents/settings.ts`. That edge goes once `native-turn.ts` no longer imports the runner.
+    - The plan's `media/inputs.ts` edge isn't in today's graph.
+  - **RED.** `tests/guest-bundle-imports.test.ts` builds each entry with `build-guest.cjs` and reads its metafile. It fails for `guest-main` and `tool-worker`, naming `drizzle-orm`, `drizzle-orm/node-postgres`, `drizzle-orm/pg-core`, `pg` and `src/db/{authority,database,schema,storable-text}.ts`.
+  - **Decision: `sha256` gets a database-free home, with a re-export from `db/authority.ts`.** 80 files import `sha256` from `db/authority.ts`. Repointing them all would be a broad diff in files BI-022 also edits, so only the two guest-side importers are repointed.
 
 ## Plan review
 
