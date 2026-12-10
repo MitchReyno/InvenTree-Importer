@@ -33,6 +33,7 @@ import {
   rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   retainRawOutput,
+  SWEEP_LOCK_WAIT_MS,
   startRawOutputSweep,
   startRawOutputWriter,
   sweepRawOutput,
@@ -1192,6 +1193,8 @@ test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
   await blocker.query('BEGIN')
   await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
   const shutdown = new AbortController()
+  // From before the sweep starts: the delete must be gone before its own lock wait could end it.
+  const launched = performance.now()
   const sweep = startRawOutputSweep(fixture.runner.pool, shutdown.signal)
   try {
     // The batch's delete is sent and waiting on the lock, read outside the locking transaction,
@@ -1225,6 +1228,7 @@ test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
       stillWaiting = waiting.rowCount ?? 0
     }
     assert.equal(stillWaiting, 0)
+    assert.ok(performance.now() - launched < SWEEP_LOCK_WAIT_MS - 1000)
   } finally {
     await blocker.query('ROLLBACK')
     blocker.release()

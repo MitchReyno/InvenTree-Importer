@@ -99,7 +99,7 @@ class StoreDeadline extends Error {
 /** One sweep batch's limit, so a stalled delete never holds the worker. */
 const SWEEP_BATCH_DEADLINE_MS = 30_000
 /** A sweep never waits long behind another lock on the table; the next run tries again. */
-const SWEEP_LOCK_WAIT_MS = 5_000
+export const SWEEP_LOCK_WAIT_MS = 5_000
 
 /** Points in a store between its statements, where a test can land other work. */
 export type RawOutputStoreStep = 'checked' | 'bound' | 'inserted'
