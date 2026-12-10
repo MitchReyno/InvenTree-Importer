@@ -1130,6 +1130,18 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 
 - **Open-batch display parts, searched in `ActivityIndicator` and `ActivityPopover` for header reads (`data.work`, `slotHeld`, `jobs`, `otherOpenJobs`):** headline, glyph, detail, bars, spinner, pill, phone word and `+N` now come from the view; `progress` reads the same counts; Details still lists the header's jobs, labelled as diagnostics; `showMark` and the named job come from the header's listing, which says what is listed, not its state.
 
+### PR-G2b review round 16 (Codex gpt-6.2-sol, `f9db0483`, 2026-12-11)
+
+- **Two blocking, narrower edges of the same rule.**
+  - **Fixed — the chip hid `+N` when its open batch drew counted bars with no job listed.** `otherOpenWork` takes the shown group (`ownShown`), and the count and progress render for counted-only bars. Test: chip with another batch's running job (red on `f9db0483`).
+  - **Fixed — a cancelled attempt still holding its slot counted in "2 agents working".** The headline counts only current, running sessions. Test: unit (red on `f9db0483`); the seeded test checks it too.
+- **Non-blocking, partly fixed — generator realism.** Research owns a lot's Match only once its job is claimed; sessions come from the snapshot's running jobs, with an occasional cancelled earlier attempt still holding its slot; `otherOpenWork` is checked with a named job and with counted-only bars. Not done: modelling claim history and attempt IDs for unclaimed jobs, and driving the components through both read orders.
+
+### PR-G2b pre-review impact check (round 17)
+
+- **`agentsWorking` readers:** only `countedSummary`; the uncounted path's `working()` still counts slot holders, as before this change.
+- **`otherOpenWork` callers:** only the chip.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

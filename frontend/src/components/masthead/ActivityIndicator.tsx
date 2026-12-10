@@ -140,8 +140,9 @@ export function ActivityIndicator({
         (preferred?.kind === 'processing' || matchOnly
           ? segments.some((step) => step.state === 'working')
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
-  const progress = fresh && preferred?.kind === 'processing' ? processingProgress(counts) : ''
-  const more = fresh && data ? otherOpenWork(view, data.work, batchId, preferred) : 0
+  const progress =
+    fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
+  const more = fresh && data ? otherOpenWork(view, data.work, batchId, preferred, matchOnly) : 0
   const compact = !fresh
     ? compactWord(unavailable, !!data)
     : // A counted batch's rows say what it is doing; a held lane is said apart from them.
@@ -215,7 +216,7 @@ export function ActivityIndicator({
           {showSegments && layout === 'phone' && (
             <VisuallyHidden id={`${ids}-steps`}>{stepWords}</VisuallyHidden>
           )}
-          {fresh && preferred && (
+          {fresh && (!!preferred || matchOnly) && (
             <WideOnly>
               {progress && <Current id={`${ids}-progress`}>{progress}</Current>}
               {more > 0 && (

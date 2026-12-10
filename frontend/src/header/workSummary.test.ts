@@ -371,6 +371,21 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
     })
 
+    it('counts only current running turns as agents working, not a cancelled slot holder', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({
+          active_sessions: [
+            session('research'),
+            session('research', { current: false, session_state: 'cancelled', state: 'cancelled' }),
+          ],
+        }),
+        counts: counted(match({}), { research: { ...step, jobs: 2, running: 1, ready: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: '1 agent working', state: 'working' })
+    })
+
     it('says status incomplete, not idle, when the work list is cut', () => {
       const summary = workSummary({
         ...inBatch,

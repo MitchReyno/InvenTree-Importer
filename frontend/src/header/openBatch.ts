@@ -84,6 +84,8 @@ export function otherOpenWork(
   work: WorkItem[],
   batchId: string | undefined,
   named: WorkItem | undefined,
+  /** The chip shows the open batch's counted bars with no job of its own listed. */
+  ownShown = false,
 ) {
   if (!batchId || !view.counts) {
     return otherOpenJobs(work, named)
@@ -93,7 +95,7 @@ export function otherOpenWork(
     work.filter((item) => jobGroup(item) !== own),
     named,
   )
-  const ownNamed = !!named && jobGroup(named) === own
+  const ownNamed = ownShown || (!!named && jobGroup(named) === own)
 
   return others + (view.listed && !ownNamed ? 1 : 0)
 }

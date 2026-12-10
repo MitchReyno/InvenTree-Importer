@@ -8,7 +8,6 @@ type Work = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
 
 const batch = 'b0000000-0000-4000-8000-000000000001'
-const stages = ['examine', 'research', 'images', 'inventory'] as const
 const ACTIVE: WorkState[] = ['failed', 'waiting_for_you', 'working', 'paused', 'queued']
 type Outcome = 'none' | 'ready' | 'running' | 'waiting' | 'queued' | 'failed'
 
@@ -146,8 +145,10 @@ function countsOf(snapshot: Server): BatchCounts {
         match.held[successor][choice ? 'choice' : 'other'] += 1
       }
     }
-    // Research owns a lot it has started; a lot with no Match row is Examine's.
-    const own = match[lot.match !== 'none' && lot.jobs.research !== 'none' ? 'research' : 'examine']
+    // Research owns a lot once its job has been claimed (not merely queued); a lot with no Match
+    // row is Examine's.
+    const started = !['none', 'queued'].includes(lot.jobs.research)
+    const own = match[lot.match !== 'none' && started ? 'research' : 'examine']
     own.unsettled += 1
     if (lot.match === 'searching' || lot.match === 'kept_question') {
       own.searching += 1
@@ -233,25 +234,36 @@ function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
     } as Work)
   }
   // The header's own Processing jobs and sessions, possibly older than the attention read.
-  const sessions: Session[] = stages
-    .filter(() => rng.chance(0.1))
-    .map(
-      (stage, index) =>
-        ({
-          attempt_id: uuid('a', index),
-          batch_id: batch,
-          job_id: uuid('c', index),
-          stage,
-          state: 'running',
-          selection: null,
-          actual_model: null,
-          progress: 'responding',
-          occupies_lane: rng.chance(0.5),
-          session_state: 'running',
-          latest_status: null,
-          current: true,
-        }) as Session,
-    )
+  // A session per running job's current attempt, and now and then an earlier, cancelled attempt
+  // of one still holding its slot until its worker is reaped.
+  const running = work.filter((item) => item.kind === 'processing' && item.state === 'running')
+  const sessions: Session[] = running.flatMap((item, index) => {
+    if (item.kind !== 'processing') {
+      return []
+    }
+    const own = {
+      attempt_id: item.attempt_id,
+      batch_id: batch,
+      job_id: item.id,
+      stage: item.stage,
+      state: 'running',
+      selection: null,
+      actual_model: null,
+      progress: 'responding',
+      occupies_lane: true,
+      session_state: 'running',
+      latest_status: null,
+      current: true,
+    } as Session
+    const cancelled = {
+      ...own,
+      attempt_id: uuid('8', index),
+      state: 'cancelled',
+      session_state: 'cancelled',
+      current: false,
+    } as Session
+    return rng.chance(0.2) ? [own, cancelled] : [own]
+  })
 
   return {
     actor_id: uuid('e', 1),
@@ -324,6 +336,12 @@ describe('openBatchView over two reads in either order', () => {
       expect(otherOpenWork(view, header.work, batch, undefined), context).toBe(
         importsOpen + (view.listed ? 1 : 0),
       )
+      // Named or shown, the open batch's Processing isn't other work.
+      const named = header.work.find((item) => item.kind === 'processing')
+      if (named) {
+        expect(otherOpenWork(view, header.work, batch, named), context).toBe(importsOpen)
+      }
+      expect(otherOpenWork(view, header.work, batch, undefined, true), context).toBe(importsOpen)
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])
@@ -351,6 +369,14 @@ describe('openBatchView over two reads in either order', () => {
       // Agents are named only from the read the rows came from.
       if (countsFromAttention) {
         expect(view.summary.headline, context).not.toMatch(/^\d+\+? agents? working/)
+      }
+      // Agents named are current running turns, never a cancelled attempt still holding its slot.
+      const agents = /^(\d+)\+? agents? working/.exec(view.summary.headline)
+      if (agents) {
+        const current = header.active_sessions.filter(
+          (session) => session.current && session.session_state === 'running',
+        )
+        expect(Number(agents[1]), context).toBeLessThanOrEqual(current.length)
       }
     }
   })

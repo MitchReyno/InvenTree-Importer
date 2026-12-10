@@ -1358,6 +1358,16 @@ for (const [name, work] of [
   })
 }
 
+test('with only counted bars of its own, the chip still counts another batch’s work', async () => {
+  const api = client()
+  const elsewhere = { ...job('research', 'running', 7), batch_id: otherBatch }
+  vi.mocked(api.work).mockResolvedValue(clearVerdict({ work: [elsewhere] }))
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
+})
+
 test('a paused batch whose cleared lots wait for a claim says paused, not queued', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(clearVerdict({}, true))

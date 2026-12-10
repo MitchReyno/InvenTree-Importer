@@ -419,8 +419,9 @@ function countedSummary(input: {
 }
 
 /**
- * A working row's headline: the agents the same read shows holding a slot for a working stage,
- * else the first working row's label.
+ * A working row's headline: the current agent turns the same read shows running for a working
+ * stage, else the first working row's label. An earlier attempt still holding its slot is lane
+ * occupancy, not an agent at work.
  */
 function agentsWorking(rows: readonly CountedRow[], sessions: Session[], truncated: boolean) {
   const working = new Set(
@@ -428,7 +429,8 @@ function agentsWorking(rows: readonly CountedRow[], sessions: Session[], truncat
   )
   const holding = sessions.filter((session) => {
     const stage = stageOf(session.stage)
-    return session.occupies_lane && !!stage && working.has(stage)
+    const running = workState(session.session_state ?? session.state) === 'working'
+    return session.current && running && !!stage && working.has(stage)
   }).length
   if (holding === 0) {
     return `${rows.find((row) => working.has(row.stage))?.step.label ?? 'Processing'} working`
