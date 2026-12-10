@@ -10,7 +10,11 @@ import {
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
-import { RAW_OUTPUT_RETENTION_DAYS } from './raw-output-storage.ts'
+import {
+  CAPTURE_MAX_BYTES,
+  META_MAX_BYTES,
+  RAW_OUTPUT_RETENTION_DAYS,
+} from './raw-output-storage.ts'
 
 /** A stored row's columns other than its text, as the list and the turn read select them. */
 interface RecordRow {
@@ -19,7 +23,8 @@ interface RecordRow {
   settled_state: string
   /** A `Date`, or a number for PostgreSQL's `infinity`, which the column accepts. */
   captured_at: unknown
-  meta: string
+  /** Null when larger than the writer ever stores, so it is never sent to the API. */
+  meta: string | null
 }
 
 /**
@@ -44,7 +49,7 @@ async function scopedTurnCount(client: PoolClient, binding: ProcessingConfig, at
 /** The turn its stored columns describe, or unavailable when they don't make a valid record. */
 function turnSummary(turn: string, row: RecordRow | undefined): RawOutputTurnSummaryDto {
   const unavailable = { turn, available: false as const }
-  if (!row) {
+  if (!row || row.meta === null) {
     return unavailable
   }
   const capturedAt = row.captured_at
@@ -89,12 +94,19 @@ export async function readRawOutputList(
 
     const records = await client.query<RecordRow>(
       `
-      SELECT turn_count::text AS turn, provider, settled_state, captured_at, meta
+      SELECT turn_count::text AS turn, provider, settled_state, captured_at,
+        CASE WHEN octet_length(meta) <= $5 THEN meta END AS meta
       FROM agent_session_raw_output
       WHERE attempt_id = $1
         AND turn_count BETWEEN $2 AND $3
         AND captured_at >= now() - make_interval(days => $4)`,
-      [attemptId, firstTurn.toString(), turnCount.toString(), RAW_OUTPUT_RETENTION_DAYS],
+      [
+        attemptId,
+        firstTurn.toString(),
+        turnCount.toString(),
+        RAW_OUTPUT_RETENTION_DAYS,
+        META_MAX_BYTES,
+      ],
     )
     const recordByTurn = new Map(records.rows.map((row) => [row.turn, row]))
 
@@ -140,19 +152,22 @@ export async function readRawOutputTurn(
       fail('raw_output_not_found', 404)
     }
 
-    const result = await client.query<RecordRow & { capture: string }>(
+    // Text past the writer's own limits is never sent to the API, so a bad row costs nothing.
+    const result = await client.query<RecordRow & { capture: string | null }>(
       `
-      SELECT turn_count::text AS turn, provider, settled_state, captured_at, meta, capture
+      SELECT turn_count::text AS turn, provider, settled_state, captured_at,
+        CASE WHEN octet_length(meta) <= $4 THEN meta END AS meta,
+        CASE WHEN octet_length(capture) <= $5 THEN capture END AS capture
       FROM agent_session_raw_output
       WHERE attempt_id = $1
         AND turn_count = $2
         AND captured_at >= now() - make_interval(days => $3)`,
-      [attemptId, turn.toString(), RAW_OUTPUT_RETENTION_DAYS],
+      [attemptId, turn.toString(), RAW_OUTPUT_RETENTION_DAYS, META_MAX_BYTES, CAPTURE_MAX_BYTES],
     )
     const row = result.rows[0]
     const unavailable = { turn: turn.toString(), available: false as const }
     const summary = turnSummary(turn.toString(), row)
-    if (!row || !summary.available) {
+    if (!row || row.capture === null || !summary.available) {
       return unavailable
     }
 
@@ -162,7 +177,16 @@ export async function readRawOutputTurn(
     } catch {
       return unavailable
     }
-    const { stdout, stderr } = (text ?? {}) as { stdout?: unknown; stderr?: unknown }
+    // Exactly the two streams the writer stores, as text: nothing else is passed on.
+    const storedShape =
+      typeof text === 'object' &&
+      text !== null &&
+      !Array.isArray(text) &&
+      Object.keys(text).sort().join() === 'stderr,stdout'
+    if (!storedShape) {
+      return unavailable
+    }
+    const { stdout, stderr } = text as { stdout: unknown; stderr: unknown }
     const candidate = { ...summary, stdout, stderr }
     if (!conforms('RawOutputTurn', candidate)) {
       return unavailable

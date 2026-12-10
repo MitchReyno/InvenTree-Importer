@@ -130,7 +130,9 @@ export function RawOutputDialog({
   })
   const turns = list.data?.turns ?? []
   // The newest turn by default: a current failure's turn is always the newest (`failure_turn`).
-  const shownTurn = chosenTurn ?? turns[0]?.turn
+  // A chosen turn a refreshed list no longer holds falls back to the newest.
+  const chosenListed = turns.some((turn) => turn.turn === chosenTurn)
+  const shownTurn = chosenListed ? chosenTurn : turns[0]?.turn
   const shownSummary = turns.find((turn) => turn.turn === shownTurn)
   const turnRead = useQuery({
     queryKey: serverQueryKey(scope, 'raw-output-turn', attemptId, shownTurn ?? 'none'),

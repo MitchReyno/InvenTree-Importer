@@ -189,7 +189,8 @@ test('a withheld turn says why it has no text', async () => {
 })
 
 test('Copy copies the shown stream, and Download saves it as a text file', async () => {
-  const read = reader({ turn_count: '4', turns: [summary('4')] }, { '4': text('4') })
+  const older = ['3', '2', '1'].map((turn) => ({ turn, available: false as const }))
+  const read = reader({ turn_count: '4', turns: [summary('4'), ...older] }, { '4': text('4') })
   const { user, dialog } = await open(read)
   await within(dialog).findByText('stdout of turn 4')
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
@@ -307,4 +308,21 @@ test('an open dialog stays on the attempt it opened for when the row moves to a 
 
   expect(screen.getByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
   expect(read.rawOutput.mock.calls.map((call) => call[0])).toEqual(['first'])
+})
+
+test('a chosen turn the refreshed list no longer holds falls back to the newest', async () => {
+  const first = { turn_count: '2', turns: [summary('2'), summary('1')] }
+  const read = reader(first, { '1': text('1'), '2': text('2'), '3': text('3') })
+  const cache = createServerQueryClient()
+  const { user, dialog } = await open(read, cache)
+  await within(dialog).findByText('stdout of turn 2')
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Turn' }), '1')
+  await within(dialog).findByText('stdout of turn 1')
+
+  // A third turn pushes turn 1 out of a list that holds two.
+  read.rawOutput.mockResolvedValue({ turn_count: '3', turns: [summary('3'), summary('2')] })
+  await act(() => cache.invalidateQueries())
+
+  expect(await within(dialog).findByText('stdout of turn 3')).toBeInTheDocument()
+  expect(within(dialog).getByRole('combobox', { name: 'Turn' })).toHaveValue('3')
 })

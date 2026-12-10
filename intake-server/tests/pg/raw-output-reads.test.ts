@@ -346,7 +346,7 @@ test("a stored record reads back with the provider's message kept and a known va
 
 test('rows the writer would never store read as unavailable, never as an error', async (t) => {
   const fixture = await fixtureFor(t)
-  const attempt = await attemptWithTurns(fixture, 3)
+  const attempt = await attemptWithTurns(fixture, 6)
   // PostgreSQL takes `infinity`, which passes the cutoff and isn't a date.
   await store(fixture, attempt, 1, { capturedAt: 'infinity' })
   const withheld = { ...META, withheld: 'credentials_unestablished' }
@@ -354,18 +354,28 @@ test('rows the writer would never store read as unavailable, never as an error',
   // Within the schema's UTF-16 length, over the writer's UTF-8 byte limit.
   const wide = '€'.repeat(Math.floor(RAW_OUTPUT_STDOUT_MAX_BYTES / 3) + 1)
   await store(fixture, attempt, 3, { capture: JSON.stringify({ stdout: wide, stderr: '' }) })
+  // Valid once parsed, but larger than the writer ever stores: JSON whitespace pads each.
+  await store(fixture, attempt, 4, { meta: JSON.stringify(META) + ' '.repeat(5 * 1024) })
+  const valid = JSON.stringify({ stdout: 'printed', stderr: '' })
+  await store(fixture, attempt, 5, { capture: valid + ' '.repeat(800 * 1024) })
+  await store(fixture, attempt, 6, {
+    capture: JSON.stringify({ stdout: 'printed', stderr: '', capture: 'unexpected' }),
+  })
 
   const read = await list(fixture, attempt)
 
   assert.deepEqual(
     read.turns.map((item) => [item.turn, item.available]),
     [
+      ['6', true],
+      ['5', true],
+      ['4', false],
       ['3', true],
       ['2', true],
       ['1', false],
     ],
   )
-  for (const number of ['1', '2', '3']) {
+  for (const number of ['1', '2', '3', '4', '5', '6']) {
     assert.deepEqual(await turn(fixture, attempt, number), { turn: number, available: false })
   }
 })

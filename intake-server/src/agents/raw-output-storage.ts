@@ -27,9 +27,9 @@ const LOCK_WAIT_MAX_MS = 1000
 /** Records older than this are deleted by the sweep and never read. */
 export const RAW_OUTPUT_RETENTION_DAYS = 14
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000
-const META_MAX_BYTES = 4 * 1024
+export const META_MAX_BYTES = 4 * 1024
 /** The serialized stdout and stderr: their 320 KiB of text, with room for JSON escaping. */
-const CAPTURE_MAX_BYTES = 768 * 1024
+export const CAPTURE_MAX_BYTES = 768 * 1024
 
 const STORED_STATES = new Set<SessionStateDto>([
   'finished',

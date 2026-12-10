@@ -483,3 +483,14 @@ PR-D review round 1 (GPT-6.2 Sol, at `e0778ef7`): eight findings, all fixed.
 Each UI fix has a test that fails when the fix is reverted (signal pass-through, the availability gate, the attempt pin, the header's state rule).
 
 Pre-round-2 impact check: the clients' new `signal` parameter is optional, and `rawOutputReader` passes the methods through, as the drawer's client does. The raw output button's failed rule now matches across all five sites (rows by `needsRecovery`/`NEEDS_RECOVERY`, drawer, header and dividers by `FAILED_SESSION_STATES` on the session state); the failure details' own rule is unchanged. The server's new checks only turn more rows unavailable; no read path changed authority or cutoff.
+
+PR-D review round 2 (GPT-6.2 Sol, at `a78a1e94`): round 1's fixes confirmed; one High and two smaller findings fixed, one out of scope documented.
+
+1. High: both reads fetched whole `meta` and `capture` columns before checking them, so a huge malformed row cost API memory, and the turn read passed a `capture` with extra keys. The selects now return a column only within the writer's limits (`META_MAX_BYTES`, `CAPTURE_MAX_BYTES`, now exported), and the turn read requires exactly `stdout` and `stderr`. The PG regression adds whitespace-padded `meta` and `capture` and an extra key; loosening the limits and dropping the shape check fails it.
+2. Medium: a chosen turn that a refreshed list no longer held left the picker showing another turn and the output blank. The choice now falls back to the newest listed turn; a test refreshes the list past the chosen turn.
+3. Low: the Copy/Download test's list skipped turns 1–3, which the real list always returns; fixed.
+4. Out of scope (the router's existing limit): an argument over 128 characters gets 414 before the route's 400 check. Documented in the agents architecture; no issue filed, as nothing is wrong.
+
+Rounds 1 and 2 both found malformed-row handling in the reads (timestamps and constraint rules, then sizes and shape). The shared rule is now in one place: a read returns a row only if it passes the writer's own size, shape and `assertRawOutputCapture` checks, and anything else is unavailable.
+
+Pre-round-3 impact check: the size limits are read from the writer's constants, so the two can't drift; the list still never selects `capture`; the picker's fallback changes only what is shown, and its reads stay keyed by turn.
