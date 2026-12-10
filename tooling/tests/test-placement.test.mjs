@@ -458,11 +458,16 @@ Object.assign(GUARD_CONTROLS, {
   // Node reads \`flag\` for files and \`flags\` for streams; the other spelling is ignored.
   'tests/unit/local/ignored-flag-option.test.ts': `
 import test from 'node:test'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream, openSync, readFileSync } from 'node:fs'
 
-test('reads with an option spelling Node ignores', async () => {
+test('reads with an option Node ignores', async () => {
   readFileSync(${TARGET}, { flags: 'w' } as never)
   for await (const chunk of createReadStream(${TARGET}, { flag: 'w' } as never)) {
+    void chunk
+  }
+  // A stream given a descriptor ignores its flags.
+  const fd = openSync(${TARGET}, 'r')
+  for await (const chunk of createReadStream('', { fd, flags: 'r+' })) {
     void chunk
   }
 })
@@ -941,6 +946,17 @@ test('concurrent cases in a frontend file are reported, directly or through supp
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('an unquoted recursive glob collects one level, as the shell expands it', () => {
+  const result = checkFixture({
+    'pkg/package.json': JSON.stringify({
+      scripts: { test: 'tsx --test tests/unit/**/*.test.ts' },
+    }),
+    'pkg/tests/unit/local/shallow.test.ts': 'export {}\n',
+    'pkg/tests/unit/local/nested/deep.test.ts': 'export {}\n',
+  })
+  assert.deepEqual(rules(result), ['uncollected-test tests/unit/local/nested/deep.test.ts'])
 })
 
 test("a placed test must be collected by its tier's script and no other", () => {

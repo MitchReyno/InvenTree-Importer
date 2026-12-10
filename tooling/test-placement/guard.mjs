@@ -245,7 +245,14 @@ function openFlagsOf(where, args) {
   }
   // `where` names the option: `flag` for file readers, `flags` for streams, as Node reads them.
   const options = args[1]
-  return options && typeof options === 'object' ? options[where] : undefined
+  if (!options || typeof options !== 'object') {
+    return undefined
+  }
+  // A stream given a descriptor or FileHandle opens nothing; Node ignores its flags.
+  if (typeof options.fd === 'number' || (options.fd && typeof options.fd === 'object')) {
+    return undefined
+  }
+  return options[where]
 }
 
 function installPatches() {

@@ -454,9 +454,12 @@ function collectedPatterns(directory) {
       continue
     }
     for (const token of script.split(/\s+/)) {
+      const quoted = /^['"]/.test(token)
       const path = token.replace(/^['"]|['"]$/g, '')
       if (path.startsWith('tests/') && TEST_LIKE.test(path)) {
-        patterns.set(name, [...(patterns.get(name) ?? []), globPattern(path)])
+        // Unquoted, the shell expands it first, and its `**` matches one level, like `*`.
+        const glob = quoted ? path : path.replaceAll('**', '*')
+        patterns.set(name, [...(patterns.get(name) ?? []), globPattern(glob)])
       }
     }
   }

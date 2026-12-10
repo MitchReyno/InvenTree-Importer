@@ -42,7 +42,14 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select_checks(paths)["formatting"], expected)
 
     def test_the_hook_config_alone_selects_the_formatting_tests(self):
-        self.assert_formatting([".pre-commit-config.yaml"], True)
+        for path in (
+            ".pre-commit-config.yaml",
+            "backend/pyproject.toml",
+            "backend/uv.lock",
+            "backend/.python-version",
+        ):
+            with self.subTest(path=path):
+                self.assert_formatting([path], True)
 
     def test_formatting_runs_for_prettier_inputs_and_its_configuration(self):
         for path in (

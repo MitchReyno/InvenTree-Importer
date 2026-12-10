@@ -578,3 +578,14 @@ Three blocking findings and one Low, all fixed:
 Each regression failed against `24106cb1`.
 
 Impact check: the toolchain change affects every guarded call through Vite. The full frontend run and `pnpm test:intake` are the check that Vitest's own work still passes. Each `openFlags` entry now names its option, which the coverage test still checks against Node's exports.
+
+
+### PR-A round 16 (2026-12-11, GPT-6.2 Sol, reviewed `1bdeac52`)
+
+Three blocking findings, all fixed:
+
+1. **The guard refused a read-only stream given a descriptor.** `createReadStream('', { fd, flags: 'r+' })` reads, because Node ignores `flags` when it opens nothing. Fixed: a stream given a descriptor or FileHandle is not checked for flags. The read control now includes it.
+2. **The static check read an unquoted `**` glob as recursive.** The shell expands an unquoted glob before Node sees it, and without `globstar` its `**` matches one level. Fixed: an unquoted glob's `**` is read as `*`, so a nested file it would miss is reported as uncollected. Every glob in the repository is quoted today.
+3. **The Python hook toolchain selected no Formatting run.** `backend/pyproject.toml`, `backend/uv.lock` and `backend/.python-version` install the Ruff and pre-commit hooks that `pnpm test:formatting` runs. Fixed: they select Formatting, each with a selector case. This is the same routing class as round 14's `.pre-commit-config.yaml`.
+
+Findings 1 and 2 failed against `1bdeac52`.
