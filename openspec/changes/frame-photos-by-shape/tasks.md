@@ -132,15 +132,15 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: `needsFullResolution` now receives the fitted width.
 
-- [ ] 4.1 Baseline: screenshot baseline; existing viewer tests pass.
+- [x] 4.1 Baseline: screenshot baseline; existing viewer tests pass.
 
-- [ ] 4.2 RED: add rail placement and fit regressions, and one that focus stays in `LotObservations` across a portrait to landscape page change; see them fail.
+- [x] 4.2 RED: add rail placement and fit regressions, and one that focus stays in `LotObservations` across a portrait to landscape page change; see them fail.
 
-- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; measure the unshortened fillable area for the fit (D5); update existing viewer tests with height stubs and the rewritten density case; run the tests.
+- [x] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; measure the unshortened fillable area for the fit (D5); update existing viewer tests with height stubs and the rewritten density case; run the tests.
 
-- [ ] 4.4 Check Review › Lots in the browser with portrait, landscape, strip and document pages, including that only the document scrolls at Fit, with overlay and classic scrollbars; attach captures.
+- [x] 4.4 Check Review › Lots in the browser with portrait, landscape, strip and document pages, including that only the document scrolls at Fit, and only vertically, with overlay scrollbars (classic scrollbars could not be shown headless; an open item); attach captures.
 
-- [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
+- [x] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
 
 ## 5. Processing › Images cards
 
@@ -160,13 +160,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: check for behaviour depending on the per-file version picker (design risk).
 
-- [ ] 5.1 Confirm which per-file controls tests depend on.
+- [x] 5.1 Confirm which per-file controls tests depend on.
 
-- [ ] 5.2 RED: add the card regression; see it fail.
+- [x] 5.2 RED: add the card regression; see it fail.
 
-- [ ] 5.3 GREEN: implement the cards, an initial-version prop on `EvidenceViewer`, and the viewer dialog; run the tests.
+- [x] 5.3 GREEN: implement the cards, an initial-version prop on `EvidenceViewer`, and the viewer dialog; run the tests.
 
-- [ ] 5.4 Check Processing › Images in the browser; attach captures.
+- [x] 5.4 Check Processing › Images in the browser; attach captures.
 
 ## 6. Bounded editor, file viewer and question pictures
 

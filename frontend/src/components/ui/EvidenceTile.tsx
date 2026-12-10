@@ -5,6 +5,7 @@ import { media } from './media'
 import { Skeleton } from './Loading'
 import { linkTouchArea } from './primitives'
 import type { ImageAttributes } from '#/media/images'
+import { photoFocusRing } from './photo-focus'
 
 /** Capture's justified rows: the target preview height, and how far a row may stretch it. */
 export const EVIDENCE_ROW = { height: 160, compactHeight: 150, maxStretch: 1.5 } as const
@@ -200,20 +201,11 @@ const Preview = styled.button`
   background: ${color.photoStage};
   cursor: zoom-in;
   position: relative;
-  /* Drawn above the image: a photo-fg ring between photo-stage bands reads on any picture. */
   &:focus-visible {
     outline: none;
   }
   &:focus-visible::after {
-    content: '';
-    position: absolute;
-    inset: ${space[2]};
-    border: 2px solid ${color.photoFg};
-    border-radius: ${radius.sm};
-    box-shadow:
-      0 0 0 ${ring.width} ${color.photoStage},
-      inset 0 0 0 ${ring.width} ${color.photoStage};
-    pointer-events: none;
+    ${photoFocusRing}
   }
 `
 

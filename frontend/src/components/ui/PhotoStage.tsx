@@ -48,7 +48,7 @@ export function PhotoStage({
       ) : (
         <>
           {fit === 'contain' && (
-            <Backdrop
+            <PhotoBackdrop
               {...image}
               alt=""
               aria-hidden="true"
@@ -84,7 +84,8 @@ const Stage = styled.span`
   background: ${color.photoStage};
   color: ${color.photoFg};
 `
-const Backdrop = styled.img`
+/** The blurred, dimmed copy behind a whole image; its parent must clip it. */
+export const PhotoBackdrop = styled.img`
   position: absolute;
   /* literal-allowed: overscan twice the blur radius keeps the blur's soft edge outside the stage */
   inset: -32px;
