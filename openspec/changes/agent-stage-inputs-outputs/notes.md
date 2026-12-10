@@ -915,6 +915,21 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Set and cleared:** `match_work` is derived on every read from the Match rows, the batch's jobs and its live lots; nothing is stored.
 - **Known limit:** the header counts at most `MAX_HEADER_BATCH_STEPS` batches; an uncounted `/7` batch falls back to retained jobs and four rows until it is counted.
 
+### PR-G2b review round 1 (Codex gpt-6.2-sol, `49594145`, 2026-12-10)
+
+- **Fixed — a recheck held queued stages without counting the hold, and Images could read Done beside a reported hold** (findings 4 and 5; one rule). `held_lots` followed the stored `waits`, while the claim gate also holds on a pending search. Match work now counts holds per stage (`held: {research, images}`), for each live lot whose job for that stage isn't ready, from the gate's main reasons: an unsettled Match holds both, identifying holds Images, and a settled lot holds what it still waits on. A stage that has finished every lot can't be held, so Done and a hold no longer disagree. Tests: a clear lot rechecked before and after its stages finish; identifying and an Images-only wait; a failed recheck after both finished.
+- **Fixed — pausing hid Match work** (finding 3). The pause stops agents, not Match, so a row's match question, failed search or search now outranks Paused. Test: a paused batch's Examine waits on its question, Research searches, and Images still pauses.
+- **Fixed — an agent's older line replaced the reason a held row links to Match** (finding 6). A row Match decides shows Match's reason. Test: an Images session's line on a held row.
+- **Fixed — the attention read could count a question the rows didn't** (finding 2). It reads Review and Match separately, and Match work filtered questions by Review's live lots. Questions now count as the Match read lists them, as the heading counts them. Test: an open question on a lot a newer Review read retired.
+- **Registered — #553** (High, finding 1): outside its batch, the header never lists a Match batch whose only work is a match choice, because held jobs have no current attempt for the activity read to find. This predates PR-G2b (the Match pipeline's held jobs), and fixing it changes how the chip and popover choose batches. Inside the batch, the rows show the Match work.
+
+### PR-G2b pre-review impact check (round 2)
+
+- **Readers of `held`:** `match_work.held` replaced `held_lots` (searched `held_lots` in `contracts`, `intake-server` and `frontend`: only the helper, its tests and `stageMatch`). `stageMatch` reads `held[stage]` for Research and Images.
+- **Siblings of the hold rule:** the claim gate (`held.ts`) stays the authority; the display mirrors its main reasons and the ready filter, and leaves out the rare ones (an unsettled amendment, a binding drift without a pending search, an attempt sealed under another outcome), which show as the lot's Match state or as the agent's own job state.
+- **Ordering in `countedState`:** a failed job, then a running agent, then Match needs-you, then searching, then the pause, then agent waiting, queued, done and Match holds. `stageReason` and `stageLinkStep` read the same state, so the reason and the link follow it.
+- **Questions:** counted from the Match read in both reads, as `processing.questions` counts them.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

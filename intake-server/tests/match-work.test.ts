@@ -74,24 +74,65 @@ test('Match work counts each live lot under its owning stage', () => {
   assert.deepEqual(work, {
     examine: { questions: 1, searching: 1, unavailable: 0, unsettled: 3 },
     research: { questions: 0, searching: 0, unavailable: 1, unsettled: 1 },
-    held_lots: 3,
+    // lotC's Research is done, so only its Images is held.
+    held: { research: 3, images: 4 },
   })
 })
 
-test('settled lots, retired lots and stages nothing waits on count nowhere', () => {
+test('settled lots whose stages finished count nowhere', () => {
   const lots: Lot[] = [
     { lot_id: lotA, state: 'clear', waits: [] },
     { lot_id: lotB, state: 'decided', waits: [] },
-    // Retired by Review: not a live lot, and its open question no longer asks anything.
-    { lot_id: lotC, state: 'question', waits: ['research', 'images'] },
   ]
+  const work = matchWork({ lots, questions: [], jobs: [], liveLotIds: new Set([lotA, lotB]) })
+  assert.deepEqual(work, { examine: zero, research: zero, held: { research: 0, images: 0 } })
+})
+
+test('a question counts as the Match read lists it, even for a lot a newer Review read retired', () => {
+  // The attention read takes Review and Match separately; the heading counts the Match read's
+  // open questions, so Match work must too, while the lot counts as neither unsettled nor held.
   const work = matchWork({
-    lots,
+    lots: [{ lot_id: lotC, state: 'question', waits: ['research', 'images'] }],
     questions: [{ lot_id: lotC, state: 'open' }],
     jobs: [],
-    liveLotIds: new Set([lotA, lotB]),
+    liveLotIds: new Set(),
   })
-  assert.deepEqual(work, { examine: zero, research: zero, held_lots: 0 })
+  assert.deepEqual(work, {
+    examine: { ...zero, questions: 1 },
+    research: zero,
+    held: { research: 0, images: 0 },
+  })
+})
+
+test('a stage is held until it finishes the lot, whatever the stored waits say', () => {
+  const images = (state: string): MatchWorkJob => ({ subject_id: lotA, stage: 'images', state })
+  // Check again on a clear lot keeps its empty waits, but the pending search holds both stages.
+  const rechecked: Lot = { lot_id: lotA, state: 'searching', waits: [] }
+  const queued = [research(lotA, 'queued'), images('queued')]
+  assert.deepEqual(
+    matchWork({ lots: [rechecked], questions: [], jobs: queued, liveLotIds: new Set([lotA]) }).held,
+    { research: 1, images: 1 },
+  )
+  // Once both have finished the lot, nothing is held, and the search is Research's.
+  const done = matchWork({
+    lots: [rechecked],
+    questions: [],
+    jobs: [research(lotA, 'ready'), images('ready')],
+    liveLotIds: new Set([lotA]),
+  })
+  assert.deepEqual(done.held, { research: 0, images: 0 })
+  assert.equal(done.research.searching, 1)
+  // Identifying holds only Images; a decision still waiting on Images holds only Images.
+  for (const lot of [
+    { lot_id: lotA, state: 'identifying', waits: [] },
+    { lot_id: lotA, state: 'decided', waits: ['images'] },
+  ] satisfies Lot[]) {
+    assert.deepEqual(
+      matchWork({ lots: [lot], questions: [], jobs: [], liveLotIds: new Set([lotA]) }).held,
+      { research: 0, images: 1 },
+      lot.state,
+    )
+  }
 })
 
 test('a held lot after Something else is unsettled and holds its stages', () => {
@@ -104,6 +145,6 @@ test('a held lot after Something else is unsettled and holds its stages', () => 
   assert.deepEqual(work, {
     examine: { ...zero, unsettled: 1 },
     research: zero,
-    held_lots: 1,
+    held: { research: 1, images: 1 },
   })
 })

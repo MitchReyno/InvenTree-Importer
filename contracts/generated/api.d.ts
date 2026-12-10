@@ -10611,7 +10611,10 @@ export interface components {
                         unavailable: number;
                         unsettled: number;
                     };
-                    held_lots: number;
+                    held: {
+                        research: number;
+                        images: number;
+                    };
                 };
             }[];
             paused_batches: {
@@ -10672,7 +10675,10 @@ export interface components {
                         unavailable: number;
                         unsettled: number;
                     };
-                    held_lots: number;
+                    held: {
+                        research: number;
+                        images: number;
+                    };
                 };
                 steps: {
                     examine: {
@@ -66578,7 +66584,10 @@ export interface components {
                 unavailable: number;
                 unsettled: number;
             };
-            held_lots: number;
+            held: {
+                research: number;
+                images: number;
+            };
         };
         MatchAnswer: {
             /** Format: int64 */

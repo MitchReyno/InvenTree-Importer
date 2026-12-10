@@ -310,8 +310,8 @@ const MatchStageWork = object({
 export const MatchWork = object({
   examine: MatchStageWork,
   research: MatchStageWork,
-  /** Live lots whose Research or Images wait on an unsettled Match. */
-  held_lots: workCount,
+  /** Live lots each successor stage hasn't finished and Match holds it for. */
+  held: object({ research: workCount, images: workCount }),
 })
 
 /** An answer to one match question: its one step's value. */

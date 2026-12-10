@@ -107,6 +107,7 @@ export async function processingHeaderWork(
     })
   }
   // Counts come from each batch's current snapshot, as the attention read's do, so a few suffice.
+  // TODO(#553): a batch whose only work is Match, with its held jobs unclaimed, is never found here.
   const others = [...new Set(remaining.map((job) => job.batch_id))]
     .filter((id) => id !== batchId)
     .sort()

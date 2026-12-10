@@ -150,7 +150,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, searching: 2, unsettled: 2 },
       research: zero,
-      held_lots: 2,
+      held: { research: 2, images: 2 },
     },
     'searching',
   )
@@ -171,14 +171,13 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: zero,
-      held_lots: 1,
+      held: { research: 1, images: 1 },
     },
     'packet A asks, packet B is clear',
   )
 
   // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
-  // couldn't answer stays Research's. A search doesn't hold its finished stages, but one that
-  // couldn't run holds them again.
+  // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
   // The session worker's claim gives the queued job its attempt, which then finishes.
   await claimLotGroups(fixture.writer!.pool, processing(fixture))
   const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
@@ -203,7 +202,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, searching: 1, unsettled: 1 },
-      held_lots: 1,
+      held: { research: 1, images: 2 },
     },
     'packet B searched again after its Research',
   )
@@ -214,7 +213,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, unavailable: 1, unsettled: 1 },
-      held_lots: 2,
+      held: { research: 1, images: 2 },
     },
     'packet B’s search couldn’t reach InvenTree',
   )

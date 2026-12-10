@@ -65,7 +65,7 @@ function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch |
   if (!counts?.match) {
     return undefined
   }
-  const held = stage === 'research' || stage === 'images' ? counts.match.held_lots : 0
+  const held = stage === 'research' || stage === 'images' ? counts.match.held[stage] : 0
 
   return { own: ownMatch(stage, counts), held }
 }
@@ -270,15 +270,19 @@ function countedState(
   if (counts.running > 0) {
     return 'working'
   }
-  if (paused && !done) {
-    return 'paused'
-  }
-  if (counts.waiting > 0 || counts.questions > 0 || matchNeedsYou(match)) {
+  // Pausing stops agents, not Match: its questions and searches still show on their row.
+  if (matchNeedsYou(match)) {
     return 'waiting_for_you'
   }
   // The app searching InvenTree for the stage's lots is work under way, as an agent's turn is.
   if ((match?.own?.searching ?? 0) > 0) {
     return 'working'
+  }
+  if (paused && !done) {
+    return 'paused'
+  }
+  if (counts.waiting > 0 || counts.questions > 0) {
+    return 'waiting_for_you'
   }
   if (counts.queued > 0) {
     return 'queued'

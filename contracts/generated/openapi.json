@@ -30313,7 +30313,7 @@
                   "required": [
                     "examine",
                     "research",
-                    "held_lots"
+                    "held"
                   ],
                   "properties": {
                     "examine": {
@@ -30380,10 +30380,25 @@
                         }
                       }
                     },
-                    "held_lots": {
-                      "minimum": 0,
-                      "maximum": 100000,
-                      "type": "integer"
+                    "held": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "research",
+                        "images"
+                      ],
+                      "properties": {
+                        "research": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "images": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        }
+                      }
                     }
                   }
                 }
@@ -30696,7 +30711,7 @@
                 "required": [
                   "examine",
                   "research",
-                  "held_lots"
+                  "held"
                 ],
                 "properties": {
                   "examine": {
@@ -30763,10 +30778,25 @@
                       }
                     }
                   },
-                  "held_lots": {
-                    "minimum": 0,
-                    "maximum": 100000,
-                    "type": "integer"
+                  "held": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "research",
+                      "images"
+                    ],
+                    "properties": {
+                      "research": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "images": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
                   }
                 }
               },
@@ -348731,7 +348761,7 @@
         "required": [
           "examine",
           "research",
-          "held_lots"
+          "held"
         ],
         "properties": {
           "examine": {
@@ -348798,10 +348828,25 @@
               }
             }
           },
-          "held_lots": {
-            "minimum": 0,
-            "maximum": 100000,
-            "type": "integer"
+          "held": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "research",
+              "images"
+            ],
+            "properties": {
+              "research": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "images": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              }
+            }
           }
         }
       },

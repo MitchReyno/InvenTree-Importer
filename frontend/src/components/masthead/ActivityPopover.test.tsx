@@ -185,7 +185,12 @@ describe('ActivityPopover stage rows', () => {
     await popover(
       workingBatch({
         work: [job('research', 'running', 1)],
-        active_sessions: [],
+        // An Images session queued for its next turn still lists its last line.
+        active_sessions: [
+          session('images', 3, {
+            latest_status: { text: 'Cropping the packet photo', at: '2026-11-23T02:35:00.000Z' },
+          }),
+        ],
         batch_steps: [
           {
             batch_id: batch,
@@ -200,7 +205,7 @@ describe('ActivityPopover stage rows', () => {
             match_work: {
               examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
               research: { ...quiet, searching: 1, unsettled: 1 },
-              held_lots: 2,
+              held: { research: 2, images: 2 },
             },
           },
         ],
@@ -220,6 +225,8 @@ describe('ActivityPopover stage rows', () => {
     )
     expect(links[0]).toHaveTextContent('2 lots need you to choose a match')
     expect(links[2]).toHaveTextContent('2 lots held for a match choice')
+    // The held row says why it links to Match, not the session's older line.
+    expect(links[2]).not.toHaveTextContent('Cropping the packet photo')
     // The heading counts Match's questions with the agents' when only the header read counts.
     expect(within(group).getByText('Waiting for you · 2')).toBeInTheDocument()
   })

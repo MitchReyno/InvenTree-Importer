@@ -311,13 +311,14 @@ describe('Match within Examine and Research', () => {
       examine?: Partial<typeof quiet>
       research?: Partial<typeof quiet>
       held_lots?: number
+      held?: Partial<MatchWorkDto['held']>
     },
     steps: Parameters<typeof counts>[0] = {},
   ): BatchCounts {
     const work: MatchWorkDto = {
       examine: { ...quiet, ...match.examine },
       research: { ...quiet, ...match.research },
-      held_lots: match.held_lots ?? 0,
+      held: { research: match.held_lots ?? 0, images: match.held_lots ?? 0, ...match.held },
     }
     return { ...counts(steps), match: work }
   }
@@ -407,6 +408,35 @@ describe('Match within Examine and Research', () => {
 
     const one = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
     expect(stageReason('examine', 'waiting_for_you', one)).toBe('1 lot needs you to choose a match')
+  })
+
+  it('shows Match questions and searches on a paused batch, as Match doesn’t pause', () => {
+    const asking = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
+    const steps = processingSegments([], { ...asking, paused: true }, true)
+    expect(steps[0].state).toBe('waiting_for_you')
+    expect(stageLinkStep('examine', 'waiting_for_you', asking)).toBe('match')
+
+    const searching = matchCounts({ research: { searching: 1, unsettled: 1 } }, readyLead)
+    expect(processingSegments([], { ...searching, paused: true }, true)[1].state).toBe('working')
+    // A row with no Match work still pauses.
+    expect(processingSegments([], { ...asking, paused: true }, true)[2].state).toBe('paused')
+  })
+
+  it('holds only the stages a lot hasn’t finished', () => {
+    // Images finished every lot; a failed recheck holds only Research, which owns it.
+    const recheck = matchCounts(
+      { research: { unavailable: 1, unsettled: 1 }, held: { research: 1, images: 0 } },
+      {
+        ...readyLead,
+        research: { jobs: 12, ready: 11, ready_lots: 11 },
+        images: { jobs: 12, ready: 12, ready_lots: 12 },
+      },
+    )
+    expect(states(processingSegments([], recheck, false))).toEqual([
+      'done',
+      'waiting_for_you',
+      'done',
+    ])
   })
 
   it('leaves an earlier batch’s rows and links as they were', () => {

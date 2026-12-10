@@ -34,15 +34,18 @@ export function StageRow({
   sessions: Session[]
 }) {
   const count = stageCountText(stage, counts)
-  // A finished stage gives its reason: a listed session's line may predate the counts.
-  const status = step.state === 'done' ? undefined : stageStatus(stage, sessions)
+  const linkStep = stageLinkStep(stage, step.state, counts)
+  // A finished stage gives its reason: a listed session's line may predate the counts. So does a
+  // row Match decides, so its line says why it links to Match.
+  const status =
+    step.state === 'done' || linkStep === 'match' ? undefined : stageStatus(stage, sessions)
 
   return (
     <li>
       <RowLink
         href={batchHref(batch, {
           tab: 'processing',
-          step: stageLinkStep(stage, step.state, counts),
+          step: linkStep,
         })}
       >
         <RowHead>

@@ -44,10 +44,29 @@ function emptyStageWork(): MatchWorkDto['examine'] {
   return { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
 }
 
+const SUCCESSORS = ['research', 'images'] as const
+
 /**
- * A batch's Match work for the activity popover: each live lot's searches, failed searches, open
- * questions and unsettled Match under the stage that owns it, and the lots whose Research or Images
- * wait on it. A live lot with no Match row yet is unsettled under Examine.
+ * Whether Match holds a lot's successor stage, as the claim gate does for its main reasons: an
+ * unsettled Match (a pending search, a question, Something else, a failed search, or no Match yet)
+ * holds both, identifying holds only Images, and a settled lot holds the stages it still waits on.
+ */
+function holdsStage(lot: MatchWorkLot | undefined, stage: (typeof SUCCESSORS)[number]) {
+  if (!lot) {
+    return true
+  }
+  if (lot.state === 'identifying') {
+    return stage === 'images' || lot.waits.includes(stage)
+  }
+
+  return !matchSettled(lot.state) || lot.waits.includes(stage)
+}
+
+/**
+ * A batch's Match work for the activity popover: each live lot's searches, failed searches and
+ * unsettled Match under the stage that owns it, open questions as the batch's Match read lists
+ * them, and, per successor stage, the live lots it hasn't finished that Match holds it for. A live
+ * lot with no Match row yet is unsettled under Examine.
  */
 export function matchWork(sources: {
   lots: readonly MatchWorkLot[]
@@ -58,12 +77,22 @@ export function matchWork(sources: {
   const work: MatchWorkDto = {
     examine: emptyStageWork(),
     research: emptyStageWork(),
-    held_lots: 0,
+    held: { research: 0, images: 0 },
   }
   const lotById = new Map(sources.lots.map((lot) => [lot.lot_id, lot]))
 
+  const finished = (lotId: string, stage: string) =>
+    sources.jobs.some(
+      (job) => job.subject_id === lotId && job.stage === stage && job.state === 'ready',
+    )
+
   for (const lotId of sources.liveLotIds) {
     const lot = lotById.get(lotId)
+    for (const stage of SUCCESSORS) {
+      if (holdsStage(lot, stage) && !finished(lotId, stage)) {
+        work.held[stage] += 1
+      }
+    }
     if (!lot) {
       work.examine.unsettled += 1
       continue
@@ -79,18 +108,15 @@ export function matchWork(sources: {
     if (lot.state === 'unavailable') {
       own.unavailable += 1
     }
-    if (lot.waits.length > 0) {
-      work.held_lots += 1
-    }
   }
 
+  // Questions are counted as the Match read lists them, as the batch's heading counts them, so
+  // the two agree whichever snapshot the read's lots came from.
   for (const question of sources.questions) {
     const lot = lotById.get(question.lot_id)
-    const live = sources.liveLotIds.has(question.lot_id)
-    if (question.state !== 'open' || !lot || !live) {
-      continue
+    if (question.state === 'open' && lot) {
+      work[matchOwningStage(lot, sources.jobs)].questions += 1
     }
-    work[matchOwningStage(lot, sources.jobs)].questions += 1
   }
 
   return work
