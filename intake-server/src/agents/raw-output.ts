@@ -693,6 +693,11 @@ export class RawOutputSink {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
+  /** Aborts when the capture is discarded, as at the worker's shutdown. */
+  get discarded(): AbortSignal {
+    return this.stop.signal
+  }
+
   /** Holds the turn's record source; nothing runs until `take`. */
   collect(recorder: RawOutputSource) {
     if (this.recorder || this.taken || this.stop.signal.aborted) {

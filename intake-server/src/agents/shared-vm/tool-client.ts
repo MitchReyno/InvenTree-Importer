@@ -44,6 +44,7 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
               route: selection,
               hop: 'worker',
               cutoff: trailer.cutoff,
+              signal: trailer.discarded,
             }),
           ),
         )

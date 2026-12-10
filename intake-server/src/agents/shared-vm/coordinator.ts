@@ -1040,6 +1040,7 @@ export async function startSessionBridge(
             route: selection,
             hop: 'final',
             cutoff: trailer.cutoff,
+            signal: trailer.discarded,
           }),
         ),
       )

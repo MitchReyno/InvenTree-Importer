@@ -95,25 +95,25 @@ async function admissionDelay(subtype) {
   await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
 }
 /**
- * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`
- * it can read, as a tool could print them.
+ * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`,
+ * as a tool could print them. A file it can't read fails the turn, so a test can't pass without
+ * printing it. What it printed is kept in `printed` in the session directory.
  */
-const canarySecrets = () =>
-  [
+const canarySecrets = () => {
+  const printed = [
     process.env.INTAKE_TOOL_CAPABILITY,
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.CLAUDE_CODE_OAUTH_TOKEN,
-    ...(settings.printFiles ?? []).map((file) => {
-      try {
-        return fs.readFileSync(path.resolve(process.cwd(), file), 'utf8').trim()
-      } catch {
-        return undefined
-      }
-    }),
+    ...(settings.printFiles ?? []).map((file) =>
+      fs.readFileSync(path.resolve(process.cwd(), file), 'utf8').trim(),
+    ),
   ]
     .filter(Boolean)
     .join(' ')
+  fs.writeFileSync(here('printed'), printed)
+  return printed
+}
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
 const canary = mode === 'raw-output-canary' || settings.canary === true
 /**
@@ -570,9 +570,14 @@ if (args[0] === 'app-server') {
         userAgent:
           mode === 'unknown-version' ? 'bench_intake/0.166.1' : 'bench_intake/0.166.0 (test)',
       })
-    // A subscription turn checks its ChatGPT sign-in first.
+    // A subscription turn checks its ChatGPT sign-in first: signed in when the home has one.
     if (frame.method === 'account/read') {
-      reply({ account: { type: 'chatgpt', email: 'fixture@example.invalid' } })
+      const signedIn =
+        process.env.CODEX_HOME !== undefined &&
+        fs.existsSync(path.join(process.env.CODEX_HOME, 'auth.json'))
+      reply({
+        account: signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid' } : null,
+      })
     }
     if (frame.method === 'thread/start') {
       log({ event: 'thread-start', keys: Object.keys(frame.params).sort() })

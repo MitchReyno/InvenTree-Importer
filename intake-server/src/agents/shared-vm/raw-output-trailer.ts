@@ -110,7 +110,10 @@ export interface TrailerWait {
  */
 export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureDto | undefined> {
   const now = wait.now ?? (() => performance.now())
-  const limit = Math.min(wait.waitMs ?? RAW_OUTPUT_TRAILER_WAIT_MS, wait.cutoff - now())
+  const started = now()
+  const limit = Math.min(wait.waitMs ?? RAW_OUTPUT_TRAILER_WAIT_MS, wait.cutoff - started)
+  // A frame read after this, though it beat an overdue timer, is late.
+  const deadline = started + limit
   if (limit <= 0 || wait.signal?.aborted) {
     wait.socket.destroy()
     reportTrailerDrop(wait.hop, 'late')
@@ -133,7 +136,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
       reportTrailerDrop(wait.hop, result)
       return undefined
     }
-    if (now() >= wait.cutoff || wait.signal?.aborted) {
+    if (now() >= deadline || wait.signal?.aborted) {
       reportTrailerDrop(wait.hop, 'late')
       return undefined
     }

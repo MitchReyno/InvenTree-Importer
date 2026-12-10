@@ -9,6 +9,7 @@ import {
   failureCodes,
   progress,
   saveClaudeToken,
+  sessionFile,
   sessionFileExists,
   sessionLimit,
   smokeControl,
@@ -34,6 +35,11 @@ const SAVED_TOKENS = [
   'sk-ant-oat01-rawOutputSavedFirst0123456789',
   'sk-ant-oat01-rawOutputSavedSecond0123456789',
 ]
+/**
+ * The last saved token without its `sk-ant-oat01-` prefix: no pattern matches it, so only the
+ * store's final read can redact it.
+ */
+const LAST_TOKEN_BODY = SAVED_TOKENS[1].slice('sk-ant-oat01-'.length)
 /** The opaque canary `smoke.sh` puts in the Codex account file. */
 const CODEX_ACCOUNT_CANARY = 'codex-account-canary-5f1e0c9b'
 
@@ -63,20 +69,31 @@ test(
       await saveClaudeToken(token)
     }
     // A tool that reads the store prints both, with the starting token from its environment.
-    await writeSessionFile(session.job, 'saved-tokens', SAVED_TOKENS.join(' '))
+    await writeSessionFile(
+      session.job,
+      'saved-tokens',
+      `${SAVED_TOKENS.join(' ')} body=${LAST_TOKEN_BODY}`,
+    )
     await writeSessionFile(session.job, 'release-turn')
     assert.equal(await before(run, by, 'the turn'), 'finished')
     const rows = await world.rawOutputRows(session)
     assert.equal(rows.length, 1)
     const capture = rows[0].capture
     progress(`stored record: ${capture.length} bytes`)
-    for (const token of [STARTING_TOKEN, ...SAVED_TOKENS]) {
+    const printed = await sessionFile(session.job, 'printed')
+    for (const token of [STARTING_TOKEN, ...SAVED_TOKENS, LAST_TOKEN_BODY]) {
+      assert.ok(printed.includes(token), `the CLI printed ${token.slice(0, 20)}…`)
       assert.ok(!capture.includes(token), `${token.slice(0, 20)}… leaked`)
     }
     assert.ok(!capture.includes('canary reasoning'), 'private reasoning is not kept')
-    // The guest-local capability, which the test never sees, is redacted by name.
-    assert.match(capture, /printed \[redacted: INTAKE_TOOL_CAPABILITY\]/)
+    // The printed line is redacted, or withheld whole when a piece of a known token survives.
+    const line = /printed [^"\\]*|\[raw-output: line withheld, \d+ bytes\]/.exec(capture)?.[0]
+    progress(`printed line kept as: ${line}`)
+    assert.ok(line, 'the printed line is accounted for')
+    // The guest-local capability, which the test never sees, is redacted by name on stderr.
     assert.match(capture, /Authorization: \[redacted: INTAKE_TOOL_CAPABILITY\]/)
+    // The CLI's other output is kept.
+    assert.match(capture, /claude_code_version/)
     await world.noGuestLeft()
     assertionPassed(t.name)
   },
@@ -110,6 +127,7 @@ test(
     assert.equal(meta.withheld, 'credentials_unestablished')
     assert.deepEqual(capture, { stdout: '', stderr: '' })
     assert.ok(meta.stdout.bytes_read > 0, 'the CLI printed output, counted only')
+    assert.ok((await sessionFile(session.job, 'printed')).includes(CODEX_ACCOUNT_CANARY))
     assert.ok(!rows[0].capture.includes(CODEX_ACCOUNT_CANARY))
     await world.noGuestLeft()
     assertionPassed(t.name)

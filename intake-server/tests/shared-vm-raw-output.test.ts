@@ -13,6 +13,7 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import {
   awaitTrailer,
   readTrailer,
+  receivedCutoff,
   trailerBytes,
   trailerSource,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
@@ -227,6 +228,40 @@ test('no time left before the cutoff waits for nothing', async (t) => {
     ['late'],
   )
   await closes(reader)
+})
+
+test('a frame read after the wait is late, though it beat an overdue timer', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  // The clock reads the start, then a busy loop's 600 ms later when the frame is parsed.
+  const clock = [1_000, 1_600]
+  const events = await dropEvents(async () => {
+    assert.equal(
+      await awaitTrailer({
+        frames,
+        socket: reader,
+        route: claude,
+        hop: 'final',
+        cutoff: 60_000,
+        now: () => clock.shift() ?? 1_600,
+      }),
+      undefined,
+    )
+  })
+  assert.deepEqual(
+    events.map((event) => event.reason),
+    ['late'],
+  )
+  await closes(reader)
+})
+
+test("a received cutoff counts from the command's arrival", () => {
+  assert.equal(
+    receivedCutoff({ cutoff_ms: 5_000 }, () => 1_000),
+    6_000,
+  )
+  assert.equal(receivedCutoff({ cutoff_ms: -1 }), undefined)
+  assert.equal(receivedCutoff({ cutoff_ms: 1.5 }), undefined)
 })
 
 /**
@@ -561,12 +596,15 @@ test("a worker shutting down during the coordinator's wait keeps the failure and
   await peer.frames.read()
   await peer.frames.send({ failure: 'agent_turn_failed' })
   const error = await running
-  // The worker's shutdown aborts the turn and cancels the capture (session-runner.ts).
+  // The worker's shutdown aborts the turn and cancels the capture (session-runner.ts), while
+  // the guest sends no trailer.
+  const discarded = performance.now()
   shutdown.abort()
   sink.discard()
+  await closes(peer.socket)
+  assert.ok(performance.now() - discarded < 200, 'the reader closes the connection at once')
   assert.ok(error instanceof NativeSessionError)
   assert.equal(error.code, 'agent_turn_failed')
-  await peer.frames.send({ raw_output: capture() })
   assert.equal(await sink.take(), undefined)
 })
 
