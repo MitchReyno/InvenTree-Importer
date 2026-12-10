@@ -40,7 +40,7 @@ const BEARER_LABEL = 'authorization'
  * One formatting unit that can sit between `Bearer` and its token: whitespace, a JSON whitespace
  * escape, or an ANSI control sequence, raw or JSON-escaped.
  */
-// TODO(KI-110): one escape layer only; doubly escaped padding ends the span early.
+// TODO(#534): one escape layer only; doubly escaped padding ends the span early.
 const BEARER_SEPARATOR = /\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
 
 /**

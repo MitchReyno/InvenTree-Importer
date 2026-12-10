@@ -452,7 +452,7 @@ function lineTaken(state: ChildLifecycle, queuedBytes: number): ChildTransition 
     return {
       state: next,
       effects: [
-        // TODO(KI-109): the head walk runs here, before the frame is queued, and can delay the result.
+        // TODO(#533): the head walk runs here, before the frame is queued, and can delay the result.
         { kind: 'recordAccepted', line: step.line, frame: step.frame },
         { kind: 'enqueue', frame: step.frame, bytes: step.line.length },
         { kind: 'takeLine' },

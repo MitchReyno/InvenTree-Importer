@@ -232,7 +232,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 6.2 RED: add the component tests above.
 - [ ] 6.3 GREEN: build the button, dialog and client methods, and place the button.
 - [ ] 6.4 Check light and dark themes, keyboard focus and escape, and how long the largest fixture takes to render.
-- [ ] 6.4.1 Switch `RAW_OUTPUT_RETENTION` on and sync this change's deltas into the main specs in this PR. On the shipped build, run finished and failed Claude and Codex VM turns and check their rows in the dialog.
+- [ ] 6.4.1 Once #532, #533 and #534 are fixed, switch `RAW_OUTPUT_RETENTION` on and sync this change's deltas into the main specs in this PR. On the shipped build, run finished and failed Claude and Codex VM turns and check their rows in the dialog.
 - [ ] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer, page header and earlier-attempt entry points.
 
 ## Delivery evidence and lifecycle follow-up

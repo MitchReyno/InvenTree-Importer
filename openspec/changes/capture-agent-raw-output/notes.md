@@ -182,11 +182,11 @@ Conflict with PR-A, found at 3.1: the design stores the record in a savepoint in
 
 Post-merge review of PR-A (`13440e72^..13440e72`, no clean final round before the merge): three findings, all in capture code that production doesn't run yet (`onRawOutput` isn't wired and `RAW_OUTPUT_RETENTION` is off), so none is a production defect today. Registered in PR-B, each with a `TODO` at its code site:
 
-- KI-108 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
-- KI-109 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
-- KI-110 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
+- #532 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
+- #533 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
+- #534 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
 
-KI-108, KI-109 and KI-110 must be fixed before raw output capture is turned on in production.
+#532, #533 and #534 must be fixed before raw output capture is turned on in production.
 
 Task 3.2/3.3 decisions and departures:
 
@@ -201,7 +201,7 @@ Task 3.2/3.3 decisions and departures:
 
 ## PR-B review
 
-Scope: storing the record after settlement (`retainRawOutput`, the runner's `settle` result and store call), migration `0067`, the Drizzle table, grants and the runner role's log settings, the sweep and its wiring in the worker, the dump exclusion, the docs and the KI-108 to KI-110 entries. Non-goals: PR-A's capture internals (already registered), the VM hand-off (PR-C), the reads and UI (PR-D, PR-E). Bar for a blocking finding: retention is off, but the migration, grants, sweep, dump exclusion and the `settle` change run in production now, so any defect there a real worker or operator can reach is blocking; in the store itself, anything that would make turning retention on unsafe (a value reaching a log, a changed or delayed settlement, an unbounded wait) is blocking, and the rest is recorded.
+Scope: storing the record after settlement (`retainRawOutput`, the runner's `settle` result and store call), migration `0067`, the Drizzle table, grants and the runner role's log settings, the sweep and its wiring in the worker, the dump exclusion, the docs and the #532 to #534 entries. Non-goals: PR-A's capture internals (already registered), the VM hand-off (PR-C), the reads and UI (PR-D, PR-E). Bar for a blocking finding: retention is off, but the migration, grants, sweep, dump exclusion and the `settle` change run in production now, so any defect there a real worker or operator can reach is blocking; in the store itself, anything that would make turning retention on unsafe (a value reaching a log, a changed or delayed settlement, an unbounded wait) is blocking, and the rest is recorded.
 
 Pre-review impact check (before round 1, on `1e4731c2`):
 
@@ -228,7 +228,7 @@ Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, 
 4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
 6. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
 7. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
-8. KI-110 raised to High and named, with KI-108 and KI-109, as a blocker for turning capture on.
+8. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
 
 Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
 
@@ -282,4 +282,4 @@ Round 4 (GPT-6.2 Sol, on `933175c7`): one blocking finding, one minor.
 - Minor, fixed: the `onRawOutput` comment said capture needs the observer (storage alone now turns it on), and two test comments still described the dropped foreign key's lock.
 - Blocking, waiting on Mitch's decision: stores and the sweep take connections from the agent worker's 4-connection runner pool, of which the supervisor lock and the status listener hold two for the worker's life. Two slow stores, or a stalled sweep batch (up to 30 s) alongside ordinary work, can make a turn wait for a connection before its settlement begins, and a dispatch that can't check out within 3 s stops the worker. Same class as round 3's lock finding: diagnostic work must not make claims or settlements wait. The runner role's connection limit is 4 in dev setup, so a separate pool needs a higher limit or a share of the existing one.
 
-Merge of `main` (2026-12-10): `main` had taken `0067` for `0067_history_identity.sql`, so the raw-output migration is now `0068_agent_session_raw_output.sql`; earlier notes that say `0067` mean it. `main`'s refactor of `AgentChild` into one transition function (#385) already carries PR-A's recorder taps, so this branch keeps only its class-comment sentence there, and KI-109's marker moved to the `recordAccepted` effect in `child-lifecycle.ts`.
+Merge of `main` (2026-12-10): `main` had taken `0067` for `0067_history_identity.sql`, so the raw-output migration is now `0068_agent_session_raw_output.sql`; earlier notes that say `0067` mean it. `main`'s refactor of `AgentChild` into one transition function (#385) already carries PR-A's recorder taps, so this branch keeps only its class-comment sentence there, and #533's marker moved to the `recordAccepted` effect in `child-lifecycle.ts`.

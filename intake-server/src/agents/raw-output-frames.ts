@@ -119,7 +119,7 @@ const CLAUDE_FRAGMENT_FIELDS = new Map<string, string>([
 ])
 
 /** A reasoning block's text fields, replaced wherever the block appears. */
-// TODO(KI-108): Codex rollout reasoning shapes are missing here and from the residue check.
+// TODO(#532): Codex rollout reasoning shapes are missing here and from the residue check.
 const REASONING_FIELDS = new Map<string, readonly string[]>([
   ['thinking', ['thinking', 'signature']],
   ['redacted_thinking', ['data']],
