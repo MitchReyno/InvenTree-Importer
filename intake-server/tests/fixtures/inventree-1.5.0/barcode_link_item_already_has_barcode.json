@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Sent while item 5 still carried the key linked by barcode_link_free; sequence_link_replaces_key.json records the reads before and after such a link.",
   "name": "barcode_link_item_already_has_barcode",
   "request": {
     "method": "POST",

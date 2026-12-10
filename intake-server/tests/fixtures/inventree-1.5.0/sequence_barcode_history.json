@@ -1,0 +1,71 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read the BARCODE_STORE_RESULTS setting; read scan history; scan a key that matches nothing; read scan history again.",
+  "name": "sequence_barcode_history",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/BARCODE_STORE_RESULTS/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "BARCODE_STORE_RESULTS",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/barcode/history/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:sequence-fa6647:history"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "plugin": "None",
+          "barcode_data": "bi1:sequence-fa6647:history",
+          "barcode_hash": "a31131986600380a0b6a0d1f79622ccd",
+          "error": "No match found for barcode data"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/barcode/history/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    }
+  ]
+}

@@ -95,7 +95,7 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 
 **Choice.** The `/5` stock line is create → link (BI-042) → `PATCH /api/stock/<pk>/?tags=true {tags}` → read-back.
 
-**Why separate.** BI-042 task 1 recorded that a 1.5.0 stock create sets `tags` with or without `?tags=true`, so a single create could carry them. They stay a separate step to keep the create's confirmation and its lost-reply recovery exactly as BI-042 qualifies them: a create confirms on the fields `/4` already compares, and a tags failure can't make a confirmed stock item uncertain. The CLI also sets them with a separate `PATCH`.
+**Why separate.** BI-042 task 1 recorded that a 1.5.0 stock create echoes `tags` in its reply but never stores them, with or without `?tags=true`; only a `PATCH` stores them, and only a read with `?tags=true` shows them (`sequence_stock_tag_writes.json`). A create can't set tags, and its reply can't confirm them. The CLI sets them with a separate `PATCH` for the same reason.
 
 **Confirmation.** Only a read with `?tags=true` showing exactly the planned set; the `PATCH` response alone never confirms.
 
@@ -104,7 +104,7 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 - All present: confirmed.
 - Anything else: `tags_conflict`, terminal for the step.
 
-**Rejected.** Tags in the create body. It would save one request, but the create's confirmation would then depend on an optional-field echo, and a lost create already has the hardest recovery. Keeping tags out of it keeps that recovery unchanged from BI-042.
+**Rejected.** Tags in the create body: InvenTree drops them, while the reply suggests otherwise.
 
 ### D4. Catalogue drafts and their creates
 

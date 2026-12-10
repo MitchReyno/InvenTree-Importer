@@ -1,0 +1,111 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read the new item (no key); link key A; read (hash of A); link key B to the same item; read (hash of B); scan key A (no longer found).",
+  "name": "sequence_link_replaces_key",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/11/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 11,
+          "barcode_hash": ""
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/link/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:sequence-fa6647:a",
+          "stockitem": 11
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "success": "Assigned barcode to stockitem instance",
+          "stockitem": {
+            "pk": 11
+          },
+          "barcode_data": "bi1:sequence-fa6647:a",
+          "barcode_hash": "a59e7b3e40b1bb51780933ab78d72bd1"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/11/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 11,
+          "barcode_hash": "a59e7b3e40b1bb51780933ab78d72bd1"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/link/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:sequence-fa6647:b",
+          "stockitem": 11
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "success": "Assigned barcode to stockitem instance",
+          "stockitem": {
+            "pk": 11
+          },
+          "barcode_data": "bi1:sequence-fa6647:b",
+          "barcode_hash": "225a78d649f2335105e0861f9766f0f3"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/11/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 11,
+          "barcode_hash": "225a78d649f2335105e0861f9766f0f3"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:sequence-fa6647:a"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "plugin": "None",
+          "barcode_data": "bi1:sequence-fa6647:a",
+          "barcode_hash": "a59e7b3e40b1bb51780933ab78d72bd1",
+          "error": "No match found for barcode data"
+        }
+      }
+    }
+  ]
+}

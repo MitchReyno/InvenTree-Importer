@@ -68,7 +68,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 1.1 Start a freshly seeded local stack and confirm its version is 1.5.0 / API 530 from `GET /api/`.
 - [x] 1.2 Record every endpoint and case listed above, and commit the trimmed fixtures with a source note each.
-- [x] 1.3 Add the fixture validation test against the API yaml and list each deviation (barcode link status, `tags`).
+- [x] 1.3 Add the fixture validation test against the API yaml and list each deviation (barcode link status, `tags`). The test checks operations and success statuses against the yaml, and pins reply facts case by case; see `notes.md`.
 - [x] 1.4 Record whether a barcode scan stores a scan-history row (`/api/barcode/history/`), and how a resent link to the same item is refused. Update D4 if either differs from the design.
 - [x] 1.5 Record the writer and reader roles' names and permissions for D2. Update `design.md` if they differ.
 - [x] 1.6 Measure upload times and record whether the five-second deadline holds; update the design's upload-deadline risk with the result.

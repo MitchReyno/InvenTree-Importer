@@ -127,6 +127,7 @@ def ensure_evidence(spec: OperationSpec, context: OperationContext, api: StockRe
         save_immutable(artifact, content, context)
     elif artifact.read_bytes() != content:
         return review("staged_artifact_corrupt")
+    # TODO(#592): the attachment list filter also sends the dotted model_type.
     rows = [] if image else list_rows(api, "attachment/", params={"model_type": target.model, "model_id": target.pk})
     matches = [row for row in rows if str(row.get("filename", "")).rsplit("/", 1)[-1] == desired["filename"]]
     if len(matches) > 1:
@@ -196,6 +197,7 @@ def ensure_evidence(spec: OperationSpec, context: OperationContext, api: StockRe
         _verification_receipt(spec, context, target, desired, image=True)
         return replace(satisfied_record(target), state=State.SUCCEEDED,
                        effects=(Effect("upload", Certainty.CONFIRMED, target.model, target.pk),))
+    # TODO(#592): the attachment list filter also sends the dotted model_type.
     rows = list_rows(api, "attachment/", params={"model_type": target.model, "model_id": target.pk})
     matches = [row for row in rows if str(row.get("filename", "")).rsplit("/", 1)[-1] == desired["filename"]]
     if len(matches) != 1 or _verified(api, matches[0], desired["sha256"]) is not True:

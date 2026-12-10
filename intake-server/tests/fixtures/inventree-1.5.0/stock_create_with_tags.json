@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply echoes the tags, but a stock create does not store them; see sequence_stock_tag_writes.json.",
   "name": "stock_create_with_tags",
   "request": {
     "method": "POST",
