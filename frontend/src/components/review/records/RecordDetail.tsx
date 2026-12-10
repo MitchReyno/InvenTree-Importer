@@ -38,6 +38,7 @@ import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
 import { ExistingPartFills } from './ExistingPartFills'
+import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
 
 const FIELD_LABELS: Record<string, string> = {
@@ -55,6 +56,13 @@ const FIELD_LABELS: Record<string, string> = {
   supplier: 'Supplier',
   units: 'Units',
   path: 'Path',
+  batch: 'Stock batch',
+  packaging: 'Packaging',
+  condition: 'Condition',
+  status: 'Status',
+  notes: 'Stock notes',
+  unit_price: 'Unit price',
+  approximate: 'Approximate quantity',
 }
 
 /** Where other records are edited, for types Records shows but does not edit. */
@@ -213,6 +221,10 @@ export function RecordDetail({
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
   const report = reportFor(record.key)
+  const stockLot =
+    record.type === 'stock_item'
+      ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
+      : undefined
   return (
     <Card aria-label={record.label}>
       <Head>
@@ -330,6 +342,16 @@ export function RecordDetail({
               },
             }
           })}
+        />
+      )}
+      {stockLot && (
+        <StockDetailsEditor
+          batch={batch}
+          lotId={stockLot.id}
+          save={save}
+          disabled={disabled}
+          unapplied={record.stock_details_unapplied === true}
+          report={reportFor(`${record.key}:stock`)}
         />
       )}
       {elsewhere.length > 0 && (
