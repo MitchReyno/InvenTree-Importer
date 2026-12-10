@@ -16,6 +16,8 @@ COPY tooling/deployment/bridge/guest-egress.py /opt/guest-tools/guest-egress.py
 COPY tooling/deployment/bridge/guest_destinations.py /opt/guest-tools/guest_destinations.py
 WORKDIR /app/intake-server
 CMD ["node","--no-experimental-strip-types","--enable-source-maps","dist/guest/guest-main.mjs"]
+# The tool worker and its supervisor pass a turn's raw output record; tool-turn.sh reads this.
+LABEL io.bench-intake.raw-output-handshake=1
 
 # Explicitly selected only by the offline integration test.
 FROM runner AS controlled-provider
@@ -36,6 +38,8 @@ RUN node scripts/build-guest.cjs --entry src/agents/shared-vm/vm-lifecycle-worke
 FROM runner AS controlled-lifecycle
 COPY --from=lifecycle-build /app/intake-server/dist/lifecycle/tool-worker.mjs /app/intake-server/dist/lifecycle/tool-worker.mjs.map /app/intake-server/dist/guest/
 LABEL bench.fixture-target=controlled-lifecycle
+# Its fixture worker speaks the legacy sequence only.
+LABEL io.bench-intake.raw-output-handshake=0
 
 # Holds a turn's greeting peer before it greets, while the VM-side hold marker exists.
 FROM controlled-lifecycle AS controlled-greeting

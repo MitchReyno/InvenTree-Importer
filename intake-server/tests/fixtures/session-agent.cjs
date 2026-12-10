@@ -94,16 +94,86 @@ async function admissionDelay(subtype) {
   fs.writeFileSync(here('admission-held'), '')
   await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
 }
-/** Every credential the CLI's environment holds, as a tool could print them. */
-const canarySecrets = () =>
-  [
+/**
+ * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`,
+ * as a tool could print them. A file it can't read fails the turn, so a test can't pass without
+ * printing it. What it printed, and the capability it was given, are kept in `printed` in the
+ * session directory as JSON, for the test to search the record for without printing either.
+ */
+const canarySecrets = () => {
+  const printed = [
     process.env.INTAKE_TOOL_CAPABILITY,
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.CLAUDE_CODE_OAUTH_TOKEN,
+    ...(settings.printFiles ?? []).map((file) =>
+      fs.readFileSync(path.resolve(process.cwd(), file), 'utf8').trim(),
+    ),
   ]
     .filter(Boolean)
     .join(' ')
+  fs.writeFileSync(
+    here('printed'),
+    JSON.stringify({ capability: process.env.INTAKE_TOOL_CAPABILITY ?? '', text: printed }),
+  )
+  return printed
+}
+/**
+ * Whether `CODEX_HOME/auth.json` loads as the pinned CLI loads it (codex-rs/login `storage.rs`
+ * and `token_data.rs`, rust-v0.166.0): ChatGPT tokens whose `id_token` is a JWT of three
+ * nonempty segments with a JSON object payload, and string access and refresh tokens.
+ */
+const codexSignedIn = () => {
+  try {
+    const { tokens } = JSON.parse(
+      fs.readFileSync(path.join(process.env.CODEX_HOME ?? '', 'auth.json'), 'utf8'),
+    )
+    const parts = typeof tokens?.id_token === 'string' ? tokens.id_token.split('.') : []
+    const claims =
+      parts.length === 3 && parts.every(Boolean)
+        ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+        : null
+    return (
+      claims !== null &&
+      typeof claims === 'object' &&
+      !Array.isArray(claims) &&
+      typeof tokens.access_token === 'string' &&
+      typeof tokens.refresh_token === 'string'
+    )
+  } catch {
+    return false
+  }
+}
+/** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
+const canary = mode === 'raw-output-canary' || settings.canary === true
+/**
+ * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
+ * started with laid over the file's, as the real app-server's `config/read` reports them.
+ */
+const withOverrides = (config) => {
+  if (mode !== 'guest-tools') {
+    return config
+  }
+  args.forEach((arg, index) => {
+    if (arg !== '-c') {
+      return
+    }
+    const [key, ...rest] = args[index + 1].split('=')
+    let value = rest.join('=')
+    try {
+      value = JSON.parse(value)
+    } catch {
+      // A bare TOML string.
+    }
+    const parts = key.split('.')
+    let node = config
+    for (const part of parts.slice(0, -1)) {
+      node = node[part] = node[part] && typeof node[part] === 'object' ? node[part] : {}
+    }
+    node[parts[parts.length - 1]] = value
+  })
+  return config
+}
 const sessionsDir = path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
@@ -348,7 +418,15 @@ function threadReply(id) {
     // `invalid-model` names a model the session record refuses, so recording the start fails.
     model: mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
     approvalPolicy: 'never',
-    sandbox: { type: mode === 'loose-policy' ? 'workspaceWrite' : 'readOnly' },
+    // The sandbox it was started with, as the real app-server reports it.
+    sandbox: {
+      type:
+        mode === 'loose-policy'
+          ? 'workspaceWrite'
+          : args.includes('sandbox_mode="danger-full-access"')
+            ? 'dangerFullAccess'
+            : 'readOnly',
+    },
     modelProvider: apiKey ? 'bench_openai' : 'openai',
   }
 }
@@ -522,6 +600,14 @@ if (args[0] === 'app-server') {
         userAgent:
           mode === 'unknown-version' ? 'bench_intake/0.166.1' : 'bench_intake/0.166.0 (test)',
       })
+    // A subscription turn checks its ChatGPT sign-in first: signed in when the home's
+    // `auth.json` holds ChatGPT tokens, as the CLI requires (codex-rs/login, `AuthManager`).
+    if (frame.method === 'account/read') {
+      const signedIn = codexSignedIn()
+      reply({
+        account: signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid' } : null,
+      })
+    }
     if (frame.method === 'thread/start') {
       log({ event: 'thread-start', keys: Object.keys(frame.params).sort() })
       threadId = `fake-thread-${Date.now()}`
@@ -539,7 +625,7 @@ if (args[0] === 'app-server') {
     }
     if (frame.method === 'config/read') {
       reply({
-        config: {
+        config: withOverrides({
           mcp_servers: { intake: {} },
           approval_policy: 'never',
           sandbox_mode: 'read-only',
@@ -557,7 +643,7 @@ if (args[0] === 'app-server') {
             request_permissions_tool: false,
           },
           skills: { bundled: { enabled: false }, include_instructions: mode === 'skills-enabled' },
-        },
+        }),
       })
     }
     if (frame.method === 'mcpServerStatus/list') {
@@ -669,7 +755,7 @@ if (args[0] === 'app-server') {
         })
       }
       // Reasoning and the credentials the CLI can see, for raw output capture.
-      if (mode === 'raw-output-canary') {
+      if (canary) {
         send({
           method: 'item/completed',
           params: {
@@ -830,7 +916,7 @@ if (args[0] === 'app-server') {
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
     // Reasoning and the credentials the CLI can see, for raw output capture.
-    if (mode === 'raw-output-canary') {
+    if (canary) {
       send({
         type: 'assistant',
         message: {
