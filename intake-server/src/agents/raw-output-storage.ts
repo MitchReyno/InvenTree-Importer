@@ -1,11 +1,15 @@
-import type { Pool, QueryResult, QueryResultRow } from 'pg'
+import { Client, type PoolClient, type QueryResult, type QueryResultRow } from 'pg'
 import {
   assertRawOutputCapture,
   type RawOutputCaptureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { DEFAULT_POOL_CONNECTIONS, cancelRunningStatement } from '#/db/database.ts'
+import {
+  DEFAULT_POOL_CONNECTIONS,
+  cancelRunningStatement,
+  type ConnectionOptions,
+} from '#/db/database.ts'
 
 /** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
 export const RAW_OUTPUT_RETENTION = false
@@ -143,8 +147,13 @@ async function boundNext(client: Statements, until: number) {
   )
 }
 
+/** What raw output's work checks a connection out of: a pool, or `RawOutputConnection`. */
+export interface ConnectionSource extends ConnectionOptions {
+  connect(): Promise<PoolClient>
+}
+
 /** A pooled connection by `until`; one that arrives later goes straight back. */
-async function connectBy(pool: Pool, until: number, signal?: AbortSignal) {
+async function connectBy(pool: ConnectionSource, until: number, signal?: AbortSignal) {
   const connecting = pool.connect()
   let timer: ReturnType<typeof setTimeout> | undefined
   let stop: (() => void) | undefined
@@ -181,7 +190,7 @@ interface Statements {
  * caller, and the call rejects. A connection that failed or was cut is never reused.
  */
 async function boundedClient<T>(
-  pool: Pool,
+  pool: ConnectionSource,
   until: number,
   signal: AbortSignal | undefined,
   work: (client: Statements) => Promise<T>,
@@ -241,6 +250,174 @@ async function boundedClient<T>(
   }
 }
 
+/** How long shutdown waits for raw output's connection to end before destroying its socket. */
+const CLOSE_WAIT_MS = 1000
+
+/** Labels raw output's connection in `pg_stat_activity`. */
+export const RAW_OUTPUT_APPLICATION = 'bench-raw-output'
+
+/** Work given to raw output's connection once it is lost, or after the worker gave it up. */
+export class RawOutputUnavailable extends Error {
+  constructor() {
+    super('raw_output_unavailable')
+  }
+}
+
+interface Waiter {
+  resolve: (client: PoolClient) => void
+  reject: (error: Error) => void
+}
+
+/**
+ * Raw output's one connection, opened once at startup and never replaced. It is lent to one
+ * caller at a time, in order. A broken release, a socket error or the connection ending loses it
+ * for the process: every caller still waiting fails, no connection is opened in its place, and
+ * `onLost` handlers run once.
+ */
+export class RawOutputConnection implements ConnectionSource {
+  private busy = false
+  private lost = false
+  private readonly waiters: Waiter[] = []
+  private readonly lostHandlers: (() => void)[] = []
+
+  private constructor(
+    private readonly client: Client,
+    readonly options: ConnectionOptions['options'],
+  ) {
+    // A dropped socket also emits `error`; unhandled, it would end the worker.
+    client.on('error', () => this.lose())
+    client.on('end', () => this.lose())
+  }
+
+  /** Opens the connection by `until`, or rejects; a connection that opens later is closed. */
+  static async open(connectionString: string, until: number, signal?: AbortSignal) {
+    const options = {
+      connectionString,
+      application_name: RAW_OUTPUT_APPLICATION,
+      statement_timeout: RAW_OUTPUT_STORE_DEADLINE_MS,
+      idle_in_transaction_session_timeout: 10_000,
+    }
+    const client = new Client(options)
+    client.on('error', () => undefined)
+    const connecting = client.connect()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stop: (() => void) | undefined
+    const late = new Promise<never>((_, reject) => {
+      stop = () => reject(new StoreDeadline())
+      timer = setTimeout(stop, Math.max(0, until - performance.now()))
+      signal?.addEventListener('abort', stop, { once: true })
+    })
+    try {
+      await Promise.race([connecting, late])
+    } catch (error) {
+      connecting.then(() => client.end()).catch(() => undefined)
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', stop!)
+    }
+    return new RawOutputConnection(client, options)
+  }
+
+  /** Whether the connection is still raw output's to use. */
+  get available() {
+    return !this.lost
+  }
+
+  /** Runs `handler` once the connection is lost; at once if it already is. */
+  onLost(handler: () => void) {
+    if (this.lost) {
+      handler()
+      return
+    }
+    this.lostHandlers.push(handler)
+  }
+
+  connect(): Promise<PoolClient> {
+    if (this.lost) {
+      return Promise.reject(new RawOutputUnavailable())
+    }
+    if (!this.busy) {
+      this.busy = true
+      return Promise.resolve(this.lease())
+    }
+    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }))
+  }
+
+  /**
+   * Ends the connection at the worker's shutdown, failing anything still waiting. A connection
+   * already lost has no socket to end; a live one is given a moment, then destroyed.
+   */
+  async close() {
+    const wasLost = this.lost
+    this.disable(false)
+    if (wasLost) {
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const given = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, CLOSE_WAIT_MS)
+    })
+    await Promise.race([this.client.end().catch(() => undefined), given])
+    clearTimeout(timer)
+    this.destroySocket()
+  }
+
+  /** The client, released back here instead of to a pool. */
+  private lease() {
+    const client = this.client as unknown as PoolClient
+    client.release = (broken?: Error | boolean) => this.released(Boolean(broken))
+    return client
+  }
+
+  private released(broken: boolean) {
+    if (this.lost) {
+      return
+    }
+    if (broken) {
+      this.lose()
+      return
+    }
+    const next = this.waiters.shift()
+    if (next) {
+      next.resolve(this.lease())
+      return
+    }
+    this.busy = false
+  }
+
+  private lose() {
+    if (this.lost) {
+      return
+    }
+    report('raw_output_disabled')
+    this.disable(true)
+    // Destroyed, not ended: a statement still running is cancelled by its caller, and nothing
+    // waits on the server to finish with it.
+    this.destroySocket()
+  }
+
+  private destroySocket() {
+    const client = this.client as unknown as { connection: { stream: { destroy(): void } } }
+    client.connection.stream.destroy()
+  }
+
+  private disable(notify: boolean) {
+    if (this.lost) {
+      return
+    }
+    this.lost = true
+    for (const waiter of this.waiters.splice(0)) {
+      waiter.reject(new RawOutputUnavailable())
+    }
+    if (notify) {
+      for (const handler of this.lostHandlers.splice(0)) {
+        handler()
+      }
+    }
+  }
+}
+
 /** Where a session's setting may come from and still hold for the whole session. */
 const SESSION_FIXED_SOURCES = new Set(['user', 'database', 'database user'])
 
@@ -284,7 +461,7 @@ export async function parametersLogged(client: Statements) {
  * and the turn is unaffected.
  */
 export async function retainRawOutput(
-  pool: Pool,
+  pool: ConnectionSource,
   row: RawOutputRow,
   options: {
     cap?: number
@@ -367,7 +544,7 @@ export async function retainRawOutput(
  * The worker's check before it stores any record: whether its runner connections log no bound
  * values for as long as they last. Refused, it logs a fixed event and stores nothing.
  */
-export async function rawOutputRetentionAllowed(pool: Pool, signal?: AbortSignal) {
+export async function rawOutputRetentionAllowed(pool: ConnectionSource, signal?: AbortSignal) {
   try {
     const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
     if (await boundedClient(pool, until, signal, parametersLogged)) {
@@ -386,7 +563,7 @@ export async function rawOutputRetentionAllowed(pool: Pool, signal?: AbortSignal
  * spent or `signal` aborts, which cuts a batch in flight. Returns how many were deleted.
  */
 export async function sweepRawOutput(
-  pool: Pool,
+  pool: ConnectionSource,
   signal: AbortSignal,
   options: { batches?: number; batchSize?: number; batchDeadlineMs?: number } = {},
 ) {
@@ -431,7 +608,7 @@ export async function sweepRawOutput(
 
 /** Runs the sweep now and then every hour, never two at once, until `signal` aborts. */
 export function startRawOutputSweep(
-  pool: Pool,
+  pool: ConnectionSource,
   signal: AbortSignal,
   options: { intervalMs?: number } = {},
 ) {
@@ -474,23 +651,46 @@ export function startRawOutputSweep(
   }
 }
 
+/** Spare connections at each level, as one connection sees them; -1 means no limit. */
+interface ConnectionRoom {
+  role_limit: number
+  role_used: string
+  database_limit: number
+  database_used: string
+  server_spare: string
+}
+
 /**
- * Whether the worker's role may open the raw output connection beside a full turns' pool. Its
- * own connection limit is the one bound the deployment sets for it; the server's and database's
- * are shared with other roles, so no check here can prove them. Refused, unreadable or not
- * answered within the store's deadline, raw output work stays off.
+ * Whether raw output may open its one connection now. Read at startup, once every other
+ * connection the worker uses is open and held, so what is spare is what raw output would take.
+ * The login role's limit must still allow the turns' full pool beside it, and the role, the
+ * database and the server must each have a connection to spare. Refused, unreadable or not
+ * answered within the store's deadline, raw output stays off.
  */
-export async function rawOutputConnectionAvailable(pool: Pool, signal?: AbortSignal) {
+export async function rawOutputConnectionAvailable(pool: ConnectionSource, signal?: AbortSignal) {
   try {
     const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
-    const role = await boundedClient(pool, until, signal, (client) =>
-      client.query<{ limit: number }>(
+    const room = await boundedClient(pool, until, signal, (client) =>
+      client.query<ConnectionRoom>(
         // The login role's limit counts connections, whatever role a connection then sets.
-        'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = session_user',
+        // Reserved slots are for superusers and roles granted them, which this role isn't.
+        `
+        SELECT
+          (SELECT rolconnlimit FROM pg_roles WHERE rolname = session_user) AS role_limit,
+          (SELECT count(*) FROM pg_stat_activity
+            WHERE usename = session_user AND backend_type = 'client backend') AS role_used,
+          (SELECT datconnlimit FROM pg_database WHERE datname = current_database()) AS database_limit,
+          (SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND backend_type = 'client backend') AS database_used,
+          current_setting('max_connections')::int
+            - current_setting('superuser_reserved_connections')::int
+            - coalesce(current_setting('reserved_connections', true)::int, 0)
+            - (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')
+            AS server_spare`,
       ),
     )
-    const limit = role.rows[0]?.limit
-    if (limit === -1 || (limit !== undefined && limit >= PROCESSING_CONNECTION_LIMIT)) {
+    const row = room.rows[0]
+    if (row && connectionRoom(row)) {
       return true
     }
     report('raw_output_connection_unavailable')
@@ -498,6 +698,17 @@ export async function rawOutputConnectionAvailable(pool: Pool, signal?: AbortSig
     report('raw_output_connection_unavailable', error)
   }
   return false
+}
+
+/** Room for one more connection at each level, and a role limit that allows the full budget. */
+function connectionRoom(row: ConnectionRoom) {
+  const roleUnlimited = row.role_limit === -1
+  const roleBudget = roleUnlimited || row.role_limit >= PROCESSING_CONNECTION_LIMIT
+  const roleSpare = roleUnlimited || row.role_limit - Number(row.role_used) >= 1
+  const databaseSpare =
+    row.database_limit === -1 || row.database_limit - Number(row.database_used) >= 1
+  const serverSpare = Number(row.server_spare) >= 1
+  return roleBudget && roleSpare && databaseSpare && serverSpare
 }
 
 /** A settled turn's record, handed to the writer while its capture is still being finalized. */
@@ -510,6 +721,8 @@ export interface PendingRawOutput {
 export interface RawOutputWriter {
   /** Whether a record queued now would be kept; a turn finalizes no record the writer would drop. */
   accepts(): boolean
+  /** Whether the writer still stores records: false once it is closed or its connection is lost. */
+  running(): boolean
   /** Queues a record and returns at once; a full queue or a closed writer drops it. */
   enqueue(pending: PendingRawOutput): void
   /** Resolves once every queued record is stored or dropped. For tests. */
@@ -523,7 +736,7 @@ export interface RawOutputWriter {
  * and returns, so no store, wait or lock behind it holds anything a turn needs.
  */
 export function startRawOutputWriter(
-  pool: Pool,
+  pool: ConnectionSource,
   signal: AbortSignal,
   options: { capacity?: number } = {},
 ): RawOutputWriter {
@@ -576,6 +789,9 @@ export function startRawOutputWriter(
   }
 
   return {
+    running() {
+      return !stopped()
+    },
     accepts() {
       if (stopped()) {
         return false

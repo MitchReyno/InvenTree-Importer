@@ -1,6 +1,7 @@
 import {
-  RAW_OUTPUT_CONNECTIONS,
   RAW_OUTPUT_RETENTION,
+  RAW_OUTPUT_STORE_DEADLINE_MS,
+  RawOutputConnection,
   rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   startRawOutputSweep,
@@ -11,9 +12,9 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import type { PoolClient } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
-import { database } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, database, prewarm } from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -151,14 +152,25 @@ async function main() {
   const host = nativeAgentHost(process.env)
   await privateDirectory(host.stateRoot)
   const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
-  const db = database(agentDatabaseUrl)
-  // Raw output's store, startup check and sweep get a connection of their own, so a slow store or
-  // sweep batch never holds one a claim, settlement or dispatch needs. The role's limit allows it.
-  const rawOutputDb = database(agentDatabaseUrl, RAW_OUTPUT_CONNECTIONS)
+  // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
+  // output's one connection, opened last, can't take a connection any of them needs later.
+  const keepOpen = RAW_OUTPUT_RETENTION
+  const db = database(agentDatabaseUrl, DEFAULT_POOL_CONNECTIONS, undefined, { keepOpen })
   // Without the `agent_writer` connection the lot-forming tools refuse and nothing else changes.
   const writer = process.env.INTAKE_AGENT_WRITER_DATABASE_URL
-    ? database(localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL))
+    ? database(
+        localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL),
+        DEFAULT_POOL_CONNECTIONS,
+        undefined,
+        { keepOpen },
+      )
     : undefined
+  // DBOS's system database connections, in pools the worker owns so it can open them in full.
+  const schedulerPools = {
+    system: schedulerPool(schedulerUrl, SCHEDULER_SYSTEM_CONNECTIONS, keepOpen),
+    client: schedulerPool(schedulerUrl, SCHEDULER_CLIENT_CONNECTIONS, keepOpen),
+  }
+  let rawOutputConnection: RawOutputConnection | undefined
   let owner: PoolClient | undefined
   let scheduler: DBOSClient | undefined
   const evidenceImage = evidenceImageMode(process.env.INTAKE_VM_EVIDENCE_IMAGE)
@@ -279,17 +291,34 @@ async function main() {
       imageOperations: configuredImageOperations(process.env),
     })
     // TODO(#537): no process test shows retention off runs no raw output work.
-    // With retention off no raw output work runs, so it opens no connection. On, it runs only if
-    // the role has room for its connection beside a full turns' pool, read before any dispatch,
-    // within its own deadline, on a connection that goes back to the turns.
-    const rawOutputRoom =
-      RAW_OUTPUT_RETENTION && (await rawOutputConnectionAvailable(db.pool, shutdown.signal))
+    // With retention off no raw output work runs, so it opens no connection. On, every other
+    // connection is opened and held first, before DBOS recovery can claim a turn, and raw output
+    // opens its one connection only if the role, database and server still have room for it.
+    if (RAW_OUTPUT_RETENTION) {
+      rawOutputConnection = await openRawOutputConnection(
+        agentDatabaseUrl,
+        [
+          [db.pool, DEFAULT_POOL_CONNECTIONS],
+          ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS] as const] : []),
+          [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
+          [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
+        ],
+        db.pool,
+        shutdown.signal,
+      )
+    }
     // Records are stored only while the store's connection can't log a bound value.
     const storesRawOutput =
-      rawOutputRoom && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
+      rawOutputConnection !== undefined &&
+      (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
     if (storesRawOutput) {
-      rawOutputWriter = startRawOutputWriter(rawOutputDb.pool, shutdown.signal)
+      rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
     }
+    // Losing the connection ends raw output for the process; nothing reopens it.
+    rawOutputConnection?.onLost(() => {
+      void rawOutputWriter?.close()
+      void rawOutputSweep?.close()
+    })
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,
@@ -319,7 +348,7 @@ async function main() {
       applicationVersion: sessionHandlerVersion,
       systemDatabaseUrl: schedulerUrl,
       executorID: `sessions-${config.actorId}`,
-      systemDatabasePoolSize: 3,
+      systemDatabasePool: schedulerPools.system,
       runAdminServer: false,
       logLevel: 'error',
     })
@@ -370,7 +399,7 @@ async function main() {
     await DBOS.registerQueue(sessionCommandQueue, { workerConcurrency: 8, globalConcurrency: 8 })
     scheduler = await DBOSClient.create({
       systemDatabaseUrl: schedulerUrl,
-      systemDatabasePoolSize: 1,
+      systemDatabasePool: schedulerPools.client,
     })
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
@@ -379,8 +408,8 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
-    if (rawOutputRoom) {
-      rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
+    if (rawOutputConnection?.available) {
+      rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
 
     const startSettledRecheck = () => {
@@ -463,8 +492,50 @@ async function main() {
     await tools?.close()
     owner?.release(true)
     await writer?.close()
-    await rawOutputDb.close()
+    await rawOutputConnection?.close()
+    await schedulerPools.client.end().catch(() => undefined)
+    await schedulerPools.system.end().catch(() => undefined)
     await db.close()
+  }
+}
+
+/** DBOS's system database pool, and its client's, at the sizes the SDK was given before. */
+const SCHEDULER_SYSTEM_CONNECTIONS = 3
+const SCHEDULER_CLIENT_CONNECTIONS = 1
+
+function schedulerPool(connectionString: string, max: number, keepOpen: boolean) {
+  const pool = new Pool({ connectionString, max, idleTimeoutMillis: keepOpen ? 0 : 10_000 })
+  pool.on('error', () => {
+    /* DBOS reconnects through the pool; a dropped idle client is only removed. */
+  })
+  return pool
+}
+
+/**
+ * Opens every pool in full, then raw output's one connection if the role, database and server
+ * still have room for it. Any failure leaves raw output off for the process, never the worker.
+ */
+async function openRawOutputConnection(
+  connectionString: string,
+  pools: readonly (readonly [Pool, number])[],
+  checkPool: Pool,
+  signal: AbortSignal,
+) {
+  try {
+    for (const [pool, count] of pools) {
+      await prewarm(pool, count)
+    }
+    if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
+      return undefined
+    }
+    return await RawOutputConnection.open(
+      connectionString,
+      performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS,
+      signal,
+    )
+  } catch {
+    process.stderr.write(JSON.stringify({ event: 'raw_output_connection_unavailable' }) + '\n')
+    return undefined
   }
 }
 

@@ -1,4 +1,4 @@
-import { Client, Pool, type PoolClient } from 'pg'
+import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from './schema.ts'
@@ -29,13 +29,15 @@ export function database(
   connectionString: string,
   maxConnections = DEFAULT_POOL_CONNECTIONS,
   applicationName?: string,
+  /** Keeps idle connections open, for a pool opened in full at startup (`prewarm`). */
+  { keepOpen = false }: { keepOpen?: boolean } = {},
 ) {
   const pool = new Pool({
     connectionString,
     max: maxConnections,
     ...(applicationName ? { application_name: applicationName } : {}),
     connectionTimeoutMillis: 3000,
-    idleTimeoutMillis: 5000,
+    idleTimeoutMillis: keepOpen ? 0 : 5000,
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
   })
@@ -43,6 +45,28 @@ export function database(
     /* No reconnect confers writer authority. Apply owns fatal lock loss. */
   })
   return { pool, orm: queryDatabase(pool), close: () => pool.end() }
+}
+
+/**
+ * Opens a pool's `count` connections at once and returns them to it, so a pool kept open holds
+ * them from the start.
+ */
+export async function prewarm(pool: Pool, count: number) {
+  const opened = await Promise.allSettled(Array.from({ length: count }, () => pool.connect()))
+  for (const result of opened) {
+    if (result.status === 'fulfilled') {
+      result.value.release()
+    }
+  }
+  const failed = opened.find((result) => result.status === 'rejected')
+  if (failed) {
+    throw failed.reason
+  }
+}
+
+/** Where a protocol cancel finds the server: a pool's options, or a client's. */
+export interface ConnectionOptions {
+  readonly options: PoolConfig
 }
 
 /** The parts of node-postgres's protocol cancel that its types leave out. */
@@ -65,7 +89,7 @@ const CANCEL_SOCKET_LIFETIME_MS = 5_000
  * cancel was sent.
  */
 export function cancelRunningStatement(
-  pool: Pool,
+  pool: ConnectionOptions,
   target: PoolClient,
   lifetimeMs = CANCEL_SOCKET_LIFETIME_MS,
 ): boolean {

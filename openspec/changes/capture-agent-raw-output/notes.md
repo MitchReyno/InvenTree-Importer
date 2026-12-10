@@ -601,3 +601,28 @@ PR-E task 7.1 (#533):
   - new: the redactor has made no replacements before close, and a session recorder honours its cutoff.
 
   Departure: the adapter-level near-deadline regression is shown deterministically by these, not by a timing race in a real child.
+
+PR-E tasks 7.2 and 7.3 (startup budget, one connection):
+
+- **Inventory of the worker's connections:**
+  - the turn pool (4), the writer pool (4, a different role), DBOS's system database pool (3) and its client's pool (1);
+  - raw output's one connection.
+
+  DBOS 5.4.0 accepts a caller-owned `systemDatabasePool` in both `DBOS.setConfig` and `DBOSClient.create`, and takes its LISTEN connection from that pool, so the worker now owns both DBOS pools.
+- **Startup:** with retention on, every pool is kept open (no idle timeout) and opened in full (`prewarm`) before raw output's connection, and before `DBOS.launch()`, so recovery turns also capture.
+  - The check (`rawOutputConnectionAvailable`) now reads the spare connections at the role (the limit must still allow five, and one must be spare), the database (`datconnlimit`) and the server (`max_connections` less the reserved slots and client backends).
+  - With retention off nothing changes: pools keep their idle timeout and nothing is prewarmed.
+- **The connection:** `RawOutputConnection` replaces the raw output pool. It is one `pg.Client`, labelled `bench-raw-output`, with its own queue of waiters.
+  - A broken release, a socket error or the connection ending loses it: `raw_output_disabled` is logged once, every waiter fails with `RawOutputUnavailable`, and the writer and the sweep stop.
+  - Nothing reopens it. A cut still sends one protocol cancel (a socket, no session).
+- **Per-turn admission:** the runner creates a turn's sink only while the writer is running (`running()`, which has no side effect, unlike `accepts()`), decided before the driver starts.
+- **Tests (`tests/pg/raw-output-connection.test.ts`):**
+  - role and database headroom: the database case uses a database of its own, so other fixture pools can't change its count;
+  - an idle disconnect: a waiting checkout fails, raw output never reconnects, and the loss is reported once;
+  - a store cut at its deadline: a sweep queued before the cut fails without dialing, and raw output never has more than one backend.
+
+  The related PG files pass (57).
+- **Departures:**
+  - the server limit isn't lowered in a test, since `max_connections` needs a server restart; its arithmetic is the same query;
+  - the worker's startup order is exercised by the process tests once 7.6 switches retention on;
+  - found on the way: `t.after` hooks run in registration order, so a test holding a fixture client must release it in `finally`; otherwise `dispose` waits for it forever.

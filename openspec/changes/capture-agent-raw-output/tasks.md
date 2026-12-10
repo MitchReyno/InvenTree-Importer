@@ -257,13 +257,13 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
   GREEN: the raw head, the cutoff stop, the worker-wide capture queue, and removing `liveWalkBytes` and the head rescan. Measure each unit kind's largest time on the dev machine and record it.
 
-- [ ] 7.2 The startup budget. First list every pool and client the worker opens, with its maximum (turn pool, writer pool, DBOS, scheduler client, raw output), and where DBOS recovery runs. RED, against real PostgreSQL with non-superuser logins:
+- [x] 7.2 The startup budget. First list every pool and client the worker opens, with its maximum (turn pool, writer pool, DBOS, scheduler client, raw output), and where DBOS recovery runs. RED, against real PostgreSQL with non-superuser logins:
   - with the role, database or server one short of raw output's connection, raw output stays off and is logged, and turns, including DBOS recovery and a writer-backed tool call, run;
   - with room, every other connection is open and held before raw output's opens, and raw output's opens before the claim loop starts.
 
   GREEN: the startup order, the pools kept open, and the check.
 
-- [ ] 7.3 Losing the raw output connection ends raw output for the process. RED: for a store cut, a sweep error and an idle disconnect, a sweep already queued fails without dialing, nothing later attempts a connection (attempts counted, refused ones included, while the old backend is still present), and `raw_output_disabled` is logged once. GREEN: the single client and its queue, replacing the raw output pool.
+- [x] 7.3 Losing the raw output connection ends raw output for the process. RED: for a store cut, a sweep error and an idle disconnect, a sweep already queued fails without dialing, nothing later attempts a connection (attempts counted, refused ones included, while the old backend is still present), and `raw_output_disabled` is logged once. GREEN: the single client and its queue, replacing the raw output pool.
 - [ ] 7.4 The coordinator waits for settlement. RED: with the settlement commit held, a trailer that has arrived is not parsed until the commit; after a refused or failed settlement, or at shutdown, the socket is closed and the record dropped. GREEN: the hand-off waits on the runner's settlement, within the cutoff. Also, the guest and tool worker take their record only after their terminal send.
 - [ ] 7.5 The event sink. RED: unit tests for the order, the 64-event bound, the dropped count and dropping on shutdown, with an `fs.write` stand-in held in flight; and a process test with stderr blocked, where a turn's own file I/O still completes. GREEN: the sink, used by every raw output event.
 - Round-4 requirements (Mitch, 2026-12-11: folded in, then built; code review checks them against the code):
