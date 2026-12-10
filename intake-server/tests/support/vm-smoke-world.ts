@@ -13,6 +13,7 @@ import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
+import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
@@ -46,6 +47,10 @@ export interface SmokeWorldOptions {
   text?: (attempt: string) => string | undefined
   /** In-turn messages, by attempt; none unless given. */
   nextDelivery?: (attempt: string) => Promise<{ text: string; seq: bigint } | undefined>
+  /** The sessions' provider; Claude unless given. Both use their subscription. */
+  provider?: 'claude' | 'codex'
+  /** Stores each turn's raw output record, as the worker does with retention on. */
+  rawOutput?: boolean
 }
 
 /** The route of the smoke sessions' lane offers: Claude subscription, tool worker. */
@@ -212,7 +217,10 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(() => rm(root, { recursive: true, force: true }))
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
   own(() => fixture.dispose())
-  const selection = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
+  const selection =
+    options.provider === 'codex'
+      ? ({ provider: 'codex', authentication: 'subscription', model: 'gpt-6.1-sol' } as const)
+      : ({ provider: 'claude', authentication: 'subscription', model: 'haiku' } as const)
   await saveAgentSettings(
     fixture.api.pool,
     fixture.config,
@@ -326,6 +334,23 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     drivers: { 'shared-vm-agent/3': driver },
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
+  if (options.rawOutput) {
+    const writing = new AbortController()
+    deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
+    own(async () => {
+      writing.abort()
+      await deps.rawOutputWriter!.close()
+    })
+  }
+  /** The attempt's stored raw output records, once the writer has none in hand. */
+  const rawOutputRows = async (session: SmokeSession) => {
+    await deps.rawOutputWriter!.idle()
+    const rows = await fixture.db.pool.query<{ capture: string; settled_state: string }>(
+      'SELECT capture, settled_state FROM agent_session_raw_output WHERE attempt_id=$1',
+      [session.attempt],
+    )
+    return rows.rows
+  }
   const stop = new AbortController()
   const running = new Set<Promise<unknown>>()
   own(async () => {
@@ -366,7 +391,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     launches: worldLaunches,
     /** Waits for every guest container this world's relays launched to be removed. */
     noGuestLeft: async () => noGuestLeft((await worldLaunches()).map((launch) => launch.runId)),
-    openOffers: () => lanes.openOffers(SMOKE_ROUTE),
+    openOffers: () => lanes.openOffers(options.provider === 'codex' ? 'codex tools' : SMOKE_ROUTE),
+    rawOutputRows,
     run,
     cancel,
     own,

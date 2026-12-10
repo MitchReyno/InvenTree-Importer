@@ -94,16 +94,28 @@ async function admissionDelay(subtype) {
   fs.writeFileSync(here('admission-held'), '')
   await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
 }
-/** Every credential the CLI's environment holds, as a tool could print them. */
+/**
+ * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`
+ * it can read, as a tool could print them.
+ */
 const canarySecrets = () =>
   [
     process.env.INTAKE_TOOL_CAPABILITY,
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.CLAUDE_CODE_OAUTH_TOKEN,
+    ...(settings.printFiles ?? []).map((file) => {
+      try {
+        return fs.readFileSync(path.resolve(process.cwd(), file), 'utf8').trim()
+      } catch {
+        return undefined
+      }
+    }),
   ]
     .filter(Boolean)
     .join(' ')
+/** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
+const canary = mode === 'raw-output-canary' || settings.canary === true
 const sessionsDir = path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
@@ -669,7 +681,7 @@ if (args[0] === 'app-server') {
         })
       }
       // Reasoning and the credentials the CLI can see, for raw output capture.
-      if (mode === 'raw-output-canary') {
+      if (canary) {
         send({
           method: 'item/completed',
           params: {
@@ -830,7 +842,7 @@ if (args[0] === 'app-server') {
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
     // Reasoning and the credentials the CLI can see, for raw output capture.
-    if (mode === 'raw-output-canary') {
+    if (canary) {
       send({
         type: 'assistant',
         message: {
