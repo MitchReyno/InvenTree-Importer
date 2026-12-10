@@ -360,3 +360,5 @@ Round 10 (narrow, on `70263a0e`): the sweep-shutdown test could still pass on th
 Round 11 (narrow, on `42b48f12`): no findings. Review loop clean.
 
 Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) and #537 (Low, no process test of retention off). The four retention-on limits stay with task 6.4.1 (design.md "Risks and open decisions").
+
+CI on PR-B (`1080118e`): `tests/pg/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.

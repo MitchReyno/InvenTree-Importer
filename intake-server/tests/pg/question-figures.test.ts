@@ -7,7 +7,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
-import type { Pool, PoolClient } from 'pg'
+import pg, { type Pool, type PoolClient } from 'pg'
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
@@ -814,10 +814,15 @@ test('a preview whose checkout or state read is slower than its wait answers in 
     // Every other connection the role may open, taken before the timed preview and held while
     // its read blocks, so cancelling the read can't rely on a new session.
     const held: PoolClient[] = []
+    // The role's connections beyond the pool's own, held the same way.
+    const outside: pg.Client[] = []
 
     const releaseHeld = () => {
       for (const connection of held.splice(0)) {
         connection.release()
+      }
+      for (const connection of outside.splice(0)) {
+        void connection.end()
       }
     }
 
@@ -930,6 +935,15 @@ test('a preview whose checkout or state read is slower than its wait answers in 
         if (slow === 'blocked') {
           while (held.length < (context.pool.options.max ?? 10) - 1) {
             held.push(await context.pool.connect())
+          }
+          const role = await fixture.db.pool.query<{ limit: number }>(
+            'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = $1',
+            [fixture.runner.name],
+          )
+          while (outside.length < role.rows[0]!.limit - (context.pool.options.max ?? 10)) {
+            const connection = new pg.Client({ connectionString: fixture.runner.url })
+            await connection.connect()
+            outside.push(connection)
           }
         }
         const tools = sessionTools({ ...context, pool: slowPool, figurePreviewWaitMs: waitMs })
