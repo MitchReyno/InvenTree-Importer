@@ -118,7 +118,7 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
 - [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` on every Node package script that can collect guarded files (the mixed `test` scripts included) and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. It records each violation and fails the file at a runner-owned boundary: the exit code for `node:test`, `afterEach` and `afterAll` for Vitest. The controls run through the real package commands. Its RED cases are the `BlobStore`, the default-transport `probeWith` and the caught-probe (`probeResult` returning `unavailable`) controls, which must fail. The probe with a fake injected through `inventoryTransport` must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
+  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` on every Node package script that can collect guarded files (the mixed `test` scripts included) and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. It records each violation and fails the file at a runner-owned boundary: the exit code for `node:test`, `afterEach` and `afterAll` for Vitest. In PR-A, the controls run against a disposable package fixture in the new layout, with the real scripts' runner arguments and preload. Tasks 2 and 3 rerun them through the real package commands. Each negative control must be collected and fail with the guard diagnostic. Its RED cases are the `BlobStore`, the default-transport `probeWith` and the caught-probe (`probeResult` returning `unavailable`) controls, which must fail. The probe with a fake injected through `inventoryTransport` must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
   - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
   - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
@@ -130,10 +130,10 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.5 Scripts and CI.
   - [ ] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py` asserts that step's command and derives its audit list by slicing the command, so with `test:policy` it would check nothing. It is changed to resolve the audit inventory from the policy test files themselves, to assert that all three current audits are in it, and to fail a negative control with one audit missing.
   - [ ] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
-  - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling, including a tooling-only change.
+  - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling: a change there selects lint, tooling tests, `Test / Frontend` and the intake job. Route assertions cover a guard-only and a budget-only change.
   - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
   - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
-  - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts.
+  - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts. On PR-A the trigger passes `github.event.pull_request.base.sha`, and its seven reports, each naming that SHA, are PR-A's base baseline for 1.1.1.
   - [ ] 1.5.7 `test-placement-allow` added to `SCRIPT_PRAGMA` in `.github/scripts/comment_changes.py`, with path-selection tests for adding and removing it.
   - [ ] 1.5.8 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
@@ -162,7 +162,7 @@ Verification rows are numbered in the order of the design's verification table.
     - generated from the capability map and import signals, then corrected by hand;
     - files whose tier looks wrong are listed in its notes, not moved between tiers.
   - `tooling/test-placement/move.cjs`. It runs `git mv` and rewrites support imports, `import.meta.url` paths and every non-archived reference listed in the design.
-  - Package scripts rewritten to the design's globs, with every runner argument kept: timeout, global setup, concurrency, shard and JUnit.
+  - Package scripts rewritten to the design's quoted `*.test.ts` globs, with a tooling test of each script's collected files, and with every runner argument kept: timeout, global setup, concurrency, shard and JUnit.
   - `run-media-pg.cjs` updated, with its `all-*` commands discovering files recursively and serial files still last.
   - The contracts equivalence case extracted on its own into `validation-equivalence.deep.test.ts`. In the same PR, the `Test / Intake contracts and HTTP` job runs it with the other contracts tests, and the local `test` script leaves it out.
   - The check and the unit budget switched on for these packages.
@@ -196,7 +196,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
 
-- [ ] 2.5 Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
+- [ ] 2.5 Rerun the guard's controls through the real intake-server, contracts and media-decoder commands. Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
 - [ ] 2.6 Independent exact-head review of the code and the classification; fix and re-review until clean.
 
@@ -236,7 +236,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
 
-- [ ] 3.4 Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
+- [ ] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
 - [ ] 3.5 Independent exact-head review; fix and re-review until clean.
 
@@ -432,7 +432,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach:
   - As task 6.
-  - #456: both histories from the design keep separate tests: the dirty handoff and the clean cold boot. The new assertions are written first against the old fixture and must fail there. For the dirty handoff: a draft made online, and a socket opened after adoption. For the cold boot: a fresh socket, token rotation and zero writes.
+  - #456: both histories from the design keep separate tests: the dirty handoff and the clean cold boot. In the cold boot, the attempted live upgrade is refused, as the configured no-database server does, and the test asserts that no offline subscription succeeded. The new assertions are written first against the old fixture and must fail there. For the dirty handoff: a draft made online, and a socket opened after adoption. For the cold boot: a fresh socket, token rotation and zero writes.
   - #419: the tests it names are run five times under load (`pnpm test:frontend` with the intake fast suite running alongside) with no timeout, and each split file meets the feature budget in CI.
 
 - Verification:

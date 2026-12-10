@@ -103,15 +103,15 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 - **Areas** are the top-level `src` directories: `agents`, `capture`, `processing`, `media`, `live`, `inventory`, `review`, `operations`, `db`, `http` and so on.
   - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/agents/session/continuation.test.ts`, so its tests can be found from the source path.
   - Integration, functional and system tests are named after the seam or feature, under the owning area.
-- **Scripts.** Node 24's test runner expands the globs itself. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
+- **Scripts.** Node 24's test runner expands the globs itself. The globs are quoted, so the shell does not expand them, and end in `*.test.ts`: a pattern ending in `/**` also matches directories on Node 24.22.2. A tooling test runs each script's exact arguments against a fixture tier holding a directly nested test, a deeper test and a non-test file, and asserts the collected file list. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
 
   | Script | Files |
   | --- | --- |
-  | `test:unit` | `unit/**` and `policy/**` |
-  | `test` | `*/local/**` (same membership as today) |
-  | `test:pg` | `*/pg/**` |
-  | `test:process:parallel` | `*/process/**` |
-  | `test:process:serial` | `*/serial/**` |
+  | `test:unit` | `'tests/unit/**/*.test.ts'` and `'tests/policy/**/*.test.ts'` |
+  | `test` | `'tests/*/local/**/*.test.ts'` (same membership as today) |
+  | `test:pg` | `'tests/*/pg/**/*.test.ts'` |
+  | `test:process:parallel` | `'tests/*/process/**/*.test.ts'` |
+  | `test:process:serial` | `'tests/*/serial/**/*.test.ts'` |
 
 - **CI** keeps calling the same script names with the same shard arguments. The verification compares aggregate results per tier, summed across shards, because a file's shard can change when paths change.
 - **Baselines for the database tiers.** A docs-only commit on `main` runs no database shards, and shard reports expire after 14 days. So PR-A adds `tier-baseline.yml`:
@@ -120,6 +120,7 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
   - That reusable workflow gains an optional `ref` input, which every checkout in it uses. Without the input, every checkout uses the triggering ref, as today. Each shard records the SHA it actually tested in its report artifact.
   - It uploads all seven JUnit reports (four PG, two parallel process, one serial process).
   - It also has a `pull_request` trigger filtered to its own file and `intake-database.yml`, so PR-A proves it before merge: a dispatch-only workflow cannot run until it is on `main`. The first manual dispatch is made after PR-A merges and before PR-B starts.
+  - On PR-A, that trigger passes `github.event.pull_request.base.sha` as the `ref`, so its seven reports are PR-A's exact-base baseline, and each must name that SHA. PR-A's own head is measured by its ordinary PR CI.
   - PR-B dispatches it for its exact base and compares only when all seven reports exist and each names that SHA. The full tiers stay off local machines.
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
@@ -172,7 +173,10 @@ Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer
   - their `test:unit` and `test:policy` scripts;
   - every Vitest project config that includes unit, DOM-unit or policy files.
 
-  A tooling test runs the forbidden-I/O controls and a permitted integration control through those actual package commands, and checks that the first fail and the second passes.
+  Qualification is split by what exists in each PR:
+  - **PR-A,** before the moves, has no guarded path that a real command collects. Its tooling test therefore builds a disposable package fixture with the new layout (`tests/unit/`, `tests/integration/local/`). It runs that fixture with the same runner arguments and preload as the real scripts.
+  - **PR-B and PR-C** run the same controls through the actual package commands, once guarded paths exist.
+  - Each negative control must be collected and fail with the guard's diagnostic; the permitted integration control must pass.
 - **What it blocks.** It replaces the Node built-ins that start effects, then calls `module.syncBuiltinESMExports()` so ES module imports see the replacements as well:
   - `child_process` (every spawn, exec and fork form, sync included);
   - `worker_threads.Worker`;
@@ -373,10 +377,15 @@ For `App.test.tsx` specifically:
     - the draft survives;
     - the Capture read after adoption is a fresh read;
     - the live socket in use was opened after adoption.
-  - **Clean cold boot** (`App.test.tsx:3225–3308`). The app starts with no database, no Capture and no live socket. The database comes online and the app adopts it automatically. The tests assert:
-    - a fresh socket is opened after adoption;
-    - the CSRF token rotates within the same history;
-    - no write is sent while the write latch stays closed;
+  - **Clean cold boot** (`App.test.tsx:3225–3308`). This is the normal configured no-database path:
+    - The app starts with no database and no Capture. The server still issues a CSRF token for the configured bootstrap, but registers no live route (`api/server.ts:97–104,183–185`, `main.ts:168–182`).
+    - The frontend still attempts the live socket from the bootstrap's scope (`App.tsx:423–440`, `LiveUpdates.tsx:42–65`), so the fake refuses that upgrade, as the server does.
+    - The database then comes online and the app adopts it automatically.
+    - The tests assert:
+      - no offline subscription succeeded;
+      - a distinct socket is opened after adoption;
+      - the CSRF token rotates within the same history;
+      - no write is sent while the write latch stays closed;
 - the real-time waits become fake timers;
 - the full-`App` tests that time out under load (#419) are split so every feature test meets the feature budget. The tests named in #419 are repeated five times under load with no timeout.
 
@@ -455,7 +464,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
   - `test:dev` and the other named scripts stay as local aliases.
 - **Path selection.** `ci_paths.py` gains rules, each with cases in its unit tests (`.github/scripts/test_*.py`), and the rules feed the reusable workflows' inputs as the existing ones do:
   - `test-kit/` selects every TypeScript test job;
-  - `tooling/test-placement/` and `tooling/test-budgets/` select the lint job and the tooling tests;
+  - `tooling/test-placement/` and `tooling/test-budgets/` select the lint job, the tooling tests and every consumer: the frontend and intake test jobs, because the guard is loaded by both runners and the budget gate reads both reports. Route assertions cover a guard-only change and a budget-only change;
   - `e2e/` selects the `e2e` job.
 - **Required checks.** The "Require CI checks to pass" ruleset names jobs, not steps: `Changed paths`, `Test / Backend`, `Test / Frontend`, `Test / Intake contracts and HTTP`, `Test / Shared workflow sync`, `Lint / Backend`, `Lint / Formatting`, `Lint / Markdown`, `Lint / TypeScript`, `Intake database / Intake PostgreSQL` and `Intake database / Intake process` (read 2026-12-11). Every job keeps its name.
 - **Deployment smoke scripts:** the shell smoke scripts get a `test:deployment:smoke` script and a section in `tooling/deployment/README.md` stating that they are manual qualification (task 1). They stay out of CI because they need a paired VM or Docker Compose.

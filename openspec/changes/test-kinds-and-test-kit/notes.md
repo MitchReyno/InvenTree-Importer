@@ -294,3 +294,26 @@ Impact check of these fixes:
   - The tooling test proves this with a permitted integration control.
 - **contracts `integration/local`.**
   - Its readers are the contracts `test` command (unchanged membership), `test:unit` (excludes it), the knip entry (recursive since round 4) and the static check's location rules, which now list that directory.
+
+### Round 10 (2026-12-11, GPT-6.2 Sol, reviewed `f49b8b6c`)
+
+Five blocking findings. All were fixed in the next commit, which has not been reviewed. This was the last of the five extra rounds Mitch approved.
+
+1. **The #456 cold boot does attempt a live socket, which the no-database server refuses.**
+   - Fixed: the fake refuses the upgrade, and the test asserts no successful offline subscription and a distinct post-adoption socket.
+2. **Tier globs ending in `/**` also match directories on Node 24.22.2.**
+   - Fixed: quoted `*.test.ts` globs, with a tooling test of each script's collected files.
+3. **PR-A had no guarded path for a real command to collect.**
+   - Fixed: PR-A qualifies the guard on a disposable fixture in the new layout. PR-B and PR-C rerun the controls through the real commands.
+4. **Guard- or budget-only changes could skip the frontend job.**
+   - Fixed: they select both test jobs, with route assertions.
+5. **PR-A lacked its own exact-base database baseline.**
+   - Fixed: the PR trigger passes the base SHA, and the reports must name it.
+
+Impact check of these fixes:
+
+- **Globs.** Readers: the five intake-server scripts, `run-media-pg.cjs` (which discovers files itself) and the contracts and media-decoder scripts. All use `*.test.ts` endings. Worker entry points sit in `tests/support/workers/`, so no glob collects them.
+- **Path selection.** Selecting the frontend job for tooling changes adds CI time to those PRs only.
+- **The base-SHA trigger.** It reads only `pull_request` events, and dispatch runs keep their `sha` input.
+
+Pattern across rounds 6–10: one class recurred, effects reached indirectly. It was closed by a design change in round 8 (the runtime guard), and rounds 9–10 found only wiring of that guard. Every other finding was a one-off wiring or fixture fidelity detail: workflow refs, globs, routes, fixture histories. Over 10 rounds, the overall design changed twice: tier preservation in round 1 and the runtime guard in round 8.
