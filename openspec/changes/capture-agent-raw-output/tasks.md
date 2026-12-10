@@ -174,7 +174,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [x] 4.1 Baseline: run the current tests for the files above.
 - [x] 4.2 RED: add the boundary, mixed-version, process-tier and canary tests.
 - [x] 4.3 GREEN: hand the snapshot through every boundary and check it at each receiver.
-- [ ] 4.4 Rebuild the runner image. On an isolated dev build with `RAW_OUTPUT_RETENTION` overridden on, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Search the stored rows for the guest-local capability those turns used, expecting no match; this is a smoke test, the canary test is the proof. Put the outcome on the PR, labelled as a test build with the override.
+- [x] 4.4 Rebuild the runner image. On an isolated dev build with `RAW_OUTPUT_RETENTION` overridden on, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Search the stored rows for the guest-local capability those turns used, expecting no match; this is a smoke test, the canary test is the proof. Put the outcome on the PR, labelled as a test build with the override.
 
 ## 5. Scoped reads
 

@@ -429,3 +429,14 @@ PR-C review round 4 (GPT-6.2 Sol, at `3512892c`): no production finding; one min
 PR-C review round 5 (GPT-6.2 Sol, at `7ea290ee`): no production finding; one minor smoke-fixture finding. The seed's synthetic `account_id` would make the pinned app-server try workspace discovery during `account/read`, which the fake skips. Fixed by omitting it; the seed still loads (`codex login status`: "Logged in using ChatGPT") and the VM smoke passed. This is the fourth round in a row about the fake's model of the Codex sign-in, each at a deeper boundary. The loop is not converging on this class: the fake can't reproduce the real app-server's account check, which reaches the network, offline. Proposed to Mitch: record that as the controlled-provider fixture's stated limit and stop the review loop on it, since the class touches only smoke fixtures and no production path.
 
 Review loop ended after round 5 (Mitch, 2026-12-10). Known limit of the `controlled-provider` fixture: the fake CLI's `account/read` stands in for the real app-server's ChatGPT account check, which loads `auth.json` and may reach the network (workspace discovery), so it can't be reproduced offline. The seeded account is checked against the real loader instead (`codex login status`), and the Codex smoke turn proves only that a Codex subscription record is withheld across the hops, not the CLI's sign-in.
+
+Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on a test build with retention on. Departure from "an isolated dev build": instead of `pnpm dev`, a local harness that was never committed ran the smoke world against a throwaway Postgres, with the worker's raw output writer passed in (the effect of `RAW_OUTPUT_RETENTION` on), and started the two personal relays as `pnpm dev` does (`tooling/dev/vm.cjs`), with this branch's `personal` runner image under its own tag and status forwarding off. Mitch's dev namespace, `personal-dev` image and personal services were untouched; the image was removed from the VM afterwards. Results, with each stored row searched for a 64-hex run (the guest-local capability's form, `mcp-proxy.ts`):
+
+| Turn | Outcome | Stored record | 64-hex runs |
+| --- | --- | --- | --- |
+| Claude subscription, `haiku` | `waiting_input` | text kept, 17,028 bytes | 0 |
+| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes | 0 |
+| Codex subscription, `gpt-6.1-sol` | `waiting_input` | withheld (`credentials_unestablished`) | 0 |
+| Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
+
+No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
