@@ -74,10 +74,10 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: If the live answers differ from the design (for example a beta header is needed, or a revoked token answers 200), stop and tell Mitch before building on them.
 
-- [ ] 1.1 Read the pinned Claude Code CLI version and the `anthropic-version` the reader will send.
-- [ ] 1.2 Probe a valid, a revoked and a malformed setup token, and record each answer without the token.
-- [ ] 1.3 Pin the OAuth refusal's discriminator from a recorded live answer, or record that the fallback ships disabled.
-- [ ] 1.4 Update design decisions 5 and 6 if the answers differ, and note the evidence link in `notes.md`.
+- [x] 1.1 Read the pinned Claude Code CLI version and the `anthropic-version` the reader will send.
+- [x] 1.2 Probe a valid, a revoked and a malformed setup token, and record each answer without the token.
+- [x] 1.3 Pin the OAuth refusal's discriminator from a recorded live answer, or record that the fallback ships disabled.
+- [x] 1.4 Update design decisions 5 and 6 if the answers differ, and note the evidence link in `notes.md`.
 
 ## 2. Guest credential versions
 

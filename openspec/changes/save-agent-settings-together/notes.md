@@ -839,3 +839,17 @@ On d4d0433c the real VM passed `vm:setup` (upgrade, then a current rerun, so the
 | 3 | The sequence model never crashes the keeper or writes reap claims. | **Known issue #598** (Testing, Medium), `TODO(#598)`. |
 
 **Impact check before the next round:** `log` was the keeper service's only writer to stderr; `keeper.mjs` logs only through the `log` it is given. The client `bench-turn.mjs` writes launch records to its own stderr and is unaffected. `turn-keeper.sh` and `KEEPER_FILES` list the same files.
+
+## 2026-12-11T09:05+11:00 — Task 1: the models endpoint with subscription tokens
+
+Probed from the developer's Mac (never CI), with `Authorization: Bearer`, `anthropic-version: 2023-06-01` and no beta header. The pinned Claude Code CLI is 2.1.319 (`tooling/deployment/guest/package.json`). Tokens were read from the clipboard and are not in the record. The sanitized answers are attached to PR-A.
+
+| Token | Status | Answer |
+| --- | --- | --- |
+| Valid `claude setup-token` token | 200 | 14 models in one page (`has_more: false`), `claude-fable-5-2` … `claude-haiku-4-5-20251001`. Entry keys: `capabilities`, `created_at`, `deprecated_at`, `display_name`, `id`, `lifecycle`, `line`, `max_input_tokens`, `max_tokens`, `retires_at`, `type`. |
+| Revoked token | 401 | `error.type` `authentication_error`, message "OAuth access token has been revoked." |
+| Malformed token (`not-a-token`) | 401 | `error.type` `authentication_error`, message "Invalid bearer token". |
+
+- The answers match decisions 5 and 6: no beta header is needed, a valid token lists models, and a revoked token gets 401.
+- No answer refused OAuth on the models endpoint, so no discriminator can be pinned. The fallback classifier ships **disabled** (decision 5): every 401 or 403 is a refusal. This deferred limit goes in PR-A's body.
+- Decisions 5 and 6 are unchanged. These answers become task 2's fake-server fixtures.
