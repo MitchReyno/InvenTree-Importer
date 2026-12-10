@@ -1,4 +1,5 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
+import type { FakeBehaviour } from './inventree-1.5.0-fake.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -35,6 +36,7 @@ export async function effectsFakeRequest(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  behaviour: FakeBehaviour = 'owned-fake',
 ): Promise<boolean> {
   if (await partAttachmentFakeRequest(pool, request, response, bytes, fault, requestId)) {
     return true
@@ -136,7 +138,10 @@ export async function effectsFakeRequest(
     }
     const requested = JSON.parse(bytes.toString('utf8'))
     const { tags: _ignoredTags, ...withoutTags } = requested
-    const body = family === 'part' && !tagsField ? withoutTags : requested
+    const sent = family === 'part' && !tagsField ? withoutTags : requested
+    // `parameter_create.json`: 1.5.0 reads a parameter's model back as its dotted content type.
+    const dotted = behaviour === 'inventree-1.5.0' && family === 'parameter'
+    const body = dotted ? { ...sent, model_type: 'part.part' } : sent
     const row =
       family === 'part'
         ? (

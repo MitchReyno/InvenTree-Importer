@@ -1,0 +1,682 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Pool } from 'pg'
+import { transaction } from '#/db/database.ts'
+import { parseAttachmentMultipart } from './part-attachment-fake.ts'
+
+/**
+ * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
+ * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses (design D10).
+ */
+export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0'
+
+/** The tokens the fake's InvenTree 1.5.0 behaviour knows. */
+export const FAKE_WRITER_TOKEN = 'owned-fake-writer-token'
+export const FAKE_READER_TOKEN = 'owned-fake-reader-token'
+
+type Json = Record<string, unknown>
+
+const FIXTURES = new URL('./inventree-1.5.0/', import.meta.url)
+
+/**
+ * A recorded reply body from the task 1 fixtures. Replies are built from these rather than
+ * retyped, so the fake answers what the server answered.
+ */
+function recorded(name: string, step?: number): Json {
+  const file = JSON.parse(readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8')) as Json
+  const entry = step === undefined ? file : (file.steps as Json[])[step]!
+  return (entry.response as Json).body as Json
+}
+
+function recordedRow(name: string): Json {
+  return (recorded(name) as unknown as Json[])[0]!
+}
+
+/** `sequence_invalid_token.json`: an unknown token gets this 401 on every identity read. */
+const INVALID_TOKEN = recorded('sequence_invalid_token', 0)
+const API_ROOT = recorded('api_root')
+const USERS = new Map([
+  [
+    FAKE_WRITER_TOKEN,
+    { writer: true, me: recorded('user_me_writer'), roles: recorded('user_me_roles_writer') },
+  ],
+  [
+    FAKE_READER_TOKEN,
+    { writer: false, me: recorded('user_me_reader'), roles: recorded('user_me_roles_reader') },
+  ],
+])
+
+/**
+ * Stock reply keys that describe the Part and location records. The fake holds no such records
+ * for created stock, so it leaves these keys out rather than inventing them.
+ */
+const OMITTED_STOCK_KEYS = [
+  'part_detail',
+  'location_detail',
+  'location_path',
+  'supplier_part_detail',
+]
+const STOCK_CREATE_ROW = without(recordedRow('stock_create_plain'), OMITTED_STOCK_KEYS)
+const STOCK_READ = without(recorded('stock_read'), OMITTED_STOCK_KEYS)
+/** The stock create fields the recordings sent; the fake models no others. */
+const STOCK_CREATE_FIELDS = new Set(['part', 'quantity', 'location', 'barcode', 'tags'])
+
+const SCAN_MISS = recorded('barcode_scan_miss')
+const SCAN_HIT = recorded('barcode_scan_hit')
+/**
+ * A barcode reply's item: `barcode_scan_hit.json` and `barcode_link_taken.json` serialise it
+ * without the counts a detail read annotates (`allocated`, `tracking_items` and the like are null).
+ */
+const BARCODE_INSTANCE = without((SCAN_HIT.stockitem as Json).instance as Json, OMITTED_STOCK_KEYS)
+const LINK_TAKEN = recorded('barcode_link_taken')
+const LINK_FREE = recorded('barcode_link_free')
+const UNLINK = recorded('barcode_unlink')
+
+const ATTACHMENT_UPLOAD = recorded('stock_attachment_upload')
+const ATTACHMENT_READ = recorded('stock_attachment_read')
+const DOTTED_MODEL_TYPE = recorded('dotted_model_type_attachment')
+const OVER_UPLOAD_LIMIT = recorded('attachment_over_upload_limit')
+const LEGACY_ROUTE = recorded('legacy_stock_attachment_route')
+/** `attachment_over_upload_limit.json`: 10 MiB + 1 byte was refused; the limit is 10 MiB. */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+/** Attachment model types the `/4` sends name; other valid InvenTree types are not modelled. */
+const ATTACHMENT_MODELS = new Set(['part', 'stockitem'])
+
+/** The `stock_two_rows` fault's second row names an item no create made. */
+const SECOND_ROW_PK_OFFSET = 100_000
+
+/** A key taken by someone else (`key_taken` fault) is put on a new item of this existing Part. */
+const FOREIGN_ITEM_PART = '29'
+
+function without(value: Json, keys: string[]): Json {
+  const copy = { ...value }
+  for (const key of keys) {
+    delete copy[key]
+  }
+  return copy
+}
+
+/** InvenTree stores a barcode as the MD5 of its data (`barcode_scan_miss.json`'s `barcode_hash`). */
+function barcodeHash(data: string) {
+  return createHash('md5').update(data).digest('hex')
+}
+
+export async function initializeInventreeFake(pool: Pool) {
+  await pool.query(
+    `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT ''`,
+  )
+}
+
+function reply(response: ServerResponse, status: number, body: unknown) {
+  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+}
+
+/**
+ * A request the recordings don't cover. The fake refuses it with a status InvenTree never sends
+ * for these routes, so a test can't come to rely on a guessed answer.
+ */
+function unmodelled(response: ServerResponse, reason: string) {
+  reply(response, 501, { fake_unmodelled: reason })
+}
+
+function objectBody(bytes: Buffer): Json | null {
+  try {
+    const value: unknown = JSON.parse(bytes.toString('utf8'))
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Json)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** A related-record PK; DRF's PrimaryKeyRelatedField takes a number or its digits as text. */
+function relatedPk(value: unknown): string | null {
+  const text = typeof value === 'number' ? String(value) : value
+  return typeof text === 'string' && /^[1-9][0-9]{0,17}$/.test(text) ? text : null
+}
+
+interface StockRow {
+  pk: string
+  part: string
+  location: string | null
+  quantity: string
+  barcode_hash: string
+}
+
+/** `stock_read.json` / `stock_read_tags.json`: a create stores no tags, so a read shows none. */
+function stockRead(row: StockRow, tags: boolean): Json {
+  return {
+    ...STOCK_READ,
+    ...stockFields(row),
+    ...(tags ? { tags: [] } : {}),
+  }
+}
+
+function barcodeInstance(row: StockRow): Json {
+  return { ...BARCODE_INSTANCE, ...stockFields(row) }
+}
+
+/** The fields a stored item sets in every stock reply. */
+function stockFields(row: StockRow) {
+  return {
+    pk: Number(row.pk),
+    part: Number(row.part),
+    quantity: Number(row.quantity),
+    location: row.location === null ? null : Number(row.location),
+    barcode_hash: row.barcode_hash,
+  }
+}
+
+/**
+ * `barcode_link_taken.json`: the refusal spells every field of the owner as Python's `str()`
+ * would, so `null` is "None", booleans are "True"/"False" and the quantity is a float ("7.0").
+ */
+function pythonText(value: unknown, key = ''): unknown {
+  if (value === null) {
+    return 'None'
+  }
+  if (typeof value === 'boolean') {
+    return value ? 'True' : 'False'
+  }
+  if (typeof value === 'number') {
+    return key === 'quantity' && Number.isInteger(value) ? value.toFixed(1) : String(value)
+  }
+  if (Array.isArray(value)) {
+    return value.map((each) => pythonText(each))
+  }
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Json).map(([name, each]) => [name, pythonText(each, name)]),
+    )
+  }
+  return value
+}
+
+async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
+  const result = await pool.query(
+    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk = $1',
+    [pk],
+  )
+  return result.rows[0] as StockRow | undefined
+}
+
+/**
+ * Faults for the `/4` steps:
+ * - `drop_response`: the create is stored and its reply lost;
+ * - `stock_two_rows`: one item is stored but the reply lists two rows;
+ * - `scan_unreadable`: a scan answers 503;
+ * - `key_taken`: before a scan or link of a free key, another item takes the key;
+ * - `link_lost`: the link is stored and its reply lost;
+ * - `attachment_drop`: the upload is stored and its reply lost;
+ * - `read_unavailable`: a read answers 503.
+ */
+export async function inventreeFakeRequest(
+  pool: Pool,
+  request: IncomingMessage,
+  response: ServerResponse,
+  bytes: Buffer,
+  fault: string,
+  requestId: string,
+): Promise<boolean> {
+  const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
+  const path = url.pathname
+  const token = /^Token (\S+)$/.exec(String(request.headers.authorization ?? ''))?.[1]
+  if (token === undefined) {
+    unmodelled(response, 'no_token_header')
+    return true
+  }
+  const user = USERS.get(token)
+  if (!user) {
+    // `sequence_invalid_token.json` records this on the root and identity reads; DRF's token
+    // authentication runs before any view, so every API path answers the same.
+    if (path.startsWith('/api/')) {
+      reply(response, 401, INVALID_TOKEN)
+    } else {
+      unmodelled(response, 'unknown_token_outside_api')
+    }
+    return true
+  }
+  if (request.method === 'GET' && fault === 'read_unavailable' && ownedRead(path)) {
+    reply(response, 503, {})
+    return true
+  }
+  if (request.method === 'GET' && request.url === '/api/') {
+    // `api_root.json`, trimmed to the version fields as recorded.
+    reply(response, 200, API_ROOT)
+    return true
+  }
+  if (request.method === 'GET' && request.url === '/api/user/me/') {
+    reply(response, 200, user.me) // `user_me_writer.json`, `user_me_reader.json`
+    return true
+  }
+  if (request.method === 'GET' && request.url === '/api/user/me/roles/') {
+    reply(response, 200, user.roles) // `user_me_roles_writer.json`, `user_me_roles_reader.json`
+    return true
+  }
+  const scan = request.method === 'POST' && request.url === '/api/barcode/'
+  if (!user.writer && request.method !== 'GET' && !scan) {
+    // `barcode_scan_miss_reader.json` records the reader scanning; its other writes are not.
+    unmodelled(response, 'reader_write')
+    return true
+  }
+  if (request.method === 'POST' && path === '/api/stock/') {
+    await stockCreate(pool, response, url, bytes, fault, requestId)
+    return true
+  }
+  const stock = /^\/api\/stock\/([1-9][0-9]*)\/$/.exec(path)
+  if (request.method === 'GET' && stock) {
+    await stockReadRequest(pool, response, url, stock[1]!)
+    return true
+  }
+  if (scan) {
+    await barcodeScan(pool, response, bytes, fault, requestId)
+    return true
+  }
+  if (request.method === 'POST' && request.url === '/api/barcode/link/') {
+    await barcodeLink(pool, response, bytes, fault, requestId)
+    return true
+  }
+  if (request.method === 'POST' && request.url === '/api/barcode/unlink/') {
+    await barcodeUnlink(pool, response, bytes)
+    return true
+  }
+  if (request.method === 'POST' && request.url === '/api/stock/attachment/') {
+    // `legacy_stock_attachment_route.json`: 1.5.0 has no stock attachment route of its own.
+    reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
+    return true
+  }
+  if (request.method === 'POST' && request.url === '/api/attachment/') {
+    await attachmentUpload(pool, request, response, bytes, fault, requestId)
+    return true
+  }
+  const attachment = /^\/api\/attachment\/([1-9][0-9]*)\/$/.exec(path)
+  if (request.method === 'GET' && attachment && url.search === '') {
+    await attachmentRead(pool, response, attachment[1]!)
+    return true
+  }
+  const file =
+    /^\/media\/attachments\/(part|stockitem)\/([1-9][0-9]*)\/(bench-[a-f0-9-]+\.(?:pdf|png|jpg))$/.exec(
+      path,
+    )
+  if (request.method === 'GET' && file) {
+    await attachmentFile(pool, response, file[1]!, file[2]!, file[3]!)
+    return true
+  }
+  if (request.method === 'POST' && path === '/api/parameter/') {
+    // `parameter_create.json` sent `model_type` "part"; nothing else is recorded. The effects
+    // fake stores the create and replies with the dotted label the server reads back.
+    if (objectBody(bytes)?.model_type !== 'part') {
+      unmodelled(response, 'parameter_model_type')
+      return true
+    }
+  }
+  return false
+}
+
+/** The GETs this behaviour answers itself; others keep the effects and Match fakes' answers. */
+function ownedRead(path: string) {
+  return (
+    ['/api/', '/api/user/me/', '/api/user/me/roles/'].includes(path) ||
+    /^\/api\/(stock|attachment)\/[1-9][0-9]*\/$/.test(path) ||
+    path.startsWith('/media/attachments/')
+  )
+}
+
+/**
+ * `stock_create_*.json`: 201 with a one-element list, the quantity as a number, `barcode_hash`
+ * empty however a `barcode` was sent, and `tags` echoed but not stored
+ * (`sequence_stock_tag_writes.json`), with or without `?tags=true`.
+ */
+async function stockCreate(
+  pool: Pool,
+  response: ServerResponse,
+  url: URL,
+  bytes: Buffer,
+  fault: string,
+  requestId: string,
+) {
+  const body = objectBody(bytes)
+  const fieldsModelled =
+    body !== null && Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key))
+  const queryModelled = url.search === '' || url.search === '?tags=true'
+  if (!body || !fieldsModelled || !queryModelled) {
+    unmodelled(response, 'stock_create_fields')
+    return
+  }
+  const part = relatedPk(body.part)
+  const locationSent = body.location !== undefined && body.location !== null
+  const location = locationSent ? relatedPk(body.location) : null
+  // The recordings sent quantities as decimal text.
+  const quantity =
+    typeof body.quantity === 'string' && /^[0-9]+(\.[0-9]+)?$/.test(body.quantity)
+      ? body.quantity
+      : null
+  const tags = body.tags === undefined ? [] : body.tags
+  const tagsValid = Array.isArray(tags) && tags.every((tag) => typeof tag === 'string')
+  if (!part || !quantity || (locationSent && !location) || !tagsValid) {
+    unmodelled(response, 'stock_create_values')
+    return
+  }
+  const stored = await pool.query(
+    `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
+     VALUES ($1, $2, $3, $4, '')
+     RETURNING pk, part, location, quantity, barcode_hash`,
+    [requestId, part, location, quantity],
+  )
+  const row = stored.rows[0] as StockRow
+  if (fault === 'drop_response') {
+    response.destroy()
+    return
+  }
+  const created = { ...STOCK_CREATE_ROW, ...stockFields(row), tags }
+  const rows =
+    fault === 'stock_two_rows'
+      ? [created, { ...created, pk: (created.pk as number) + SECOND_ROW_PK_OFFSET }]
+      : [created]
+  reply(response, 201, rows)
+}
+
+async function stockReadRequest(pool: Pool, response: ServerResponse, url: URL, pk: string) {
+  if (url.search !== '' && url.search !== '?tags=true') {
+    unmodelled(response, 'stock_read_query')
+    return
+  }
+  const row = await stockRow(pool, pk)
+  if (!row) {
+    unmodelled(response, 'stock_read_missing')
+    return
+  }
+  reply(response, 200, stockRead(row, url.search === '?tags=true'))
+}
+
+/** Scan and link bodies name only the run's own key: never InvenTree's JSON barcode. */
+function barcodeData(body: Json | null) {
+  const data = body?.barcode
+  return typeof data === 'string' && data.length > 0 && !data.startsWith('{') ? data : null
+}
+
+/** Serialises barcode writes, so one key never names two items. */
+async function lockBarcodes(client: { query: Pool['query'] }) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-barcode', 0))")
+}
+
+async function keyOwner(client: { query: Pool['query'] }, hash: string) {
+  const result = await client.query(
+    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE barcode_hash = $1',
+    [hash],
+  )
+  return result.rows[0] as StockRow | undefined
+}
+
+/** The `key_taken` fault: another writer keys a new item of its own with a free key. */
+async function takeKey(client: { query: Pool['query'] }, hash: string, requestId: string) {
+  const result = await client.query(
+    `INSERT INTO fake_stock (request_id, part, location, quantity, barcode, barcode_hash)
+     VALUES ($1, $2, NULL, '1', '', $3)
+     RETURNING pk, part, location, quantity, barcode_hash`,
+    [requestId, FOREIGN_ITEM_PART, hash],
+  )
+  return result.rows[0] as StockRow
+}
+
+/**
+ * `barcode_scan_miss.json`: 400 with `plugin` "None"; `barcode_scan_hit.json`: 200 from
+ * `InvenTreeBarcode` naming the item. History is off on 1.5.0 (`sequence_barcode_history.json`),
+ * so a scan stores nothing.
+ */
+async function barcodeScan(
+  pool: Pool,
+  response: ServerResponse,
+  bytes: Buffer,
+  fault: string,
+  requestId: string,
+) {
+  const body = objectBody(bytes)
+  const data = barcodeData(body)
+  if (!body || !data || Object.keys(body).length !== 1) {
+    unmodelled(response, 'scan_body')
+    return
+  }
+  if (fault === 'scan_unreadable') {
+    reply(response, 503, {})
+    return
+  }
+  const hash = barcodeHash(data)
+  const owner = await transaction(pool, async (client) => {
+    await lockBarcodes(client)
+    const found = await keyOwner(client, hash)
+    if (found || fault !== 'key_taken') {
+      return found
+    }
+    return takeKey(client, hash, requestId)
+  })
+  if (!owner) {
+    reply(response, 400, { ...SCAN_MISS, barcode_data: data, barcode_hash: hash })
+    return
+  }
+  const item = SCAN_HIT.stockitem as Json
+  reply(response, 200, {
+    ...SCAN_HIT,
+    stockitem: {
+      ...item,
+      pk: Number(owner.pk),
+      api_url: `/api/stock/${owner.pk}/`,
+      instance: barcodeInstance(owner),
+      web_url: `/web/stock/item/${owner.pk}`,
+    },
+    barcode_data: data,
+    barcode_hash: hash,
+  })
+}
+
+/**
+ * `barcode_link_free.json`: 200 (the schema says 201). `sequence_link_replaces_key.json`: a link
+ * to a keyed item replaces its key. `barcode_link_taken.json` and
+ * `barcode_link_same_item_again.json`: a key any item holds, this one included, is refused with
+ * 400 naming the owner.
+ */
+async function barcodeLink(
+  pool: Pool,
+  response: ServerResponse,
+  bytes: Buffer,
+  fault: string,
+  requestId: string,
+) {
+  const body = objectBody(bytes)
+  const data = barcodeData(body)
+  const itemPk = typeof body?.stockitem === 'number' ? relatedPk(body.stockitem) : null
+  if (!body || !data || !itemPk || Object.keys(body).length !== 2) {
+    unmodelled(response, 'link_body')
+    return
+  }
+  const hash = barcodeHash(data)
+  const outcome = await transaction(pool, async (client) => {
+    await lockBarcodes(client)
+    const item = await client.query('SELECT pk FROM fake_stock WHERE pk = $1', [itemPk])
+    if (!item.rowCount) {
+      return { kind: 'missing' as const }
+    }
+    let owner = await keyOwner(client, hash)
+    if (!owner && fault === 'key_taken') {
+      owner = await takeKey(client, hash, requestId)
+    }
+    if (owner) {
+      return { kind: 'taken' as const, owner }
+    }
+    await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [itemPk, hash])
+    return { kind: 'linked' as const }
+  })
+  if (outcome.kind === 'missing') {
+    unmodelled(response, 'link_item_missing')
+    return
+  }
+  if (outcome.kind === 'taken') {
+    const owner = outcome.owner
+    reply(response, 400, {
+      ...LINK_TAKEN,
+      stockitem: {
+        ...(LINK_TAKEN.stockitem as Json),
+        pk: owner.pk,
+        api_url: `/api/stock/${owner.pk}/`,
+        instance: pythonText(barcodeInstance(owner)),
+        web_url: `/web/stock/item/${owner.pk}`,
+      },
+      barcode_data: data,
+    })
+    return
+  }
+  if (fault === 'link_lost') {
+    response.destroy()
+    return
+  }
+  reply(response, 200, {
+    ...LINK_FREE,
+    stockitem: { pk: Number(itemPk) },
+    barcode_data: data,
+    barcode_hash: hash,
+  })
+}
+
+/** `barcode_unlink.json`: 200 on a keyed item. An unkeyed or missing item is not recorded. */
+async function barcodeUnlink(pool: Pool, response: ServerResponse, bytes: Buffer) {
+  const body = objectBody(bytes)
+  const itemPk = typeof body?.stockitem === 'number' ? relatedPk(body.stockitem) : null
+  if (!body || !itemPk || Object.keys(body).length !== 1) {
+    unmodelled(response, 'unlink_body')
+    return
+  }
+  const cleared = await pool.query(
+    `UPDATE fake_stock SET barcode_hash = '' WHERE pk = $1 AND barcode_hash <> ''`,
+    [itemPk],
+  )
+  if (!cleared.rowCount) {
+    unmodelled(response, 'unlink_unkeyed_item')
+    return
+  }
+  reply(response, 200, UNLINK)
+}
+
+interface AttachmentRow {
+  pk: string
+  part: string
+  model_type: string
+  filename: string
+  comment: string
+  media_type: string
+  bytes: Buffer
+}
+
+/**
+ * `stock_attachment_read.json`. `is_image`, `thumbnail`, `link` and the uploader keep their
+ * recorded values: the fake does not model InvenTree's image detection.
+ */
+function attachmentMetadata(row: AttachmentRow): Json {
+  return {
+    ...ATTACHMENT_READ,
+    pk: Number(row.pk),
+    attachment: `/media/attachments/${row.model_type}/${row.part}/${row.filename}`,
+    filename: row.filename,
+    comment: row.comment,
+    upload_date: new Date().toISOString().slice(0, 10),
+    file_size: row.bytes.length,
+    model_type: row.model_type,
+    model_id: Number(row.part),
+  }
+}
+
+/**
+ * `stock_attachment_upload.json`: 201 for `stockitem`. `dotted_model_type_attachment.json`: a
+ * dotted name is refused with DRF's choice message. `attachment_over_upload_limit.json`: a file
+ * over 10 MiB is refused. A request with both faults is not recorded.
+ */
+async function attachmentUpload(
+  pool: Pool,
+  request: IncomingMessage,
+  response: ServerResponse,
+  bytes: Buffer,
+  fault: string,
+  requestId: string,
+) {
+  const value = parseAttachmentMultipart(bytes, String(request.headers['content-type']))
+  const dotted = value.modelType.includes('.')
+  const oversized = value.bytes.length > MAX_UPLOAD_BYTES
+  if (dotted && oversized) {
+    unmodelled(response, 'attachment_dotted_and_oversized')
+    return
+  }
+  if (dotted) {
+    reply(response, 400, {
+      ...DOTTED_MODEL_TYPE,
+      model_type: [`"${value.modelType}" is not a valid choice.`],
+    })
+    return
+  }
+  if (!ATTACHMENT_MODELS.has(value.modelType)) {
+    unmodelled(response, 'attachment_model_type')
+    return
+  }
+  if (oversized) {
+    reply(response, 400, OVER_UPLOAD_LIMIT)
+    return
+  }
+  if (value.modelType === 'stockitem' && !(await stockRow(pool, value.modelId))) {
+    unmodelled(response, 'attachment_item_missing')
+    return
+  }
+  const stored = await pool.query(
+    `INSERT INTO fake_part_attachment
+       (request_id, part, filename, comment, media_type, bytes, model_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING *`,
+    [
+      requestId,
+      value.modelId,
+      value.filename,
+      value.comment,
+      value.mediaType,
+      value.bytes,
+      value.modelType,
+    ],
+  )
+  if (fault === 'attachment_drop') {
+    response.destroy()
+    return
+  }
+  const created = attachmentMetadata(stored.rows[0] as AttachmentRow)
+  reply(response, 201, { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags })
+}
+
+async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) {
+  const row = (await pool.query('SELECT * FROM fake_part_attachment WHERE pk = $1', [pk])).rows[0]
+  if (!row) {
+    unmodelled(response, 'attachment_missing')
+    return
+  }
+  reply(response, 200, attachmentMetadata(row as AttachmentRow))
+}
+
+/**
+ * The file at an upload's recorded `attachment` path. Not recorded: the local stack serves no
+ * `/media/` (design "Attachment downloads on the local stack"). The fake serves the uploaded
+ * bytes as D6 expects of a deployment's media proxy; task 7 records a real token download.
+ */
+async function attachmentFile(
+  pool: Pool,
+  response: ServerResponse,
+  modelType: string,
+  modelId: string,
+  filename: string,
+) {
+  const result = await pool.query(
+    'SELECT * FROM fake_part_attachment WHERE model_type = $1 AND part = $2 AND filename = $3',
+    [modelType, modelId, filename],
+  )
+  const row = result.rows[0] as AttachmentRow | undefined
+  if (!row) {
+    unmodelled(response, 'attachment_file_missing')
+    return
+  }
+  response.writeHead(200, { 'content-type': row.media_type }).end(row.bytes)
+}

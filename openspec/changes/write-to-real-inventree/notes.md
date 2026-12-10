@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B) add the designated profile, capability gates, designation command and writer identity check. Tasks 4–9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Tasks 5–9 remain.
 
 ## Changes to the plan
 
@@ -14,10 +14,15 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T06:08+11:00, plan (PR-C):** A read-only probe of the local stack found that nothing serves `/media/`: gunicorn runs with no media proxy, so an attachment download returns 302 to `/web` with the writer token (which InvenTree's middleware accepts) and 401 with none. D6's byte confirmation of attachments therefore can't succeed or be qualified locally. The design's risks now record the limit; task 7 adds a media proxy to `tooling/inventree-dev` that authenticates first, with a recorded token-download test; task 8 qualifies attachment confirmation through it. Whether a token download works through an upstream deployment's proxy is still unverified.
 - **2026-12-11T05:17+11:00, task 3 (PR-B):** The activation field is `targetClass`, matching the file's existing camelCase fields; the state table now says so.
 
+- **2026-12-11T06:22+11:00, task 4 (PR-C):** The `/4` behaviour lives in one new module, `tests/fixtures/inventree-1.5.0-fake.ts`, rather than spread across the three fake files the task names. `inventory-fake.ts` takes a `behaviour` argument and routes to it first; `effects-fake.ts` only gains the dotted parameter label, and `part-attachment-fake.ts` shares its multipart parser.
+- **2026-12-11T06:22+11:00, task 4 (PR-C):** The migration is `0070_owned_fake_fourth_effects.sql`. Migration names may not contain digits (`MIGRATION_FILE_NAME`), so `..._effects_4` would have been skipped silently. PR-B's `CAPABILITY_GATES` already held `owned-fake-effects/4`, so no gate or manifest changed; D3 and D7 need nothing more for provisioning.
+
 ## Unexpected challenges
 
 - **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
 - **2026-12-11T05:10+11:00, task 1:** Task 1.2's scan "plugin match" case can't be produced locally: the stack has only the built-in barcode plugin, which answers both InvenTree's own barcodes and `bi1:` keys. D4 treats any other plugin as unreadable without a recorded example.
+
+- **2026-12-11T06:22+11:00, task 4:** A barcode reply's item is not the detail read. `barcode_scan_hit.json` and `barcode_link_taken.json` serialise it without the counts a `GET /api/stock/<pk>/` annotates: `allocated`, `child_items`, `installed_items` and `tracking_items` are null and `expired` and `stale` null, where the read has numbers and booleans. The fake builds each from its own recording, and the replay test caught the first version that reused the read.
 
 ## Decisions made during implementation
 
@@ -27,10 +32,20 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T05:17+11:00, task 3 (PR-B):** The new refusal codes are internal to the operator command and the runner, so no contracts change was needed. A missing argument or parse error prints only `designation_failed`.
 - **2026-12-11T05:17+11:00, task 3 (PR-B):** The writer's roles are read from `GET /api/user/me/roles/`, as D2 says; 1.5.0 also serves `/api/user/roles/`.
 
+- **2026-12-11T06:22+11:00, task 4:** A request the recordings don't cover gets 501 `{"fake_unmodelled": "<reason>"}` under the 1.5.0 behaviour, not a guessed answer. That includes a missing or non-`Token` header, any write with the reader token except a scan, stock create fields other than `part`, `quantity`, `location`, `barcode` and `tags`, a read or link of a missing item, an unlink of an unkeyed item, InvenTree's own JSON barcode, attachment model types other than `part` and `stockitem`, and a parameter create whose `model_type` isn't `part`.
+- **2026-12-11T06:22+11:00, task 4:** Stock replies leave out `part_detail`, `location_detail`, `location_path` and `supplier_part_detail`: the fake holds no Part or location records to fill them. Every other recorded key is present, and the replay test compares every value except PKs and what a fresh record changes: its key hash, upload date, file name and size.
+- **2026-12-11T06:22+11:00, task 4:** An unknown token gets the recorded 401 on every `/api/` path, not only the three recorded ones, because DRF authenticates before any view runs. The fake knows a writer and a reader token, answering `/api/user/me/` and `/me/roles/` with the recorded `intake-writer` and `intake-reader` bodies. `manualFixture({ fourth: true })` gives the runner the writer token and the web the reader's.
+- **2026-12-11T06:22+11:00, task 4:** Attachment downloads under `/media/attachments/` are served with the uploaded bytes although no recording covers them (see the plan change above): D6's confirmation needs them, and the fake can't record what the local stack doesn't serve. Task 7's recorded token download replaces this assumption. `is_image`, `thumbnail` and the uploader keep their recorded values; the fake doesn't model image detection.
+- **2026-12-11T06:22+11:00, task 4:** New faults, all on the existing `fake_control` row: `link_lost` (the link is stored, its reply lost), `scan_unreadable` (503), `key_taken` (before a scan or link of a free key, a new item on Part 29 takes it), `stock_two_rows` (one item stored, two rows listed) and `attachment_drop` (upload stored, reply lost). `drop_response` and `read_unavailable` keep their meanings for the `/4` routes.
+
 ## Open items
 
 - #592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
 - #607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
+- For task 5 (PR-D), from task 4:
+  - The `/3` executor sends a parameter create with `model_type` "part.part" (`effects-body.ts`). 1.5.0 recorded only "part" being accepted, and refuses a dotted attachment model type, so the `/4` fake refuses "part.part" as unmodelled. `/4` must send "part", or record that 1.5.0 accepts "part.part".
+  - The fake's Part image `PATCH` and parameter create replies keep the `/3` subset of fields (`pk`, `name`, `image`; `pk`, `template`, `model_type`, `model_id`, `data`); the recordings return the full records. A `/4` decoder that reads more must extend the fake from `part_image_patch.json` and `parameter_create.json` first.
+  - `review/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
 - A full "run stays queued" scenario test and a designated runner using `mediaBlobRoot` wait for task 5's `/4` plan.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 

@@ -148,10 +148,10 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: the fake contract test file; existing fake-dependent tests unchanged.
 - Risks and decisions: keep `/4` behaviour behind its provisioning flag so retained tests don't change meaning.
 
-- [ ] 4.1 Baseline: run the tests that use the inventory fake.
-- [ ] 4.2 RED: add the replay contract test against the task 1 fixtures.
-- [ ] 4.3 GREEN: implement the `/4` behaviour set with a source citation per behaviour, plus the new faults.
-- [ ] 4.4 Refactor shared fake helpers and verify the `/1`–`/3` tests unchanged.
+- [x] 4.1 Baseline: run the tests that use the inventory fake.
+- [x] 4.2 RED: add the replay contract test against the task 1 fixtures.
+- [x] 4.3 GREEN: implement the `/4` behaviour set with a source citation per behaviour, plus the new faults.
+- [x] 4.4 Refactor shared fake helpers and verify the `/1`–`/3` tests unchanged.
 - [ ] 4.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 5. `bench-effects-plan/4` execution
