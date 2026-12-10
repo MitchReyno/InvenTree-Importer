@@ -1,37 +1,37 @@
 #!/bin/sh
 # Runs as root in the VM: fences turns, then installs the staged keeper and its config. Admission
 # is left closed; only the managed launcher reopens it, once its relays run. Safe to rerun after
-# an interruption at any point: the code marker is published last, once the keeper answers.
+# an interruption at any point: a keeper that doesn't answer is fenced through Docker instead, and
+# the code marker is published last, once the keeper answers.
 set -eu
 staged=$1 guest_dir=$2 image=$3 digest=$4 marker=$5
-installed=/opt/bench-turn-keeper
-state=/var/lib/bench-turn-keeper
+# Tests install under a scratch root; the VM uses the real paths.
+root=${BENCH_TURN_KEEPER_ROOT:-}
+installed=$root/opt/bench-turn-keeper
+state=$root/var/lib/bench-turn-keeper
+initd=$root/etc/init.d/bench-turn-keeper
+client=$root/usr/local/bin/bench-turn
 
+# Prints the turn containers Docker lists; a failed listing fails the install rather than reading
+# as none.
 turn_containers() {
-  docker ps -a --format '{{.Names}}' | grep -E '^bench-(turn|tool)-' || true
+  names=$(docker ps -a --format '{{.Names}}') || { echo docker_list_failed >&2; return 1; }
+  printf '%s\n' "$names" | grep -E '^bench-(turn|tool)-' || true
 }
 
-# Waits for the keeper to answer; it recovers any journaled run before it listens.
-wait_for_keeper() {
+# Waits up to `$1` seconds for the keeper to answer; it recovers any journaled run before it listens.
+keeper_answers() {
   i=0
   until bench-turn status >/dev/null 2>&1; do
     i=$((i + 1))
-    [ "$i" -lt 120 ] || { echo turn_keeper_unavailable >&2; exit 1; }
+    [ "$i" -lt "$1" ] || return 1
     sleep 1
   done
 }
 
-command -v node >/dev/null 2>&1 || apk add --no-cache nodejs >/dev/null
-if [ -x /etc/init.d/bench-turn-keeper ] && [ -x /usr/local/bin/bench-turn ]; then
-  # A keeper is installed, maybe stopped by an earlier interrupted install: start it so it
-  # recovers its journal, then fence it.
-  rc-service bench-turn-keeper status >/dev/null 2>&1 || rc-service bench-turn-keeper start >/dev/null
-  wait_for_keeper
-  bench-turn close >/dev/null
-  bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
-else
-  # First install. No relay runs (the host checked), so nothing can start a legacy launch, but an
-  # older launcher may have left a create in flight: restarting Docker settles it.
+# Without a working keeper to drain: restart Docker, which ends every container and any create in
+# flight, then remove every turn container. No relay runs (the host checked).
+hard_fence() {
   rc-service docker restart >/dev/null
   i=0
   until docker info >/dev/null 2>&1; do
@@ -39,12 +39,36 @@ else
     [ "$i" -lt 60 ] || { echo docker_unavailable >&2; exit 1; }
     sleep 1
   done
-  turn_containers | xargs -r docker rm -f >/dev/null
-  if [ -n "$(turn_containers)" ]; then
-    echo legacy_turn_containers_remain >&2
+  left=$(turn_containers) || exit 1
+  if [ -n "$left" ]; then
+    printf '%s\n' "$left" | xargs docker rm -f >/dev/null || true
+    left=$(turn_containers) || exit 1
+  fi
+  if [ -n "$left" ]; then
+    echo turn_containers_remain >&2
     exit 1
   fi
+}
+
+command -v node >/dev/null 2>&1 || apk add --no-cache nodejs >/dev/null
+fenced=''
+if [ -x "$initd" ] && [ -x "$client" ]; then
+  # A keeper is installed, maybe stopped by an earlier interrupted install: start it so it
+  # recovers its journal, then fence it.
+  rc-service bench-turn-keeper status >/dev/null 2>&1 || rc-service bench-turn-keeper start >/dev/null 2>&1 || true
+  if rc-service bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
+    bench-turn close >/dev/null
+    bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
+    fenced=1
+  else
+    # Its files are incomplete, for one: an install interrupted mid-replacement.
+    echo turn_keeper_unanswered_fencing_docker >&2
+    rc-service bench-turn-keeper stop >/dev/null 2>&1 || true
+    rm -f "$installed/.installed"
+  fi
 fi
+# First install, or a keeper that couldn't be drained.
+[ -n "$fenced" ] || hard_fence
 
 install -d -m 0700 "$state"
 printf '{"guest_dir":"%s","image":"%s","digest":"%s"}\n' "$guest_dir" "$image" "$digest" > "$state/config.json.tmp"
@@ -60,15 +84,16 @@ else
   fi
   mv "$staged" "$installed"
   rm -rf "$installed.old"
-  printf '#!/bin/sh\nexec node %s/bench-turn.mjs "$@"\n' "$installed" > /usr/local/bin/bench-turn.tmp
-  chmod 0755 /usr/local/bin/bench-turn.tmp
-  mv /usr/local/bin/bench-turn.tmp /usr/local/bin/bench-turn
-  install -m 0755 "$installed/bench-turn-keeper.initd" /etc/init.d/bench-turn-keeper
+  printf '#!/bin/sh\nexec node %s/bench-turn.mjs "$@"\n' "$installed" > "$client.tmp"
+  chmod 0755 "$client.tmp"
+  mv "$client.tmp" "$client"
+  install -m 0755 "$installed/bench-turn-keeper.initd" "$initd"
   rc-update add bench-turn-keeper default >/dev/null
-  # Drained above, so a restart finds no run journaled and leaves Docker alone.
+  # Fenced above: a drained keeper finds no run journaled, and after a Docker fence any run it
+  # journaled has no container left.
   rc-service bench-turn-keeper restart >/dev/null
 fi
 rc-service bench-turn-keeper status >/dev/null 2>&1 || rc-service bench-turn-keeper start >/dev/null
-wait_for_keeper
+keeper_answers 120 || { echo turn_keeper_unavailable >&2; exit 1; }
 printf '%s\n' "$marker" > "$installed/.installed.tmp"
 mv "$installed/.installed.tmp" "$installed/.installed"

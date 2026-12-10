@@ -165,7 +165,7 @@ export class TurnKeeper {
    * attaches to. The admission check and the in-memory registration happen in one step, so a run
    * is either refused or counted by any drain that follows.
    */
-  async start(request, owner) {
+  async start(request, owner, progress = () => {}) {
     checkStartRequest(request)
     if (!this.admission.open) {
       throw new KeeperError('closed')
@@ -184,7 +184,7 @@ export class TurnKeeper {
       phase: 'creating',
       ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
     }
-    const run = { entry, owner, removal: undefined, launches: [] }
+    const run = { entry, owner, removal: undefined, progress }
     this.runs.set(entry.run_id, run)
     run.created = this.create(run)
     // A launcher that died before its start was read never sees an answer: stop the run now.
@@ -197,13 +197,13 @@ export class TurnKeeper {
     } catch (error) {
       this.log({ event: 'start_failed', run_id: entry.run_id, error: error.message })
       await this.stop(entry.run_id)
-      throw new KeeperError('start_failed', { launches: run.launches })
+      throw new KeeperError('start_failed')
     }
     // Its owner may have gone, or `stop` arrived, while the containers were being created.
     if (run.removal) {
-      throw new KeeperError('stopped', { launches: run.launches })
+      throw new KeeperError('stopped')
     }
-    return { attach, launches: run.launches }
+    return { attach }
   }
 
   async create(run) {
@@ -257,12 +257,14 @@ export class TurnKeeper {
   }
 
   /**
-   * Records one container's launch for the launcher to log, then creates it. A call that ends
+   * Records one container's launch, in the keeper's log and to the launcher, then creates it. A call that ends
    * without Docker's answer may still finish in the daemon, so the entry is marked `uncertain` and
    * its removal restarts Docker before trusting an empty list.
    */
   async launch(run, { role, name, args }) {
-    run.launches.push({ role, name, image: run.entry.image, args })
+    const record = { role, name, image: run.entry.image, args }
+    this.log({ event: 'guest_launch', run_id: run.entry.run_id, ...record })
+    run.progress({ launch: record })
     const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
     if (result.code === null) {
       run.entry.uncertain = true

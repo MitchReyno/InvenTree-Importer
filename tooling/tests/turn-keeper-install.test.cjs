@@ -1,0 +1,149 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+
+const INSTALL = resolve(__dirname, '../deployment/keeper/install.sh')
+const DIGEST = 'a'.repeat(64)
+const MARKER_1 = '1'.repeat(64)
+const MARKER_2 = '2'.repeat(64)
+
+// Stand-ins for the VM's tools. The keeper service runs only while its installed code is there,
+// and answers only while it runs; Docker lists the names in `containers`, and fails to list while
+// `ps-fails` exists. Every call is logged.
+const FAKES = {
+  'rc-service': `#!/bin/sh
+echo "rc-service $*" >> "$FAKE/calls.log"
+case "$1 $2" in
+  "docker restart") exit 0 ;;
+  "bench-turn-keeper start"|"bench-turn-keeper restart")
+    rm -f "$FAKE/running"
+    [ -f "$BENCH_TURN_KEEPER_ROOT/opt/bench-turn-keeper/turn-keeper.mjs" ] || exit 1
+    : > "$FAKE/running" ;;
+  "bench-turn-keeper stop") rm -f "$FAKE/running" ;;
+  "bench-turn-keeper status") [ -f "$FAKE/running" ] ;;
+esac
+`,
+  'rc-update': '#!/bin/sh\nexit 0\n',
+  docker: `#!/bin/sh
+echo "docker $*" >> "$FAKE/calls.log"
+case "$1" in
+  info) exit 0 ;;
+  ps) [ -f "$FAKE/ps-fails" ] && exit 1; cat "$FAKE/containers" 2>/dev/null; exit 0 ;;
+  rm) shift; [ "$1" = -f ] && shift
+    for name in "$@"; do grep -vx "$name" "$FAKE/containers" > "$FAKE/c.tmp" || true; mv "$FAKE/c.tmp" "$FAKE/containers"; done ;;
+esac
+`,
+  'bench-turn': `#!/bin/sh
+echo "bench-turn $*" >> "$FAKE/calls.log"
+[ -f "$FAKE/running" ] && [ -f "$BENCH_TURN_KEEPER_ROOT/opt/bench-turn-keeper/bench-turn.mjs" ] || exit 1
+[ "$1" = status ] && echo '{"ok":true}'
+exit 0
+`,
+}
+
+async function vm(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'keeper-install-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const root = join(dir, 'root')
+  const fake = join(dir, 'fake')
+  const bin = join(dir, 'bin')
+  for (const path of [
+    fake,
+    bin,
+    join(root, 'opt'),
+    join(root, 'etc/init.d'),
+    join(root, 'usr/local/bin'),
+  ]) {
+    await mkdir(path, { recursive: true })
+  }
+  for (const [name, body] of Object.entries(FAKES)) {
+    await writeFile(join(bin, name), body)
+    await chmod(join(bin, name), 0o755)
+  }
+  const v = { dir, root, fake }
+  v.stage = async () => {
+    const staged = join(root, 'opt/bench-turn-keeper.new')
+    await mkdir(staged, { recursive: true })
+    for (const name of ['bench-turn.mjs', 'turn-keeper.mjs', 'bench-turn-keeper.initd']) {
+      await writeFile(join(staged, name), `${name}\n`)
+    }
+    return staged
+  }
+  v.install = async (marker) => {
+    const staged = await v.stage()
+    await rm(join(fake, 'calls.log'), { force: true })
+    const result = spawnSync('sh', [INSTALL, staged, '/guest', 'runner:test', DIGEST, marker], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        FAKE: fake,
+        BENCH_TURN_KEEPER_ROOT: root,
+      },
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    const calls = await readFile(join(fake, 'calls.log'), 'utf8').catch(() => '')
+    return { code: result.status, stderr: result.stderr, calls }
+  }
+  v.marker = () =>
+    readFile(join(root, 'opt/bench-turn-keeper/.installed'), 'utf8').then(
+      (text) => text.trim(),
+      () => null,
+    )
+  v.running = async () => (await stat(join(fake, 'running')).catch(() => null)) !== null
+  return v
+}
+
+test('a first install fences through Docker, removes every turn container, and publishes its marker last', async (t) => {
+  const v = await vm(t)
+  await writeFile(
+    join(v.fake, 'containers'),
+    'bench-turn-x\nbench-claude-egress\nbench-tool-y-peer\n',
+  )
+  const { code, stderr, calls } = await v.install(MARKER_1)
+  assert.equal(code, 0, stderr)
+  assert.match(calls, /rc-service docker restart/)
+  assert.equal(await readFile(join(v.fake, 'containers'), 'utf8'), 'bench-claude-egress\n')
+  assert.equal(await v.marker(), MARKER_1)
+  assert.ok(await v.running())
+  const config = JSON.parse(
+    await readFile(join(v.root, 'var/lib/bench-turn-keeper/config.json'), 'utf8'),
+  )
+  assert.deepEqual(config, { guest_dir: '/guest', image: 'runner:test', digest: DIGEST })
+})
+
+test('a rerun fences through the running keeper and leaves Docker alone', async (t) => {
+  const v = await vm(t)
+  assert.equal((await v.install(MARKER_1)).code, 0)
+  const { code, calls } = await v.install(MARKER_2)
+  assert.equal(code, 0)
+  assert.doesNotMatch(calls, /docker restart/)
+  assert.match(calls, /bench-turn close\nbench-turn drain 60000/)
+  assert.equal(await v.marker(), MARKER_2)
+})
+
+test('an upgrade interrupted between moving the old code aside and the new into place is repaired by a rerun', async (t) => {
+  const v = await vm(t)
+  assert.equal((await v.install(MARKER_1)).code, 0)
+  // The state the interruption leaves: init script and client in place, the code aside, stopped.
+  await rm(join(v.root, 'opt/bench-turn-keeper'), { recursive: true })
+  await rm(join(v.fake, 'running'))
+  const { code, stderr, calls } = await v.install(MARKER_2)
+  assert.equal(code, 0, stderr)
+  assert.match(stderr, /turn_keeper_unanswered_fencing_docker/)
+  assert.match(calls, /rc-service docker restart/)
+  assert.equal(await v.marker(), MARKER_2)
+  assert.ok(await v.running())
+})
+
+test('a failed Docker listing fails the first install instead of reading as no containers', async (t) => {
+  const v = await vm(t)
+  await writeFile(join(v.fake, 'ps-fails'), '')
+  const { code, stderr } = await v.install(MARKER_1)
+  assert.notEqual(code, 0)
+  assert.match(stderr, /docker_list_failed/)
+  assert.equal(await v.marker(), null)
+})

@@ -21,13 +21,20 @@ async function connectKeeper() {
   // A dropped connection ends the reader, which `request` reports.
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })[Symbol.asyncIterator]()
-  const request = async (body) => {
+  // Lines ahead of the answer carry progress, such as a start's launch records.
+  const request = async (body, onProgress = () => {}) => {
     socket.write(JSON.stringify(body) + '\n')
-    const { value, done } = await lines.next()
-    if (done) {
-      throw new Error('keeper_connection_closed')
+    for (;;) {
+      const { value, done } = await lines.next()
+      if (done) {
+        throw new Error('keeper_connection_closed')
+      }
+      const line = JSON.parse(value)
+      if (line.launch === undefined) {
+        return line
+      }
+      onProgress(line)
     }
-    return JSON.parse(value)
   }
   return { socket, request }
 }
@@ -42,22 +49,17 @@ async function launch(args) {
 }
 
 async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image]) {
-  const started = await keeper.request({
-    op: 'start',
-    run_id: runId,
-    route,
-    kind,
-    delivery,
-    guest_dir: guestDir,
-    image,
-  })
-  // One `guest_launch` line per container the keeper created for this run, standard error only:
-  // standard output carries the turn's TLS stream.
-  for (const launched of started.launches ?? []) {
+  // One `guest_launch` line per container, written as the keeper is about to create it, to
+  // standard error only: standard output carries the turn's TLS stream.
+  const record = ({ launch: launched }) => {
     process.stderr.write(
       JSON.stringify({ event: 'guest_launch', run_id: runId, ...launched }) + '\n',
     )
   }
+  const started = await keeper.request(
+    { op: 'start', run_id: runId, route, kind, delivery, guest_dir: guestDir, image },
+    record,
+  )
   if (!started.ok) {
     process.stderr.write(JSON.stringify({ event: 'turn_refused', error: started.error }) + '\n')
     return EXIT_REFUSED

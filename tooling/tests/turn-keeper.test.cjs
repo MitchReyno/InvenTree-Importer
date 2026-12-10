@@ -188,6 +188,7 @@ async function world(t, options = {}) {
     if (input !== undefined) {
       child.stdin.end(input)
     }
+    child.stderrText = () => stderr
     child.done = once(child, 'close').then(([code]) => ({ code, stdout, stderr }))
     t.after(() => child.kill('SIGKILL'))
     return child
@@ -535,4 +536,17 @@ test('a reap claim journaled across a keeper restart still gets its receipt', as
   await w.startKeeper()
   assert.ok(await w.removed(id))
   assert.equal(await readFile(receipt, 'utf8'), 'c'.repeat(64) + '\n')
+})
+
+test("a container's launch record reaches the launcher and the keeper's log before Docker answers", async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '3000' } })
+  const id = runId(33)
+  const launch = w.launch(id, { input: '' })
+  const inflight = async () =>
+    (await readdir(join(w.root, 'docker/inflight')).catch(() => [])).length > 0
+  await w.until(inflight, 'create in flight')
+  await w.until(async () => launch.stderrText().includes('"event":"guest_launch"'), 'record')
+  assert.ok(await inflight(), 'the record came before the create finished')
+  assert.match(w.keeper.log(), new RegExp(`"event":"guest_launch","run_id":"${id}"`))
+  await launch.done
 })

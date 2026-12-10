@@ -40,11 +40,14 @@ const keeper = new TurnKeeper({
   createTimeoutMs: Number(options['create-timeout-ms']),
 })
 
-/** Runs one request; `owner` stands for the connection, which owns the runs it starts. */
-async function answer(request, owner) {
+/**
+ * Runs one request; `owner` stands for the connection, which owns the runs it starts. `progress`
+ * sends a line ahead of the answer: a start's launch record, just before Docker is called.
+ */
+async function answer(request, owner, progress) {
   switch (request.op) {
     case 'start':
-      return keeper.start(request, owner)
+      return keeper.start(request, owner, progress)
     case 'stop':
       return keeper.stop(request.run_id)
     case 'close':
@@ -86,7 +89,12 @@ async function respond(connection, line, owner) {
   let reply
   try {
     const request = JSON.parse(line)
-    reply = { ok: true, ...(await answer(request, owner)) }
+    const progress = (line) => {
+      if (!connection.destroyed) {
+        connection.write(JSON.stringify(line) + '\n')
+      }
+    }
+    reply = { ok: true, ...(await answer(request, owner, progress)) }
   } catch (error) {
     reply =
       error instanceof KeeperError
