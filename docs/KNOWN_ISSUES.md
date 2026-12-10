@@ -18,7 +18,7 @@ The title is the defect in one line. The body is one heading per section, the sa
 
 | Field | Values |
 | --- | --- |
-| Type | Required. Bug, Performance or Missing Functionality. The form sets Bug; change it when the defect is a performance problem or missing functionality. Task and Feature are not known issues. |
+| Type | Required. Bug, Performance, Missing Functionality or Testing. The form sets Bug; change it when the defect is a performance problem, missing functionality or a fault or gap in the tests. Task and Feature are not known issues. |
 | Priority | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
 | Effort | Optional. High, Medium or Low, and only when a rough estimate can be given. Leave it unset rather than guess. |
 | Start date | Optional. Set it only when work is scheduled to begin. Most issues leave it empty. |
@@ -46,7 +46,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
    ```
 
-   The form sets the type to Bug and applies `known-issue`. Change the type to Performance or Missing Functionality when that is the defect. A body file uses a heading for each section:
+   The form sets the type to Bug and applies `known-issue`. Change the type to Performance, Missing Functionality or Testing when that is the defect. A body file uses a heading for each section:
 
    ```markdown
    ### Priority
