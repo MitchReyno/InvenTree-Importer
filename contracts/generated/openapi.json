@@ -29631,6 +29631,14 @@
                         }
                       ]
                     },
+                    "parked": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "resume_unavailable": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "steps": {
                       "maxItems": 5,
                       "type": "array",
@@ -30409,6 +30417,153 @@
                       }
                     }
                   }
+                },
+                "match_work": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "examine",
+                    "research",
+                    "open_questions",
+                    "held"
+                  ],
+                  "properties": {
+                    "examine": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "questions",
+                        "waiting_questions",
+                        "searching",
+                        "unavailable",
+                        "unsettled"
+                      ],
+                      "properties": {
+                        "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "waiting_questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "searching": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unavailable": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unsettled": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "research": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "questions",
+                        "waiting_questions",
+                        "searching",
+                        "unavailable",
+                        "unsettled"
+                      ],
+                      "properties": {
+                        "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "waiting_questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "searching": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unavailable": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unsettled": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "open_questions": {
+                      "minimum": 0,
+                      "maximum": 100000,
+                      "type": "integer"
+                    },
+                    "held": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "research",
+                        "images"
+                      ],
+                      "properties": {
+                        "research": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "choice",
+                            "other"
+                          ],
+                          "properties": {
+                            "choice": {
+                              "minimum": 0,
+                              "maximum": 100000,
+                              "type": "integer"
+                            },
+                            "other": {
+                              "minimum": 0,
+                              "maximum": 100000,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "images": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "choice",
+                            "other"
+                          ],
+                          "properties": {
+                            "choice": {
+                              "minimum": 0,
+                              "maximum": 100000,
+                              "type": "integer"
+                            },
+                            "other": {
+                              "minimum": 0,
+                              "maximum": 100000,
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "archived_batch": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -30438,6 +30593,14 @@
           },
           "paused_truncated": {
             "type": "boolean"
+          },
+          "match_batches": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+              "type": "string"
+            }
           },
           "work_truncated": {
             "type": "boolean"
@@ -30710,6 +30873,153 @@
                     "minimum": 0,
                     "maximum": 100000,
                     "type": "integer"
+                  }
+                }
+              },
+              "match_work": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "examine",
+                  "research",
+                  "open_questions",
+                  "held"
+                ],
+                "properties": {
+                  "examine": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "questions",
+                      "waiting_questions",
+                      "searching",
+                      "unavailable",
+                      "unsettled"
+                    ],
+                    "properties": {
+                      "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "waiting_questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "searching": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unavailable": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unsettled": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "research": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "questions",
+                      "waiting_questions",
+                      "searching",
+                      "unavailable",
+                      "unsettled"
+                    ],
+                    "properties": {
+                      "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "waiting_questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "searching": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unavailable": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unsettled": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "open_questions": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  },
+                  "held": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "research",
+                      "images"
+                    ],
+                    "properties": {
+                      "research": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "choice",
+                          "other"
+                        ],
+                        "properties": {
+                          "choice": {
+                            "minimum": 0,
+                            "maximum": 100000,
+                            "type": "integer"
+                          },
+                          "other": {
+                            "minimum": 0,
+                            "maximum": 100000,
+                            "type": "integer"
+                          }
+                        }
+                      },
+                      "images": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "choice",
+                          "other"
+                        ],
+                        "properties": {
+                          "choice": {
+                            "minimum": 0,
+                            "maximum": 100000,
+                            "type": "integer"
+                          },
+                          "other": {
+                            "minimum": 0,
+                            "maximum": 100000,
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "archived_batch": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 }
               },
@@ -99239,6 +99549,10 @@
                       "type": "string"
                     }
                   ]
+                },
+                "parked": {
+                  "const": true,
+                  "type": "boolean"
                 }
               }
             }
@@ -112846,6 +113160,10 @@
               }
             ]
           },
+          "parked": {
+            "const": true,
+            "type": "boolean"
+          },
           "session_state": {
             "anyOf": [
               {
@@ -123175,6 +123493,10 @@
                       "type": "string"
                     }
                   ]
+                },
+                "parked": {
+                  "const": true,
+                  "type": "boolean"
                 },
                 "session_state": {
                   "anyOf": [
@@ -350776,6 +351098,153 @@
                 }
               }
             }
+          }
+        }
+      },
+      "MatchWork": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "examine",
+          "research",
+          "open_questions",
+          "held"
+        ],
+        "properties": {
+          "examine": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "questions",
+              "waiting_questions",
+              "searching",
+              "unavailable",
+              "unsettled"
+            ],
+            "properties": {
+              "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "waiting_questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "searching": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unavailable": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unsettled": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              }
+            }
+          },
+          "research": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "questions",
+              "waiting_questions",
+              "searching",
+              "unavailable",
+              "unsettled"
+            ],
+            "properties": {
+              "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "waiting_questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "searching": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unavailable": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unsettled": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              }
+            }
+          },
+          "open_questions": {
+            "minimum": 0,
+            "maximum": 100000,
+            "type": "integer"
+          },
+          "held": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "research",
+              "images"
+            ],
+            "properties": {
+              "research": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "choice",
+                  "other"
+                ],
+                "properties": {
+                  "choice": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  },
+                  "other": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  }
+                }
+              },
+              "images": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "choice",
+                  "other"
+                ],
+                "properties": {
+                  "choice": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  },
+                  "other": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "archived_batch": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },

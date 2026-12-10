@@ -901,7 +901,320 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Registered — #516 (Medium):** the gate doesn't repeat the claim's Inventory prerequisite check (`successorsCurrent`), so a `/3` Inventory turn waiting for a VM peer can be sent after a photo removal made its Research input stale. `TODO(#516)` at `sendGate`.
 - **Fixed here — #517 (Medium):** the design's release paragraph overstated the bound (it is the relay's own wait for a pending release commit, not one over the acknowledgement and commit together) and described the write-failure test as failing after staging; it is a client disconnect before the reply is written. The after-staging case stays in #499.
 
+### PR-G2b review scope and bar (2026-12-10)
+
+- **Scope:** a `/7` batch's Match work in the header read (`batch_steps[].match_work`) and the attention read (`processing.match_work`), counted by `matchWork` in `processing/match/work.ts`; the popover and masthead bar giving such a batch Examine, Research and Images; the owning row's state (a running agent turn, then a match question or failed search, then searching), its pill, reason and link to Processing › Match; Research and Images queued on held lots; Examine's fraction and done state; the heading's question count. Earlier batches keep four rows and their links.
+- **Non-goals:** Processing › Match itself, the Overview's bars, M2 "Match with Examine", live capture.
+- **Bar:** blocking is a wrong state, count, link or reason a real operator sees in normal use, or a read that fails or disagrees between the two sources. Wording and style findings are non-blocking.
+
+### PR-G2b pre-review impact check (round 1)
+
+- **Readers of the new field:** `match_work` is read only by `batchStepCounts` (searched `match_work` in `frontend/src`), which feeds `ActivityPopover` and `ActivityIndicator`. The masthead bar now draws three segments for a Match batch, as the popover does.
+- **Siblings of the changed helpers:** searched `processingSegments|stageSegment|batchStepCounts|stagePillWord|stageReason|PLANNED` in `frontend/src`. `ProcessingOverview` calls `stageSegment` with no Match argument and is unchanged; `workSummary` reads `PLANNED` only for job labels, which still include Inventory for earlier batches.
+- **Ordering:** the attention projection's `processing.questions` already counts Match questions (`matchQuestionItems`); the header-only heading now adds them through `batchQuestions`, so both sources agree.
+- **Set and cleared:** `match_work` is derived on every read from the Match rows, the batch's jobs and its live lots; nothing is stored.
+- **Known limit:** the header counts at most `MAX_HEADER_BATCH_STEPS` batches; an uncounted `/7` batch falls back to retained jobs and four rows until it is counted.
+
+### PR-G2b review round 1 (Codex gpt-6.2-sol, `49594145`, 2026-12-10)
+
+- **Fixed — a recheck held queued stages without counting the hold, and Images could read Done beside a reported hold** (findings 4 and 5; one rule). `held_lots` followed the stored `waits`, while the claim gate also holds on a pending search. Match work now counts holds per stage (`held: {research, images}`), for each live lot whose job for that stage isn't ready, from the gate's main reasons: an unsettled Match holds both, identifying holds Images, and a settled lot holds what it still waits on. A stage that has finished every lot can't be held, so Done and a hold no longer disagree. Tests: a clear lot rechecked before and after its stages finish; identifying and an Images-only wait; a failed recheck after both finished.
+- **Fixed — pausing hid Match work** (finding 3). The pause stops agents, not Match, so a row's match question, failed search or search now outranks Paused. Test: a paused batch's Examine waits on its question, Research searches, and Images still pauses.
+- **Fixed — an agent's older line replaced the reason a held row links to Match** (finding 6). A row Match decides shows Match's reason. Test: an Images session's line on a held row.
+- **Fixed — the attention read could count a question the rows didn't** (finding 2). It reads Review and Match separately, and Match work filtered questions by Review's live lots. Questions now count as the Match read lists them, as the heading counts them. Test: an open question on a lot a newer Review read retired.
+- **Registered — #553** (High, finding 1): outside its batch, the header never lists a Match batch whose only work is a match choice, because held jobs have no current attempt for the activity read to find. This predates PR-G2b (the Match pipeline's held jobs), and fixing it changes how the chip and popover choose batches. Inside the batch, the rows show the Match work.
+
+### PR-G2b pre-review impact check (round 2)
+
+- **Readers of `held`:** `match_work.held` replaced `held_lots` (searched `held_lots` in `contracts`, `intake-server` and `frontend`: only the helper, its tests and `stageMatch`). `stageMatch` reads `held[stage]` for Research and Images.
+- **Siblings of the hold rule:** the claim gate (`held.ts`) stays the authority; the display mirrors its main reasons and the ready filter, and leaves out the rare ones (an unsettled amendment, a binding drift without a pending search, an attempt sealed under another outcome), which show as the lot's Match state or as the agent's own job state.
+- **Ordering in `countedState`:** a failed job, then a running agent, then Match needs-you, then searching, then the pause, then agent waiting, queued, done and Match holds. `stageReason` and `stageLinkStep` read the same state, so the reason and the link follow it.
+- **Questions:** counted from the Match read in both reads, as `processing.questions` counts them.
+
+### PR-G2b review round 2 (Codex gpt-6.2-sol, `ca1dc717`, 2026-12-10)
+
+- **Five blocking, one class** (a row's parts deciding from different facts): a searching lot counted as held for a choice; an agent wait taking a Match row's reason and link while its state came from Match; a failed group's requeue (job back to `unclaimed`) handing a lot's Match back to Examine; the attention read counting Match work from a Records snapshot and a Review snapshot taken apart, so a retired lot returned as unsettled; and an open batch with only Match work drawing no rows or bars.
+- **Non-converging, so a design change, not another patch.** Rounds 1 and 2 found the same class. The rule: each stage row has one winning cause, from one snapshot, and that cause alone sets its state, pill, reason, link and hold count. The fixes, together:
+  - `stageCause` (`frontend/src/header/workSegments.ts`) picks one cause per counted row, most pressing first; `stagePillWord`, `stageReason` and `stageLinkStep` read the step's cause, never the bare state. A seeded test checks, over 500 mixes, that a row links to Match exactly when Match is its cause and that a match question or failed search never reads as paused.
+  - `held` per stage is split into `choice` (question or Something else) and `other` (a search, a failed search, identifying, no Match yet), with reasons "N lots held for a match choice" and "N lots waiting for Match".
+  - Ownership reads durable attempt history: Research has run once the lot was claimed into an attempt (`processing_attempt_lot`, or an attempt past queued and waiting for capacity), which a requeue keeps. PG regression: a requeue after a failed recheck keeps the wait on Research's row.
+  - The attention read's Match work is built in the records reader's one REPEATABLE READ transaction, beside Records, Processing and Match.
+  - The popover lists the open batch, and the chip draws its bars, from Match work alone. Tests: the popover's rows and link, and the chip's bars (red without the change).
+  - A seeded property test of `matchWork` (500 seeds) checks: unsettled totals the live unsettled lots; searching plus unavailable within unsettled; holds within each stage's unfinished lots; choice holds only for lots waiting on a choice; ownership never goes back; questions as listed.
+
+### PR-G2b pre-review impact check (round 3)
+
+- **Readers of the step's cause:** searched `stagePillWord|stageReason|stageLinkStep|processingSegments|stageSegment` in `frontend/src`. `StageRow` passes the step; `ProcessingOverview` calls `stageSegment` without Match and reads only state and fraction, so a cause it doesn't use changes nothing there.
+- **Readers of `held`:** searched `held\.` and `match_work` in `frontend/src` and `intake-server/src`: `stageMatch`, `hasMatchWork` and the server helper. The contract and generated types are regenerated.
+- **Readers of the records reader's result:** searched `recordsReader|readRecords` in `intake-server/src` and `tests`: the attention reader (now takes `matchWork`) and the stage-counts PG test's stub (given `matchWork: undefined`). The records route reads only `records`.
+- **Ownership history:** `researchRanLots` reads attempt rows, which a requeue supersedes but never deletes; retention deletes a batch's attempts only with the batch.
+- **Ordering:** in `stageCause`, a Match hold outranks queued agent work, since the jobs it holds are themselves queued; a pause outranks agent waits and holds, but not Match's questions or searches.
+
+### PR-G2b review round 3 (Codex gpt-6.2-sol, `548b8e88`, 2026-12-10)
+
+- **Five blocking, the same rule (one winning cause, from one snapshot) at its edges.** Mitch chose to fix all five and keep running rounds until none block.
+  - **Fixed — the attention read's lot total and stage counts came from Review's snapshot while Match work came from Records'.** The records reader now returns `stageWork` (live lots and stage counts) from its transaction, and the projection uses it. Test: a projection whose Review read disagrees with the snapshot.
+  - **Fixed — a question kept through Check again still decided the row.** A stage's `questions` now count only answerable questions (lot state `question`); `open_questions` counts every open one for the heading. Tests: a retained question behind a pending and a failed search, in `matchWork` and on the rows; the property test checks both counts.
+  - **Fixed — identifying, then Check again before Research was claimed, moved the lot to Examine.** Ownership also reads the lot's `identify` outcome history (`researchOwnedLots`). PG regression: a paused batch's identifying lot, rechecked before any claim, stays Research's (red without the fix).
+  - **Fixed — a running group's line explained a failed row.** `stageStatus` takes the row's step and shows only a session whose state matches an agent cause. Test: a failed row beside a running session gives its reason, or the failed session's line.
+  - **Fixed — another batch's running job took the chip from the open batch's Match work.** `shownWork` keeps the open batch when it has Match work and no listed job. Test: an unrelated running job (red without the fix).
+
+### PR-G2b pre-review impact check (round 4)
+
+- **Readers of `questions` and `open_questions`:** searched `questions` under `match_work`/`MatchWork` in `frontend/src` and `intake-server/src`: `stageCause` (answerable, per stage), `matchReason`, `stageCountText` and `batchQuestions` (now `open_questions`). The attention heading counts `matchQuestionItems`, every open question, matching `open_questions`.
+- **Readers of ownership:** `matchOwningStage` is called only by `matchWork` and tests; `researchOwnedLots` only by `readMatchWork`, inside each read's transaction.
+- **Readers of `stageWork`:** only `projectAttention`; the fallback to Review's count remains for a source without processing.
+- **`stageStatus` callers:** searched `stageStatus(` in `frontend/src`: `StageRow` only. An uncounted row (no cause) keeps the newest line, as before.
+- **`shownWork` callers:** the chip only; the popover lists the open batch from `hasMatchWork` already.
+
+### PR-G2b review round 4 (Codex gpt-6.2-sol, `83d293c5`, 2026-12-10)
+
+- **Five blocking, the same rule at its edges.**
+  - **Fixed — the popover mixed reads:** a row took counts from a newer attention read but its pause and status lines from the header read. `batchPaused` now takes the pause from the counts' read, and an attention-counted row shows no header session line. Test: a resumed batch the header still lists as paused (red without the fix).
+  - **Fixed — a question asked of an identity that has since gone stale counted as answerable.** The answer command's checks are now `answerRefusal` (`processing/match/answers.ts`), which the answer command fails on and the work count calls read-only; such a question counts in `waiting_questions`, with the reason "N match questions wait for Match to search again". PG: the conflict question after its amendment goes stale (red without the check).
+  - **Fixed — unclaimed jobs read as not started.** `unclaimed` counts as queued, and the header counts unclaimed jobs (`unclaimedSummary`) as the attention read does. PG: both reads' steps agree before the claim (red without the fix).
+  - **Fixed — a paused Match batch outside it fell back to four rows.** The header counts the paused batches it lists, after active ones, within `MAX_HEADER_BATCH_STEPS`, and `match_batches` names every listed batch whose input version is `/7`, so an uncounted one still has three rows. PG: a paused batch read from outside it (red without the fix); popover: an uncounted Match batch.
+  - **Fixed — a completed import took the chip from the open batch's Match work.** Only a Processing job of its own keeps the chip off the open batch's Match work. Test (red without the fix).
+
+### PR-G2b pre-review impact check (round 5)
+
+- **`answerRefusal` callers:** searched `requireAnswerable\|answerRefusal` in `intake-server/src`: the answer command (through `requireAnswerable`, with the same codes and order as before) and `answerableLots` in `work.ts`, read-only, with `retired` false because the Match read lists only live lots.
+- **`batchPaused` callers:** the popover, the chip and `ResumeBatch` (which passes no counts and still reads the header's paused list).
+- **`QUEUED` readers:** `countStageWork` only; Match holds still outrank queued agent work, so a held job reads as held.
+- **Header counting order:** the open batch, then batches with active jobs, then paused ones, sorted, up to the cap. `match_batches` reads each listed batch's input version once, inside the header's transaction.
+- **`shownWork`:** imports no longer keep the chip off the open batch's Match work; another batch's work still yields to it.
+
+### PR-G2b review round 5 (Codex gpt-6.2-sol, `27c89126`, 2026-12-10)
+
+- **Two blocking, one non-blocking; the loop is converging.**
+  - **Fixed — a lot left waiting for Match after its group's turn read as waiting for the operator.** `retainHeldLotWaits` leaves such a job `waiting_for_user` with no question. `countStageWork` now takes the lots Match holds each step for (`matchHeldLots`, from the claim gate's rule) and counts a held, question-free waiting job as queued, in both reads. Tests: a unit case beside a peer's real question, and the parked-member PG test asserting the header's Research counts (red on the old counting).
+  - **Fixed — a partial import still took the chip when the batch's finished lead was listed.** With Match work, the chip chooses only among the open batch's Processing jobs, else its Match work alone. The import test now lists the ready lead (red without the fix).
+  - **Fixed (non-blocking) — `match_batches` could exceed its limit.** It is derived from the response's bounded lists: at most 100 work items, 50 sessions, 20 paused and 5 counted batches.
+
+### PR-G2b pre-review impact check (round 6)
+
+- **`countStageWork` callers:** searched `countStageWork(` in `intake-server/src`: the header's `currentJobs` and the records reader pass Match's held lots for a `/7` batch; `inboxProcessing` and other callers pass none and count as before.
+- **`matchHeldLots`:** uses `holdsStage`, the same rule `matchWork`'s hold counts use, so a job counted queued is one the successor row shows as held.
+- **`shownWork`:** with Match work the open batch's own Processing jobs decide; without it, unchanged.
+
+### PR-G2b review round 6 (Codex gpt-6.2-sol, `d0e234fc`, 2026-12-10)
+
+- **One blocking, one non-blocking.**
+  - **Fixed — a lot parked for its search still read "waiting for you" in the chip headline and batch pill.** Same class as the earlier rounds: the headline and pill read the job's stored state, not the counts' cause. `jobState(item, read)` now reads a listed `waiting_for_user` Processing job as queued when the same header read counts its stage with nothing waiting; the headline (`workSummary`), the batch pill (`batchState`) and the job's Details line use it. The stored state and lane occupancy are unchanged. Test: the header and popover with a parked Research lot (red without the fix).
+  - **Fixed (non-blocking) — the frontend and intake-server architecture docs described the pre-change header.** Both now describe the one-cause rows, Match work, `match_batches`, paused-batch counting and the held-lot rule.
+
+### PR-G2b pre-review impact check (round 7)
+
+- **`jobState` callers:** searched `jobState(` and `batchState(` in `frontend/src`: `workSummary` (`stepsIn`, `focusBatch`), the popover's batch pill and Details line take the read; `ActivityPopover`'s import rows keep the stored state (imports never wait for Match).
+- **Uncounted batches:** with no `batch_steps` entry the stored state stands, as before.
+- **Real agent waits:** a stage the read counts with a waiting job keeps every listed waiting job as waiting.
+
+### PR-G2b review round 7 (Codex gpt-6.2-sol, `c38dbf9d`, 2026-12-10)
+
+- **Three blocking, all the one-cause class again; the loop is not converging by patching.** Rounds 5–7 kept finding displays that read a job's stored state or an aggregate that only sometimes describes it. Design change: the fact moves to the job. One server helper (`jobParked`: the job waits for the operator while its attempt doesn't) marks a parked job in the Processing snapshot, its summary, the activity read and the header items; every count and display reads that, and the stage-level guesses (round 5's Match-held argument, round 6's read-based `jobState`) are gone. A counted batch's pill takes its most pressing active row's state.
+  - **Fixed — one real wait made a parked peer count as a second.** `parked` is per job. Test: a parked job beside a real wait, headline "· 1" and Details (red on `c38dbf9d`).
+  - **Fixed — after Match cleared and before the wake, a parked lot read as an operator wait** (and stayed so in a paused batch). `parked` holds until the wake queues the group. The recheck PG test reads the header between settlement and wake; both group tests are red with `jobParked` disabled.
+  - **Fixed — a question kept through Check again made the batch pill ask while Match searched.** The pill's state comes from its rows; the all-open count shows only while it asks. Tests through the header's counts and the attention read (red on `c38dbf9d`).
+
+### PR-G2b pre-review impact check (round 8)
+
+- **`jobParked` readers:** searched `parked` in `intake-server/src` and `frontend/src`: snapshot builder, `processingSummary`, `activityJob`, the header's two item builders, `countStageWork`, frontend `jobState`. `inboxProcessing` counts open questions and active jobs only, unaffected.
+- **Set and cleared:** derived on every read from the job and attempt rows; nothing stored. It clears when the wake queues the group or a claim moves the job.
+- **Batch pill:** uncounted batches keep the job-and-question path; counted ones read rows. A failed row now outranks questions in the pill, as in the headline.
+
+### PR-G2b review round 8 (Codex gpt-6.2-sol, `77424be9`, 2026-12-10)
+
+- **Four blocking; two more of the one-cause class (uncounted rows, the headline), one compatibility gap, one older classification the new pill exposed.**
+  - **Fixed — a tab open across the deploy would reject the header read.** New read level 2 (`READ_LEVEL = 2`): `forReadLevel` now takes a field-to-level table and leaves `match_work`, `match_batches` and `parked` out for an older build; the header, attention and activity routes apply it, as the Processing route already did. Tests: the header route at levels 2, 1 and none; a PG test that a level 1 build's schemas take the header, attention, Processing and activity reads unchanged apart from the new fields (both red with the gate disabled).
+  - **Fixed — an uncounted row read a parked job as waiting.** `processingSegments` reads a parked job's step as queued (red on `77424be9`).
+  - **Fixed — the headline called the batch idle while Match needed a choice.** `workSummary` takes the open batch's Match work from the bars' counts (red on `77424be9`, in `workSummary` and through the chip).
+  - **Fixed — the pill called a resumable interruption Failed.** `countStageWork` counts an interrupted job as waiting unless its session is `resume_unavailable`; the header's summary carries each interrupted job's session state. This changed two existing tests' expectations (`processing-steps`, `attention-projection`), which encoded the old rule.
+  - **Registered (out of scope, Medium) — #558:** Processing Overview still counts a parked job as waiting. `TODO(#558)` at `frontend/src/processing/source.ts`.
+
+### PR-G2b pre-review impact check (round 9)
+
+- **`forReadLevel` callers:** searched `forReadLevel(`: Processing, agents (sessions, history), header, attention, activity. Each field name in the table is unique to its field across these reads (checked against `origin/main`'s OpenAPI: none of the three existed).
+- **Interrupted classification:** searched `'interrupted'` in `intake-server/src/processing/steps.ts` and `attention/projection.ts`: `failedJobItems` still lists an interrupted attempt as a need-you item, and `processing.failed` counts it; the stage counts now say waiting, which also needs the operator.
+- **`workSummary` callers:** the chip and the popover's idle flag both pass the same counts as their bars.
+
+### PR-G2b review round 9 (Codex gpt-6.2-sol, `38a43a98`, 2026-12-10)
+
+- **Three blocking, all the one-cause class.**
+  - **Fixed — an unresumable session read "Waiting for you" in the headline, Details and an uncounted row.** The header marks it `resume_unavailable`; `jobState` and uncounted steps read it as failed. Tests: PG header read for both interrupted outcomes, inside and outside the batch; frontend unit (all red without the fix).
+  - **Fixed — the batch pill disappeared with Match as the only work and no question.** A counted active row shows it (`hasActiveRow`). Tests: searching and couldn't-search with nothing listed (red on `38a43a98`).
+  - **Fixed — an archived batch asked for a match choice the command refuses.** Match work carries `archived_batch` from the read's snapshot; the reason and headline ask for Resume archived batch. Tests: PG both reads; frontend row and headline (red without the fix).
+- The new fields are read level 2 (`archived_batch`, not `archived`, which the Processing snapshot already has).
+- **Stopping rule:** this is round 9 of a PR loop; the review-loop rule caps PR loops near three rounds and asks Mitch before continuing. Round 10 waits on his decision.
+- Mitch (2026-12-11): keep running rounds, up to five more.
+
+### PR-G2b review round 10 (Codex gpt-6.2-sol, `745e9985`, 2026-12-11)
+
+- **Two blocking, the one-cause class.**
+  - **Fixed — the headline said idle, and the popover could drop the batch, after a clear verdict queued Research and Images before any claim.** Those jobs are counted but not listed. `workSummary` takes the open batch's whole counts and names the counted stage (`countedStageWork`); the popover lists the open batch when its counts hold work (`hasCountedWork`). Tests: `workSummary` and the chip and popover (red on `745e9985`).
+  - **Fixed — an archived failed search pointed at Check again.** The row and headline ask for Resume archived batch first. Tests: row and headline (red on `745e9985`).
+
+### PR-G2b pre-review impact check (round 11)
+
+- **`workSummary` callers:** searched `workSummary(`: the chip and the popover's idle flag; both pass the open batch's counts, as their bars use.
+- **`hasMatchWork` callers:** the chip's `openMatch` (Match work alone keeps its rows) and `hasCountedWork`; the popover now lists by `hasCountedWork`.
+- No server code changed this round.
+
+### PR-G2b review round 11 (Codex gpt-6.2-sol, `5778a788`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — after a clear verdict the chip dropped its bars, or showed an import's, beside "Research queued".** The chip picks the open batch by `hasCountedWork`, the same decision as the headline and popover. Tests: three stage bars with nothing listed and beside a finished import (red on `5778a788`).
+  - **Fixed — a paused batch's counted-only work read "queued".** `countedStageWork` takes the most pressing row as `processingSegments` resolves it, with the counts' pause. Test: chip headline says paused (red on `5778a788`).
+  - **Fixed — an archived rebound lot read "Searching InvenTree" with no search requested.** `matchWork` counts it unsettled, not searching, in an archived batch; the row and headline ask for Resume archived batch. Tests: `match-work` unit, row reason (red without the fix).
+
+### PR-G2b pre-review impact check (round 12)
+
+- **`countedStageWork` callers:** `workSummary` and `hasCountedWork` (chip, popover). Rows-based, so a Match cause, a pause and agent work resolve as the rows do.
+- **`matchWork` searching count:** read by the stage cause (`match_searching`), the headline's "Match searching" and the bar's sheen; an archived drift lot now reaches none of them and stays in `unsettled` and the successors' holds.
+
+### PR-G2b review round 12 (Codex gpt-6.2-sol, `2335a0ad`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — listed jobs still decided the headline ahead of the rows** (a pause after a claim read "Research queued"; an answer the newer counts showed still read "waiting"). With counts, the headline is worded from the resolved rows (`countedSummary`); listed jobs decide it only for an uncounted batch. This changed one existing test's expectation (`HeaderStatus`: the counts' failed Images job now leads, as the bars show it). Tests: both sequences (red on `2335a0ad`).
+  - **Fixed — a rebound lot with no search requested counted as searching in an unarchived batch** (the sweep waits for a current identity and an unpaused Examine). `matchWork` counts searching only for a requested search, in every batch. Test: `match-work` unit (red on `2335a0ad`).
+  - **Fixed — an archived Research-owned rebound lot read the hold's reason.** New cause `match_archived` (lots still to be matched in an archived batch) on the owning row, ahead of the pause and holds. Test: Research row asks for Resume, Images keeps the hold (red on `2335a0ad`).
+
+### PR-G2b pre-review impact check (round 13)
+
+- **`workSummary`:** the counted path reads `processingSegments` with the counts' pause and the sessions, the same call the popover and chip make; the uncounted path is unchanged.
+- **`StageCause` readers:** searched `StageCause`/`stageCause` and the `match_` prefix: `matchReason`, `matchDecides` (links to Match), `stageStatus` (agent causes), `countedSummary`. `match_archived` is a Match cause, so it links to Match and shows no agent line.
+
+### PR-G2b review round 13 (Codex gpt-6.2-sol, `a57ea0f8`, 2026-12-11)
+
+- **Four blocking, the one-cause class again.** Two rounds running found cases of it, so this round tests the rule directly: inside a counted batch, the headline's state is the most pressing state among the resolved rows and listed imports, and it is idle only when none is active. A seeded property test (400 seeds of random counts, pause, Match work, archive and imports) checks it.
+  - **Fixed — a failed import read idle once the batch had counts.** Listed imports join the counted headline.
+  - **Fixed — an older read's session said an agent was working after the counts showed it done.** Sessions name agents only for a working row; the chip spins from the rows.
+  - **Fixed — a pause with a retained question led with the wait.** Waits come from row causes; one behind a pause or running turn follows as detail.
+  - **Fixed — a finished stage whose lot was rebound read Done.** `match_unsettled` comes before `done`.
+  - Tests: one regression each plus the property test, all red on `a57ea0f8`. The spinner fix has no test of its own: it reads the same segments the bars draw.
+
+### PR-G2b pre-review impact check (round 14)
+
+- **`stageCause` order:** `match_unsettled` before `done` affects every reader of row state (bars, popover pill, headline). Examine's lots still to be matched now read queued rather than done; held successors are unchanged.
+- **Chip spinner:** Processing and Match-only chips spin from segments; import chips still from the import's steps.
+
+### PR-G2b review round 14 (Codex gpt-6.2-sol, `323005c6`, 2026-12-11)
+
+- **Four blocking, open; the loop is not converging** (blocking per round from 9: 3, 2, 3, 3, 4, 4). Every case is two inputs refreshed at different times (the header read, the attention read, retained counts) feeding one display part.
+  - The chip spins from retained counts after the headline says Updating (spinner not gated on `fresh`).
+  - The popover heading's pill falls back to an older listed job when the newer counted rows are all done (`countedBatchState`).
+  - A working row lets an older read's `active` label ("Import working") name the headline.
+  - With `work_truncated`, a counted batch with no active row claims idle; the counts don't cover imports.
+  - Non-blocking: the property test's generator produces states the server can't (more unsettled lots than lots, Match subcounts above unsettled) and never varies sessions, lane, truncation or read order.
+- Stopped after the authorised rounds; a design decision is put to Mitch.
+- **Decision (Mitch, 2026-12-11): one display function.** Build one function that decides the open batch's whole display from one consistent input, instead of patching each case.
+
+### PR-G2b design change after round 14
+
+- **`openBatchView` (`frontend/src/header/openBatch.ts`).** From the newer of the two reads' counts it returns the rows, heading pill, listed flag, summary and spinner; the chip and popover call it with the same reads. The header read adds only imports, the lane and coverage.
+- **Round 14 fixes that fall out of it:** the spinner needs a current read; the counted heading pill is the most pressing active row, with none when no row is active (no fallback to listed jobs); the header's sessions name agents only when the counts are its own (`countsRead`), otherwise the working row's label; a cut work list reads Status incomplete instead of idle.
+- **Tests.** A seeded sequence test (`openBatch.test.ts`, 600 seeds) builds the header and attention reads from per-lot outcomes, so counts can't exceed what the server counts (one Examine lead job, at most one job per lot per stage, Match subcounts within unsettled lots, holds only on queued successor jobs). It applies them in either order, with freshness, truncation, the lane, sessions and imports varied, and checks the pill, listed flag, spinner, headline state and idle proof. Each of five mutations (spinner ignoring freshness, agents named from the older read, truncation claiming idle, imports left out, pill ignoring the pause) fails it. Regressions: popover pill with newer done counts, import label under attention counts, truncated idle (red on `9556547a`). The earlier property test, which generated states the server can't, is removed.
+
+### PR-G2b pre-review impact check (round 15)
+
+- **Readers of the replaced helpers:** searched `hasCountedWork`, `countedBatchState`, `countedStageWork`, `workSummary(`. Chip and popover use `openBatchView`; `countedBatchState` remains only for other batches, whose counts and jobs come from the same header read; `hasCountedWork`, `countedStageWork` and `hasMatchWork` had no other reader and are removed.
+- **Uncounted open batch:** `view.counts` is absent, so the chip and popover use their existing paths.
+- **Agents in the headline:** the header's sessions are dropped when the counts are attention's, so a running row reads "Research working" rather than "2 agents working" until the header read is newer.
+
+### PR-G2b review round 15 (Codex gpt-6.2-sol, `de1c52ea`, 2026-12-11)
+
+- **Two blocking: consumers that still read the header beside the view.** The design held; two parts didn't use it yet.
+  - **Fixed — an older read's held slot relabelled a newer Match search** ("slot held" on the pill, "Slot held" on the phone chip). A counted open batch's pill and phone word come from its rows only. Test: popover pill (red on `de1c52ea`).
+  - **Fixed — the chip's `+N` counted the open batch's finished Processing from the older header.** `otherOpenWork` counts it only when the view's rows are active; the seeded test checks it.
+- **Non-blocking, fixed — the generator made impossible states** (waiting questions outside `open_questions`, missing holds). It now builds each read from a per-lot server snapshot counted as `matchWork` counts it (`intake-server/src/processing/match/work.ts`: holds per unfinished successor, identifying holds only Images, every open question counted), and the header lists its snapshot's open jobs. 1000 seeds; six mutations each fail it. Not done: driving the chip and popover components through two reads in sequence; the rules are checked on the view both call.
+
+### PR-G2b pre-review impact check (round 16)
+
+- **Open-batch display parts, searched in `ActivityIndicator` and `ActivityPopover` for header reads (`data.work`, `slotHeld`, `jobs`, `otherOpenJobs`):** headline, glyph, detail, bars, spinner, pill, phone word and `+N` now come from the view; `progress` reads the same counts; Details still lists the header's jobs, labelled as diagnostics; `showMark` and the named job come from the header's listing, which says what is listed, not its state.
+
+### PR-G2b review round 16 (Codex gpt-6.2-sol, `f9db0483`, 2026-12-11)
+
+- **Two blocking, narrower edges of the same rule.**
+  - **Fixed — the chip hid `+N` when its open batch drew counted bars with no job listed.** `otherOpenWork` takes the shown group (`ownShown`), and the count and progress render for counted-only bars. Test: chip with another batch's running job (red on `f9db0483`).
+  - **Fixed — a cancelled attempt still holding its slot counted in "2 agents working".** The headline counts only current, running sessions. Test: unit (red on `f9db0483`); the seeded test checks it too.
+- **Non-blocking, partly fixed — generator realism.** Research owns a lot's Match only once its job is claimed; sessions come from the snapshot's running jobs, with an occasional cancelled earlier attempt still holding its slot; `otherOpenWork` is checked with a named job and with counted-only bars. Not done: modelling claim history and attempt IDs for unclaimed jobs, and driving the components through both read orders.
+
+### PR-G2b pre-review impact check (round 17)
+
+- **`agentsWorking` readers:** only `countedSummary`; the uncounted path's `working()` still counts slot holders, as before this change.
+- **`otherOpenWork` callers:** only the chip.
+
+### PR-G2b review round 17 (Codex gpt-6.2-sol, `38d881a2`, 2026-12-11)
+
+- **Three blocking.**
+  - **Fixed — an older running Processing job chose the chip's bars and `+N` beside a failed import** once newer counts showed Processing done. With counts, `shownWork` leaves the open batch's listed Processing jobs out of its choice. Test: chip with attention counts done (red on `38d881a2`).
+  - **Fixed by removing the cause — the agent count in the counted headline** (a cancelled attempt whose session still runs counted; a group whose anchor lot left didn't). Counting agents exactly needs the server's group currency and attempt state, which the sessions read doesn't carry consistently, so the counted headline names the working row ("Images working") and the row's pill keeps the count from the counts. The seeded test checks a counted headline never gives an agent count. The uncounted path still counts slot holders, as before this change; the header's anchor-only `current` (`intake-server/src/header/active-sessions.ts`) is left as it is, since nothing in the counted display reads it now.
+
+### PR-G2b pre-review impact check (round 18)
+
+- **`countsRead` removed:** its only reader was the agent count. Searched `countsRead`: none left.
+- **`shownWork` with counts:** its other branches are unchanged; with counts and active rows the open batch's own Processing is taken first, as before.
+
+### PR-G2b review round 18 (Codex gpt-6.2-sol, `960937f6`, 2026-12-11)
+
+- **One blocking.** Round 17's fixes held.
+  - **Fixed — a paused, archived Match batch offered a Resume that sent nothing.** Its Match work keeps it listed and its counts keep the pause, but the header's paused list (which Resume checks at the press) leaves archived batches out. An archived batch now asks for Resume archived batch from its page, with no button; any other paused batch the header doesn't list gets Resume disabled, with the reason. Tests: both (red on `960937f6`).
+- **Non-blocking, not done — the round 17 chip regression reaches attention's counts by the header leaving the batch uncounted**, not by a newer attention read superseding a counted header. The seeded test covers either order on the view; a chip-level two-read regression is left for follow-up.
+
+### PR-G2b pre-review impact check (round 19)
+
+- **Resume:** only the popover's paused row renders `ResumeBatch`; the session drawer's pause control is separate and unchanged.
+
+### PR-G2b review round 19 (Codex gpt-6.2-sol, `cd225e15`, 2026-12-11)
+
+- **One blocking: the archived-and-paused reasons weren't truthful.**
+  - **Fixed — an archived Match batch's notice left out the agents' Resume** that restoring the batch doesn't lift. It now says to resume the archived batch from its page, then its agents here.
+  - **Fixed — an unlisted paused batch's reason said to wait for a read**, which never clears for an archived batch. It now says the read doesn't list the batch as paused and that an archived batch is restored from its page first.
+  - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. `TODO(#579)` at the reason.
+
+### PR-G2b review round 20 (Codex gpt-6.2-sol, `7d511669`, 2026-12-11)
+
+- **One blocking.** Round 19's fixes held.
+  - **Fixed — away from any batch, the headline read a parked Research job as "Research queued" while the bars showed its Match search.** Outside a batch, `workSummary` resolves the headline's batch from the header's own counts for it (same read) when it has them, naming no failure and claiming no idle, as the uncounted path does there. Test: the parked-search fixture rendered with no batch open (red on `7d511669`).
+- **Non-blocking, fixed — the unlisted Resume test now asserts the archive-first sentence too.** Driving the two-read transition through the component is still not done.
+
+### PR-G2b pre-review impact check (round 21)
+
+- **`workSummary` outside a batch:** callers are the chip (no `batchId`) and the popover's idle check (never idle outside a batch). `focusBatch` still picks the batch; only its wording now comes from counts when the header has them. Failures stay unnamed outside a batch: `countedNeeds`'s failed entries are dropped there.
+
 ## Changes to the plan
+
+### PR-G2b review round 21 (Codex gpt-6.2-sol, `56c3d2fc`, 2026-12-11)
+
+- **One blocking.** Round 20's fix held.
+  - **Fixed — away from any batch, the headline said "Match searching InvenTree" while the bars showed a running import of the same batch.** The counted summary now says what its headline is about (`subject`: the batch's Processing or an import), and outside a batch the chip picks its bars from that subject, drawing a counted batch's Processing bars even with none of its jobs listed. Inside a batch the earlier rule stands: an import doesn't take the chip from the open batch's Processing. Test: chip with an import beside the search (red on `56c3d2fc`).
+
+### PR-G2b pre-review impact check (round 22)
+
+- **`subject` readers:** only `shownWork` and the away-from-batch bars and `+N`; the uncounted path leaves it unset, so `shownWork` behaves as before there.
+
+### PR-G2b review round 22 (Codex gpt-6.2-sol, `962d2c41`, 2026-12-11)
+
+- **Two blocking, narrow away-from-batch cases.** Round 21's fix held.
+  - **Fixed — "Import queued" drew another run's recovery bars.** The summary carries the run whose state it gives (`importId`), and the chip draws that run. Test: two runs, the recovery run first by ID (red on `962d2c41`).
+  - **Fixed — with an import leading, the batch's paused Processing (counted, not listed) was missing from `+N`.** Away from a batch, that batch's Processing counts from its counted rows whichever work leads. Test: chip (red on `962d2c41`).
+- **Decision (Mitch, 2026-12-11):** fix these two, run one final round, then open the PR; anything that round finds is registered as a known issue rather than fixed in the loop.
+
+### PR-G2b review round 23, final (Codex gpt-6.2-sol, `fdacd6e7`, 2026-12-11)
+
+- Round 22's fixes held. As decided, its findings are registered, not fixed in the loop:
+  - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. `TODO(#588)` at `focusBatch`.
+  - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. `TODO(#589)` at `shownWork`.
+  - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". `TODO(#590)` at the compact word.
+  - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. `TODO(#591)` at the tests.
+
+### PR-G2b open items
+
+- Known issues registered by this PR: #553, #558, #579, #588, #589, #590, #591.
+- Not done: driving the chip and popover components through two reads in sequence; the rules are checked on `openBatchView` by the seeded test.
+
+### Task 15 (PR-G2b)
+
+- **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.
+- The scope grows from a frontend change to a read change as well: neither the header read nor the attention read said whether a batch goes through Match or where its Match work sits, so both gain `match_work`, built by one server helper.
 
 ### Task 5 (PR-E1)
 
@@ -919,6 +1232,14 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **2026-11-25T09:39+11:00, task 5:** crop.py's own white balance turns saturated parts on the bench fixture (a gold band, a green part) by 7–9.5°, so on those crops the guard holds the gains back and parity can't apply. The parity fixtures use crops whose gains the guard leaves intact, and a third crop checks the guard on the script's gains.
 
 ## Decisions made during implementation
+
+### Task 15 (PR-G2b)
+
+- **Rows (Mitch chose "As proposed"):** a match question shows Waiting for you only on the owning row; Research and Images show held lots as Queued.
+- **Searching (Mitch chose "Working, animated"):** a row the app is searching for says Working with the sheen; a search that couldn't run says Waiting for you with Check again. This departs from "Only working stages animate", amended in the delta.
+- **Examine's share (Mitch chose "Done only once matched"):** a lot counts as past Examine only once its Match has settled. No counts of lots matched or of existing and new Parts.
+- **Minimise rework (Mitch):** this change must not build what the follow-up change "Match with Examine" removes. So one helper decides a lot's owning stage and one decides "settled", counts are by owning stage rather than decision kind, and no Something else or provisional UI is built here.
+- **Follow-up change (Mitch):** "Match with Examine" is its own change after PR-G2c, with Something else routing in it rather than as a task before PR-G2c ("your reasoning for a separate change makes sense"). Its look for the suggested option was approved on the canvas on 2026-12-10.
 
 ### Task 5 (PR-E1)
 

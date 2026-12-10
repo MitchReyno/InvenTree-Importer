@@ -5,6 +5,7 @@ import { ManualRun } from './manual.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
+import { MatchWork } from './match.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -131,6 +132,10 @@ export const HeaderWork = object({
         input_current: Type.Union([Type.Boolean(), Type.Null()]),
         occupies_lane: Type.Boolean(),
         blocked_code: Type.Union([ProcessingBlocker, Type.Null()]),
+        /** Waiting for Match or its group's continuation, not the operator: show it queued. */
+        parked: Type.Optional(Type.Literal(true)),
+        /** An interrupted session that can't resume: the job has failed, not waiting for a message. */
+        resume_unavailable: Type.Optional(Type.Literal(true)),
         steps: Type.Array(object({ stage: ProcessingStageV2, state: ProcessingState }), {
           maxItems: 5,
         }),
@@ -200,6 +205,8 @@ export const HeaderWork = object({
           images: stepJobs,
           inventory: stepJobs,
         }),
+        /** A `/7` batch's Match work, counted within Examine and Research; absent for an earlier batch. */
+        match_work: Type.Optional(MatchWork),
       }),
       { maxItems: MAX_HEADER_BATCH_STEPS },
     ),
@@ -209,6 +216,11 @@ export const HeaderWork = object({
     maxItems: MAX_HEADER_PAUSED_BATCHES,
   }),
   paused_truncated: Type.Boolean(),
+  /**
+   * The listed batches (with work, a session or a pause) that go through Match, so one the read
+   * doesn't count still shows Examine, Research and Images, never Inventory.
+   */
+  match_batches: Type.Optional(Type.Array(Id, { maxItems: 200 })),
   work_truncated: Type.Boolean(),
   sessions_truncated: Type.Boolean(),
   lane_occupied: Type.Boolean(),

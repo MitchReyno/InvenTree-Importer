@@ -10610,6 +10610,10 @@ export interface components {
                 input_current: boolean | null;
                 occupies_lane: boolean;
                 blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
+                /** @constant */
+                parked?: true;
+                /** @constant */
+                resume_unavailable?: true;
                 steps: {
                     stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
@@ -10699,12 +10703,42 @@ export interface components {
                         ready_lots: number;
                     };
                 };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    open_questions: number;
+                    held: {
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
+                    };
+                    /** @constant */
+                    archived_batch?: true;
+                };
             }[];
             paused_batches: {
                 batch_id: string;
                 title: string;
             }[];
             paused_truncated: boolean;
+            match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
             lane_occupied: boolean;
@@ -10744,6 +10778,35 @@ export interface components {
                 match?: {
                     questions: number;
                     searching: number;
+                };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    open_questions: number;
+                    held: {
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
+                    };
+                    /** @constant */
+                    archived_batch?: true;
                 };
                 steps: {
                     examine: {
@@ -23576,6 +23639,8 @@ export interface components {
                 input_current: boolean;
                 occupies_lane: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
             }[];
             lane_occupied: boolean;
             truncated: boolean;
@@ -25975,6 +26040,8 @@ export interface components {
             qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+            /** @constant */
+            parked?: true;
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
             continuation?: {
                 action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
@@ -27705,6 +27772,8 @@ export interface components {
                 qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
                 continuation?: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
@@ -66850,6 +66919,35 @@ export interface components {
                 };
             }[];
         };
+        MatchWork: {
+            examine: {
+                questions: number;
+                waiting_questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            research: {
+                questions: number;
+                waiting_questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            open_questions: number;
+            held: {
+                research: {
+                    choice: number;
+                    other: number;
+                };
+                images: {
+                    choice: number;
+                    other: number;
+                };
+            };
+            /** @constant */
+            archived_batch?: true;
+        };
         MatchAnswer: {
             /** Format: int64 */
             expected_question_revision: string;
@@ -67494,6 +67592,7 @@ export type MatchCandidate = components['schemas']['MatchCandidate']
 export type MatchLot = components['schemas']['MatchLot']
 export type MatchQuestion = components['schemas']['MatchQuestion']
 export type BatchMatch = components['schemas']['BatchMatch']
+export type MatchWork = components['schemas']['MatchWork']
 export type MatchAnswer = components['schemas']['MatchAnswer']
 export type MatchBatchAnswer = components['schemas']['MatchBatchAnswer']
 export type MatchAnswerReceipt = components['schemas']['MatchAnswerReceipt']

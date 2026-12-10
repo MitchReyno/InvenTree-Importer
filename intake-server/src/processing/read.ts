@@ -58,6 +58,7 @@ import {
   inputCurrency,
   jobColumns,
   jobMedia,
+  jobParked,
   lotSubjects,
   selectedJobs,
   staleOpenQuestion,
@@ -499,6 +500,7 @@ export async function processingSnapshot(
         capture.archived,
       ),
       ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
+      ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
       ...(sessionState ? { session_state: sessionState } : {}),
       ...(continuation ? { continuation } : {}),
       ...(latestStatus ? { latest_status: latestStatus } : {}),
@@ -588,13 +590,15 @@ function activityJob(
   currency: InputCurrency,
   occupiesLane: boolean,
 ): ProcessingActivityDto['jobs'][number] {
+  const state = occupiesLane ? job.attemptState : currentJobState(job, currency)
   return {
     batch_id: job.batchId,
     job_id: job.id,
     attempt_id: job.attemptId,
-    state: occupiesLane ? job.attemptState : currentJobState(job, currency),
+    state,
     input_current: currency.current,
     ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
+    ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
     occupies_lane: occupiesLane,
   }
 }
@@ -701,6 +705,9 @@ export interface ProcessingSummaryJob {
   state: ProcessingStateDto
   attempt_id: string
   blocked_code?: ProcessingJobDto['blocked_code']
+  parked?: true
+  /** An interrupted job's session state, which says whether it can resume. */
+  session_state?: ProcessingJobDto['session_state']
   open_questions: number
 }
 
@@ -755,6 +762,24 @@ export async function processingSummary(
       }
     }
   }
+  const interrupted = evaluated.filter(({ state }) => state === 'interrupted')
+  const interruptedSessions = new Map(
+    interrupted.length
+      ? (
+          await executeDatabaseQuery(
+            queryDatabase(client)
+              .select({ attemptId: agentSessions.attemptId, state: agentSessions.sessionState })
+              .from(agentSessions)
+              .where(
+                inArray(
+                  agentSessions.attemptId,
+                  interrupted.map(({ job }) => job.attemptId),
+                ),
+              ),
+          )
+        ).map((row) => [row.attemptId, row.state])
+      : [],
+  )
   return {
     paused,
     jobs: evaluated.map(({ job, state, blockedCode }) => ({
@@ -764,6 +789,10 @@ export async function processingSummary(
       state,
       attempt_id: job.attemptId,
       ...(blockedCode ? { blocked_code: blockedCode } : {}),
+      ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
+      ...(interruptedSessions.get(job.attemptId)
+        ? { session_state: interruptedSessions.get(job.attemptId)! }
+        : {}),
       open_questions: openCountByJob.get(job.id) ?? 0,
     })),
   }
