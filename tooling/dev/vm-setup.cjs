@@ -328,6 +328,7 @@ async function refreshRunner({
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
   const turnKeeperCurrent = await keeperCurrent(context)
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
+    // TODO(#569): starts relays without the guest install lock, so an abandoned installer can still act.
     return false
   }
   // Before anything changes, admission closes and the keeper's runs drain. The managed launcher

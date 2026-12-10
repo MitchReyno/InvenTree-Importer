@@ -526,6 +526,7 @@ async function createdBeforeBoot(context, ids) {
  */
 async function reclaimRunnerImages(context, { leftoverTurns = false, signal } = {}) {
   if (leftoverTurns) {
+    // TODO(#568): removes turn containers outside the turn keeper, its only intended owner.
     const ids = await leftoverTurnContainers(context)
     signal?.throwIfAborted()
     if (ids.length > 0) {

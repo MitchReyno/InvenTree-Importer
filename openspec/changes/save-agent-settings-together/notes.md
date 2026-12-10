@@ -702,3 +702,11 @@ The final phase keeps a stall only while a lost create is unfenced. A stall that
 - `endOrphanCalls` now runs before both restarts, in startup recovery and in `recoverDocker`. Its kills land on calls whose runs are already fenced. Each killed call answers code null, so its run is marked uncertain and joins the restart under way.
 - The install test's fakes now include `timeout`, `date`, `pkill` and `pgrep`, so the installer never runs the Mac's own `pkill`.
 - `rc()` wraps every OpenRC call in `timeout 150` while still closing descriptor 9.
+
+## 2026-12-11T06:30+11:00 — PR-A0 open items
+
+- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns it; marked `TODO(#568)` in `vm-provision.cjs`.
+- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns it; marked `TODO(#569)` in `vm-setup.cjs`.
+- Both are set to In progress, as is every issue this change will fix: #402, #404, #475, #495, #496, #502.
+- Mixed-version non-goal (decision 10): relays from a checkout older than the keeper are not supported while a refresh runs.
+- Other plans that still cite the removed `tool-turn.sh` are updated by their own changes.
