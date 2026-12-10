@@ -40,6 +40,22 @@ Any new search of the lot, including Check again, SHALL end its follow-up, as SH
 - **WHEN** the operator selects Change on packet B, and Examine then replies
 - **THEN** the reply is refused, and packet B's new question waits for the operator
 
+### Requirement: Follow-up actions are checked against the lot
+
+A reply or ask SHALL be refused while the lot's binding in Capture differs from the one its follow-up was sent under, or once the lot is retired, even before Match has searched again. A follow-up's ask SHALL be about its own lot only, and a question it returns SHALL be linked to the follow-up only when it is about that lot.
+
+#### Scenario: A reply after a Review rebind
+
+- **GIVEN** a Something else sent to Examine on packet B, and the operator then moves packet B to another Part in Review before Match notices
+- **WHEN** Examine replies
+- **THEN** the reply is refused, the question doesn't reopen, and Match searches packet B again
+
+#### Scenario: A follow-up ask about another lot
+
+- **GIVEN** a Something else sent to Examine on packet B
+- **WHEN** Examine asks about packet C, or about the whole batch, naming packet B's follow-up
+- **THEN** the ask is refused, and packet B doesn't show as waiting on it
+
 ### Requirement: Something else without an eligible lead is held
 
 Something else on a question Research owns, or with no current lead sealed with the second profile, SHALL hold the lot until Check again.

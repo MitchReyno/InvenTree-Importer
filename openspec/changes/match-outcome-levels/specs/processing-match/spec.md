@@ -30,7 +30,7 @@ A lot with candidates SHALL get one app-owned question, listed in Needs you, quo
 
 ### Requirement: Validation compares the resolved target
 
-Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an existing Part, pass 3 SHALL also read the outcome's manufacturer and supplier Part again, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails.
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an outcome that recorded manufacturer and supplier Part levels, pass 3 SHALL also read them again, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails. An outcome without levels, such as an operator-chosen Part or a clear verdict, SHALL get no level reads or level findings.
 
 #### Scenario: New Part against an earlier run's Part
 
@@ -44,11 +44,23 @@ Preparation and approval SHALL compare a lot's Match outcome with the Part its s
 - **WHEN** someone adds that supplier Part in InvenTree before preparation
 - **THEN** pass 3 blocks packet B as changed, and Check again asks packet B's question again with the supplier Part as existing
 
+#### Scenario: A Part the operator chose
+
+- **GIVEN** packet D bound to RES-0144, which the operator chose by its key, and RES-0144 has no Mouser supplier Part
+- **WHEN** packet D is prepared
+- **THEN** pass 3 reads RES-0144 by its key only, as before, and finds nothing about its manufacturer or supplier Part
+
+#### Scenario: A clear verdict on an earlier run's Part
+
+- **GIVEN** packet E with a clear verdict, on a draft for which an earlier run created Part 144
+- **WHEN** packet E is prepared
+- **THEN** its stock goes to Part 144 as before, with no level reads and no level findings
+
 ## ADDED Requirements
 
 ### Requirement: Match settles the manufacturer and supplier Part
 
-A decision that adds stock to a Part candidate the question showed SHALL name the lot's manufacturer Part and supplier Part, each as existing (with its InvenTree key), to be created, not applicable, or ambiguous, from complete reads of that Part's manufacturer Parts by MPN and supplier Parts by SKU. A read that fails or can't be proved complete SHALL make the search unavailable. A change in either SHALL ask the question again.
+A decision that adds stock to a Part candidate the question showed SHALL name the lot's manufacturer Part and supplier Part, each as existing (with its InvenTree key), to be created, not applicable, or ambiguous, from complete reads of all that Part's manufacturer Parts and supplier Parts. A read that fails or can't be proved complete SHALL make the search unavailable. A change in either SHALL ask the question again.
 
 #### Scenario: A missing supplier Part is created under an existing Part
 
@@ -61,6 +73,16 @@ A decision that adds stock to a Part candidate the question showed SHALL name th
 - **GIVEN** packets B and C both decided as new stock of RES-0144, each needing the same missing Mouser supplier Part
 - **WHEN** they are approved together
 - **THEN** apply creates the supplier Part once and links both stock items to it
+
+### Requirement: One rule for equal MPNs and SKUs
+
+An MPN or SKU SHALL equal another when the two are the same after Unicode compatibility normalisation, upper-casing and removing whitespace. Match, validation and apply SHALL use that one rule. A read that shows no manufacturer or supplier Part matches SHALL read all the Part's rows, not filter them by one spelling.
+
+#### Scenario: A supplier Part under another spelling
+
+- **GIVEN** packet B with SKU 603-RC0603FR-0710KL, and RES-0144 has a Mouser supplier Part stored as `603-rc0603fr-07 10kl`
+- **WHEN** packet B is decided as new stock of RES-0144
+- **THEN** the outcome names that supplier Part as existing, and apply creates no second one
 
 ### Requirement: Lots that disagree on a shared create are blocked
 

@@ -55,7 +55,7 @@ Compatibility:
 
 No external package fits: this is the app's own Match state and approval gate. The change reuses:
 
-- **Questions and the outcome revision:** the existing tables, answer core (`applyAnswers`) and outcome revision. A provisional answer is an ordinary answer row with an immutable provisional record beside it, and Change is today's reopen.
+- **Questions and the outcome revision:** the existing tables, the decision logic inside `applyAnswers` (shared by the operator's entry and a narrow provisional entry, not the operator's Capture command surface) and the outcome revision. A provisional answer is an ordinary answer row with an immutable provisional record beside it, and Change is today's reopen.
 - **Answerability and advice:** `match-with-examine`'s `questionAnswerableNow`, `match_advice` and `operator_only`.
 - **Level facts:** `match-outcome-levels`' level and uncoded stock facts.
 - **Reruns:** the existing staleness and rerun path, where `reconcileOutcomeStages` and proposals pinned to the outcome revision go stale.
@@ -75,7 +75,7 @@ None.
 ## Impact and dependencies
 
 - `contracts`: provisional answers, the confirm route and refusal codes.
-- `intake-server`: Match answers (`processing/match/*`), the `match_advice` tool (`agents/*`), preparation and approval (`review/*`), and one migration for the provisional and confirmation tables.
+- `intake-server`: Match answers (`processing/match/*`), the `match_advice` tool (`agents/*`), preparation and approval (`review/*`), the agent writer's grants (`processing/grants.ts`), and one migration for the provisional and confirmation tables and the database guard on agent-writer answers.
 - `frontend`: Processing › Match's provisional card, Review › Ready and the activity popover's counts.
 - Dependencies: BI-048 (`match-with-examine`) PR-A and BI-049 (`match-outcome-levels`) PR-A merged; BI-022's archive before this change's sync.
 - Spec dependency: this change's `processing-match` delta adds requirements rather than modifying "Match questions are pinned" again, since `match-with-examine` already modifies it.

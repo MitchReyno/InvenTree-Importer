@@ -18,7 +18,7 @@ This change is the first of four that together build "Match with Examine". On 20
 
 - Change: `match-with-examine`. Branches `feat/match-with-examine-<suffix>`; subjects `type(match-with-examine): …`.
 - Index: [BI-048 — Match with Examine](../../../docs/PLANNED_FUNCTIONALITY.md#bi-048--match-with-examine).
-- Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made this one design (M2, extended) and its own change after BI-022 PR-G2c. D9 had BI-022 PR-G2b build the shared helpers this change extends, in `intake-server/src/processing/match/work.ts`: `matchOwningStage(lot, researchRan)` decides a lot's owning stage from attempt history, `matchSettled` decides when its Match has settled, and `matchWork` counts holds per stage as `held: {research, images}`, each `{choice, other}`. Those helpers are on BI-022's PR-G2b branch and not yet in `main`, so PR-G2b is a prerequisite.
+- Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made this one design (M2, extended) and its own change after BI-022 PR-G2c. D9 had BI-022 PR-G2b build the shared helpers this change extends, and they are in `main` (#600) in `intake-server/src/processing/match/work.ts`: `matchOwningStage(lot, researchOwned)` gives a lot's owning stage, Research when the lot is identifying or in `researchOwnedLots(client, batchId)` (Research claimed for it at least once, or an outcome that routed it to Research to identify), else Examine; `matchSettled` decides when its Match has settled; and `matchWork` counts holds per stage as `held: {research, images}`, each `{choice, other}`. The change still waits for BI-022 PR-G2c, which activates the `/7` pipeline.
 - Design: the advice half of the canvas board "M2 · Examine advises on the question, and Match settles every level", in the look Mitch approved on 2026-12-10 ("Okay, I like this. This is the final version we should go ahead with"). This plan departs from the board where the design's decisions say so: no compared photos.
 
 ## Current behavior and evidence
@@ -74,7 +74,8 @@ No external package fits: this is the app's own Match state and agent tool surfa
 - **Answerability:** the checks in `requireAnswerable`, extracted into one predicate shared by answers and advice.
 - **Agent messaging:** the existing inbox and wake sweep. A question reaches the Examine lead as an inbox item, as a chat does.
 - **Advice tool:** the tool server's existing pattern for a new `match_advice` tool, and the sealed-brief contract for what the tool may read.
-- **Helpers:** BI-022's `matchOwningStage`, `matchSettled` and `matchWork`, which this change reads rather than duplicates.
+- **Helpers:** BI-022's `matchOwningStage` with `researchOwnedLots`, `matchSettled` and `matchWork`, which this change reads rather than duplicates.
+- **Sequence tests:** a seeded base generator of the lead's turn and Review events, which `match-provisional-answers` and `match-something-else-follow-ups` extend.
 
 ## Capabilities
 
@@ -95,8 +96,8 @@ None.
   - Match (`processing/match/*`), the session tools and inbox (`agents/*`) and the stage policy (`processing/stage-policy.ts`);
   - one migration for the advice table, `operator_only` and the inbox kind.
 - `frontend`: Processing › Match, the question drawer and Needs you; the design-system rule and tokens for `ai`.
-- Dependencies: BI-022 through PR-G2c, including PR-G2b's helpers; BI-022's archive before this change's sync.
-- Dependents: `match-provisional-answers` and `match-something-else-follow-ups` build on `match_advice`, `routeQuestion`, `questionAnswerableNow`, `operator_only` and tools `/2`.
+- Dependencies: BI-022 through PR-G2c (PR-G2b's helpers are already in `main`); BI-022's archive before this change's sync.
+- Dependents: `match-provisional-answers` and `match-something-else-follow-ups` build on `match_advice`, `routeQuestion`, `questionAnswerableNow`, `operator_only`, tools `/2` and the base sequence generator.
 
 ## Open decisions and assumptions
 

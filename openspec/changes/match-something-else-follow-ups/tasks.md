@@ -10,7 +10,7 @@
 - Before the first delivery PR, resolve PM-1 and PM-5 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
 - Prerequisites:
   - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `routeQuestion`, the eligible-lead rule, `operator_only` and tools `/2`.
-  - BI-050 (`match-provisional-answers`) PR-A merged: the operator-only refusal the reply's reopened question relies on, and the sequence test task 2 extends.
+  - BI-050 (`match-provisional-answers`) PR-A merged: the operator-only refusal the reply's reopened question relies on, and the sequence test task 2 extends (BI-048's base generator, as BI-050 extends it).
   - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta.
 
 ## Completion and commit ordering
@@ -21,7 +21,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Something else to the Examine lead | Behaviour | BI-048 PR-A, BI-050 PR-A | processing-match: "Something else goes…", "When a follow-up ends", "Something else without an eligible lead is held"; header-workflow-status |
+| 1. Something else to the Examine lead | Behaviour | BI-048 PR-A, BI-050 PR-A | processing-match: "Something else goes…", "When a follow-up ends", "Follow-up actions are checked against the lot", "Something else without an eligible lead is held"; header-workflow-status: "Follow-ups in the activity popover", "Examine's follow-up question in the activity popover" |
 | 2. Sequence test: follow-ups | Test | 1, BI-050 task 3 | State-table invariants in design |
 | 3. Live VM check of a follow-up | Qualification | 1–2 | Proposal outcome |
 | 4. Sync specs and archive | Docs | 1–3, BI-048 and BI-050 archived, BI-022 archived | All |
@@ -43,13 +43,13 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 - Scope:
   - `processing_match_follow_up`, `processing_match.follow_up_id` and the advice `follow_up_id` and `reply` columns, with their migration, and the `match_follow_up` inbox kind.
   - Creating the follow-up in `settleAnswer`'s held branch, and ending it in `requestSearch`, `reopenMatch`, split, retirement and the lineage's supersession.
-  - The follow-up context check, in the write-tool lock order, shared by the reply and `ask`.
+  - The follow-up context check, in the write-tool lock order, shared by the reply and `ask`: the follow-up's pins, the live Capture binding against the pinned binding and the row's, identity currentness and lot retirement, all under the same locks.
   - The reply path of `match_advice`, which reopens an operator-only question with the reply (PM-1) through `routeQuestion`.
-  - An optional `follow_up_id` on `ask` for `/2` sessions, recording `asked_question_id` for the question asked or returned.
-  - `matchWork`'s follow-up count and the popover's "held for Examine's follow-up" reason.
-  - The header-workflow-status delta turned into a modified block of "Stage rows in workflow details", copied from BI-022 PR-G2b's merged text.
+  - An optional `follow_up_id` on `ask` for `/2` sessions: the subject taken from the locked follow-up, a mismatched subject refused with `follow_up_subject_mismatch`, and `asked_question_id` recorded for the question asked, or for a returned existing or replacement question only after checking it is open, about the same lot and from the same lineage.
+  - `matchWork`'s follow-up count and the popover's wording, as the distinct requirements "Follow-ups in the activity popover" and "Examine's follow-up question in the activity popover" define it.
 - Verification:
   - PG tests for each follow-up outcome, a finished lead woken, a late reply refused after a second Something else, Check again landing between delivery and each of reply, ask and a correction, Change on a held lot ending the follow-up, a late answer to a linked ask reaching the lineage without touching Match, a Research-owned question held as today, and a `/1` lead held as today;
+  - PG regressions: a Review rebind with the drift sweep held back refusing a reply and an ask, with nothing reopened or linked; a retired lot refusing both; an ask naming the whole batch or another lot refused; an ask returning an existing question about another lot linking nothing; a returned replacement question about the same lot linked;
   - a `match-work` fast test;
   - popover and Match frontend tests.
 
@@ -60,7 +60,7 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 ## 2. Sequence test: follow-ups
 
 - PR delivery: PR-A.
-- Outcome: BI-050's task 3 generator extended with Something else, follow-up, reply, ask, Check again, Change on a held lot and split, with the same invariants and the same injection of Review events between the advice tool's read and its write.
+- Outcome: the base generator (BI-048 task 4, as BI-050 task 3 extends it) extended with Something else, the follow-up item, reply, ask, Check again, Change on a held lot, split, Review rebinds with the drift sweep held back, and lot retirement. A lead turn stays a sequence of separate tool calls (read the inbox, read evidence, then reply or ask), and Review events land in every gap between them as well as between turns. The design's state-table invariants are checked after every step. Task 1's transaction-level scenario tests stay.
 - Verification: a seed search of at least 500 seeds. It prints the seed and the sequence when it fails.
 
 - [ ] 2.1 Extend the generator and invariants.

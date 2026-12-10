@@ -28,6 +28,8 @@ Paths are under `intake-server/src` unless noted.
   - A Part the operator chose by key is read by pk with no list reads, and a clear outcome records no Part (`search.ts`, `settle.ts`).
   - A missing manufacturer Part or supplier Part on an existing Part is only shown as missing, and it is excluded from fill what's missing.
   - Apply creates manufacturer and supplier Parts only with a new Part, keyed by the Part's subject (`execution/effects/effects-body.ts`). The stock body has no supplier Part link. The executor allows only creates its typed plan bindings name, and recovery resolves a supplier's manufacturer by the Part subject's key (`effects-plan.ts`, `effects-sent-body.ts`). The transport has a stock-create route and no stock-add operation (`inventory/transport.ts`).
+  - `main` has effects plans `/1`–`/3` (`effects-plan.ts`). BI-042 (`write-to-real-inventree`) plans `/4` (its design D3, PR-D), and BI-043 (`import-parity-with-cli`) plans `/5` (its D1, PR-E), including a new manufacturer or supplier Part on an existing Part as an expected-state create (its D5).
+  - Search accepts a manufacturer or supplier row when its `mpnKey` equals the lot's (`processing/match/keys.ts`). InvenTree's MPN and SKU filters are exact, so search asks for several spellings and runs a case-insensitive search (`search.ts`); that finds candidates but can't prove absence.
 - **Pass 3.** Pass 3 re-runs the search at preparation (`review/prepare-selection.ts`). `nextStep` keeps a question or outcome only while its covered fingerprint is unchanged (`processing/match/outcome.ts`).
 
 ## Scope and non-goals
@@ -51,9 +53,9 @@ Compatibility:
 
 No external package fits: this is the app's own Match state and apply plan. The change reuses:
 
-- **Reads:** the reader's existing manufacturer Part, supplier Part and stock list filters, through `everyRow`.
+- **Reads:** the reader's existing manufacturer Part, supplier Part and stock list filters, through `everyRow`, and Match's `mpnKey` as the one equivalence rule.
 - **Staleness:** the covered fingerprint and `nextStep`, which already ask a question again when batch-code stock changes.
-- **Apply effects:** the existing manufacturer and supplier Part effect bodies and create-intent recovery, extended to an existing Part through a new effects plan version.
+- **Apply effects:** the existing manufacturer and supplier Part effect bodies, create-intent recovery and BI-043's `/5` expected-state create on an existing Part, extended with level bindings in the next free effects plan version, `/6`.
 
 ## Capabilities
 
@@ -64,15 +66,16 @@ None.
 ### Modified capabilities
 
 - `processing-match`: levels, uncoded stock, their validation and apply. It exists only as BI-022's delta until BI-022 archives.
+- `apply-execution`: the `/6` level effects, and earlier approved plans keeping their behaviour.
 
 ## Impact and dependencies
 
-- `contracts`: outcome levels, candidate stock without a code, refusal codes and `bench-effects-plan/4`.
-- `intake-server`: Match search and outcomes (`processing/match/*`), preparation and validation (`review/*`) and apply effects (`execution/effects/*`), and the fake InvenTree.
+- `contracts`: outcome levels, candidate stock without a code and refusal codes.
+- `intake-server`: Match search and outcomes (`processing/match/*`), preparation and validation (`review/*`), apply effects (`execution/effects/*`: `bench-effects-plan/6`, build `bench-effects/6`, capabilities `owned-fake-effects/6` and `inventree-effects/3` with their manifests and gates), the deployment capability check and cutover build list, and the fake InvenTree.
 - `frontend`: Processing › Match, the question's level rows and uncoded stock, and the preparation tree.
-- Dependencies: BI-022 through PR-G2c; BI-022's archive before this change's sync. Independent of `match-with-examine`.
+- Dependencies: BI-022 through PR-G2c; BI-042 PR-D (builds `/4`) and BI-043 PR-E (builds `/5`) before PR-A; BI-043 PR-H (its cutover to `/5`) before this change's cutover; BI-022's, BI-042's and BI-043's archives before this change's sync. Independent of `match-with-examine`.
 - Dependents: `match-provisional-answers` reads the level and uncoded stock facts in its provisional check.
 
 ## Open decisions and assumptions
 
-PM-3 and PM-8 await Mitch. Each has a recommendation, and the plan is written to it. They are listed in the design's [Risks and open decisions](design.md#risks-and-open-decisions).
+PM-3, PM-8 and PM-9 await Mitch. Each has a recommendation, and the plan is written to it. They are listed in the design's [Risks and open decisions](design.md#risks-and-open-decisions).

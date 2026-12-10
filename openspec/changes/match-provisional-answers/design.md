@@ -6,6 +6,8 @@ The proposal's "Current behavior and evidence" names the code this change extend
 
 - **Questions and answers.** Match owns its questions and answers in `processing_match_question` and `processing_match_answer`, and its outcomes in `processing_match_outcome`, revisioned by `outcome_revision`. Answers are keyed by question and immutable: a trigger refuses updates, and `actor_id` must name an operator (migration `0050`). A reopened lot keeps its old answer rows as history.
 - **Holds and staleness.** `reconcileOutcomeStages` and the proposal pins make work stale when the outcome moves.
+- **Answer core.** `applyAnswers` (`processing/match/answers.ts`) checks answerability, then takes `lockCaptureForOperatorCommand`, which returns an `OperatorCommandScope` (`capture/repository.ts`) whose mutation methods (`setLotPart`, `addPart`, `setPartChoice`, `retainObservation`, `commit`) `bindTarget` uses to rebind the lot. A write tool instead gets a `LockedCapture` snapshot from `lockCaptureForInputSettlement`, with no mutation methods (`withSession` in `agents/tools/handlers.ts`).
+- **Grants.** The Examine lead writes as the agent writer role (`grantAgentWriter`, `processing/grants.ts`), which may insert Match questions and update Match rows but not insert answer or outcome rows; the API role inserts those. Its capture writes are limited to draft columns (`grantCaptureAgentWrites`, `capture/grants.ts`), and the `intake_agent_writer_marker` role lets database guards recognise it.
 - **Approval.** Pass 3 runs at preparation. `pinnedValidationRefusal` checks the pins both when a preparation is published and at approval. Approval takes the Capture lock, then calls `requireMatchValidations`, which takes each lot's Match lock (`review/approve-preparation.ts`). Preparations are immutable.
 - **From `match-with-examine`.** The `match_advice` tool and its checks, `questionAnswerableNow`, `routeQuestion`, `processing_match_question.operator_only` and tools `/2` (its design, "Advice is a tool call the app checks, not an answer", "Examine learns of its questions through one routing helper" and "Rollout needs a second stage tool profile").
 - **From `match-outcome-levels`.** The candidate level facts and uncoded stock fact (its design, "Levels and uncoded stock are read completely").
@@ -24,7 +26,7 @@ Complexity is high. The change adds an agent write path to Match decisions and a
 
 ### A provisional answer is a decided answer the agent recorded
 
-`match_advice` may carry `answer: true`. The app then records the suggested option through the same answer core as the operator's, but only when every condition below holds:
+`match_advice` may carry `answer: true`. The app then records the suggested option through the same decision logic as the operator's answer, but only when every condition below holds:
 
 - **(a) Option.** The option is add stock to the one exact candidate, or add stock and fill what's missing on it. New Part is never provisional (PM-7).
 - **(b) The app's own checks agree.**
@@ -36,7 +38,23 @@ Complexity is high. The change adds an agent write path to Match decisions and a
   - There is no import-reference hit and no competing lot.
 - **(c) Not the operator's.** The question is not `operator_only`, and it is still open.
 
-**Transaction.** The whole call is one transaction in the write-tool lock order: Capture, then job, attempt and session, then the lot's Match lock. Under those locks the app re-runs every advice check and conditions (a)–(c), records the advice, and only then calls the answer core, which rebinds and settles. The answer core is today's `applyAnswers` with its locking moved to its callers: the operator's route takes `lockCaptureForOperatorCommand` and the agent's call already holds the tool wrapper's Capture lock. No lock is taken out of order or released between the checks and the write.
+**One decision core, two narrow entries.** Moving locks is not enough: rebinding needs Capture mutation methods that the write tool doesn't hold, and the agent writer may not insert answer or outcome rows. So the answer path is split by responsibility:
+
+- **Shared decision logic.** `plan`, the answerability check (`questionAnswerableNow`), the binding decision (which Part subject the lot moves to, reused or added, and which observation it keeps; today inside `bindTarget`) and the answer and outcome rows (`recordAnswer`, `settleAnswer`) become functions of explicit inputs. They take a binding port, not a scope type.
+- **The operator's entry** stays `applyAnswers`: `lockCaptureForOperatorCommand`, then the shared logic with the `OperatorCommandScope` as its port. Its behaviour is unchanged.
+- **The provisional entry** is `provisionalBindAndSettle`, called only by `match_advice` with `answer: true`, inside the tool's transaction. Its port is a `ProvisionalBindPort` built from the tool wrapper's locked Capture, with only what an add-stock decision needs: relink this one lot to the batch's Part subject for the decided InvenTree Part (reused, or added with Match's read as its observation), and commit one `match_provisional_decision` command. It has no quantity, location, context or other-lot method, and it is never an `OperatorCommandScope`.
+
+**Transaction.** The whole call is one transaction in the write-tool lock order: Capture (the tool wrapper's lock), then job, attempt and session, then the lot's Match lock. Under those locks the app re-runs every advice check and conditions (a)–(c), records the advice, and only then calls `provisionalBindAndSettle`, which rebinds and settles. No lock is taken out of order or released between the checks and the write.
+
+**Grants.** `grantAgentWriter` (`processing/grants.ts`) gains exactly what the provisional entry writes:
+
+- `INSERT` on `processing_match_answer`, `processing_match_outcome` and `processing_match_provisional`;
+- the Capture columns the bind writes that `grantCaptureAgentWrites` lacks, listed from `bindTarget` in task 1 (such as the Part subject's choice), and nothing else.
+
+A database guard keeps the grant narrow. A deferred constraint trigger refuses an answer row inserted by a role in `intake_agent_writer_marker` unless a `processing_match_provisional` row for the same question commits with it, and refuses a provisional row whose question is `operator_only` or not open, or whose decision is not add stock or fill what's missing. So the agent writer still can't write an ordinary operator answer.
+
+- **Rejected: handing the tool an `OperatorCommandScope`.** It would give the agent every operator Capture command, including quantity, location and other lots.
+- **Rejected: a `SECURITY DEFINER` function that records the whole decision.** The outcome bytes and stage modes are built in TypeScript, so the function would either trust them unchecked or duplicate the decision logic in SQL.
 
 If (a)–(c) refuse, the advice is still committed and the result names the refusal; the question stays open for the operator. Any other refusal commits nothing.
 
@@ -47,7 +65,7 @@ The lot settles as for any decision: `decided`, waits cleared, and an outcome wr
 - **Already imported** is never provisional (board A's ✕ rows).
 - **The two helpers.** `matchSettled` stays `clear || decided`, since a provisional answer is decided. `matchOwningStage` is unchanged.
 - **Rejected: a separate `provisional` lot state.** Every hold, count and gate would need it too, which is the rework BI-022 D9 avoids.
-- **Rejected: a separate write path for agent answers.** Two paths would drift on answerability and binding.
+- **Rejected: a separate decision path for agent answers.** Two paths would drift on answerability and binding; the two entries share the decision logic and differ only in their locks and Capture port.
 - **Rejected: provenance columns updated on the answer row.** The row is immutable by design.
 
 ### One transition contract for answers, Change and Confirm
@@ -104,8 +122,8 @@ Confirm does not move the outcome revision. A still-current preparation therefor
 
 | Field | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
-| `processing_match_answer` (unchanged, immutable) | An answer to a question | The answer core | Never | Outcome, Confirm, `provisionalRefusals` | `actor_id` is an operator: the operator who answered, or the batch's configured operator for a provisional answer |
-| `processing_match_provisional` (question_id, lineage, attempt, advice, at), immutable | The answer was recorded by an agent | `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match | Only add stock or fill what's missing; never on an `operator_only` question |
+| `processing_match_answer` (unchanged, immutable) | An answer to a question | The shared decision logic, from `applyAnswers` or `provisionalBindAndSettle` | Never | Outcome, Confirm, `provisionalRefusals` | `actor_id` is an operator: the operator who answered, or the batch's configured operator for a provisional answer |
+| `processing_match_provisional` (question_id, lineage, attempt, advice, at), immutable | The answer was recorded by an agent | `provisionalBindAndSettle`, from `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match, the database guard | Only add stock or fill what's missing; never on an `operator_only` or closed question; every answer the agent writer inserts has one (database guard) |
 | `processing_match_confirmation` (question_id, outcome revision, operator, at), immutable | The operator confirmed a provisional answer | Confirm or Confirm all | Never; Change makes a new active answer | `provisionalRefusals`, the notice | References a provisional row; its outcome revision was the lot's when inserted |
 | Active answer (derived) | The lot's current answer | Derived: the answer of `outcome(row.outcome_revision).question_id` | — | Confirm, `provisionalRefusals`, the notice | No other answer row counts |
 
@@ -113,7 +131,7 @@ This change also reads `match-with-examine`'s `operator_only` and `match-outcome
 
 **Authority.**
 
-- Provisional answers run with the session's tool authority, under the batch's Processing grant.
+- Provisional answers run with the session's tool authority, as the agent writer role, whose grant gains only the provisional entry's inserts and columns, under the database guard above.
 - Confirm runs with the authenticated operator's Review grant.
 - No agent path writes to InvenTree.
 
@@ -126,9 +144,11 @@ This change also reads `match-with-examine`'s `operator_only` and `match-outcome
 
 - **Fast tests:** `match-rules` for the provisional conditions (a)–(c).
 - **PG tests:**
-  - a provisional answer settling the lot and applying its modes in one transaction, each ordering in the transitions table, and an eligibility refusal committing advice only;
+  - a provisional answer that rebinds the lot to the decided Part, settling it and applying its modes in one transaction, run as the agent writer role provisioned by `grantAgentWriter` (production-equivalent roles, not the test superuser);
+  - the same role refused a direct answer insert with no provisional row, and a provisional row on an `operator_only` question, by the database guard;
+  - each ordering in the transitions table, and an eligibility refusal committing advice only;
   - Confirm writing a confirmation row, the live notice clearing, approval refused until confirmed and then allowed, and preparation succeeding with unconfirmed answers.
-- **Sequence tests:** seeded random sequences, with Review events injected between the advice tool's read and its write, checking the state table's invariants after every step. Task 3 covers search settle (new, equivalent and replacing), advise, provisional answer, operator answer, Change, Confirm and Confirm all.
+- **Sequence tests:** task 3 extends `match-with-examine`'s base generator (its task 4) with provisional answers, Confirm and Confirm all. The generator models the lead's turn as separate tool calls (read the inbox, read evidence, then `match_advice` with or without `answer: true`) and injects Review events in the gaps between them: edits, Undo, removal, Check again (new, equivalent and replacing), Change, operator answers and stale retries of an earlier call. It checks the state table's invariants after every step. The transaction-level scenario tests above stay.
 - **Frontend:** the provisional card, and Review › Ready's live confirm notice.
 - **Live check:** one VM run on `bench-agent-m1-local` covering a provisional answer and its confirmation (ask Mitch first).
 
@@ -152,5 +172,5 @@ This change also reads `match-with-examine`'s `operator_only` and `match-outcome
 
 **Risks.**
 
-- The `header-workflow-status` delta is written as an added requirement because the stage-row requirement it refines is changed by BI-022's unmerged PR-G2b. `match-something-else-follow-ups` turns its own popover requirement into a modified block once PR-G2b merges; this change's requirement stays added, so the two never modify the same block.
+- The `header-workflow-status` delta is an added requirement because BI-022 holds a pending modification of "Stage rows in workflow details" until its sync. This change's requirement and `match-something-else-follow-ups`' stay added and distinct, so no two changes modify that block.
 - Unverified until implementation: whether `fail()` can carry the lot list. It is checked in task 2.

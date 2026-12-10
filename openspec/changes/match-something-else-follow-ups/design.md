@@ -6,7 +6,9 @@ The proposal's "Current behavior and evidence" names the code this change extend
 
 - **Holds.** `held.ts` and `gate.ts` hold stages on a lot's state and `waits`. Something else sets the lot `held` until Check again.
 - **Agents.** A write tool runs in one transaction that takes the Capture lock, then the job, attempt and session rows (`withSession` in `agents/tools/handlers.ts`). Operators reach agents through the inbox, and the wake sweep resumes `waiting_input`, `finished` and `interrupted` sessions that have unread items.
-- **BI-022 PR-G2b.** `processing/match/work.ts` holds `matchOwningStage(lot, researchRan)` and `matchWork`, whose `held` counts are `{research, images}`, each `{choice, other}`.
+- **BI-022 PR-G2b, in `main`.** `processing/match/work.ts` holds `matchOwningStage(lot, researchOwned)`, with `researchOwnedLots(client, batchId)`, and `matchWork`, whose `held` counts are `{research, images}`, each `{choice, other}`.
+- **Binding drift.** A Review rebind changes the lot's Capture binding at once, but Match learns of it only when the drift sweep requests a search (`requestDriftedSearches`, `processing/match/commands.ts`). The operator's answer closes that gap by comparing the live Capture binding with Match's under its locks (`answerRefusal`, `processing/match/answers.ts`).
+- **`ask`.** The lead may ask about the whole batch or any live subject of it (`agents/tools/handlers.ts`), and `ask` may return an existing or replacement question rather than a new one.
 - **From `match-with-examine`.** `match_advice`, `routeQuestion`, the eligible-lead rule, `operator_only` and tools `/2` (its design, "Examine learns of its questions through one routing helper" and "Rollout needs a second stage tool profile").
 - **From `match-provisional-answers`.** The lock order and the refusal of an agent answer on an operator-only question (its design, "One transition contract for answers, Change and Confirm"), and the sequence test this change extends.
 
@@ -26,12 +28,20 @@ Answering Something else records the answer as today and sets the lot `held`. Wh
 
 An eligible lead is as `match-with-examine` defines it (its design, "Examine learns of its questions through one routing helper"). With no eligible lead, no follow-up is created, and the lot is held with today's Check again wording.
 
-**Follow-up context.** A follow-up pins its lot, owner lineage, search generation and identity revision. A follow-up action names its `follow_up_id`. The app accepts it only in one transaction, in the write-tool lock order (Capture, then job, attempt and session, then Match), when `row.follow_up_id` equals it, it is `open`, the caller is its owner lineage, and the row's search generation and identity revision equal its pins. Otherwise the action is refused with `follow_up_ended`.
+**Follow-up context.** A follow-up pins its lot, owner lineage, search generation, identity revision and the lot's Capture binding when it opened. A follow-up action names its `follow_up_id`. The app accepts a reply or an ask only in one transaction, in the write-tool lock order (Capture, then job, attempt and session, then Match), when all of these hold under those locks:
+
+- `row.follow_up_id` equals it, it is `open`, and the caller is its owner lineage;
+- the row's search generation and identity revision equal its pins;
+- the live Capture binding (`processing_match_binding(lot_id)`, read under the Capture lock) equals the pinned binding and the row's, as the operator's answer checks, so a Review rebind that the drift sweep hasn't reached yet refuses the action;
+- the lot's identity is current, as `questionAnswerableNow` checks it;
+- the lot is not retired in the locked Capture snapshot.
+
+Otherwise the action is refused with `follow_up_ended` and changes nothing. A refusal for drift doesn't end the follow-up: the drift sweep's `requestSearch` does.
 
 The lead is not gated by Match, so the existing wake sweep reaches it. The turn has three outcomes:
 
 - **It replies** with `match_advice` carrying `follow_up_id` and `reply` text, and no option. Under the follow-up context check, the follow-up ends with `reply`, and an operator-only question opens with the reply on it (PM-1), routed through `routeQuestion`.
-- **It asks** with `ask` carrying `follow_up_id`. Under the follow-up context check, the question asked, or the existing one `ask` returns, is recorded as `asked_question_id`. The follow-up stays open, the lot stays held, and the popover says Examine asked the operator.
+- **It asks** with `ask` carrying `follow_up_id`. Under the follow-up context check, the ask's subject is the follow-up's lot, taken from the locked follow-up row. An ask with `follow_up_id` that names no subject is asked about that lot; one that names the whole batch or another subject is refused with `follow_up_subject_mismatch`, and nothing is asked or linked. When `ask` returns an existing or replacement question instead of a new one, it is recorded only after checking that it is open, about the same lot and asked by the same lineage; otherwise the call is refused and links nothing. The linked question is recorded as `asked_question_id`. The follow-up stays open, the lot stays held, and the popover says Examine asked the operator.
 - **It corrects the lot** with its existing tools (`propose`, `regroup`, `propose_lot`), under their own pins. A correction is not a follow-up action and carries no follow-up ID. A correction that changes the lot's identity or splits it requests a search or retires the lot, which ends the follow-up.
 
 **Ending a follow-up.** Every path that ends it does so in its own transaction, under the lot's Match lock:
@@ -55,8 +65,8 @@ The lead is not gated by Match, so the existing wake sweep reaches it. The turn 
 | Field | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
 | `processing_match_advice.follow_up_id` and `.reply` (both null for ordinary advice) | An agent's reply to a follow-up, recorded as advice with no option | `match_advice` with `follow_up_id` and `reply`, under the follow-up context check | Never; kept as history | The reopened question, Processing › Match | Carries only a reply to an open follow-up, and then names no option |
-| `processing_match_follow_up` (id, lot_id, question_id, owner_stage, owner_lineage_id, search_generation, identity_revision, inbox_item_id, asked_question_id, state `open`/`replied`/`ended`, end_reason `reply`/`search`/`reopened`/`retired`/`owner_gone`, ended_at) | A Something else waiting on the lead | Something else's held branch, with an eligible lead | Ended by a reply, `requestSearch`, `reopenMatch`, a split or retirement, or the lineage going | Follow-up context check, `matchWork`, popover, Processing › Match | At most one open per lot; `owner_stage` is `examine` |
-| `processing_match_follow_up.asked_question_id` | The question the lead asked for this follow-up | `ask` with `follow_up_id`, under the context check | Never; kept as history when the follow-up ends | `matchWork`, popover | Set only while the follow-up is open |
+| `processing_match_follow_up` (id, lot_id, question_id, owner_stage, owner_lineage_id, search_generation, identity_revision, binding, inbox_item_id, asked_question_id, state `open`/`replied`/`ended`, end_reason `reply`/`search`/`reopened`/`retired`/`owner_gone`, ended_at) | A Something else waiting on the lead | Something else's held branch, with an eligible lead | Ended by a reply, `requestSearch`, `reopenMatch`, a split or retirement, or the lineage going | Follow-up context check, `matchWork`, popover, Processing › Match | At most one open per lot; `owner_stage` is `examine` |
+| `processing_match_follow_up.asked_question_id` | The question the lead asked for this follow-up | `ask` with `follow_up_id`, under the context check | Never; kept as history when the follow-up ends | `matchWork`, popover | Set only while the follow-up is open, and only to a question about the follow-up's lot asked by its owner lineage |
 | `processing_match.follow_up_id` | The lot's open follow-up | Created with the follow-up | Every path that ends it | Follow-up context check, `matchWork` | Set only on a `held` lot, and names an `open` row for that lot |
 | Inbox item `match_follow_up` (follow_up_id, text) | Telling the lead of a Something else | Something else | Read by the lead | Lead turn, follow-up checks | Sent only to an eligible `/2` lead |
 
@@ -68,15 +78,19 @@ The lead is not gated by Match, so the existing wake sweep reaches it. The turn 
 **Failure.**
 
 - When a woken agent never replies, the follow-up stays open and Check again recovers.
-- A refused reply or ask returns `follow_up_ended`.
+- A refused reply or ask returns `follow_up_ended`, or `follow_up_subject_mismatch` for an ask about another subject, and commits nothing.
 
 ## Verification strategy
 
 - **Fast tests:**
   - `match-work` for the counts while a follow-up is open, and after the lead asks;
   - contract tests for the `match_follow_up` inbox item shape.
-- **PG tests:** a follow-up's three outcomes, and Check again landing between delivery and each of reply, ask and a correction; Change on a held lot ending the follow-up; a late answer to a linked ask after the end.
-- **Sequence tests:** task 2 extends `match-provisional-answers`' generator with Something else, follow-up, reply, ask, Check again, Change on a held lot and split, with Review events injected between the advice tool's read and its write, checking the state table's invariants after every step.
+- **PG tests:**
+  - a follow-up's three outcomes, and Check again landing between delivery and each of reply, ask and a correction; Change on a held lot ending the follow-up; a late answer to a linked ask after the end;
+  - a Review rebind of the lot with the drift sweep held back, then a reply and then an ask: both refused, the question not reopened and nothing linked; and the same after the lot is retired;
+  - an ask with `follow_up_id` naming the whole batch, and one naming lot C for lot B's follow-up: both refused, nothing asked or linked;
+  - an ask that returns an existing question about lot C: refused, nothing linked; one that returns a replacement question about lot B from the same lineage: linked.
+- **Sequence tests:** task 2 extends the base generator (`match-with-examine` task 4, as extended by `match-provisional-answers` task 3) with Something else, the follow-up item, reply, ask, Check again, Change on a held lot, split, Review rebinds with the drift sweep held back, and lot retirement. Review events land in the gaps between the lead's separate tool calls (read the inbox, read evidence, then reply or ask), as well as between turns, and the state table's invariants are checked after every step. The transaction-level scenario tests above stay.
 - **Frontend:** the follow-up wording.
 - **Live check:** one VM run on `bench-agent-m1-local` covering a Something else follow-up (ask Mitch first).
 
@@ -100,5 +114,5 @@ The lead is not gated by Match, so the existing wake sweep reaches it. The turn 
 
 **Risks.**
 
-- The `header-workflow-status` delta is written as an added requirement because the stage-row requirement it refines is changed by BI-022's unmerged PR-G2b. Once PR-G2b merges, PR-A turns it into a modified block copied from that text.
+- The `header-workflow-status` delta stays two added requirements, "Follow-ups in the activity popover" and "Examine's follow-up question in the activity popover". BI-022 holds a pending modification of "Stage rows in workflow details" until its sync, and this change's PR-A doesn't wait for that sync, so this change never modifies that block. Its requirement is written as the exception to that block's generic hold wording: it names Examine's owning row and the queued successor rows (Research and Images) separately.
 - Unverified until implementation: whether the database constrains the question kind. It is checked in task 1, which opens the reply's reopened question.

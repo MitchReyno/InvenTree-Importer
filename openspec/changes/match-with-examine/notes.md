@@ -37,14 +37,28 @@ None yet.
 
 ## Plan review
 
-The full reports are on the plan PR. Each round's dispositions are folded into the design.
+The full reports are on the plan PR. Each round's dispositions are folded into the design. Rounds before the split are headed "combined plan"; rounds since the split are numbered per change.
 
-### Round 1 (b70ca6ac, 10 blocking)
+### Round 1 (2026-12-11, gpt-6.2-sol on 67a86064)
+
+The review covered all four changes and found 8 blocking findings and one non-blocking one. Findings 1–3 are `match-outcome-levels`', 4 is `match-provisional-answers`', 6–8 are `match-something-else-follow-ups`'; each change's notes record its own. This change's:
+
+- **Finding 5 (blocking): no seeded sequence test in this change, and later tests injected Review events only inside one locked call.** Fixed: task 4, "Sequence test: advice", in PR-A, is the base generator. A lead turn is separate tool calls (read the inbox, read the batch or fetch evidence, `match_advice`), and Review events (identity edits, Undo, removal, Check again new, equivalent or replacing, Change, operator answers, stale retries) land in every gap between them. The design's verification strategy lists its invariants. The live check is now task 5 and sync task 6. BI-050 task 3 and BI-051 task 2 extend the generator.
+- **Non-blocking: the helper description was stale.** Fixed: the proposal, design and tasks describe `matchOwningStage(lot, researchOwned)` with `researchOwnedLots` as `main` has it (`processing/match/work.ts`, merged in #600), including identify outcomes as Research-owned. The PR-G2c gate stays. The index's archive prerequisites are added for BI-050 and BI-051 (BI-048's and BI-049's already listed theirs).
+
+**Pre-review impact check.** Line numbers are at 67a86064, before the fixes.
+
+- Search: `grep -rn "researchRan\|not yet in .main"` → `match-with-examine/proposal.md:21`, `design.md:10,38`, `tasks.md:13`, `match-something-else-follow-ups/design.md:9`. All five updated; a second run finds none. `grep -rn "matchOwningStage"` → the same files plus `match-provisional-answers/design.md:66`, which names the helper without its arguments and needs no change.
+- Search: `grep -rn "between the advice tool's read and its write"` → `match-provisional-answers/design.md:131`, `tasks.md:78`, `match-something-else-follow-ups/design.md:79`, `tasks.md:63`. All four now extend this change's generator with gaps between separate tool calls; a second run finds none.
+- Readers of the new task: BI-050's and BI-051's task prerequisites and PR gates now name it; the index's BI-048 size line mentions it.
+- Task renumbering (4 → 5, 5 → 6): the task map, PR map and checkbox IDs in `tasks.md`; no other artefact cites this change's task numbers except the split table below, which records the numbering at the split and is left as history.
+
+### Combined plan round 1 (b70ca6ac, 10 blocking)
 
 - **Classes:** a gate on a shared preparation and approval helper; no transition contract between answers, Change and Confirm; advice evidence the agent can't reach and too few pins; Research-owned Something else routed to a lead that can't run; follow-up state without an identity; level reads that can't settle levels; new apply writes without contracts; a rollout that broke sealed `/7` sessions; a task split across PRs; additive specs that left BI-022's contracts in force.
 - **Dispositions:** all fixed in the plan. Candidate photos (PM-6), stock add (PM-3) and Research-owned follow-ups (PM-5) were deferred. The approval gate moved to `requireMatchValidations`; tools `/2` keeps `/1` sessions valid; task 7 split into 7 and 7b; the specs use modified blocks copied from BI-022.
 
-### Round 2 (e0c334b2, 9 blocking)
+### Combined plan round 2 (e0c334b2, 9 blocking)
 
 - **Classes:**
   - Immutable authority records: Confirm updated an immutable answer row (finding 1).

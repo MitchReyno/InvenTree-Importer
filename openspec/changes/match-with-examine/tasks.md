@@ -10,9 +10,9 @@
 - Change name: `match-with-examine`. Index: BI-048.
 - Before the first delivery PR, resolve PM-2 and PM-6 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
 - Prerequisites:
-  - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match. That includes PR-G2b's `matchOwningStage(lot, researchRan)`, `matchSettled` and `matchWork` in `processing/match/work.ts`, which are not yet in `main`.
+  - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which activates the `/7` pipeline and Processing › Match. PR-G2b's `matchOwningStage(lot, researchOwned)`, `researchOwnedLots`, `matchSettled` and `matchWork` are already in `main` (`processing/match/work.ts`).
   - BI-022's sync and archive before this change's sync: `processing-match` and the "Stage tool sets" requirement exist only as BI-022's deltas, and this change's modified blocks copy their text.
-- Dependents: BI-050 (`match-provisional-answers`) and BI-051 (`match-something-else-follow-ups`) need PR-A merged.
+- Dependents: BI-050 (`match-provisional-answers`) and BI-051 (`match-something-else-follow-ups`) need PR-A merged; their sequence tests extend task 4's generator.
 
 ## Completion and commit ordering
 
@@ -25,16 +25,17 @@ Complete and verify a checkbox action, then check it before committing the work 
 | 1. Advice contract, storage, tools `/2` and the `match_advice` tool | Behaviour | BI-022 PR-G2c | processing-match: "Examine advises…", "Advice is checked…", "Match questions are pinned"; processing-agent-sessions |
 | 2. Examine told of its questions | Behaviour | 1 | processing-match: "Examine advises…" (told; Research-owned; `/1` lead), "Match questions are pinned" |
 | 3. "Examine suggests" on the question | UI | 1 | processing-match: "The question shows Examine's advice"; ui-design-system: AI mark |
-| 4. Live VM check of advice | Qualification | 1–3 | Proposal outcome |
-| 5. Sync specs and archive | Docs | 1–4, BI-022 archived | All |
+| 4. Sequence test: advice | Test | 1, 2 | State-table invariants and "When advice shows" in design |
+| 5. Live VM check of advice | Qualification | 1–4 | Proposal outcome |
+| 6. Sync specs and archive | Docs | 1–5, BI-022 archived | All |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work | Tasks | Why this boundary | Prerequisites and order | Branch and subject | Gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A Advice | Examine advises on its questions, and the question shows "Examine suggests" | 1, 2, 3 | Advice is the smallest user-visible outcome and needs the UI to be seen. It doesn't change what Match decides. It ships tools `/2`, which every later agent path needs. | BI-022 PR-G2c merged. Base `main`. Migration: advice table, question `operator_only` and the `match_question` inbox kind. | `feat/match-with-examine-advice`; `feat(match-with-examine): Examine advises on match questions` | `pnpm contracts:check`, intake fast tests, PG files for advice and for `/1` and `/2` admission through both adapters, the frontend checks, a demo recording. Independent review, CI green. |
-| PR-E Live VM check | Advice on the agent VM | 4 | Needs advice merged | PR-A merged; Mitch's go-ahead for the VM run. | `test/match-with-examine-live`; `test(match-with-examine): check advice on the agent VM` | The run record on the PR. |
-| PR-Z Sync and archive | Sync the delta specs and archive the change | 5 | Closes the change | All merged; BI-022 archived. | `docs/match-with-examine-archive`; `docs(match-with-examine): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
+| PR-A Advice | Examine advises on its questions, the question shows "Examine suggests", and the base sequence test covers it | 1, 2, 3, 4 | Advice is the smallest user-visible outcome and needs the UI to be seen. It doesn't change what Match decides. It ships tools `/2`, which every later agent path needs. | BI-022 PR-G2c merged. Base `main`. Migration: advice table, question `operator_only` and the `match_question` inbox kind. | `feat/match-with-examine-advice`; `feat(match-with-examine): Examine advises on match questions` | `pnpm contracts:check`, intake fast tests, PG files for advice and for `/1` and `/2` admission through both adapters, task 4's seed search, the frontend checks, a demo recording. Independent review, CI green. |
+| PR-E Live VM check | Advice on the agent VM | 5 | Needs advice merged | PR-A merged; Mitch's go-ahead for the VM run. | `test/match-with-examine-live`; `test(match-with-examine): check advice on the agent VM` | The run record on the PR. |
+| PR-Z Sync and archive | Sync the delta specs and archive the change | 6 | Closes the change | All merged; BI-022 archived. | `docs/match-with-examine-archive`; `docs(match-with-examine): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
 
 PR-A takes the next free migration number when it is cut (`0069` is free today).
 
@@ -90,20 +91,30 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 - [ ] 3.2 GREEN: the option, reasons and tokens.
 - [ ] 3.3 Run the frontend checks and record the demo.
 
-## 4. Live VM check of advice
+## 4. Sequence test: advice
+
+- PR delivery: PR-A.
+- Outcome: a seeded randomised sequence test, the base generator that BI-050 and BI-051 extend. A lead turn is a sequence of separate tool calls: read the inbox, read the batch or fetch evidence, then `match_advice`. The generator injects Review events in every gap between two of those calls, as well as between turns: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice` with its old pins. It checks the design's invariants after every step (see the design's verification strategy). Tasks 1 and 2 keep their transaction-level scenario tests.
+- Scope: the generator, its event set and invariants in an intake-server PG test, built so later changes add events and invariants without copying it. Fixture replies stay within the `@invimport/contracts` limits and pin evidence and version IDs, and the simulated Review events cite the `intake-server/src` code they follow.
+- Verification: a seed search of at least 500 seeds. It prints the seed and the sequence when it fails, and each failure found becomes a hand-written regression.
+
+- [ ] 4.1 Write the generator, events and invariants.
+- [ ] 4.2 Run the seed search, fixing or recording each failure as a regression.
+
+## 5. Live VM check of advice
 
 - PR delivery: PR-E.
 - Outcome: one run on `bench-agent-m1-local`, after Mitch's go-ahead. Examine advises on a question it owns, and the question shows "Examine suggests".
 - Verification: the run record attached to the PR.
 
-- [ ] 4.1 Ask Mitch for the go-ahead.
-- [ ] 4.2 Run, and attach the record.
+- [ ] 5.1 Ask Mitch for the go-ahead.
+- [ ] 5.2 Run, and attach the record.
 
-## 5. Sync specs and archive
+## 6. Sync specs and archive
 
 - PR delivery: PR-Z.
 
-- [ ] 5.1 Reconcile `tasks.md`.
-- [ ] 5.2 Run `pnpm openspec:overlap --change match-with-examine`.
-- [ ] 5.3 Sync the delta specs.
-- [ ] 5.4 Record open items in `notes.md`, archive and update the index links.
+- [ ] 6.1 Reconcile `tasks.md`.
+- [ ] 6.2 Run `pnpm openspec:overlap --change match-with-examine`.
+- [ ] 6.3 Sync the delta specs.
+- [ ] 6.4 Record open items in `notes.md`, archive and update the index links.

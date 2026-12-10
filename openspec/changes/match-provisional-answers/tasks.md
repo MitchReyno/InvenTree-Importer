@@ -6,11 +6,11 @@
   - [processing-match](specs/processing-match/spec.md);
   - [approval-preparation](specs/approval-preparation/spec.md);
   - [header-workflow-status](specs/header-workflow-status/spec.md).
-- Reuse recommendation: extend Match's own answer core, outcome revision and approval gate, with no new dependency (proposal, "Reuse and dependency assessment").
+- Reuse recommendation: share Match's own answer decision logic, outcome revision and approval gate, with no new dependency (proposal, "Reuse and dependency assessment").
 - Change name: `match-provisional-answers`. Index: BI-050.
 - Before the first delivery PR, resolve PM-4 and PM-7 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
 - Prerequisites:
-  - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `questionAnswerableNow`, `routeQuestion`, `operator_only` and tools `/2`.
+  - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `questionAnswerableNow`, `routeQuestion`, `operator_only`, tools `/2` and the base sequence generator task 3 extends.
   - BI-049 (`match-outcome-levels`) PR-A merged: the level and uncoded stock facts the provisional check reads.
   - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text.
 - Dependents: BI-051 (`match-something-else-follow-ups`) needs PR-A merged; its sequence test extends task 3's generator.
@@ -45,12 +45,15 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 - Outcome: Examine's advice with `answer: true` becomes a provisional decision when conditions (a)–(c) hold. The decision's stage modes apply at once, and Change reruns the work. The activity popover counts a provisional answer as settled.
 - Scope:
   - The provisional conditions in `processing/match/answers.ts`, reading BI-049's level and uncoded stock facts. New Part is advisory only (PM-7).
-  - The answer core: `applyAnswers` with its locking moved to its callers, so `match_advice` calls it inside its own write-tool transaction after re-running every check.
-  - The immutable `processing_match_provisional` table, with its migration.
+  - The shared decision logic extracted from `applyAnswers` (`plan`, `questionAnswerableNow`, the binding decision from `bindTarget`, `recordAnswer` and `settleAnswer`), taking a binding port. `applyAnswers` keeps `lockCaptureForOperatorCommand` and passes its `OperatorCommandScope`, unchanged in behaviour.
+  - `provisionalBindAndSettle`, called by `match_advice` inside its write-tool transaction after re-running every check, with a `ProvisionalBindPort` built from the tool wrapper's locked Capture: relink one lot to the decided Part's subject, retain Match's read as its observation, commit one `match_provisional_decision` command.
+  - `grantAgentWriter` (`processing/grants.ts`): `INSERT` on `processing_match_answer`, `processing_match_outcome` and `processing_match_provisional`, and the Capture columns the bind writes that `grantCaptureAgentWrites` lacks, listed here from `bindTarget` before the grant is written.
+  - The immutable `processing_match_provisional` table and the database guard on agent-writer answers, with their migration.
   - The provisional card and Change in Processing › Match.
 - Verification:
   - fast tests for each condition;
-  - PG tests for settle and its modes (add stock skipping Research) in one transaction, an eligibility refusal committing advice only, refused for New Part, refused with uncoded stock `some` or `unknown`, each ordering in the design's transitions table, an operator-only question refused, and Change rerunning work;
+  - PG tests, run as the agent writer role that `grantAgentWriter` provisions, as production does: a provisional answer that rebinds the lot, settling it and applying its modes (add stock skipping Research) in one transaction; the role refused a direct answer insert without a provisional row and a provisional row on an `operator_only` question; an eligibility refusal committing advice only; refused for New Part; refused with uncoded stock `some` or `unknown`; each ordering in the design's transitions table; and Change rerunning work;
+  - the operator's existing answer PG tests, unchanged, through `applyAnswers`;
   - frontend tests for the card, for a stale operator answer keeping the selection, and for the popover counting a provisional answer as settled.
 
 - [ ] 1.1 RED: the tests above.
@@ -75,7 +78,7 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 ## 3. Sequence test: advice, provisional answers, Change and Confirm
 
 - PR delivery: PR-A.
-- Outcome: a seeded random sequence test over search settle (new, equivalent and replacing), advise, provisional answer, operator answer, Change, Confirm and Confirm all. It checks the design's state-table invariants, and `match-with-examine`'s advice invariants, after every step and injects Review events between the advice tool's read and its write.
+- Outcome: BI-048's base generator (`match-with-examine` task 4) extended with provisional answers, Confirm and Confirm all. A lead turn stays a sequence of separate tool calls (read the inbox, read evidence, `match_advice` with or without `answer: true`), and the generator injects Review events in each gap between them: edits, Undo, removal, Check again (new, equivalent and replacing), Change, operator answers, Confirm, and stale retries of an earlier call. It checks the design's state-table invariants, and `match-with-examine`'s advice invariants, after every step. Task 1's and task 2's transaction-level scenario tests stay.
 - Verification: the test and a seed search of at least 500 seeds. It prints the seed and the sequence when it fails.
 
 - [ ] 3.1 Write the generator and invariants.

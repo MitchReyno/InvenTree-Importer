@@ -7,7 +7,7 @@ The proposal's "Current behavior and evidence" names the code this change extend
 - **Questions and answers.** Match owns its questions and answers in `processing_match_question` and `processing_match_answer`, and its outcomes in `processing_match_outcome`, revisioned by `outcome_revision`. Answers are keyed by question and immutable: a trigger refuses updates, and `actor_id` must name an operator (migration `0050`). A reopened lot keeps its old answer rows as history.
 - **Holds and staleness.** `held.ts` and `gate.ts` hold stages on a lot's state and `waits`. `nextStep` keeps a question or outcome only while its covered fingerprint is unchanged (`processing/match/outcome.ts`).
 - **Agents.** Agents reach the app only through the session tool server (`agents/tools/server.ts`). A write tool runs in one transaction that takes the Capture lock, then the job, attempt and session rows (`withSession` in `agents/tools/handlers.ts`). The native worker admits a session only when its tool list equals `sessionToolNames(manifest)` (`agents/session/session-runner.ts`). Operators reach agents through the inbox, and the wake sweep resumes `waiting_input`, `finished` and `interrupted` sessions that have unread items.
-- **BI-022 PR-G2b.** `processing/match/work.ts` holds `matchSettled`, `matchOwningStage(lot, researchRan)` (ownership from attempt history) and `matchWork`, whose `held` counts are `{research, images}`, each `{choice, other}`. These are on BI-022's PR-G2b branch, not yet in `main`; this change depends on them.
+- **BI-022 PR-G2b, in `main` (#600).** `processing/match/work.ts` holds `matchSettled`, `matchOwningStage(lot, researchOwned)` and `matchWork`, whose `held` counts are `{research, images}`, each `{choice, other}`. `researchOwnedLots(client, batchId)` gives the lots Research owns: Research claimed for them at least once, or an outcome that routed them to Research to identify. `matchOwningStage` also gives Research a lot that is identifying. The `/7` pipeline that uses them is activated by BI-022 PR-G2c, which this change waits for.
 
 Complexity is medium. The change spans Match state, the agent tool surface and the question UI, and it lays the shared ground (tools `/2`, `routeQuestion`, `questionAnswerableNow`, `operator_only`) that [`match-provisional-answers`](../match-provisional-answers/) and [`match-something-else-follow-ups`](../match-something-else-follow-ups/) build on. It does not change what Match decides.
 
@@ -35,7 +35,7 @@ Examine records advice with a new session tool, `match_advice`. It carries the `
 **Checks.** `match_advice` runs as a write tool, in one transaction, in the tool wrapper's lock order: Capture, then the job, attempt and session rows, then the lot's Match lock. Under that lock, the app accepts advice only when all of these hold:
 
 - the principal is the batch's current Examine lead lineage: stage `examine`, the same batch, not superseded, sealed with tools `/2`;
-- `matchOwningStage(lot, researchRan)` is `examine`;
+- `matchOwningStage(lot, researchOwnedLots(client, batchId))` is `examine`;
 - the advice names a `match_question` item delivered to that lineage for this question;
 - the question is the lot's open question, and the live row matches its pins;
 - `questionAnswerableNow` holds: no pending search, identity current, notes current, the question pinned, any amendment current and the binding unchanged (the checks in today's `requireAnswerable`);
@@ -111,6 +111,7 @@ Tools are offered on the sealed schema version and stage. The claim refuses a se
 - **PG tests:**
   - advice recorded and replaced; hidden while a search is pending, shown again after an equivalent search keeps the question, and refused and hidden after a replacing search; refused for a foreign lineage or evidence; `match_question` items for a Change question, marked operator-only;
   - one test with two `/7` batches that runs native admission through both the Claude and Codex adapters: a lead sealed with tools `/1` (no tool, no items, operator-only, Something else held as today) and a lead sealed with `/2`, plus a Start fresh lead that reseals as `/2`.
+- **Sequence tests:** a seeded base generator in PR-A (task 4). It models the lead's turn as separate tool calls (read the inbox, read the batch or fetch evidence, then `match_advice`) and injects Review events in every gap between two calls, not only inside one locked call: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice`. After every step it checks this design's invariants: advice shows only under "When advice shows"; every advice row names an option of its question at its pins; no advice is accepted for a question that isn't answerable at its pins or a lot Examine doesn't own; each open question on an Examine-owned lot of a `/2` lead has its `match_question` item, and a `/1` lead has none. It prints the seed and the sequence on failure. `match-provisional-answers` and `match-something-else-follow-ups` extend it.
 - **Frontend:** the "Examine suggests" option in both states.
 - **Live check:** one VM run on `bench-agent-m1-local` covering advice (ask Mitch first).
 
@@ -134,4 +135,4 @@ Tools are offered on the sealed schema version and stage. The claim refuses a se
 
 **Risks.**
 
-- The PR-G2b helpers may change before they merge. PR-A starts from them as merged and updates this design if their contract moved.
+- The PR-G2b helpers are merged, but BI-022 PR-G2c may still change them. PR-A starts from `main` as it is then and updates this design if their contract moved.

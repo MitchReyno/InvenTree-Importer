@@ -31,7 +31,22 @@ None yet.
 
 ## Plan review
 
-No review round has run on this change since the split. Rounds 1 and 2 of the combined plan, in [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review), shaped this part: the approval gate on a shared helper and the missing transition contract (round 1), and the immutable confirmation record, one transaction for the provisional answer and New Part deferred as PM-7 (round 2, findings 1, 2 and 6).
+Rounds 1 and 2 of the combined plan, in [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review), shaped this part: the approval gate on a shared helper and the missing transition contract (round 1), and the immutable confirmation record, one transaction for the provisional answer and New Part deferred as PM-7 (round 2, findings 1, 2 and 6).
+
+### Round 1 (2026-12-11, gpt-6.2-sol on 67a86064)
+
+The review covered all four changes; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the round's other findings. This change's:
+
+- **Finding 4 (blocking): moving locks couldn't let `match_advice` reuse `applyAnswers`.** Confirmed: the write tool holds a `LockedCapture` snapshot (`withSession`, `agents/tools/handlers.ts`), rebinding needs `OperatorCommandScope`'s mutation methods (`capture/repository.ts`), and `grantAgentWriter` (`processing/grants.ts`) has no insert on answer or outcome rows. Fixed: the decision logic is shared, with two narrow entries. `applyAnswers` keeps the operator's lock and scope; `provisionalBindAndSettle` takes a `ProvisionalBindPort` from the tool's locked Capture that can only relink the one lot to the decided Part's subject and commit one command. `grantAgentWriter` gains only the answer, outcome and provisional inserts and the bind's missing Capture columns, and a database guard keyed on `intake_agent_writer_marker` refuses an agent-writer answer without a provisional row. A PG test runs the full rebinding transaction as the provisioned agent writer role.
+- **Finding 5 (blocking), this change's part.** Fixed: task 3 extends BI-048's base generator, with Review events in the gaps between the lead's separate tool calls rather than inside one locked call. The scenario tests stay.
+- **Finding 8, this change's part.** This change's design said BI-051 would later turn its popover requirement into a modified block. Fixed: both changes keep distinct added requirements (design, Risks).
+
+**Pre-review impact check.** Line numbers are at 67a86064, before the fixes.
+
+- Search: `grep -rn "applyAnswers\|locking moved\|answer core"` over the four changes → this change's `proposal.md:58`, `design.md:39,50,107`, `tasks.md:9,48`, and `match-with-examine/notes.md:58` (combined round-2 history, left as history). All of this change's now describe the shared logic and two entries.
+- Search in `intake-server/src`: `grep -n "OperatorCommandScope\|lockCaptureForOperatorCommand"` in `processing/match/answers.ts` → the import, `bindTarget` and `applyAnswers`: the only operator-scope users the split touches. `grep -n "processing_match_answer" processing/grants.ts` → the API grant only; the agent writer has none today.
+- Siblings: `match-something-else-follow-ups`' reply reopens an operator-only question. It inserts question rows and updates Match rows, which the agent writer may already do (`grantAgentWriter`), and inserts no answer, so the database guard doesn't touch it.
+- Ordering: the provisional entry runs after every advice check under the same locks, and the operator's entry is unchanged, so the transitions table needs no new row.
 
 ## Open items
 
