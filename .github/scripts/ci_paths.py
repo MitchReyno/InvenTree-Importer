@@ -140,7 +140,14 @@ def path_checks(path: str) -> set[str]:
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
         # The placement probes in `test:tooling` run Vitest through this runner and config.
-        or path in ("frontend/scripts/vitest-runner.mjs", "frontend/vite.config.ts")
+        # It also loads the frontend ESLint config and the DOM setup.
+        or path
+        in (
+            "frontend/scripts/vitest-runner.mjs",
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+        )
         or path.startswith(
             (
                 "tooling/eslint/",

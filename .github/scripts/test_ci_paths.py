@@ -139,7 +139,7 @@ class SelectionTests(unittest.TestCase):
             "frontend/src/App.tsx",
             "frontend/index.html",
             "frontend/tsconfig.json",
-            "frontend/eslint.config.js",
+            "frontend/src/main.tsx",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend")
@@ -260,7 +260,12 @@ class SelectionTests(unittest.TestCase):
 
     def test_frontend_runner_and_config_select_the_tooling_tests_that_probe_them(self):
         # The placement probes in `pnpm test:tooling` run in the Intake job.
-        for path in ("frontend/scripts/vitest-runner.mjs", "frontend/vite.config.ts"):
+        for path in (
+            "frontend/scripts/vitest-runner.mjs",
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+        ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake")
 

@@ -887,6 +887,21 @@ test('concurrent cases in a frontend file are reported, directly or through supp
   }
 })
 
+test("a placed test must be collected by its tier's script and no other", () => {
+  const result = checkFixture({
+    'pkg/package.json': JSON.stringify({
+      scripts: {
+        test: "tsx --test 'tests/**/*.test.ts'",
+        'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
+      },
+    }),
+    'pkg/tests/unit/local/fast.test.ts': 'export {}\n',
+    'pkg/tests/integration/pg/db.test.ts':
+      "import { isolatedDatabase } from '../../support/database.ts'\nexport default isolatedDatabase\n",
+  })
+  assert.deepEqual(rules(result), ['wrong-tier-script tests/integration/pg/db.test.ts'])
+})
+
 test('a worker-scoped fixture in a guarded frontend file is reported', () => {
   const directory = fixture({
     'frontend/package.json': '{}',

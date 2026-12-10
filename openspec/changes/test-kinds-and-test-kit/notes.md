@@ -535,3 +535,18 @@ Two blocking findings and one Low. No guard escape was found:
 1. **Changing only the frontend runner or Vitest config skipped the tests that probe them.** Those probes are in `pnpm test:tooling`, which runs in the Intake job, but `frontend/scripts/vitest-runner.mjs` and `frontend/vite.config.ts` selected only Frontend. Fixed: both now select the Intake job too, with a path-selection regression. The asymmetry test now uses `frontend/index.html` as its frontend-only example.
 2. **`contracts/TESTING.md` missed the `integration/local` target and overstated the deep move.** Fixed: the guide lists all four target locations and names the four listener suites. It names the one case that moves to a `*.deep.test.ts` file and says the required job still runs it.
 3. **Low, below the bar: `@napi-rs/canvas` `savePng` writes from native code.** The package does not declare it in its types. To be filed as a Low known issue after merge.
+
+
+### PR-A round 13 (2026-12-11, GPT-6.2 Sol, reviewed `390f5b7d`)
+
+Four blocking findings and one non-blocking, all fixed:
+
+1. **Two more inputs of the tooling probes selected only Frontend.** These were `frontend/eslint.config.js` and `frontend/src/test-setup.ts`. Fixed: they are routed with the runner and config, with the same path-selection regression. The asymmetry test now uses `frontend/src/main.tsx` as its frontend-only example.
+2. **The collection rule pooled every CI script.** A `pg` test that a broad fast-tier glob collected passed even though `test:pg` did not run it. Fixed: patterns are kept per script. A placed file must be collected by its tier's script (`local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel`, `serial` by `test:process:serial`) and by no other (`wrong-tier-script`). Legacy files are not placed, so they are unaffected until the move.
+3. **`frontend/TESTING.md` promised restoration of all mocks.** `restoreAllMocks` restores spies but leaves a standalone `vi.fn()`'s implementation. Fixed by narrowing the promise to spies, stubbed globals and stubbed environment variables, and telling authors to reset shared `vi.fn()` mocks in `beforeEach`.
+4. **A test case quoted in a JUnit diagnostic counted as a real case.** Node 24 writes `t.diagnostic()` text as XML comments. Fixed: comments are removed before cases are read.
+5. **Non-blocking: a missing elapsed file crashed the report.** It is now listed as a missing report, like the others. Malformed JSON in an existing file still throws.
+
+Findings 2, 4 and 5 failed against `390f5b7d`.
+
+Impact check: the repository passes the per-script rule, since every package is still in the legacy layout. The report's comment stripping runs before case matching and changes nothing for a report without comments.

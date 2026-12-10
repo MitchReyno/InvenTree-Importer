@@ -303,3 +303,23 @@ test('a JUnit case whose name holds an invalid numeric reference keeps its time'
     { name: 'rejects invalid entity &#1114112; and &#1114112;', seconds: 0.125 },
   ])
 })
+
+test('a test case quoted in a JUnit diagnostic comment is not counted', () => {
+  // Node 24 writes \`t.diagnostic()\` text as an XML comment beside the case.
+  const xml = `<testsuites>
+<testcase name="logs a report" time="0.010000" classname="test" file="${ROOT}/intake-server/tests/unit/local/logs.test.ts">
+<!-- <testcase name="phantom" time="42" file="${ROOT}/intake-server/tests/unit/local/phantom.test.ts"/> -->
+</testcase>
+</testsuites>`
+  const files = readJunit(xml, 'intake-server')
+  assert.deepEqual(
+    files.map((file) => file.file),
+    ['intake-server/tests/unit/local/logs.test.ts'],
+  )
+})
+
+test('a missing elapsed file is reported as missing, not thrown', () => {
+  const missing = join(tmpdir(), `no-elapsed-${process.pid}.json`)
+  const { data } = run(['--elapsed-file', missing])
+  assert.deepEqual(data.missing, [missing])
+})

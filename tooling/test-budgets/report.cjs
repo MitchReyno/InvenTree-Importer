@@ -85,7 +85,7 @@ function attributes(text) {
 /** Per-file summed case time from a node:test JUnit report. Only leaf cases count. */
 function readJunit(xml, packageName) {
   const files = new Map()
-  for (const match of xml.matchAll(TESTCASE)) {
+  for (const match of xml.replace(/<!--[\s\S]*?-->/g, '').matchAll(TESTCASE)) {
     const tag = attributes(match[1])
     const file = tag.file
     const seconds = Number(tag.time ?? 0)
@@ -291,7 +291,10 @@ function parseArguments(argv) {
       const [gate, seconds] = value.split(/=(?=[^=]*$)/)
       options.elapsed[gate] = Number(seconds)
     } else if (flag === '--elapsed-file') {
-      Object.assign(options.elapsed, JSON.parse(readFileSync(value, 'utf8')))
+      options.elapsedFile = value
+      if (existsSync(value)) {
+        Object.assign(options.elapsed, JSON.parse(readFileSync(value, 'utf8')))
+      }
     } else if (flag === '--budgets') {
       options.budgets = value
     } else if (flag === '--allow') {
@@ -318,7 +321,12 @@ function run(argv) {
   const options = parseArguments(argv)
   const files = []
   // A test step that failed before writing its report leaves nothing to read; say so.
-  const missing = [...options.junit.map(({ path }) => path), options.vitest, options.vitestProjects]
+  const missing = [
+    ...options.junit.map(({ path }) => path),
+    options.vitest,
+    options.vitestProjects,
+    options.elapsedFile,
+  ]
     .filter(Boolean)
     .filter((path) => !existsSync(path))
   for (const { packageName, path } of options.junit) {

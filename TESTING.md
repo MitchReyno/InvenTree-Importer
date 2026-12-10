@@ -44,7 +44,7 @@ Each package file says how the kind shows in a path or a file name.
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
 - A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
-- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported.
+- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`.
 - A `local` file reaches no database support. A `pg` file does.
 - A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.

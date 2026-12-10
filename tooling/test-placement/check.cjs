@@ -415,18 +415,26 @@ function globPattern(glob) {
   return new RegExp(`^${pattern}$`)
 }
 
+// The CI script that runs each tier's tests.
+const TIER_SCRIPTS = {
+  local: 'test',
+  pg: 'test:pg',
+  process: 'test:process:parallel',
+  serial: 'test:process:serial',
+}
+
 // The package scripts CI runs: `test` in the fast job, the rest in the Intake database jobs.
 // `tooling/tests/test-placement.test.mjs` checks each is named in a workflow.
 const CI_TEST_SCRIPTS = ['test', 'test:pg', 'test:process:parallel', 'test:process:serial']
 
-/** The test files the scripts CI runs select, as patterns over package-relative paths. */
+/** The test files each script CI runs selects, as patterns over package-relative paths. */
 function collectedPatterns(directory) {
   const manifest = join(directory, 'package.json')
   if (!existsSync(manifest)) {
     return null
   }
   const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
-  const patterns = []
+  const patterns = new Map()
   for (const [name, script] of Object.entries(scripts)) {
     if (!CI_TEST_SCRIPTS.includes(name)) {
       continue
@@ -434,11 +442,18 @@ function collectedPatterns(directory) {
     for (const token of script.split(/\s+/)) {
       const path = token.replace(/^['"]|['"]$/g, '')
       if (path.startsWith('tests/') && TEST_LIKE.test(path)) {
-        patterns.push(globPattern(path))
+        patterns.set(name, [...(patterns.get(name) ?? []), globPattern(path)])
       }
     }
   }
   return patterns
+}
+
+/** The CI scripts whose globs select a package-relative path. */
+function collectors(patterns, path) {
+  return [...patterns]
+    .filter(([, globs]) => globs.some((glob) => glob.test(path)))
+    .map(([name]) => name)
 }
 
 function checkPackage(pkg, capabilitiesOf, report) {
@@ -449,7 +464,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
   const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS)
   for (const candidate of candidates) {
     const path = relative(pkg.directory, candidate).split(sep).join('/')
-    if (patterns && !patterns.some((pattern) => pattern.test(path))) {
+    if (patterns && collectors(patterns, path).length === 0) {
       report.add('uncollected-test', path)
     }
   }
@@ -479,6 +494,11 @@ function checkPackage(pkg, capabilitiesOf, report) {
     if (LOCAL_ONLY_KINDS.has(first) && tier !== 'local') {
       report.add('unit-outside-local', relativeFile)
       continue
+    }
+    // A placed file runs in its tier's CI job and no other.
+    const runBy = patterns ? collectors(patterns, relativeFile) : []
+    if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === TIER_SCRIPTS[tier])) {
+      report.add('wrong-tier-script', relativeFile)
     }
     if (tier === 'local' && capabilities.has('db')) {
       report.add('local-reaches-db', relativeFile)
