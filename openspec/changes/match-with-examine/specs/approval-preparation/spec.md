@@ -2,9 +2,19 @@
 
 ## ADDED Requirements
 
+### Requirement: Examine's answers are listed at preparation
+
+Preparing a selection SHALL list each lot whose active Match answer Examine gave provisionally, with Change and Confirm, and a Confirm all for the selection. The list SHALL be a notice and SHALL NOT block preparation.
+
+#### Scenario: Preparation with answers to confirm
+
+- **GIVEN** a selection where Examine answered three lots provisionally
+- **WHEN** the operator prepares it
+- **THEN** preparation succeeds, and Review › Ready shows "3 answers from Examine to confirm" with Change, Confirm and Confirm all
+
 ### Requirement: Confirm Examine's answers before approval
 
-Preparing a selection SHALL list each lot whose Match answer Examine gave provisionally, with Change and Confirm, and a Confirm all for the selection. Approval SHALL be refused while any selected lot has an unconfirmed provisional answer. After confirmation, the check before approval SHALL search again against the confirmed answer as it does for the operator's own answers.
+Approval SHALL be refused while any selected lot has an unconfirmed provisional answer, naming every such lot. Confirming SHALL NOT change the lot's outcome revision, so a still-current preparation SHALL stay valid after Confirm. A Confirm whose lot's answer or outcome revision changed since the list was shown SHALL be refused, and Confirm all SHALL confirm all its lots or none.
 
 #### Scenario: Approval waits for confirmation
 
@@ -16,10 +26,16 @@ Preparing a selection SHALL list each lot whose Match answer Examine gave provis
 
 - **GIVEN** the same selection
 - **WHEN** the operator selects Confirm all and approves
-- **THEN** the answers are recorded as confirmed by the operator, the check before approval searches again, and approval proceeds
+- **THEN** the answers are recorded as confirmed by the operator, and approval proceeds on the same preparation
 
 #### Scenario: Changing an answer from Review
 
 - **GIVEN** a provisional New stock of RES-0144 in the confirm list
 - **WHEN** the operator selects Change and answers It's a new Part
 - **THEN** the lot leaves the confirm list and its preparation is stale until its new work finishes
+
+#### Scenario: Confirm after a Change elsewhere
+
+- **GIVEN** a confirm list showing packet B's provisional answer
+- **WHEN** packet B's answer is changed in Processing › Match, and the operator then selects Confirm all in the old list
+- **THEN** Confirm all is refused naming packet B, and no lot is confirmed
