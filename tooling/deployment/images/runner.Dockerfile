@@ -2,12 +2,20 @@
 ARG APP_IMAGE
 ARG PERSONAL_TOOLS_IMAGE
 FROM ${APP_IMAGE} AS app
+
+# Bundles the guest's entry points, so a turn starts from JavaScript rather than tsx.
+FROM app AS guest-build
+USER root
+COPY intake-server/scripts/build-guest.cjs /app/intake-server/scripts/build-guest.cjs
+RUN node scripts/build-guest.cjs
+
 FROM ${PERSONAL_TOOLS_IMAGE} AS runner
 COPY --from=app /app /app
+COPY --from=guest-build /app/intake-server/dist/guest /app/intake-server/dist/guest
 COPY tooling/deployment/bridge/guest-egress.py /opt/guest-tools/guest-egress.py
 COPY tooling/deployment/bridge/guest_destinations.py /opt/guest-tools/guest_destinations.py
 WORKDIR /app/intake-server
-CMD ["node","--import","tsx","src/agents/shared-vm/guest-main.ts"]
+CMD ["node","--no-experimental-strip-types","--enable-source-maps","dist/guest/guest-main.mjs"]
 
 # Explicitly selected only by the offline integration test.
 FROM runner AS controlled-provider
@@ -20,8 +28,13 @@ ENV ANTHROPIC_API_KEY=fixture-only OPENAI_API_KEY=fixture-only
 # Each controlled target names itself, so a smoke mode refuses an image built for another.
 LABEL bench.fixture-target=controlled-provider
 
+# The lifecycle fixture worker, bundled beside the frames module it imports.
+FROM guest-build AS lifecycle-build
+COPY intake-server/tests/fixtures/vm-lifecycle-worker.mjs /app/intake-server/src/agents/shared-vm/vm-lifecycle-worker.mjs
+RUN node scripts/build-guest.cjs --entry src/agents/shared-vm/vm-lifecycle-worker.mjs --name tool-worker --outdir dist/lifecycle
+
 FROM runner AS controlled-lifecycle
-COPY intake-server/tests/fixtures/vm-lifecycle-worker.mjs /app/intake-server/src/agents/shared-vm/tool-worker.ts
+COPY --from=lifecycle-build /app/intake-server/dist/lifecycle/tool-worker.mjs /app/intake-server/dist/lifecycle/tool-worker.mjs.map /app/intake-server/dist/guest/
 LABEL bench.fixture-target=controlled-lifecycle
 
 # Holds a turn's greeting peer before it greets, while the VM-side hold marker exists.
