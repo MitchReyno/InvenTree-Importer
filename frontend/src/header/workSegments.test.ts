@@ -430,6 +430,16 @@ describe('Match within Examine and Research', () => {
     })
   })
 
+  it('asks for Resume archived batch before a failed search in an archived batch can run again', () => {
+    const failed = matchCounts({ examine: { unavailable: 2, unsettled: 2 } }, readyLead)
+    const archived = { ...failed, match: { ...failed.match!, archived_batch: true as const } }
+
+    expect(row(archived, 0)).toMatchObject({
+      state: 'waiting_for_you',
+      reason: 'Resume archived batch to search InvenTree again for 2 lots',
+    })
+  })
+
   it('lists three stages for a Match batch and four for an earlier one', () => {
     expect(batchStages(matchCounts({}))).toEqual(['examine', 'research', 'images'])
     expect(batchStages(counts({}))).toEqual(['examine', 'research', 'images', 'inventory'])

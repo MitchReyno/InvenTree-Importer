@@ -1,5 +1,6 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import type { BatchCounts } from './workSegments'
 import { workSummary } from './workSummary'
 
 type Work = HeaderWorkDto['work'][number]
@@ -179,12 +180,35 @@ describe('workSummary inside a batch', () => {
     })
 
     const quiet = read({ work: [job('examine', 'ready')] })
+    const step = {
+      jobs: 0,
+      ready: 0,
+      running: 0,
+      waiting: 0,
+      queued: 0,
+      questions: 0,
+      failed: 0,
+      ready_lots: 0,
+    }
+
+    const counted = (work?: MatchWorkDto, steps: Partial<BatchCounts['steps']> = {}) => ({
+      paused: false,
+      lots: 1,
+      steps: {
+        examine: { ...step, jobs: 1, ready: 1 },
+        research: step,
+        images: step,
+        inventory: step,
+        ...steps,
+      },
+      ...(work ? { match: work } : {}),
+    })
 
     it('names a match choice waiting for the operator, never idle', () => {
       const summary = workSummary({
         ...inBatch,
         data: quiet,
-        match: match({ questions: 1, unsettled: 1 }, 1),
+        counts: counted(match({ questions: 1, unsettled: 1 }, 1)),
       })
 
       expect(summary).toMatchObject({
@@ -198,7 +222,7 @@ describe('workSummary inside a batch', () => {
       const summary = workSummary({
         ...inBatch,
         data: quiet,
-        match: { ...match({ questions: 1, unsettled: 1 }), archived_batch: true },
+        counts: counted({ ...match({ questions: 1, unsettled: 1 }), archived_batch: true }),
       })
 
       expect(summary).toMatchObject({
@@ -207,8 +231,22 @@ describe('workSummary inside a batch', () => {
       })
     })
 
+    it('asks for Resume archived batch before a failed search can run again', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted({ ...match({ unavailable: 1, unsettled: 1 }), archived_batch: true }),
+      })
+
+      expect(summary.headline).toBe('Resume archived batch to search InvenTree again · 1')
+    })
+
     it('names a search that couldn’t run', () => {
-      const summary = workSummary({ ...inBatch, data: quiet, match: match({ unavailable: 2 }) })
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ unavailable: 2 })),
+      })
 
       expect(summary).toMatchObject({
         headline: 'Match couldn’t search InvenTree · 2',
@@ -220,7 +258,7 @@ describe('workSummary inside a batch', () => {
       const summary = workSummary({
         ...inBatch,
         data: quiet,
-        match: match({ searching: 1, unsettled: 1 }),
+        counts: counted(match({ searching: 1, unsettled: 1 })),
       })
 
       expect(summary).toMatchObject({ headline: 'Match searching InvenTree', state: 'working' })
@@ -228,13 +266,31 @@ describe('workSummary inside a batch', () => {
     })
 
     it('says lots still to be matched are queued rather than idle', () => {
-      const summary = workSummary({ ...inBatch, data: quiet, match: match({ unsettled: 1 }) })
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ unsettled: 1 })),
+      })
 
       expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
     })
 
+    it('names the stages a clear verdict queued before any claim, rather than idle', () => {
+      // Research and Images wait for a group claim: counted, but not in the work list.
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({}), {
+          research: { ...step, jobs: 1, queued: 1 },
+          images: { ...step, jobs: 1, queued: 1 },
+        }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
+    })
+
     it('is idle once Match has settled', () => {
-      expect(workSummary({ ...inBatch, data: quiet, match: match({}) }).idle).toBe(true)
+      expect(workSummary({ ...inBatch, data: quiet, counts: counted(match({})) }).idle).toBe(true)
     })
   })
 

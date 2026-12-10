@@ -90,7 +90,7 @@ export function ActivityIndicator({
     data,
     batchId,
     batchTitle: cached.title,
-    match: openCounts?.match,
+    counts: openCounts,
     unavailable,
     fresh,
   })

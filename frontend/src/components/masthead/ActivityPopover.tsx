@@ -7,7 +7,7 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
   batchQuestions,
-  hasMatchWork,
+  hasCountedWork,
   isMatchBatch,
   batchStages,
   batchPaused,
@@ -84,9 +84,10 @@ export function ActivityPopover({
       ...processing.map((item) => item.batch_id),
       ...paused.map((entry) => entry.batch_id),
       ...sessions.map((session) => session.batch_id),
-      // The open batch's Match work is Processing work, with or without an agent job.
+      // The open batch's counted work, Match's or jobs queued for a claim, is listed with or
+      // without an agent job.
       ...(batchId &&
-      hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
+      hasCountedWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
         ? [batchId]
         : []),
     ]),
@@ -113,7 +114,7 @@ export function ActivityPopover({
     data,
     batchId,
     batchTitle,
-    match: batchStepCounts(data, batchId, countsFromAttention ? attention : undefined)?.match,
+    counts: batchStepCounts(data, batchId, countsFromAttention ? attention : undefined),
     unavailable,
     fresh,
   }).idle

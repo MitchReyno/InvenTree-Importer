@@ -1,7 +1,9 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
+  type BatchCounts,
   capitalised,
+  countedStageWork,
   hasMatchWork,
   jobState,
   PLANNED,
@@ -32,8 +34,8 @@ export type WorkSummaryInput = {
   /** The open batch; outside a batch the read leaves out other batches' settled failures. */
   batchId?: string
   batchTitle?: string
-  /** The open batch's Match work, from the same counts as its bars. */
-  match?: MatchWorkDto
+  /** The open batch's counts, the same as its bars: its Match work and its stages' jobs. */
+  counts?: BatchCounts
   unavailable: boolean
   fresh: boolean
 }
@@ -83,6 +85,13 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
 /** Match's need of the operator: choices, then searches that couldn't run, in lots. */
+const WORK_STATE_WORDS = {
+  failed: 'failed',
+  waiting_for_you: 'waiting for you',
+  working: 'working',
+  queued: 'queued',
+} as const
+
 function matchNeeds(match: MatchWorkDto | undefined) {
   if (!match) {
     return []
@@ -96,7 +105,12 @@ function matchNeeds(match: MatchWorkDto | undefined) {
       // The answer command refuses in an archived batch, so the choice waits for its Resume.
       text: match.archived_batch ? 'Resume archived batch for Match' : 'Match waiting for you',
     },
-    { lots: lots('unavailable'), text: 'Match couldn’t search InvenTree' },
+    {
+      lots: lots('unavailable'),
+      text: match.archived_batch
+        ? 'Resume archived batch to search InvenTree again'
+        : 'Match couldn’t search InvenTree',
+    },
   ]
     .filter((entry) => entry.lots > 0)
     .map((entry) => ({
@@ -176,7 +190,7 @@ export function workSummary({
   data,
   batchId,
   batchTitle,
-  match,
+  counts,
   unavailable,
   fresh,
 }: WorkSummaryInput): WorkSummary {
@@ -192,8 +206,8 @@ export function workSummary({
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
   const counted = !data.work_truncated
-  // Match work is the open batch's, so it counts only inside it.
-  const own = inBatch ? match : undefined
+  // Counts are the open batch's, so they count only inside it.
+  const own = inBatch ? counts?.match : undefined
   const needs = attention(work, sessions, counted, inBatch, own)
   const active = working(work, sessions, data.sessions_truncated)
   if (needs.length > 0) {
@@ -231,6 +245,16 @@ export function workSummary({
   // Lots still to be matched, or held for Match, are work the batch hasn't finished.
   if (own && hasMatchWork({ match: own })) {
     return { headline: 'Match queued', state: 'queued', idle: false, batchId: scope }
+  }
+  // Jobs the bars count but the work list leaves out, such as those queued for a group claim.
+  const unlisted = inBatch ? countedStageWork(counts) : undefined
+  if (unlisted) {
+    return {
+      headline: `${unlisted.label} ${WORK_STATE_WORDS[unlisted.state]}`,
+      state: unlisted.state,
+      idle: false,
+      batchId: scope,
+    }
   }
   if (!inBatch) {
     return { headline: 'Agent activity', idle: false }

@@ -1044,6 +1044,19 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
   - **Fixed — an archived batch asked for a match choice the command refuses.** Match work carries `archived_batch` from the read's snapshot; the reason and headline ask for Resume archived batch. Tests: PG both reads; frontend row and headline (red without the fix).
 - The new fields are read level 2 (`archived_batch`, not `archived`, which the Processing snapshot already has).
 - **Stopping rule:** this is round 9 of a PR loop; the review-loop rule caps PR loops near three rounds and asks Mitch before continuing. Round 10 waits on his decision.
+- Mitch (2026-12-11): keep running rounds, up to five more.
+
+### PR-G2b review round 10 (Codex gpt-6.2-sol, `745e9985`, 2026-12-11)
+
+- **Two blocking, the one-cause class.**
+  - **Fixed — the headline said idle, and the popover could drop the batch, after a clear verdict queued Research and Images before any claim.** Those jobs are counted but not listed. `workSummary` takes the open batch's whole counts and names the counted stage (`countedStageWork`); the popover lists the open batch when its counts hold work (`hasCountedWork`). Tests: `workSummary` and the chip and popover (red on `745e9985`).
+  - **Fixed — an archived failed search pointed at Check again.** The row and headline ask for Resume archived batch first. Tests: row and headline (red on `745e9985`).
+
+### PR-G2b pre-review impact check (round 11)
+
+- **`workSummary` callers:** searched `workSummary(`: the chip and the popover's idle flag; both pass the open batch's counts, as their bars use.
+- **`hasMatchWork` callers:** the chip's `openMatch` (Match work alone keeps its rows) and `hasCountedWork`; the popover now lists by `hasCountedWork`.
+- No server code changed this round.
 
 ## Changes to the plan
 

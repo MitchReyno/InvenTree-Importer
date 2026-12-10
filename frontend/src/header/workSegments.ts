@@ -584,6 +584,35 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
  * A counted batch's pill state: its most pressing active row, so the pill and rows share one
  * cause. A batch with no active row reads its listed jobs.
  */
+/**
+ * A counted batch's most pressing stage with jobs that need, do or await work, and its state, in
+ * plan order: its failed, waiting, running or queued jobs, as the bars count them.
+ */
+export function countedStageWork(counts: BatchCounts | undefined) {
+  if (!counts) {
+    return undefined
+  }
+  const stages = batchStages(counts)
+  const states = [
+    ['failed', 'failed'],
+    ['waiting_for_you', 'waiting'],
+    ['working', 'running'],
+    ['queued', 'queued'],
+  ] as const
+  for (const [state, key] of states) {
+    const stage = stages.find((candidate) => counts.steps[candidate][key] > 0)
+    if (stage) {
+      return { label: capitalised(PLANNED_STEP[stage] ?? stage), state }
+    }
+  }
+  return undefined
+}
+
+/** Whether a counted batch has work to show: Match's or its stages' jobs. */
+export function hasCountedWork(counts: BatchCounts | undefined) {
+  return hasMatchWork(counts) || countedStageWork(counts) !== undefined
+}
+
 /** Whether a counted batch has a row with work to show, so its heading carries a pill. */
 export function hasActiveRow(rows: readonly ProgressStep[]) {
   return rows.some((row) => ACTIVE.has(row.state))
@@ -690,6 +719,10 @@ function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchC
         `${plural(own.questions, 'lot')} need${own.questions === 1 ? 's' : ''} you to choose a match`
       )
     case 'match_unavailable':
+      // Check again is refused in an archived batch, so the retry waits for its Resume.
+      if (own && counts?.match?.archived_batch) {
+        return `Resume archived batch to search InvenTree again for ${plural(own.unavailable, 'lot')}`
+      }
       return own && `InvenTree couldn’t be searched for ${plural(own.unavailable, 'lot')}`
     case 'match_searching':
       return own && `Searching InvenTree for ${plural(own.searching, 'lot')}`

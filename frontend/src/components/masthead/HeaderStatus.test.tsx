@@ -1290,6 +1290,47 @@ for (const [name, examine, pill] of [
   })
 }
 
+test('after a clear verdict queues Research and Images, before any claim, the batch is listed and not idle', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // An operator-entered lot: no Examine attempt, and its stages wait for a group claim.
+    work: [],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: quietStep,
+          research: { ...quietStep, jobs: 1, queued: 1 },
+          images: { ...quietStep, jobs: 1, queued: 1 },
+          inventory: quietStep,
+        },
+        match_work: {
+          examine: quietMatch,
+          research: quietMatch,
+          open_questions: 0,
+          held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+        },
+      },
+    ],
+    match_batches: [batchId],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  expect(await screen.findByText('Research queued')).toBeInTheDocument()
+  expect(screen.queryByText(/no agents working/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
+  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
+    name: /· Processing$/,
+  })
+  expect(job.firstElementChild).toHaveTextContent('Queued')
+})
+
 test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the attention read', async () => {
   const user = userEvent.setup()
   const api = client()
