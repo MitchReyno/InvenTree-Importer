@@ -197,9 +197,9 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Verification: the intake route tests, `pnpm test:intake:pg`, contracts tests, typecheck.
 - Risks and decisions: None.
 
-- [ ] 5.1 RED: add the contract, route and PG read tests.
-- [ ] 5.2 GREEN: add the contract types, read functions and routes.
-- [ ] 5.3 Check that the API role's grants are enough and that no write path is reachable from the routes.
+- [x] 5.1 RED: add the contract, route and PG read tests.
+- [x] 5.2 GREEN: add the contract types, read functions and routes.
+- [x] 5.3 Check that the API role's grants are enough and that no write path is reachable from the routes.
 
 ## 6. Raw output button and dialog
 

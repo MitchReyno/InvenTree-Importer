@@ -307,6 +307,17 @@ async function main() {
           ],
         },
       },
+      '/api/v1/agent-sessions/{attemptId}/raw-output': {
+        parameters: [{ name: 'attemptId', in: 'path', required: true, schema: Id }],
+        get: get('RawOutputTurnList', CAPTURE_TIMEOUT_MS),
+      },
+      '/api/v1/agent-sessions/{attemptId}/raw-output/{turn}': {
+        parameters: [
+          { name: 'attemptId', in: 'path', required: true, schema: Id },
+          { name: 'turn', in: 'path', required: true, schema: Revision },
+        ],
+        get: get('RawOutputTurn', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/agent-sessions': {
         get: {
           ...get('AgentSessionList', CAPTURE_TIMEOUT_MS),

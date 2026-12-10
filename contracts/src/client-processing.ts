@@ -24,6 +24,20 @@ export function processingClient(
           params: { path: { attemptId, failureId }, query: jobId ? { job_id: jobId } : {} },
         }),
       ),
+    /** An attempt's newest turns and which hold raw output, without text. */
+    rawOutput: (attemptId: string) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output', {
+          params: { path: { attemptId } },
+        }),
+      ),
+    /** One turn's redacted raw output, read only when the turn is shown. */
+    rawOutputTurn: (attemptId: string, turn: string) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output/{turn}', {
+          params: { path: { attemptId, turn } },
+        }),
+      ),
     read: (id: string) =>
       successfulData(
         client.GET('/api/v1/batches/{id}/processing', {

@@ -446,3 +446,11 @@ PR-C post-round review (GPT-6.2 Sol, at `6697b1be`: the merge of `main` with #54
 ## PR-D
 
 Plan change (Mitch, 2026-12-11): task 6.4.1 moves to a new PR-E (task 7.1). #532, #533 and #534 are still open, and fixing them with the four retention-on limits is about as large as the reads and UI together. PR-D ships the reads, button and dialog with `RAW_OUTPUT_RETENTION` still off, so a deployed build shows every turn as unavailable until PR-E turns retention on and syncs the main specs. PR-D's demo runs on `pnpm dev` with a local, uncommitted override (Mitch's go-ahead, same date).
+
+Task 5 (reads):
+
+- Turn numbers in the read contracts are int64 strings (`Revision`, `turn_count` as `CursorSequence`), as `SessionFailure.turn` is, so a `bigint` turn count never passes through a JS number.
+- The route takes a turn as any well-formed int64, so turn 0 reads as not found rather than invalid, as task 5 asks; a number past int64 is a 400 before any query.
+- A row whose `meta`, provider or state doesn't validate reads as unavailable in both reads, and the turn read also treats a malformed `capture` that way, so a bad row is never a 500.
+- Grants (5.3): the API role already has `SELECT` on `agent_session_raw_output` (PR-B); the PG tests read through the routes as that role. Both reads run in `READ ONLY` transactions and the routes are `GET`s calling only them, so no write path is reachable from the routes.
+- The list's "never selects `capture`" is checked on the SQL each statement sends (a spied pool), matching the column as a whole word, since `captured_at` contains it.

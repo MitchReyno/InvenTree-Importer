@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   assertRawOutputCapture,
+  conforms,
+  RAW_OUTPUT_LIST_MAX_TURNS,
   RAW_OUTPUT_STDERR_MAX_BYTES,
   RAW_OUTPUT_STDOUT_MAX_BYTES,
   type RawOutputCaptureDto,
@@ -58,4 +60,52 @@ test('totals must be non-negative integers', () => {
   assert.throws(() => assertRawOutputCapture(capture({ stdout })), /invalid_raw_output/)
   const fractional = { ...capture().stdout, lines_read: 1.5 }
   assert.throws(() => assertRawOutputCapture(capture({ stdout: fractional })), /invalid_raw_output/)
+})
+
+const meta = {
+  stdout: { ...totals, lines_read: 1, lines_omitted: 0 },
+  stderr: totals,
+  redactions: 0,
+  incomplete: false,
+}
+const available = {
+  turn: '2',
+  available: true,
+  provider: 'claude',
+  settled_state: 'failed',
+  captured_at: '2026-12-11T01:02:03.456Z',
+  meta,
+}
+
+test('a turn list carries metadata and availability, never text', () => {
+  const list = {
+    turn_count: '2',
+    turns: [available, { turn: '1', available: false }],
+    failure_turn: '2',
+  }
+  assert.ok(conforms('RawOutputTurnList', list))
+  const withText = { ...list, turns: [{ ...available, stdout: 'printed' }] }
+  assert.equal(conforms('RawOutputTurnList', withText), false)
+  const unavailableWithMeta = { ...list, turns: [{ turn: '1', available: false, meta }] }
+  assert.equal(conforms('RawOutputTurnList', unavailableWithMeta), false)
+})
+
+test('a turn list holds at most the newest 50 turns, numbered from 1', () => {
+  const turns = Array.from({ length: RAW_OUTPUT_LIST_MAX_TURNS + 1 }, (_, index) => ({
+    turn: String(index + 1),
+    available: false,
+  }))
+  assert.equal(conforms('RawOutputTurnList', { turn_count: '51', turns }), false)
+  assert.ok(conforms('RawOutputTurnList', { turn_count: '51', turns: turns.slice(1) }))
+  const zero = { turn_count: '1', turns: [{ turn: '0', available: false }] }
+  assert.equal(conforms('RawOutputTurnList', zero), false)
+  assert.ok(conforms('RawOutputTurnList', { turn_count: '0', turns: [] }))
+})
+
+test("a turn read is either unavailable or the turn's text with its metadata", () => {
+  assert.ok(conforms('RawOutputTurn', { turn: '1', available: false }))
+  assert.ok(conforms('RawOutputTurn', { ...available, stdout: 'printed', stderr: '' }))
+  assert.equal(conforms('RawOutputTurn', available), false)
+  const capture = { stdout: 'printed', stderr: '' }
+  assert.equal(conforms('RawOutputTurn', { ...available, ...capture, extra: 1 }), false)
 })

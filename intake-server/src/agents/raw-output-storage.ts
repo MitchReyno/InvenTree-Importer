@@ -7,7 +7,7 @@ import {
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { DEFAULT_POOL_CONNECTIONS, cancelRunningStatement } from '#/db/database.ts'
 
-/** Whether settled turns' records are stored. Off until the records can be read (PR-D). */
+/** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
 export const RAW_OUTPUT_RETENTION = false
 /**
  * Connections the agent worker keeps for raw output alone, apart from its turns' pool: the store,
