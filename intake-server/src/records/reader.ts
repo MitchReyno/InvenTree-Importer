@@ -1,4 +1,4 @@
-import { matchHeldLots, readMatchWork } from '#/processing/match/work.ts'
+import { readMatchWork } from '#/processing/match/work.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -106,12 +106,8 @@ export function recordsReader(
       // parts agree.
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
-      const held =
-        match?.pipeline === 'match'
-          ? matchHeldLots({ lots: match.lots, liveLotIds: live })
-          : undefined
       const stageWork = processing
-        ? { lots: live.size, steps: countStageWork(jobs, live, held) }
+        ? { lots: live.size, steps: countStageWork(jobs, live) }
         : undefined
       const matchWork =
         match && processing

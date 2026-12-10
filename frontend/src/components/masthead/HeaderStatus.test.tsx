@@ -1095,6 +1095,7 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
         input_current: true,
         occupies_lane: false,
         blocked_code: null,
+        parked: true,
         steps: [{ stage: 'research', state: 'waiting_for_user' }],
         steps_complete: false,
       },
@@ -1131,6 +1132,158 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
   const job = within(panel).getAllByRole('region')[0]
   expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
   expect(job).not.toHaveTextContent('Waiting for you')
+})
+
+const quietStep = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+const quietMatch = {
+  questions: 0,
+  waiting_questions: 0,
+  searching: 0,
+  unavailable: 0,
+  unsettled: 0,
+}
+
+function researchJob(index: number, extra: { parked?: true } = {}) {
+  return {
+    kind: 'processing' as const,
+    id: `4100000${index}-0000-4000-8000-000000000001`,
+    batch_id: batchId,
+    attempt_id: `4100000${index}-0000-4000-8000-000000000002`,
+    stage: 'research' as const,
+    state: 'waiting_for_user' as const,
+    input_current: true,
+    occupies_lane: false,
+    blocked_code: null,
+    ...extra,
+    steps: [{ stage: 'research' as const, state: 'waiting_for_user' as const }],
+    steps_complete: false,
+  }
+}
+
+test('a parked lot beside a real wait counts once in the headline and reads queued in Details', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [researchJob(1, { parked: true }), researchJob(2)],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 2,
+        steps: {
+          examine: { ...quietStep, jobs: 1, ready: 1 },
+          research: { ...quietStep, jobs: 2, waiting: 1, queued: 1, questions: 1 },
+          images: quietStep,
+          inventory: quietStep,
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  expect(await screen.findByText('Research waiting for you · 1')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
+  const details = within(screen.getByRole('dialog', { name: 'Workflow details' }))
+    .getByText('Details')
+    .closest('details')!
+  expect(details).toHaveTextContent('research · Queued')
+  expect(details).toHaveTextContent('research · Waiting for you')
+})
+
+const searchingAgain = {
+  examine: { ...quietMatch, searching: 1, unsettled: 1 },
+  research: quietMatch,
+  open_questions: 1,
+  held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+}
+
+test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the header’s counts', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...quietStep, jobs: 1, ready: 1 },
+          research: quietStep,
+          images: quietStep,
+          inventory: quietStep,
+        },
+        match_work: searchingAgain,
+      },
+    ],
+    match_batches: [batchId],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
+    name: /· Processing$/,
+  })
+  expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
+  expect(within(job).queryByText(/Waiting for you/)).toBeNull()
+})
+
+test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the attention read', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [],
+    match_batches: [batchId],
+  })
+  const searching = {
+    ...attention,
+    processing: {
+      ...attention.processing,
+      questions: 1,
+      failed: 0,
+      running: 0,
+      lots: 1,
+      steps: {
+        examine: { ...quietStep, jobs: 1, ready: 1 },
+        research: quietStep,
+        images: quietStep,
+        inventory: quietStep,
+      },
+      match_work: searchingAgain,
+    },
+  }
+  render(
+    <>
+      <BatchReads attention={searching} />
+      <HeaderStatus client={api} batchId={batchId} />
+    </>,
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
+    name: /· Processing$/,
+  })
+  await waitFor(() => expect(job).toHaveTextContent('Searching InvenTree for 1 lot'))
+  expect(within(job).queryByText(/Waiting for you/)).toBeNull()
 })
 
 test('a batch the header read does not count shows its running step without a fraction', async () => {
@@ -1378,9 +1531,21 @@ test('an import run keeps its own state, apart from Processing’s questions and
       current: true,
     })),
   })
+  // No failure: an agent waits on Images, so the batch heading asks for the questions.
+  const asking = {
+    ...attention,
+    processing: {
+      ...attention.processing,
+      failed: 0,
+      steps: {
+        ...attention.processing.steps,
+        images: { ...attention.processing.steps.images, failed: 0, waiting: 1 },
+      },
+    },
+  }
   render(
     <>
-      <BatchReads attention={attention} />
+      <BatchReads attention={asking} />
       <HeaderStatus client={api} batchId={batchId} />
     </>,
   )

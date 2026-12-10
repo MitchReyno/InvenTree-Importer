@@ -1008,6 +1008,19 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Uncounted batches:** with no `batch_steps` entry the stored state stands, as before.
 - **Real agent waits:** a stage the read counts with a waiting job keeps every listed waiting job as waiting.
 
+### PR-G2b review round 7 (Codex gpt-6.2-sol, `c38dbf9d`, 2026-12-10)
+
+- **Three blocking, all the one-cause class again; the loop is not converging by patching.** Rounds 5–7 kept finding displays that read a job's stored state or an aggregate that only sometimes describes it. Design change: the fact moves to the job. One server helper (`jobParked`: the job waits for the operator while its attempt doesn't) marks a parked job in the Processing snapshot, its summary, the activity read and the header items; every count and display reads that, and the stage-level guesses (round 5's Match-held argument, round 6's read-based `jobState`) are gone. A counted batch's pill takes its most pressing active row's state.
+  - **Fixed — one real wait made a parked peer count as a second.** `parked` is per job. Test: a parked job beside a real wait, headline "· 1" and Details (red on `c38dbf9d`).
+  - **Fixed — after Match cleared and before the wake, a parked lot read as an operator wait** (and stayed so in a paused batch). `parked` holds until the wake queues the group. The recheck PG test reads the header between settlement and wake; both group tests are red with `jobParked` disabled.
+  - **Fixed — a question kept through Check again made the batch pill ask while Match searched.** The pill's state comes from its rows; the all-open count shows only while it asks. Tests through the header's counts and the attention read (red on `c38dbf9d`).
+
+### PR-G2b pre-review impact check (round 8)
+
+- **`jobParked` readers:** searched `parked` in `intake-server/src` and `frontend/src`: snapshot builder, `processingSummary`, `activityJob`, the header's two item builders, `countStageWork`, frontend `jobState`. `inboxProcessing` counts open questions and active jobs only, unaffected.
+- **Set and cleared:** derived on every read from the job and attempt rows; nothing stored. It clears when the wake queues the group or a claim moves the job.
+- **Batch pill:** uncounted batches keep the job-and-question path; counted ones read rows. A failed row now outranks questions in the pill, as in the headline.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

@@ -10512,6 +10512,8 @@ export interface components {
                 input_current: boolean | null;
                 occupies_lane: boolean;
                 blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
+                /** @constant */
+                parked?: true;
                 steps: {
                     stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
@@ -23533,6 +23535,8 @@ export interface components {
                 input_current: boolean;
                 occupies_lane: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
             }[];
             lane_occupied: boolean;
             truncated: boolean;
@@ -25932,6 +25936,8 @@ export interface components {
             qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+            /** @constant */
+            parked?: true;
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
             continuation?: {
                 action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
@@ -27662,6 +27668,8 @@ export interface components {
                 qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
                 continuation?: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";

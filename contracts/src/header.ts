@@ -132,6 +132,8 @@ export const HeaderWork = object({
         input_current: Type.Union([Type.Boolean(), Type.Null()]),
         occupies_lane: Type.Boolean(),
         blocked_code: Type.Union([ProcessingBlocker, Type.Null()]),
+        /** Waiting for Match or its group's continuation, not the operator: show it queued. */
+        parked: Type.Optional(Type.Literal(true)),
         steps: Type.Array(object({ stage: ProcessingStageV2, state: ProcessingState }), {
           maxItems: 5,
         }),

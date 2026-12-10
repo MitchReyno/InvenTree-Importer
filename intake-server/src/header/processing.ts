@@ -13,7 +13,7 @@ import { unclaimedJobs } from '#/processing/job-state.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.ts'
-import { matchHeldLots, readMatchWork } from '#/processing/match/work.ts'
+import { readMatchWork } from '#/processing/match/work.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
@@ -64,13 +64,7 @@ export async function processingHeaderWork(
       batch_id: id,
       paused: current.paused,
       lots: live.size,
-      steps: countStageWork(
-        counted,
-        live,
-        match.pipeline === 'match'
-          ? matchHeldLots({ lots: match.lots, liveLotIds: live })
-          : undefined,
-      ),
+      steps: countStageWork(counted, live),
       ...(match.pipeline === 'match'
         ? {
             match_work: await readMatchWork(client, id, {
@@ -98,6 +92,7 @@ export async function processingHeaderWork(
         input_current: active?.input_current ?? null,
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
+        ...(job.parked ? { parked: true as const } : {}),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
       })
@@ -136,6 +131,7 @@ export async function processingHeaderWork(
       input_current: job.input_current,
       occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
+      ...(job.parked ? { parked: true as const } : {}),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
     })

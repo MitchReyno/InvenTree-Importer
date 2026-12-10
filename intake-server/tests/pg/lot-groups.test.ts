@@ -1371,6 +1371,16 @@ for (const settleBeforeTurnEnds of [true, false]) {
       )
       assert.equal(held.state, 'waiting_for_user')
       assert.equal((await settleClear(fixture)).length, 1)
+      // Match cleared, the continuation not yet woken: still queued, never asking the operator.
+      const read = await headerWork(
+        fixture.db.pool,
+        fixture.config as unknown as HeaderReadConfig,
+        batchId,
+      )
+      const research = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps.research
+      assert.equal(research?.waiting, 0, JSON.stringify(research))
+      const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === lot.job_id)
+      assert.equal(item?.kind === 'processing' && item.parked, true, JSON.stringify(item))
       const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
       await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
     }

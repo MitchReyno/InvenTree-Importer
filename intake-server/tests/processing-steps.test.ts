@@ -61,18 +61,20 @@ test('stage work counts waiting, queued, failed and open questions, and ready lo
   assert.deepEqual([...liveLotIds({ lots: [{ id: lot }, { id: retired, retired: true }] })], [lot])
 })
 
-test('a lot left waiting for Match after its group’s turn counts as queued, not as waiting for the operator', () => {
+test('a parked job counts as queued, not as waiting for the operator', () => {
   const other = '00000000-0000-4000-8000-000000000104'
   const jobs = [
-    // Held for a Check again still searching: no question of its own.
-    { subject_id: lot, stage: 'images', state: 'waiting_for_user', open_questions: 0 },
-    // A peer's real question waits on the operator.
+    // Left waiting when its group's turn ended, for a Check again still searching.
+    {
+      subject_id: lot,
+      stage: 'images',
+      state: 'waiting_for_user',
+      parked: true as const,
+      open_questions: 0,
+    },
+    // A peer's agent waits on the operator.
     { subject_id: other, stage: 'images', state: 'waiting_for_user', open_questions: 1 },
   ]
-  const live = new Set([lot, other])
-  const held = countStageWork(jobs, live, { images: new Set([lot, other]) }).images
-  assert.deepEqual([held.waiting, held.queued, held.questions], [1, 1, 1])
-  // Without Match holding it, a waiting job still waits on the operator.
-  const plain = countStageWork(jobs, live).images
-  assert.deepEqual([plain.waiting, plain.queued], [2, 0])
+  const images = countStageWork(jobs, new Set([lot, other])).images
+  assert.deepEqual([images.waiting, images.queued, images.questions], [1, 1, 1])
 })

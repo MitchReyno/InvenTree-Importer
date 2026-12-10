@@ -29539,6 +29539,10 @@
                         }
                       ]
                     },
+                    "parked": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "steps": {
                       "maxItems": 5,
                       "type": "array",
@@ -99441,6 +99445,10 @@
                       "type": "string"
                     }
                   ]
+                },
+                "parked": {
+                  "const": true,
+                  "type": "boolean"
                 }
               }
             }
@@ -113048,6 +113056,10 @@
               }
             ]
           },
+          "parked": {
+            "const": true,
+            "type": "boolean"
+          },
           "session_state": {
             "anyOf": [
               {
@@ -123377,6 +123389,10 @@
                       "type": "string"
                     }
                   ]
+                },
+                "parked": {
+                  "const": true,
+                  "type": "boolean"
                 },
                 "session_state": {
                   "anyOf": [

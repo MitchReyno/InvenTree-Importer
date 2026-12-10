@@ -233,25 +233,13 @@ export function mostPressing(states: WorkState[]): WorkState | undefined {
 }
 
 /** A Processing job's state, counting a held slot as working. */
-export function jobState(item: WorkItem, read?: HeaderWorkDto): WorkState {
-  const own = workState(item.state, {
-    occupiesLane: item.kind === 'processing' && item.occupies_lane,
-  })
-  // A lot left waiting for Match after its group's turn has no question for the operator: the same
-  // read's stage counts say no job there waits on them, so it is queued behind Match's hold.
-  if (
-    own === 'waiting_for_you' &&
-    item.kind === 'processing' &&
-    item.state === 'waiting_for_user'
-  ) {
-    const entry = read?.batch_steps?.find((candidate) => candidate.batch_id === item.batch_id)
-    const stage = stageOf(item.stage)
-    if (entry && stage && entry.steps[stage].waiting === 0) {
-      return 'queued'
-    }
+export function jobState(item: WorkItem): WorkState {
+  // A parked job waits for Match or its group's continuation, not for the operator.
+  if (item.kind === 'processing' && item.parked) {
+    return 'queued'
   }
 
-  return own
+  return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
 }
 
 /** Whether a job holds its slot although its logical state has stopped working. */
@@ -562,9 +550,29 @@ export function stageSearching(stage: Stage, counts: BatchCounts | undefined) {
 }
 
 /** The questions a batch's heading counts: its agents' and, for a Match batch, Match's. */
+/** Every open question, agents' and Match's, for the batch heading's count. */
 export function batchQuestions(counts: BatchCounts) {
   const agents = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
   return agents + (counts.match?.open_questions ?? 0)
+}
+
+const ACTIVE: ReadonlySet<WorkState> = new Set([
+  'failed',
+  'waiting_for_you',
+  'working',
+  'paused',
+  'queued',
+])
+
+/**
+ * A counted batch's pill state: its most pressing active row, so the pill and rows share one
+ * cause. A batch with no active row reads its listed jobs.
+ */
+export function countedBatchState(rows: readonly ProgressStep[], jobs: WorkItem[]): WorkState {
+  return (
+    mostPressing(rows.map((row) => row.state).filter((state) => ACTIVE.has(state))) ??
+    batchState(jobs)
+  )
 }
 
 /**
@@ -749,6 +757,6 @@ export function otherOpenJobs(work: WorkItem[], named: WorkItem | undefined) {
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */
-export function batchState(jobs: WorkItem[], read?: HeaderWorkDto): WorkState {
-  return mostPressing(jobs.map((job) => jobState(job, read))) ?? 'queued'
+export function batchState(jobs: WorkItem[]): WorkState {
+  return mostPressing(jobs.map(jobState)) ?? 'queued'
 }

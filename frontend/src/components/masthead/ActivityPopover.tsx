@@ -12,6 +12,7 @@ import {
   batchStages,
   batchPaused,
   batchState,
+  countedBatchState,
   batchStepCounts,
   jobState,
   processingSegments,
@@ -139,7 +140,6 @@ export function ActivityPopover({
             attention={ownCounts}
             counts={counts}
             matchBatch={isMatchBatch(data, batch)}
-            read={data}
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
@@ -195,7 +195,6 @@ function ProcessingJob({
   attention,
   counts,
   matchBatch,
-  read,
   paused,
   sessions,
   moving,
@@ -209,8 +208,6 @@ function ProcessingJob({
   counts: BatchCounts | undefined
   /** The header lists the batch as going through Match, for when it is uncounted. */
   matchBatch: boolean
-  /** The header read the jobs come from, whose counts say which of them wait on the operator. */
-  read: HeaderWorkDto | undefined
   paused: boolean
   sessions: Session[]
   moving: boolean
@@ -223,14 +220,16 @@ function ProcessingJob({
   if (!attention && counts) {
     questions = batchQuestions(counts)
   }
-  let state: WorkState = questions > 0 ? 'waiting_for_you' : batchState(jobs, read)
-  if (questions === 0 && jobs.length === 0) {
+  let state: WorkState = questions > 0 ? 'waiting_for_you' : batchState(jobs)
+  if (counts) {
+    state = countedBatchState(steps, jobs)
+  } else if (questions === 0 && jobs.length === 0) {
     state = sessionsState(sessions)
   }
   // A slot held by a job that stopped working says so beside Working.
   const held = !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
   let detail: string | undefined
-  if (questions > 0) {
+  if (state === 'waiting_for_you' && questions > 0) {
     detail = String(questions)
   } else if (state === 'working' && held) {
     detail = 'slot held'
@@ -274,7 +273,7 @@ function ProcessingJob({
           (job) =>
             job.kind === 'processing' && (
               <p key={job.id}>
-                {job.stage} · {WORK_STATE[jobState(job, read)].word} ·{' '}
+                {job.stage} · {WORK_STATE[jobState(job)].word} ·{' '}
                 {job.occupies_lane
                   ? 'Physical lane occupied'
                   : 'No physical occupancy reported for this attempt'}{' '}

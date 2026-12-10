@@ -76,6 +76,7 @@ type StageJob = {
   subject_id: string | null
   stage: string
   state: string
+  parked?: true
 } & (
   | { questions: readonly { state: string }[]; open_questions?: never }
   | { open_questions: number; questions?: never }
@@ -91,24 +92,14 @@ function openQuestions(job: StageJob) {
  * Each step's work over `activeSubjectJobs`, for the header and attention reads. A retired lot's
  * job is always superseded, so leaving it out drops no failure or open question.
  */
-export function countStageWork(
-  jobs: readonly StageJob[],
-  liveLotIds: ReadonlySet<string>,
-  /** For a Match batch, the lots Match holds each lot step for. */
-  matchHeld?: Partial<Record<Step, ReadonlySet<string>>>,
-) {
+export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySet<string>) {
   const counted = countSteps(jobs)
 
   const stage = (step: Step): StageWork => {
     const own = jobs.filter((job) => STEP_BY_STAGE[job.stage] === step)
 
-    // A lot left waiting when its group's turn ended, with no question of its own, waits for
-    // Match: it is queued behind the hold, not an agent waiting on the operator.
-    const heldWaiting = (job: StageJob) =>
-      job.state === 'waiting_for_user' &&
-      openQuestions(job) === 0 &&
-      job.subject_id !== null &&
-      (matchHeld?.[step]?.has(job.subject_id) ?? false)
+    // A parked job waits for Match or its group's continuation, so it is queued, not asking.
+    const heldWaiting = (job: StageJob) => job.parked === true
 
     const count = (states: ReadonlySet<string>) =>
       own.filter((job) => states.has(job.state) && !heldWaiting(job)).length
