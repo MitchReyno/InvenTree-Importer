@@ -92,13 +92,19 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 ### Requirement: Apply stock tags after create
 
-Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows exactly the planned tags, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no planned tag SHALL offer a resend of the update alone, which `/5` marks resendable because a late commit of the first update sets the same tags.
+Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no planned tag SHALL offer a resend of the update alone, which `/5` marks resendable because a late commit of the first update sets the same tags.
 
 #### Scenario: Tags confirmed by read-back
 
 - **GIVEN** a confirmed, linked stock item and planned tags `NOS` and `nsn:5961-00-123-4567`
 - **WHEN** the tags step applies
 - **THEN** one update is sent, a read of the item with tags shows both, and the step is confirmed.
+
+#### Scenario: Tag already held in another case
+
+- **GIVEN** planned tags `NOS`, on a server that already holds the tag `nos`
+- **WHEN** the tags step applies and the read shows `nos`
+- **THEN** the step is confirmed, not settled as `tags_conflict`.
 
 #### Scenario: Tags update lost
 

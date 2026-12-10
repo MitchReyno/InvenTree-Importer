@@ -87,6 +87,13 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 - Notes: Markdown in the CLI's order (lot notes, markings, Research stock notes), only when non-empty.
 - Status: as in the spec.
 
+**Create body (task 1 recordings).** Unlike tags, a 1.5.0 stock create stores batch, packaging, status, notes, purchase price and currency, and a `PATCH` stores them too (`sequence_stock_create_details.json`, `sequence_stock_patch_details.json`). So the stock create carries every detail but tags. InvenTree's handling of these fields shapes what the plan may send:
+
+- **Status.** InvenTree accepts an unknown status code with 201 and replies with status 10 (`stock_create_status_invalid.json`), so the plan sends only the four codes the condition mapping names.
+- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal.
+- **Currency.** A price sent without a currency is stored in the server's default currency (USD on the local stack). A currency the server doesn't offer is refused with `"<code>" is not a valid choice.`, a known refusal that creates nothing.
+- **Lengths.** Packaging over 50 characters and batch over 100 are refused, not truncated.
+
 **Rejected.**
 - **Reading Examine values straight into the plan.** That breaks the confirmed-values constraint.
 - **Using the existing lot context `tags` column as the stock tags.** Context is human input that "MUST NOT silently become approved effects". It stays context and is proposed.
@@ -97,7 +104,13 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 
 **Why separate.** BI-042 task 1 recorded that a 1.5.0 stock create echoes `tags` in its reply but never stores them, with or without `?tags=true`; only a `PATCH` stores them, and only a read with `?tags=true` shows them (`sequence_stock_tag_writes.json`). A create can't set tags, and its reply can't confirm them. The CLI sets them with a separate `PATCH` for the same reason.
 
-**Confirmation.** Only a read with `?tags=true` showing exactly the planned set; the `PATCH` response alone never confirms.
+**Confirmation.** Only a read with `?tags=true` showing the planned set; the `PATCH` response alone never confirms. The read is compared with the plan as a set, ignoring order and case, because task 1 recorded that:
+
+- a tags `PATCH` replaces the item's whole set, and sending the same set again leaves it unchanged;
+- a read lists tags in its own order, not the order sent;
+- a tag that already exists on the server in another case keeps the server's spelling, so `BI043-…-MIXED` reads back as the existing `bi043-…-Mixed` (`sequence_stock_tags_replace.json`).
+
+An exact comparison would settle a planned `NOS` as `tags_conflict` on any server that already holds `nos`.
 
 **Recovery.**
 - No planned tag present: offer `resend` of the tags update. `/5` marks it resendable under BI-042's recovery rule, because a late commit of the first update sets the same tags as the resend. A further read confirms it.
@@ -115,14 +128,25 @@ Confirm writes a selection with the operator as actor and the proposal's source 
 - **Links** pair a template and a category, each by PK or draft identity.
 - **Manufacturers** carry a name.
 
-**Preparation.** Preparation includes a draft only when a selected lot uses it, directly or through a parent chain. It orders the creates as a dependency graph: parent → child, category/template → link, all → Part. It re-reads each parent and checks name uniqueness under it (`catalogue_record_exists`).
+**Preparation.** Preparation includes a draft only when a selected lot uses it, directly or through a parent chain. It orders the creates as a dependency graph: parent → child, category/template → link, all → Part. It checks each draft against InvenTree's own uniqueness rule and blocks a clash with `catalogue_record_exists`.
+
+The rules, recorded in task 1, differ by kind:
+
+| Kind | InvenTree refuses a create when | Refusal | Preparation's read |
+| --- | --- | --- | --- |
+| Category | the same name, in the same case, exists under the same parent; the top level counts as a parent | `non_field_errors`: "Duplicate names cannot exist under the same parent" | category list with `parent` (or `top_level=true`) and `name`; `name` matches the whole name in the same case (a prefix finds nothing), and `parent` lists only direct children |
+| Template | a template of the same name exists anywhere, in any case | `name`: "Parameter Template with this Name already exists." or, for another case, "Parameter template name must be unique" | template list with `search`, which ignores case, compared by name ignoring case; the `name` filter matches the whole name in the same case and misses a case-only clash |
+| Link | the category and template are already linked | `non_field_errors`: "The fields category, template must make a unique set." | the existing category parameter read for the category |
+| Manufacturer | a company of the same name, in the same case, has the same email, whatever its roles, so a supplier-only company clashes too; a draft has no email | `non_field_errors`: "The fields name, email must make a unique set." | company list with `name` and no role filter, matching the whole name in the same case, checking for an empty email |
+
+InvenTree accepts a category or company whose name differs from an existing one only in case.
 
 **Executor.** Creates use the ordinary record-create rules:
 - the PK from the reply;
 - unknown on a lost reply, blocking dependants;
 - never adopted by name.
 
-Template units go to InvenTree as entered. InvenTree validates units, and a refusal names the field (spec "Template units refused").
+Template units go to InvenTree as entered. InvenTree validates units, and a refusal names the field: `units`: "Invalid physical unit" (spec "Template units refused"). InvenTree also refuses units on a checkbox template ("Checkbox parameters cannot have units"), so a checkbox draft can't have units.
 
 **Rejected.** Writing `categories.yaml`, which Mitch decided against on 2026-12-11.
 
@@ -204,13 +228,15 @@ Task 5 measures a realistic 20-lot batch from a fixture and records the effect c
 
 ### D10. Fake behaviour for `/5`
 
-The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-042, the API yaml, or upstream source):
-- category and template create, category-parameter link create and manufacturer create, with uniqueness errors as InvenTree words them;
-- `PATCH` stock with `?tags=true`;
-- read with `?tags=true`;
-- notes `PATCH`;
+The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-042 or of this change, the API yaml, or upstream source). Task 1's fixtures are in `intake-server/tests/fixtures/inventree-1.5.0/`, pinned by `inventree-1.5.0-parity-recordings.test.ts`.
+- category and template create, category-parameter link create and manufacturer create, with each kind's uniqueness rule and refusal wording from D4's table;
+- template units refused as `Invalid physical unit`, and units on a checkbox refused;
+- `PATCH` stock with `?tags=true`, replacing the whole set and keeping an existing tag's spelling in any case;
+- read with `?tags=true`, in the server's order;
+- stock details in the create and in a `PATCH`: an unknown status answered as 10, a price rounded to six places and returned as a number, an unoffered currency refused;
 - parameter update;
-- manufacturer part and supplier part attachments.
+- the category, template and company list reads with D4's filters, and the manufacturer and supplier part lists with `count` and `next`;
+- manufacturer part, supplier part and company attachments; category and location attachments refused.
 
 ## State, authority and failure behavior
 
@@ -288,4 +314,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 - **Descriptions (BI-015).** Manufacturer part, supplier part, new category and new template descriptions stay "Not supported yet" until BI-015.
 - **`pdf-lib` fitness.** Confirmed in task 6; `qpdf` is the fallback.
 - **Plan size.** The 300 limit is an estimate until task 5 measures a real batch.
+- **Case-only twins (open decision for task 5).** InvenTree accepts a category or manufacturer whose name differs from an existing one only in case, so D4's exact check lets a draft "memory" sit beside an existing "Memory". Task 5 decides whether preparation also warns on a case-only match.
+- **Offered currencies (open decision for task 5).** InvenTree refuses a currency it doesn't offer, which settles the stock create as a known refusal at apply. On the local stack, `XAU`, absent from the keys of `GET /api/currency/exchange/`, was refused, and `AUD` and `USD`, present, were accepted; task 1 didn't prove that read lists exactly the accepted choices. Task 5 decides whether preparation reads it to block earlier.
+- **Media downloads on the local stack.** The local development InvenTree serves no media files: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so it can't be qualified on that stack as it stands. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G). This change's task 8 relies on that proxy and waits for BI-042 PR-F; until PR-C merges, the limit is an open item in `notes.md`.
 - **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.

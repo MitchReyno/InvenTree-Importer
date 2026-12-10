@@ -30,10 +30,10 @@
 | 2. Stock details in Capture and Review | Behaviour, migration, UI | None | "Capture lot stock details", "Capture stock tags", "Stock details are proposed until confirmed", "Records by type" (stock scenario), "Supported record edits" |
 | 3. Catalogue drafts in Capture and Review | Behaviour, migration, UI | None | "Capture catalogue drafts", "Records by type" (company scenario), "Unsupported record changes are honest" |
 | 4. The fake follows InvenTree 1.5.0 for `/5` | Test support | Task 1; BI-042 task 4 merged | D10 |
-| 5. `bench-effects-plan/5`: stock details, catalogue and existing-Part changes | Behaviour, migration | Tasks 2–4; BI-042 PR-D merged | "Stock details in the plan", "New old stock needs its packaging", "Catalogue records created before the Parts that use them", "Existing-Part changes expect the value Review showed", "Apply stock tags after create", "Apply catalogue creates", "Apply expected-state changes on existing Parts", "Target effect capability gating", "Apply supported capability scope", "Target semantic read allowlist" (tagged stock, Part parameter, manufacturer and supplier part and category list reads) |
+| 5. `bench-effects-plan/5`: stock details, catalogue and existing-Part changes | Behaviour, migration | Tasks 2–4; BI-042 PR-D merged | "Stock details in the plan", "New old stock needs its packaging", "Catalogue records created before the Parts that use them", "Existing-Part changes expect the value Review showed", "Apply stock tags after create", "Apply catalogue creates", "Apply expected-state changes on existing Parts", "Target effect capability gating", "Apply supported capability scope", "Target semantic read allowlist" (tagged stock, Part parameter, manufacturer and supplier part, category, template search and company name list reads) |
 | 6. Datasheets: extracts, fetched copies and placement | Behaviour, dependency, UI | Task 5 | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads) |
 | 7. Provenance and the import archive | Behaviour | Task 5 | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads) |
-| 8. Cutover to `/5`, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E and PR-G merged | "Next build for a designated target", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row |
+| 8. Cutover to `/5`, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Next build for a designated target", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row |
 | 9. Sync specs and archive | Lifecycle | Every other bundle merged; BI-022 and BI-042 archived | – |
 
 ## PR delivery map
@@ -47,7 +47,7 @@
 | PR-E | `/5` plan and executor for stock details, catalogue creates and existing-Part changes, with `/5` unprovisioned | Task 5 | The plan version's core and its sequence test belong together | PR-B, PR-C, PR-D; BI-042 PR-D | `main`; `feat/import-parity-with-cli-effects-5`; `feat(import-parity-with-cli): plan and apply stock details and catalogue creates` | PG tests per step; seeded sequence test; `/1`–`/4` byte stability; review; CI |
 | PR-F | Datasheet extracts, Fetch PDF and placement | Task 6 | Adds a dependency and a fetch path, reviewed apart | PR-E | `main`; `feat/import-parity-with-cli-datasheets`; `feat(import-parity-with-cli): attach datasheets like the CLI` | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI |
 | PR-G | Provenance and archive | Task 7 | Generated-bytes steps with their own recovery rules | PR-E | `main`; `feat/import-parity-with-cli-provenance`; `feat(import-parity-with-cli): attach provenance and the import archive` | Golden-bytes tests; recovery PG tests; review; CI |
-| PR-H | Cutover, designation for `inventree-effects/2`, local qualification and docs | Task 8 | Turns `/5` on and proves it on the real local server | PR-F, PR-G; BI-042 PR-E, PR-G | `main`; `feat/import-parity-with-cli-cutover`; `feat(import-parity-with-cli): cut targets over to effects plan 5` | Cutover tests; qualification evidence on the PR; review; CI |
+| PR-H | Cutover, designation for `inventree-effects/2`, local qualification and docs | Task 8 | Turns `/5` on and proves it on the real local server | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G | `main`; `feat/import-parity-with-cli-cutover`; `feat(import-parity-with-cli): cut targets over to effects plan 5` | Cutover tests; qualification evidence on the PR; review; CI |
 | PR-Z | Sync the delta specs and archive the change | Task 9 | Closes the change | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/import-parity-with-cli-archive`; `docs(import-parity-with-cli): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green |
 
 PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parallel after PR-E.
@@ -56,7 +56,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - PR delivery: PR-A.
 - Outcome: Recorded requests and replies for every endpoint `/5` adds, as fixtures with source notes.
-- Scope and approach: extend BI-042's recording script under `.temp/` on a freshly seeded local stack. Record:
+- Scope and approach: record with a throwaway script, as BI-042 did (it committed none), on the shared local stack without reseeding it, naming every record `bi043-recording-<run>`. Record:
   - category create (top-level, child, duplicate name under one parent);
   - parameter template create (units valid and invalid, choices, checkbox);
   - category-parameter template create;
@@ -68,15 +68,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - manufacturer part and supplier part list pagination for one Part.
 
   Commit trimmed fixtures under `intake-server/tests/fixtures/inventree-1.5.0/`.
-- Prerequisites: BI-042 task 1 merged (the script and fixture folder). Writes only to the repository's own disposable InvenTree.
+- Prerequisites: BI-042 task 1 merged (the fixture folder and recordings test). Writes only to the repository's own disposable InvenTree.
 - Acceptance: inputs to D3, D4, D5 and D10.
-- TDD approach: investigation, so there is no RED step. A fixture test validates each response against the API yaml and lists deviations.
+- TDD approach: investigation, so there is no RED step. A fixture test checks that each request is an API yaml operation with a declared success status, lists status deviations, and pins the reply facts the design uses; reply bodies are not validated against the yaml.
 - Verification: the fixture test; source-note check.
 - Risks and decisions: if stock create needs `?tags=true` for tags to stick even after `PATCH`, or the status codes differ, update the design and specs before PR-E.
 
-- [ ] 1.1 Record every case above on a freshly seeded stack and commit the trimmed fixtures.
-- [ ] 1.2 Add the fixture validation test and list deviations.
-- [ ] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
+- [x] 1.1 Record every case above on the shared local stack (not reseeded; records named `bi043-recording-<run>`) with a throwaway script, and commit the trimmed fixtures.
+- [x] 1.2 Add the fixture validation test and list deviations.
+- [x] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
 - [ ] 1.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 2. Stock details in Capture and Review
@@ -84,12 +84,12 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - PR delivery: PR-B.
 - Outcome: An operator can set, inherit and confirm each stock detail on a lot. Review shows Examine's and context's proposals with their sources, and Confirm all keeps the operator's own values. Nothing is planned yet.
 - Scope and approach:
-  - **Data:** a migration with selection storage and batch defaults (D2); capture edits and validation in `capture/` (NSN normalisation, currency required, packaging length).
+  - **Data:** a migration with selection storage and batch defaults (D2); capture edits and validation in `capture/` (NSN normalisation, currency required, price precision, packaging length).
   - **Records:** the records read and proposed values in `records/` and `contracts/src/records-proposed.ts`, with the condition keyword table.
   - **Frontend:** the Review stock record fields and Batch settings defaults, following the existing field components.
 - Prerequisites: None.
 - Acceptance: listed in the task map.
-- TDD approach: RED with PG tests for selection history, defaults, tag merge, NSN refusal and currency refusal, records read tests for proposals and Confirm all, and frontend tests for the stock record. They fail because no fields exist. GREEN once implemented.
+- TDD approach: RED with PG tests for selection history, defaults, tag merge, NSN refusal, currency refusal and price precision refusal, records read tests for proposals and Confirm all, and frontend tests for the stock record. They fail because no fields exist. GREEN once implemented.
 - Verification:
   - the individual PG test files;
   - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`;
@@ -116,7 +116,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - **Frontend:** the draft editors in Review.
 - Prerequisites: None.
 - Acceptance: listed in the task map.
-- TDD approach: RED with PG tests for draft creation, parent by draft identity, cycle refusal and revision conflicts, records tests for capability-aware texts, and frontend tests for the draft editor. They fail before implementation. GREEN once implemented.
+- TDD approach: RED with PG tests for draft creation, parent by draft identity, cycle refusal, units on a checkbox template and revision conflicts, records tests for capability-aware texts, and frontend tests for the draft editor. They fail before implementation. GREEN once implemented.
 - Verification: the PG test files; frontend checks as in task 2; `pnpm lint:readability`.
 - Risks and decisions: the BI-022 text for "Unsupported record changes are honest" may change before this merges. Rebase the wording then, and note it in `notes.md`.
 
@@ -184,7 +184,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - [ ] 5.3.3 Catalogue creates with dependency ordering and blocking.
   - [ ] 5.3.4 Expected-state changes on existing Parts, re-read before the write.
   - [ ] 5.3.5 Preparation gates and expectation reads; review fact binding.
-  - [ ] 5.3.6 Transport reads for tagged stock, Part parameters, and manufacturer part, supplier part and category lists, with their allowlist tests. Tasks 6 and 7 add the attachment reads they confirm with.
+  - [ ] 5.3.6 Transport reads for tagged stock, Part parameters, and manufacturer part, supplier part, category, template search and company name lists, with their allowlist tests. Tasks 6 and 7 add the attachment reads they confirm with.
 - [ ] 5.4 Preview and result rows for each new step; contracts regenerated; frontend Changes rows.
 - [ ] 5.5 Measure the fixture batch and record the result in `notes.md`.
 - [ ] 5.6 Refactor; verify `/1`–`/4` unchanged.
@@ -247,7 +247,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - `pnpm apply:designate --next-build`: re-checks the server and writer, then creates the `inventree-effects/2` deployment and its designation row under the existing designation (design state table).
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
-- Prerequisites: tasks 6, 7; BI-042 PR-E and PR-G merged.
+- Prerequisites: tasks 6, 7; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it.
 - Acceptance: listed in the task map.
 - TDD approach: RED with cutover tests parameterised over `/4`→`/5` for owned and designated targets, and `--next-build` tests for success and `writer_identity_changed`. GREEN once implemented. The qualification is a manual run on a real server, whose evidence is the recorded run.
 - Verification: cutover and designation tests; qualification evidence on the PR; `pnpm lint:markdown`.

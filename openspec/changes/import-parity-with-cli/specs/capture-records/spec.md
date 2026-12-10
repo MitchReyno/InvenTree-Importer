@@ -26,6 +26,12 @@ Each SHALL keep selection modes and immutable history as quantity does. Tags, pa
 - **WHEN** a unit price `0.35` is set with no currency and no batch default currency
 - **THEN** the edit is refused with `price_currency_required`, and nothing is retained.
 
+#### Scenario: Price finer than InvenTree stores
+
+- **GIVEN** a lot
+- **WHEN** a unit price `0.1234567` AUD is set
+- **THEN** the edit is refused with `price_too_precise`, because InvenTree keeps six decimal places and would round it, and nothing is retained.
+
 ### Requirement: Capture stock tags
 
 A lot's stock tags SHALL merge with the batch default tags, dropping case-insensitive duplicates. An NSN tag SHALL be stored as `nsn:dddd-dd-ddd-dddd` from any spacing or prefix spelling of 13 digits, and any other NSN SHALL be refused.
@@ -47,7 +53,7 @@ A lot's stock tags SHALL merge with the batch default tags, dropping case-insens
 A batch SHALL hold drafts for new catalogue records, as it holds new locations and suppliers:
 
 - a category, under an existing category or another category draft;
-- a parameter template with name, units, choices and checkbox;
+- a parameter template with name, units, choices and checkbox, and no units on a checkbox;
 - a link from a template, existing or drafted, to a category, existing or drafted;
 - a manufacturer company.
 
