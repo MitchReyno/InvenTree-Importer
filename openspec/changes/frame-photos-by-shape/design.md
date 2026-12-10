@@ -57,6 +57,8 @@ The preview's height now comes from the tile's width and `aspect-ratio`, with th
 
 Capture clamps to 0.75–2.4 (figure thumbnails keep 0.6–2.4). Row height is 160 px at desktop widths and 150 px below `bp-compact`, so the narrowest tile is 120 px on desktop and about 112 px on a phone: room for the handle and checkbox in opposite corners (44 px each on compact screens) with a gap, and for the caption's 44 px actions button beside a shortened name; a 390 px row holds two portrait tiles. A lone 2.4 tile wider than the grid shrinks with it, below the row height; accepted, since its whole page still shows. The trailing spacer is excluded from the children's flex rule (`> :not([data-row-spacer])`). `EvidenceFileTile`'s `sizes` becomes the tile's width at the row height (`ratio × row height`, plus the stretch a row allows), so wide tiles load a large enough rendition.
 
+A tile grows to at most 1.5 times its width at the row height (`max-width`), so a tile left alone on a row by a wide one after it stays near the row height instead of growing about three times taller on a phone; that row ends short of the edge. Tile `sizes` rely on the same cap.
+
 `EvidenceTile` keeps working without a ratio (the component gallery, any other caller): the fallbacks give today's 4:3.
 
 Alternatives: the packages assessed in the proposal (rejected there), and CSS grid with `grid-auto-flow: dense`, which keeps one column width and so cannot make landscape tiles wider.

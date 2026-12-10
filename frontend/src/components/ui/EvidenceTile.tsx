@@ -6,11 +6,17 @@ import { Skeleton } from './Loading'
 import { linkTouchArea } from './primitives'
 import type { ImageAttributes } from '#/media/images'
 
+/** Capture's justified rows: the target preview height, and how far a row may stretch it. */
+export const EVIDENCE_ROW = { height: 160, compactHeight: 150, maxStretch: 1.5 } as const
+
 export type EvidenceKind = 'photo' | 'document'
 export type PreviewState = 'ready' | 'preparing' | 'failed'
 
 type EvidenceTileProps = {
-  /** Preview image, as a URL or sized attributes; without one the tile shows the file name. */
+  /**
+   * Preview image, as a URL or sized attributes; without one the tile shows the file name. It
+   * fills a box of the `--tile-ratio` the grid sets (4:3 by default), cropping to fit.
+   */
   preview?: string | ImageAttributes
   name: string
   /** What the file supports, such as "1 lot". */
@@ -29,9 +35,16 @@ type EvidenceTileProps = {
   onNote?: () => void
   /** An actions menu, drawn at the end of the caption. */
   actions?: ReactNode
+  /** Set when the page was too tall or wide for its tile, which then shows its top or middle. */
+  clamped?: 'tall' | 'wide' | null
 }
 
-function Stage({ preview, name, state }: Pick<EvidenceTileProps, 'preview' | 'name' | 'state'>) {
+function Stage({
+  preview,
+  name,
+  state,
+  clamped,
+}: Pick<EvidenceTileProps, 'preview' | 'name' | 'state' | 'clamped'>) {
   // Keyed by URL, so a replacement preview gets its own attempt.
   const [failedPreview, setFailedPreview] = useState<string>()
 
@@ -58,6 +71,7 @@ function Stage({ preview, name, state }: Pick<EvidenceTileProps, 'preview' | 'na
   return (
     <Image
       {...image}
+      $top={clamped === 'tall'}
       alt=""
       loading="lazy"
       decoding="async"
@@ -69,18 +83,23 @@ function Stage({ preview, name, state }: Pick<EvidenceTileProps, 'preview' | 'na
 /** One evidence file. No IDs on the tile; the viewer's Details hold them. */
 export function EvidenceTile(props: EvidenceTileProps) {
   const { name, support, note, kind, state, selectable, selected = false } = props
+  const meta = [
+    kind === 'document' && 'Document',
+    props.clamped === 'tall' && 'Tall',
+    props.clamped === 'wide' && 'Wide',
+    state === 'preparing' ? 'Preparing…' : support,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     <Tile $selected={selected}>
       <Preview type="button" aria-label={`Open ${name}`} onClick={props.onOpen}>
-        <Stage preview={props.preview} name={name} state={state} />
+        <Fill>
+          <Stage preview={props.preview} name={name} state={state} clamped={props.clamped} />
+        </Fill>
       </Preview>
-      {(props.handle || kind === 'document') && (
-        <Corner>
-          {props.handle}
-          {kind === 'document' && <Tag>Document</Tag>}
-        </Corner>
-      )}
+      {props.handle && <Corner>{props.handle}</Corner>}
       {selectable && (
         <Tick>
           <input
@@ -92,13 +111,12 @@ export function EvidenceTile(props: EvidenceTileProps) {
         </Tick>
       )}
       <Caption data-caption>
-        <span title={name}>{name}</span>
-        {state === 'preparing' ? (
-          <Support>Preparing…</Support>
-        ) : (
-          support && <Support>{support}</Support>
-        )}
-        {props.actions && <CaptionActions>{props.actions}</CaptionActions>}
+        <NameRow>
+          <span title={name}>{name}</span>
+          {props.actions && <CaptionActions>{props.actions}</CaptionActions>}
+        </NameRow>
+        {/* Always one line, so every tile in a row keeps the same caption height. */}
+        <Support>{meta || '\u00a0'}</Support>
       </Caption>
       {state === 'failed' && props.onRetry && (
         <Retry type="button" aria-label={`Retry preview for ${name}`} onClick={props.onRetry}>
@@ -123,11 +141,38 @@ export function EvidenceTile(props: EvidenceTileProps) {
   )
 }
 
-/** Tiles laid out at a 140px minimum. */
-export const EvidenceGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+/**
+ * Justified rows: each child grows in proportion to its `--tile-ratio`, so a row's previews
+ * share one height and full rows end flush. The spacer keeps the last row at the target height.
+ */
+export function EvidenceGrid({ children }: { children?: ReactNode }) {
+  return (
+    <Grid>
+      {children}
+      <RowSpacer data-row-spacer aria-hidden="true" />
+    </Grid>
+  )
+}
+
+const Grid = styled.div`
+  /* literal-allowed: the justified rows' target heights, from the photo-framing design */
+  --row-height: ${EVIDENCE_ROW.height}px;
+  display: flex;
+  flex-wrap: wrap;
   gap: ${space[4]};
+  ${media.compact} {
+    --row-height: ${EVIDENCE_ROW.compactHeight}px;
+  }
+  & > :not([data-row-spacer]) {
+    --basis: calc(var(--tile-ratio, ${4 / 3}) * var(--row-height));
+    flex: var(--tile-ratio, ${4 / 3}) 1 var(--basis);
+    max-width: calc(var(--basis) * ${EVIDENCE_ROW.maxStretch});
+    min-width: 0;
+  }
+`
+
+const RowSpacer = styled.span`
+  flex: 999 1 0;
 `
 
 const Tile = styled.div<{ $selected: boolean }>`
@@ -150,7 +195,8 @@ const Preview = styled.button`
   display: block;
   padding: 0;
   border: 0;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: var(--tile-ratio, 4 / 3);
+  overflow: hidden;
   background: ${color.photoStage};
   cursor: zoom-in;
   position: relative;
@@ -171,11 +217,18 @@ const Preview = styled.button`
   }
 `
 
-const Image = styled.img`
+// Positioned, so the image can never grow its preview's box.
+const Fill = styled.span`
+  position: absolute;
+  inset: 0;
+`
+
+const Image = styled.img<{ $top: boolean }>`
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: ${({ $top }) => ($top ? 'top' : 'center')};
 `
 
 const Placeholder = styled.span`
@@ -235,17 +288,6 @@ const Corner = styled.span`
   }
 `
 
-const Tag = styled.span`
-  border-radius: ${radius.sm};
-  background: ${color.photoScrim};
-  color: ${color.photoFg};
-  padding: 1px 5px;
-  font-size: 10.5px;
-  ${media.compact} {
-    margin: ${space[2]};
-  }
-`
-
 const Tick = styled.label`
   ${overlay}
   right: ${space[2]};
@@ -267,13 +309,18 @@ const Tick = styled.label`
 `
 
 const Caption = styled.span`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${space[2]};
+  display: grid;
+  gap: ${space[1]};
   padding: ${space[2]} ${space[3]};
   font-size: ${typeVar.pill.size};
   line-height: ${typeVar.pill.lineHeight};
+`
+
+const NameRow = styled.span`
+  display: flex;
+  align-items: center;
+  gap: ${space[2]};
+  min-width: 0;
   span:first-child {
     flex: 1;
     min-width: 0;
@@ -286,12 +333,14 @@ const Caption = styled.span`
 const CaptionActions = styled.span`
   flex: none;
   /* The menu button keeps its touch size without making the caption taller. */
-  margin-block: calc(-1 * ${space[2]});
+  margin-top: calc(-1 * ${space[2]});
   margin-right: calc(-1 * ${space[2]});
 `
 
 const Support = styled.span`
-  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: ${color.muted};
 `
 

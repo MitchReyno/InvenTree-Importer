@@ -1,10 +1,18 @@
 # Implementation notes
 
-PR-A (tasks 1 and 2) in progress.
+PR-A (tasks 1 and 2) merged; PR-B (task 3) and PR-C (tasks 4 and 5) in review; PR-D (tasks 6 and 7) in progress.
 
 ## Changes to the plan
 
 - **2026-12-11T04:57+11:00, PR-A:** `stripTile` takes the minimum ratio as an argument, with `CAPTURE_MIN_RATIO` (0.75) beside the 0.6 default, so Capture and figure thumbnails share one rule. The component gallery gains a "Photo frames" row of synthetic photos, so the screenshot diff shows the frames; the app's fixture pages have no lot crops, so they show no tile change.
+
+- **2026-12-11T05:08+11:00, PR-B:** `EvidenceGrid` became a component, so it can append the row spacer; the gallery gains a "Justified rows" example with portrait, landscape, a tall receipt and a wide strip, since the Capture fixture pages hold only pending files. Each tile's caption is now two lines (name and actions; kind, clamp word and support) in every state, so captions in a row keep one height.
+
+- **2026-12-11T05:16+11:00, PR-B code review round 1:** nothing blocking. Non-blocking points fixed: the preview's fill is a block, so a long name in a failed portrait tile keeps its ellipsis; `sizes` uses the shared `belowCondition` from `ui/media.ts` rather than copying the breakpoint rule; the actions button no longer reaches into the support line; the tests build whole evidence instead of casting; the `preview` prop says it fills a `--tile-ratio` box.
+- **2026-12-11T05:16+11:00, pre-review impact check for PR-B round 2 (these fixes):** `Fill`'s children (`Image`, `Placeholder`) both size to 100% of its absolute box; `belowCondition` is used by `media` itself and `tileSizes` (searched `- 0.02`: no other copy); `CaptionActions` is used only in the name row.
+
+- **2026-12-11T05:47+11:00, PR-B code review round 2 (b1240f18):** one blocking finding, fixed: tiles stretch to at most 1.5 times their basis, so a full row can end short of the edge, and the plan did not say so. The cap stays, because without it a portrait left alone before a wide photo grows about three times taller on a phone and `sizes` would have no bound; the requirement, a new scenario ("Lone tile before a wide one") and design D4 now say so. Non-blocking points also fixed: a test for the "Wide" caption and the centre anchor, this status line, and comments on the two `as CSSProperties` casts. Left as is: `data-evidence-card` (a test hook jsdom needs, since it cannot lay out) and the row spacer's extra 16 px line when the last row is nearly full (cosmetic).
+- **2026-12-11T05:47+11:00, pre-review impact check for PR-B round 3 (these fixes):** the cap's readers are `tileSizes` (unchanged) and the tile CSS (unchanged); searched the change for `flush` and `right edge`: the requirement and the Mixed orientations scenario, which holds at 1440 px, where no row reaches the cap. The casts gained comments only.
 
 ## Unexpected challenges
 
