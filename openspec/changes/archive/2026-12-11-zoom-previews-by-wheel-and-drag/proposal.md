@@ -11,7 +11,7 @@ Mitch asked for this on 2026-12-11: "make the live image previews which have zoo
 ## Change identity and linked items
 
 - Change: `zoom-previews-by-wheel-and-drag`
-- Item: BI-047 — Zoom previews with the wheel and pan by dragging, in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Item: BI-047 — Zoom previews with the wheel and pan by dragging, in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Current behavior and evidence
 

@@ -310,7 +310,7 @@ Ready versions decoded before renditions existed SHALL gain renditions rendered 
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
+The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
 
 #### Scenario: Thumbnail surfaces
 
@@ -339,8 +339,14 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 #### Scenario: Viewer zoom
 
 - **GIVEN** the evidence viewer open on a 4032 × 3024 photo
-- **WHEN** its zoom × rendered width × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
+- **WHEN** its zoom, rounded up to the next 0.5 step, × rendered width × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
 - **THEN** it shows the `view` rendition or smaller while at or below that width, and loads the full-resolution page once it exceeds it.
+
+#### Scenario: A smooth zoom requests images by step
+
+- **GIVEN** the evidence viewer whose page renders 345 px wide at Fit, at a device pixel ratio of 3
+- **WHEN** a wheel zoom moves smoothly from 100 % to 140 %
+- **THEN** the requested image size follows 150 %, the next 0.5 step, and changes only when the zoom crosses a step.
 
 #### Scenario: Viewer on a high-density screen
 

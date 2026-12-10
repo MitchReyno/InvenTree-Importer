@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planned; no implementation PR has merged yet.
+Delivered: the plan merged in #620 and PR-A merged in #621 with its browser captures. Archived.
 
 ## Changes to the plan
 
@@ -230,6 +230,20 @@ The design (D1, D2, D4, D7 and the state table) was amended to match each of the
 
 - **2026-12-11T08:31+11:00, PR-A review round 3 (2f432bb4):** nothing blocking. The reviewer checked F1's fix by mutation: putting back e7c1f1a1's `wheel-gesture.ts` failed both the new regression test and the seeded test. Its adversarial pass between `startsGesture`, the cache, `applyWheel` and the release timer found nothing beyond the accepted F3. The one minor point was D2's prose lagging the state table on still events; it now says "last moving event" and that a late still event ends ownership.
 
+- **2026-12-11T08:35+11:00, docs check of d708ebd3:** nothing blocking. Its wording point on the state table's Gesture owner row ("last moving event", an earlier timestamp, and a ctrl change only on a moving event) was applied in the archive PR.
+- **2026-12-11T08:35+11:00, PR-A merged** as #621 at d708ebd3. CI passed: formatting, markdown, TypeScript lint and the frontend tests. Its seven captures cover the viewer and dialog checks in tasks 2.4 and 3.4.
+
 ## Open items
 
 - Touch pinch, touch pan and pen drag are out of scope (design D4 and risks).
+- **Manual checks still to run on real hardware:** these are listed on #621 and are not defects:
+  - a real trackpad: the pinch speed, and a pinch straight after a page scroll;
+  - Safari's gesture events;
+  - macOS overlay scrollbars;
+  - pen input.
+- **Trade-offs raised with Mitch on #621:**
+  - a vertical trackpad swipe over a zoomed preview zooms it;
+  - a slow mouse wheel (notches more than 200 ms apart) scrolling up past the viewer at Fit zooms it in.
+
+  Both are accepted in the design's risks; the gap is `GESTURE_GAP_MS`.
+- **Accepted risk:** the gesture gap is measured on two clocks (design risks).
