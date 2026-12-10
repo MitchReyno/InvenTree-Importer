@@ -1462,3 +1462,25 @@ Searched the change's design, proposal and spec, `agents/ARCHITECTURE.md`, `inta
 ### Open items
 
 Unchanged from round 6: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 8 (at d57b20a4)
+
+Three Medium findings introduced by this branch, fixed here; no runtime change.
+
+### Findings and decisions
+
+1. **The stale-wake scenario promised a state the wake need not see.** It now says what `queueSessionResume` does: under the locks it works out the committed state and pending work again. If the claimed turn is still running it queues nothing; if that turn already settled below the limit with work pending, it queues the session again, which is right; if its 1 s lock timeout passes first, it rolls back with `55P03` and is deferred.
+2. **The state table.** The `crash_streak` row now separates reading from deciding: `recordCrashStreak` reads the value to work out the next one; `crashLimitSql` is evaluated by `resumeOwed` (wake and delivery count), the sweep's page and `readFacts` for every continuation, but decides recovery only for `interrupted` (`stateStep`; the wake and sweep act only on idle sessions), so a cancelled, replaced or historical continuation evaluates it and ignores it. design.md's "No claim needs the check" paragraph and the `crashLimitSql` comment say the same. A new row records `agent_session_resume.from_state` (migration `0039`): written by `queueSessionResume` from the session re-read under settlement's locks, overwritten by a later wake; deleted by settlement of a turn that ran (a requeue before that point keeps it); read by the claim's withdrawn path (`resumeWithdrawn`, `stateBeforeWake`), which sets the session back to it. Every row was re-checked against `session-runner.ts` (wake insert, `stateBeforeWake`, the settlement delete after the startup-timeout requeue), `crash-limit.ts` and `continuation.ts` (`readFacts`, `stateStep`).
+3. **The cross-batch regression could pass without the contention.** The one-second sleep is replaced by a bounded barrier: the runner's pool notes a transaction whose `pg_try_advisory_xact_lock` returned false and then rolled back, and the test waits up to 10 s for it while asserting A's claim is still paused, before and after chat is taken. The spec scenario now says B tries again after A commits and still needs a free slot; the test's limit leaves one.
+
+### Mutations (round 8)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| T1b | The claim waits for the slot advisory lock | "a claim holding the slot lock doesn't hold up a message to another batch's session": the barrier timed out ("B's claim tried the held slot lock and rolled back") |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

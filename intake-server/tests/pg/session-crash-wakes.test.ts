@@ -6,7 +6,7 @@ import {
   CRASHED_TURN_LIMIT,
   READ_LEVEL_HEADER,
 } from '@invimport/contracts'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
@@ -557,10 +557,56 @@ async function within<T>(work: Promise<T>, ms: number) {
 /** How long a message to one batch may wait while another batch's claim holds the slot lock. */
 const PROMPT_APPEND_MS = 2_000
 
+/**
+ * A pool that notes when one of its transactions found the actor's slot lock held and then rolled
+ * back, as a claim that only tries the lock does.
+ */
+function slotLockRollbacks(pool: Pool) {
+  let rolledBack!: () => void
+  const seen = new Promise<void>((resolve) => (rolledBack = resolve))
+  const wrapClient = (client: PoolClient) => {
+    let busy = false
+    return new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return async (...args: unknown[]) => {
+            const result = (await (target.query as (...given: unknown[]) => Promise<unknown>)(
+              ...args,
+            )) as { rows?: { taken?: boolean }[] }
+            const text =
+              typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text
+            if (text?.includes('pg_try_advisory_xact_lock') && result.rows?.[0]?.taken === false) {
+              busy = true
+            }
+            if (busy && text === 'ROLLBACK') {
+              busy = false
+              rolledBack()
+            }
+            return result
+          }
+        }
+        const value = Reflect.get(target, property, target) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  }
+  const wrapped = new Proxy(pool, {
+    get(target, property) {
+      if (property === 'connect') {
+        return async () => wrapClient(await target.connect())
+      }
+      const value = Reflect.get(target, property, target) as unknown
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { pool: wrapped, seen }
+}
+
 test("a claim holding the slot lock doesn't hold up a message to another batch's session", async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const tracked = slotLockRollbacks(fixture.runner.pool)
   const runner = await scriptedRunner({
-    pool: fixture.runner.pool,
+    pool: tracked.pool,
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
@@ -572,14 +618,25 @@ test("a claim holding the slot lock doesn't hold up a message to another batch's
     // A's claim pauses just after its slot write, holding the actor's slot lock.
     const pause = await slotWritePause(fixture)
     try {
-      const claimA = runner.claim(a.attempt, finishes)
+      let aSettled = false
+      const claimA = runner.claim(a.attempt, finishes).finally(() => (aSettled = true))
       await untilLockWaiters(fixture, 1, "A's claim paused holding the slot lock")
-      // B's claim finds the slot lock held; it must not keep B's job locked while it waits.
+      // B's claim finds the slot lock held, and rolls back rather than waiting with B's job held.
       const claimB = runner.claim(b.attempt, finishes)
-      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      assert.equal(
+        await within(
+          tracked.seen.then(() => 'rolled back'),
+          10_000,
+        ),
+        'rolled back',
+        "B's claim tried the held slot lock and rolled back",
+      )
+      assert.equal(aSettled, false, "A's claim is still paused")
       const sent = await within(send(fixture, second.batch.id, b.job, b.attempt), PROMPT_APPEND_MS)
+      assert.equal(aSettled, false, "A's claim was still paused when the message was taken")
       await pause.release()
       assert.equal(sent, 'accepted', "the message to B's session is taken while A's claim is open")
+      // B tries again once A commits; the limit leaves it a free slot.
       assert.deepEqual([await claimA, await claimB], ['finished', 'finished'])
     } finally {
       await pause.release()

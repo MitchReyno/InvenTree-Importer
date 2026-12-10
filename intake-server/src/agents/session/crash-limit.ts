@@ -45,8 +45,9 @@ export async function recordCrashStreak(
  * Whether the `agent_session` row named by `session` (a table name or alias) is crash-limited: its
  * last `CRASHED_TURN_LIMIT` settled turns ended interrupted. A live crash-limited session is
  * `interrupted`, since only a clean settlement ends a streak; one cancelled after the limit keeps
- * its streak, which no reader asks of a cancelled session. The sweep never queues it again
- * (`resumeOwed`, the sweep's pages), and its continuation is Start fresh.
+ * its streak, which readers may evaluate but act on only for `interrupted`. The sweep never
+ * queues a crash-limited session again (`resumeOwed`, the sweep's pages), and its continuation is
+ * Start fresh.
  */
 export function crashLimitSql(session: string) {
   return `(${session}.crash_streak >= ${CRASHED_TURN_LIMIT})`

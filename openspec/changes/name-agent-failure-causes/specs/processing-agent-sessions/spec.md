@@ -204,7 +204,7 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 
 - **GIVEN** a wake that planned from an idle session, and another worker that has since queued it and is claiming its slot
 - **WHEN** the wake takes its locks
-- **THEN** if the claim commits within the wake's 1 s lock timeout, the wake finds the session running; otherwise it rolls back with `55P03` and the sweep defers it. Either way it queues nothing, and neither transaction fails with a deadlock
+- **THEN** it works out the session's committed state and pending work again under them: if the claimed turn is still running it queues nothing; if that turn has already settled below the crash limit with work pending, it queues the session again; if its 1 s lock timeout passes first it rolls back with `55P03` and the sweep defers it. Neither transaction fails with a deadlock
 
 #### Scenario: The state a wake leaves is the one it found under its locks
 
@@ -216,7 +216,7 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 
 - **GIVEN** one batch's claim holding the actor's slot lock, and another batch's session claiming too
 - **WHEN** the operator messages the second batch's session
-- **THEN** the message is taken at once; the second claim, finding the slot lock held, rolls back and tries again, and goes on once the first commits
+- **THEN** the message is taken at once; the second claim, finding the slot lock held, rolls back, and tries again after the first commits, when it still needs a free slot
 
 #### Scenario: A wake waits too long for a held job
 
