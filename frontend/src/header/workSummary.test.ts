@@ -289,6 +289,33 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
     })
 
+    it('says paused when the batch is paused after Research was claimed and queued', () => {
+      const listed = read({ work: [job('examine', 'ready'), job('research', 'queued')] })
+      const summary = workSummary({
+        ...inBatch,
+        data: listed,
+        counts: {
+          ...counted(match({}), { research: { ...step, jobs: 1, queued: 1 } }),
+          paused: true,
+        },
+      })
+
+      expect(summary).toMatchObject({ state: 'paused', idle: false })
+      expect(summary.headline).toMatch(/ paused$/)
+    })
+
+    it('follows the newer counts after an answer, over the older listed job still waiting', () => {
+      // The header still lists the job waiting; the attention read since counts it queued.
+      const listed = read({ work: [job('examine', 'ready'), job('research', 'waiting_for_user')] })
+      const summary = workSummary({
+        ...inBatch,
+        data: listed,
+        counts: counted(match({}), { research: { ...step, jobs: 1, queued: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued' })
+    })
+
     it('is idle once Match has settled', () => {
       expect(workSummary({ ...inBatch, data: quiet, counts: counted(match({})) }).idle).toBe(true)
     })

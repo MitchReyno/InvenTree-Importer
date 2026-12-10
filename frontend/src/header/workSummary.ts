@@ -2,12 +2,15 @@ import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   type BatchCounts,
+  batchStages,
   capitalised,
-  countedStageWork,
-  hasMatchWork,
   jobState,
   PLANNED,
   PLANNED_STEP,
+  processingSegments,
+  type Stage,
+  type StageCause,
+  type StageStep,
   workState,
 } from './workSegments'
 
@@ -84,50 +87,7 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 }
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
-/** Match's need of the operator: choices, then searches that couldn't run, in lots. */
-const WORK_STATE_WORDS: Partial<Record<WorkState, string>> = {
-  failed: 'failed',
-  waiting_for_you: 'waiting for you',
-  working: 'working',
-  paused: 'paused',
-  queued: 'queued',
-}
-
-function matchNeeds(match: MatchWorkDto | undefined) {
-  if (!match) {
-    return []
-  }
-
-  const lots = (key: 'questions' | 'unavailable') => match.examine[key] + match.research[key]
-
-  return [
-    {
-      lots: lots('questions'),
-      // The answer command refuses in an archived batch, so the choice waits for its Resume.
-      text: match.archived_batch ? 'Resume archived batch for Match' : 'Match waiting for you',
-    },
-    {
-      lots: lots('unavailable'),
-      text: match.archived_batch
-        ? 'Resume archived batch to search InvenTree again'
-        : 'Match couldn’t search InvenTree',
-    },
-  ]
-    .filter((entry) => entry.lots > 0)
-    .map((entry) => ({
-      text: `${entry.text} · ${entry.lots}`,
-      short: `Match · ${entry.lots}`,
-      state: 'waiting_for_you' as const,
-    }))
-}
-
-function attention(
-  work: WorkItem[],
-  sessions: Session[],
-  counted: boolean,
-  failures: boolean,
-  match: MatchWorkDto | undefined,
-) {
+function attention(work: WorkItem[], sessions: Session[], counted: boolean, failures: boolean) {
   const failed = failures ? stepsIn('failed', work, sessions) : []
   const waiting = stepsIn('waiting_for_you', work, sessions)
 
@@ -139,8 +99,6 @@ function attention(
       short: short(entry),
       state: 'failed' as const,
     })),
-    // Match's choices outrank an agent waiting, as in the stage rows.
-    ...matchNeeds(match),
     ...waiting.map((entry) => ({
       text: phrase(entry, 'waiting for you', counted),
       short: short(entry),
@@ -148,6 +106,83 @@ function attention(
     })),
   ]
 }
+
+type Need = { text: string; short: string; state: 'failed' | 'waiting_for_you' }
+
+type MatchKey = 'questions' | 'unavailable' | 'unsettled'
+
+/** Match's words for each row cause that needs the operator, and the lots it counts. */
+const MATCH_NEEDS: Partial<Record<StageCause, (match: MatchWorkDto) => [string, MatchKey]>> = {
+  // The answer command refuses in an archived batch, so the choice waits for its Resume.
+  match_question: (match) => [
+    match.archived_batch ? 'Resume archived batch for Match' : 'Match waiting for you',
+    'questions',
+  ],
+  match_unavailable: (match) => [
+    match.archived_batch
+      ? 'Resume archived batch to search InvenTree again'
+      : 'Match couldn’t search InvenTree',
+    'unavailable',
+  ],
+  match_archived: () => ['Resume archived batch for Match', 'unsettled'],
+}
+
+function matchNeed(cause: StageCause | undefined, match: MatchWorkDto) {
+  return cause ? MATCH_NEEDS[cause]?.(match) : undefined
+}
+
+/**
+ * What the open batch's counted rows need of the operator, most pressing first: failed rows, then
+ * Match's needs, then agents waiting. Each comes from its row's cause, as the bars show it.
+ */
+function countedNeeds(rows: readonly CountedRow[], counts: BatchCounts): Need[] {
+  const failed = rows
+    .filter((row) => row.step.cause === 'failed')
+    .map((row) => {
+      const jobs = counts.steps[row.stage].failed
+      return {
+        text: `${row.step.label} failed · ${jobs}`,
+        short: `${row.step.label} · ${jobs}`,
+        state: 'failed' as const,
+      }
+    })
+  const match = new Map<string, number>()
+  for (const row of rows) {
+    const need = counts.match && matchNeed(row.step.cause, counts.match)
+    const own =
+      counts.match && (row.stage === 'examine' || row.stage === 'research')
+        ? counts.match[row.stage]
+        : undefined
+    if (need && own) {
+      match.set(need[0], (match.get(need[0]) ?? 0) + own[need[1]])
+    }
+  }
+  // An agent waiting needs the operator even while another turn in its stage runs, which the row
+  // shows first; both come from the same counts.
+  const waiting = rows
+    .filter((row) => counts.steps[row.stage].waiting + counts.steps[row.stage].questions > 0)
+    .map((row) => {
+      const own = counts.steps[row.stage]
+      const jobs = own.waiting || own.questions
+      return {
+        text: `${row.step.label} waiting for you · ${jobs}`,
+        short: `${row.step.label} · ${jobs}`,
+        state: 'waiting_for_you' as const,
+      }
+    })
+
+  return [
+    ...failed,
+    ...[...match].map(([text, lots]) => ({
+      text: `${text} · ${lots}`,
+      short: `Match · ${lots}`,
+      state: 'waiting_for_you' as const,
+    })),
+    ...waiting,
+  ]
+}
+
+type CountedRow = { stage: Stage; step: StageStep }
 
 /** "2 agents working" from sessions holding a slot, else the first step with working jobs. */
 function working(work: WorkItem[], sessions: Session[], truncated: boolean): string | undefined {
@@ -206,23 +241,17 @@ export function workSummary({
   const scope = batchId ?? focusBatch(data)
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
-  const counted = !data.work_truncated
-  // Counts are the open batch's, so they count only inside it.
-  const own = inBatch ? counts?.match : undefined
-  const needs = attention(work, sessions, counted, inBatch, own)
+  // The holder can belong to another batch, target or context the read does not list.
+  const laneHeld =
+    data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
   const active = working(work, sessions, data.sessions_truncated)
+  if (inBatch && counts) {
+    return countedSummary({ counts, work, sessions, active, laneHeld, scope, batchTitle, data })
+  }
+  const counted = !data.work_truncated
+  const needs = attention(work, sessions, counted, inBatch)
   if (needs.length > 0) {
-    const [first, ...rest] = needs
-    // Work still under way follows what needs the operator.
-    const after = [...rest.map((entry) => entry.text), active].filter(Boolean)
-    return {
-      headline: first.text,
-      short: first.short,
-      detail: after.length ? after.join(', ') : undefined,
-      state: first.state,
-      idle: false,
-      batchId: scope,
-    }
+    return needsSummary(needs, active, scope)
   }
   if (inBatch && data.work_truncated) {
     return INCOMPLETE
@@ -230,12 +259,6 @@ export function workSummary({
   if (active) {
     return { headline: active, state: 'working', idle: false, batchId: scope }
   }
-  if (own && own.examine.searching + own.research.searching > 0) {
-    return { headline: 'Match searching InvenTree', state: 'working', idle: false, batchId: scope }
-  }
-  // The holder can belong to another batch, target or context the read does not list.
-  const laneHeld =
-    data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
   if (laneHeld) {
     return { headline: 'Agent lane in use', state: 'working', idle: false }
   }
@@ -243,28 +266,28 @@ export function workSummary({
   if (queued) {
     return { headline: `${queued.step} queued`, state: 'queued', idle: false, batchId: scope }
   }
-  // Lots still to be matched, or held for Match, are work the batch hasn't finished.
-  if (own && hasMatchWork({ match: own })) {
-    return {
-      headline: own.archived_batch ? 'Resume archived batch for Match' : 'Match queued',
-      state: 'queued',
-      idle: false,
-      batchId: scope,
-    }
-  }
-  // Jobs the bars count but the work list leaves out, such as those queued for a group claim.
-  const unlisted = inBatch ? countedStageWork(counts, work) : undefined
-  if (unlisted) {
-    return {
-      headline: `${unlisted.label} ${WORK_STATE_WORDS[unlisted.state] ?? ''}`.trim(),
-      state: unlisted.state,
-      idle: false,
-      batchId: scope,
-    }
-  }
   if (!inBatch) {
     return { headline: 'Agent activity', idle: false }
   }
+
+  return idleSummary(data, batchTitle, scope)
+}
+
+function needsSummary(needs: Need[], active: string | undefined, scope: string | undefined) {
+  const [first, ...rest] = needs
+  // Work still under way follows what needs the operator.
+  const after = [...rest.map((entry) => entry.text), active].filter(Boolean)
+  return {
+    headline: first.text,
+    short: first.short,
+    detail: after.length ? after.join(', ') : undefined,
+    state: first.state,
+    idle: false,
+    batchId: scope,
+  }
+}
+
+function idleSummary(data: HeaderWorkDto, batchTitle: string | undefined, scope?: string) {
   if (data.sessions_truncated) {
     return INCOMPLETE
   }
@@ -274,4 +297,72 @@ export function workSummary({
     idle: true,
     batchId: scope,
   }
+}
+
+/**
+ * The open batch's headline from its counted rows, resolved as its bars and popover resolve them,
+ * so a pause, Match and jobs the work list leaves out decide it as they decide the rows. Agents
+ * working and a held lane are said from the sessions, which the rows don't carry.
+ */
+function countedSummary(input: {
+  counts: BatchCounts
+  work: WorkItem[]
+  sessions: Session[]
+  active: string | undefined
+  laneHeld: boolean
+  scope: string | undefined
+  batchTitle: string | undefined
+  data: HeaderWorkDto
+}): WorkSummary {
+  const { counts, active, scope } = input
+  const rows = batchStages(counts).map((stage, index) => ({
+    stage,
+    step: processingSegments(input.work, counts, counts.paused, input.sessions)[index],
+  }))
+  const needs = countedNeeds(rows, counts)
+  if (needs.length > 0) {
+    return needsSummary(needs, active, scope)
+  }
+
+  const first = (cause: StageCause) => rows.find((row) => row.step.cause === cause)
+
+  const running = first('agent_running')
+  if (running || active) {
+    return {
+      headline: active ?? `${running!.step.label} working`,
+      state: 'working',
+      idle: false,
+      batchId: scope,
+    }
+  }
+  if (first('match_searching')) {
+    return { headline: 'Match searching InvenTree', state: 'working', idle: false, batchId: scope }
+  }
+  if (input.laneHeld) {
+    return { headline: 'Agent lane in use', state: 'working', idle: false }
+  }
+  const paused = first('paused')
+  if (paused) {
+    return {
+      headline: `${paused.step.label} paused`,
+      state: 'paused',
+      idle: false,
+      batchId: scope,
+    }
+  }
+  const queued = first('agent_queued')
+  if (queued) {
+    return {
+      headline: `${queued.step.label} queued`,
+      state: 'queued',
+      idle: false,
+      batchId: scope,
+    }
+  }
+  // Lots held for Match, its questions awaiting a new search, or lots still to be matched.
+  if (rows.some((row) => row.step.cause?.startsWith('match_'))) {
+    return { headline: 'Match queued', state: 'queued', idle: false, batchId: scope }
+  }
+
+  return idleSummary(input.data, input.batchTitle, scope)
 }

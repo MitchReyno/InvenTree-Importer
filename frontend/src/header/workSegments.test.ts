@@ -445,9 +445,26 @@ describe('Match within Examine and Research', () => {
     const archived = { ...unsettled, match: { ...unsettled.match!, archived_batch: true as const } }
 
     expect(row(archived, 0)).toMatchObject({
-      state: 'queued',
+      state: 'waiting_for_you',
       reason: 'Resume archived batch to match 1 lot',
     })
+  })
+
+  it('asks for Resume archived batch on the owning Research row, over the hold for it', () => {
+    // Research started on the lot, then it was rebound and the batch archived.
+    const rebound = matchCounts(
+      { research: { unsettled: 1 }, held: { research: { other: 1 }, images: { other: 1 } } },
+      { ...readyLead, research: { jobs: 1, queued: 1 }, images: { jobs: 1, queued: 1 } },
+    )
+    const archived = { ...rebound, match: { ...rebound.match!, archived_batch: true as const } }
+
+    expect(row(archived, 1)).toMatchObject({
+      state: 'waiting_for_you',
+      reason: 'Resume archived batch to match 1 lot',
+      link: 'match',
+    })
+    // Images doesn't own the lot: it keeps the hold's reason.
+    expect(row(archived, 2).reason).toBe('1 lot waiting for Match')
   })
 
   it('lists three stages for a Match batch and four for an earlier one', () => {

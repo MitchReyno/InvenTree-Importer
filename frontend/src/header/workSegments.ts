@@ -69,7 +69,12 @@ function ownMatch(stage: Stage, counts: BatchCounts | undefined): MatchStageCoun
 }
 
 /** What Match adds to one stage's state: the work it owns, and the lots it holds the stage for. */
-export type StageMatch = { own?: MatchStageCounts; held: MatchWorkDto['held']['research'] }
+export type StageMatch = {
+  own?: MatchStageCounts
+  held: MatchWorkDto['held']['research']
+  /** The batch is archived: Match requests no search and takes no answer until Resume. */
+  archived: boolean
+}
 
 function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch | undefined {
   if (!counts?.match) {
@@ -78,7 +83,7 @@ function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch |
   const held =
     stage === 'research' || stage === 'images' ? counts.match.held[stage] : { choice: 0, other: 0 }
 
-  return { own: ownMatch(stage, counts), held }
+  return { own: ownMatch(stage, counts), held, archived: counts.match.archived_batch === true }
 }
 
 /** Whether a Match batch has any Match work for its rows to show. */
@@ -342,6 +347,7 @@ export type StageCause =
   | 'match_question'
   | 'match_unavailable'
   | 'match_searching'
+  | 'match_archived'
   | 'paused'
   | 'agent_waiting'
   | 'match_held_choice'
@@ -366,6 +372,7 @@ const CAUSE_STATE: Record<StageCause, WorkState> = {
   match_question: 'waiting_for_you',
   match_unavailable: 'waiting_for_you',
   match_searching: 'working',
+  match_archived: 'waiting_for_you',
   paused: 'paused',
   agent_waiting: 'waiting_for_you',
   match_held_choice: 'queued',
@@ -398,6 +405,8 @@ function stageCause(
     ['match_question', (own?.questions ?? 0) > 0],
     ['match_unavailable', (own?.unavailable ?? 0) > 0],
     ['match_searching', (own?.searching ?? 0) > 0],
+    // An archived batch's lots still to be matched wait for its Resume, not for a hold to clear.
+    ['match_archived', !!match?.archived && (own?.unsettled ?? 0) > 0],
     ['paused', paused && !done],
     ['agent_waiting', counts.waiting > 0 || counts.questions > 0],
     ['match_held_choice', (match?.held.choice ?? 0) > 0],
@@ -730,11 +739,9 @@ function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchC
         own &&
         `${plural(own.waiting_questions, 'match question')} wait${own.waiting_questions === 1 ? 's' : ''} for Match to search again`
       )
+    case 'match_archived':
+      return own && `Resume archived batch to match ${plural(own.unsettled, 'lot')}`
     case 'match_unsettled':
-      // An archived batch requests no search until its Resume.
-      if (own && counts?.match?.archived_batch) {
-        return `Resume archived batch to match ${plural(own.unsettled, 'lot')}`
-      }
       return own && `${plural(own.unsettled, 'lot')} still to be matched`
     case 'failed':
     case 'agent_running':

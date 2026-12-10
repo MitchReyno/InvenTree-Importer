@@ -820,7 +820,7 @@ test('a failed refresh keeps the last stages shown, still, beside the unavailabl
   expect(moving()).toBe(0)
 })
 
-test('inside its batch the activity label names what waits, then counts the agents holding a slot, with no batch name or question count', async () => {
+test('inside its batch the activity label names what failed or waits, from the bars’ counts, with no batch name or question count', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(processingWork())
   render(
@@ -830,12 +830,11 @@ test('inside its batch the activity label names what waits, then counts the agen
     </>,
   )
 
-  expect(await screen.findByText('Research waiting for you · 1')).toBeInTheDocument()
+  // The counts' failed Images job leads, as the bars show it; the waiting one follows.
+  expect(await screen.findByText('Images failed · 1')).toBeInTheDocument()
   const trigger = screen.getByRole('button', { name: 'Workflow activity' })
   await waitFor(() =>
-    expect(trigger).toHaveAccessibleDescription(
-      'Research waiting for you · 1 2 agents working Research: 6 of 10',
-    ),
+    expect(trigger).toHaveAccessibleDescription(/^Images failed · 1 .*Research: 6 of 10$/),
   )
   expect(trigger).not.toHaveTextContent('Mouser 3381-22')
   expect(trigger).not.toHaveTextContent('3')

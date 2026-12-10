@@ -1070,6 +1070,18 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`countedStageWork` callers:** `workSummary` and `hasCountedWork` (chip, popover). Rows-based, so a Match cause, a pause and agent work resolve as the rows do.
 - **`matchWork` searching count:** read by the stage cause (`match_searching`), the headline's "Match searching" and the bar's sheen; an archived drift lot now reaches none of them and stays in `unsettled` and the successors' holds.
 
+### PR-G2b review round 12 (Codex gpt-6.2-sol, `2335a0ad`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — listed jobs still decided the headline ahead of the rows** (a pause after a claim read "Research queued"; an answer the newer counts showed still read "waiting"). With counts, the headline is worded from the resolved rows (`countedSummary`); listed jobs decide it only for an uncounted batch. This changed one existing test's expectation (`HeaderStatus`: the counts' failed Images job now leads, as the bars show it). Tests: both sequences (red on `2335a0ad`).
+  - **Fixed — a rebound lot with no search requested counted as searching in an unarchived batch** (the sweep waits for a current identity and an unpaused Examine). `matchWork` counts searching only for a requested search, in every batch. Test: `match-work` unit (red on `2335a0ad`).
+  - **Fixed — an archived Research-owned rebound lot read the hold's reason.** New cause `match_archived` (lots still to be matched in an archived batch) on the owning row, ahead of the pause and holds. Test: Research row asks for Resume, Images keeps the hold (red on `2335a0ad`).
+
+### PR-G2b pre-review impact check (round 13)
+
+- **`workSummary`:** the counted path reads `processingSegments` with the counts' pause and the sessions, the same call the popover and chip make; the uncounted path is unchanged.
+- **`StageCause` readers:** searched `StageCause`/`stageCause` and the `match_` prefix: `matchReason`, `matchDecides` (links to Match), `stageStatus` (agent causes), `countedSummary`. `match_archived` is a Match cause, so it links to Match and shows no agent line.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
