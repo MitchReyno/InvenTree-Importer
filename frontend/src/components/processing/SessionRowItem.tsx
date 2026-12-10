@@ -75,7 +75,9 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
           <b>{session.subject}</b>
         </SessionLabel>
         <span id={`session-${session.jobId}-state`}>
-          <StatePill {...workPill(session.state, null, { paused })} />
+          <StatePill
+            {...workPill(session.state, null, { paused, continuation: session.continuation })}
+          />
         </span>
         {line && <SessionStatus id={`session-${session.jobId}-status`}>{line}</SessionStatus>}
       </SessionRow>

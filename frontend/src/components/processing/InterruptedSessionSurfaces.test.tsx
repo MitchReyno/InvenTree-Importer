@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   validate,
@@ -9,7 +9,10 @@ import {
 } from '@invimport/contracts'
 import { WORK_STATE } from '#/components/ui'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
-import { lotStatus, retainedJobsSource } from '#/processing/source'
+import { listedSessions, lotStatus, retainedJobsSource } from '#/processing/source'
+import { sessionRow } from '#/test/agent-sessions'
+import { AgentSessionTable } from '#/components/agents/AgentSessionTable'
+import { SessionRowItem } from './SessionRowItem'
 import { serverContinuation } from '#/test/continuation'
 import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
@@ -29,9 +32,18 @@ const jobB = '30000000-0000-4000-8000-0000000000b3'
 const EXPECTED = {
   interrupted: { state: 'waiting_for_you', word: 'Interrupted', waiting: 2, failed: 0 },
   resume_unavailable: { state: 'failed', word: 'Failed', waiting: 0, failed: 2 },
+  // Still `interrupted`, but past the crash limit: only Start fresh continues it.
+  crash_limited: { state: 'failed', word: 'Failed', waiting: 0, failed: 2 },
 } as const
 
 type Pair = keyof typeof EXPECTED
+
+/** The session state each case's reads carry. */
+const SESSION_STATE: Record<Pair, SessionStateDto> = {
+  interrupted: 'interrupted',
+  resume_unavailable: 'resume_unavailable',
+  crash_limited: 'interrupted',
+}
 
 const batch = {
   id: H.batch,
@@ -44,12 +56,15 @@ const batch = {
 } as unknown as CaptureSnapshotDto
 
 /** How each lot's job continues the group's session; both lots are active and unheld. */
-function continuation(sessionState: SessionStateDto) {
-  return serverContinuation({ sessionState, attemptState: 'interrupted' })
+function continuation(pair: Pair) {
+  return pair === 'crash_limited'
+    ? { action: 'fresh' as const, needs: [], stopped: 'crashed' as const, lot_group: true as const }
+    : serverContinuation({ sessionState: SESSION_STATE[pair], attemptState: 'interrupted' })
 }
 
 /** Two lots in one group session, as `selectedJobs` reads them: both on the group's attempt. */
-function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
+function snapshot(pair: Pair): ProcessingSnapshotDto {
+  const sessionState = SESSION_STATE[pair]
   const job = (id: string, lot: string) => ({
     id,
     subject_id: lot,
@@ -57,7 +72,7 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     revision: '2',
     state: 'interrupted' as const,
     session_state: sessionState,
-    continuation: continuation(sessionState),
+    continuation: continuation(pair),
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
@@ -78,25 +93,26 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
 }
 
 /** A group lot as the session reads give it, each with its own job. */
-function groupLot(lot: string, sessionState: SessionStateDto = 'interrupted'): SessionGroupLotDto {
+function groupLot(lot: string, pair: Pair = 'interrupted'): SessionGroupLotDto {
   return {
     job_id: lot === lotB ? jobB : H.job,
     lot_id: lot,
     state: 'interrupted',
     membership: 'active',
     held: false,
-    continuation: continuation(sessionState),
+    continuation: continuation(pair),
   }
 }
 
-function session(sessionState: SessionStateDto) {
+function session(pair: Pair) {
   const read = history([], {
     attempts: [
       attemptHeader({
         state: 'interrupted',
-        session_state: sessionState,
+        session_state: SESSION_STATE[pair],
+        continuation: continuation(pair),
         queued_at: at(1),
-        lots: [groupLot(H.lot, sessionState), groupLot(lotB, sessionState)],
+        lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
       }),
     ],
   })
@@ -152,7 +168,7 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
       new Set([H.lot, lotB]),
     ).sessions[0].lots!.map((lot) => lot.status)
     const fromHistory = [groupLot(H.lot, pair), groupLot(lotB, pair)].map((lot) =>
-      lotStatus(lot, pair),
+      lotStatus(lot, SESSION_STATE[pair]),
     )
     for (const status of [...fromSnapshot, ...fromHistory]) {
       const pill = render(<LotStatusPill status={status} paused={false} />)
@@ -164,15 +180,50 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     }
   })
 
+  it('reads the same on its session row, in the Agents table and in the Examine lead summary', () => {
+    const subjects = new Map(batch.lots.map((lot) => [lot.id, lot.label]))
+    const rowFromSnapshot = retainedJobsSource(read, subjects, new Set([H.lot, lotB])).sessions[0]
+    const listRow = sessionRow({
+      state: 'interrupted',
+      session_state: SESSION_STATE[pair],
+      continuation: continuation(pair),
+    })
+    const rowFromList = listedSessions([listRow], subjects, new Set([H.lot, lotB]))[0]
+    for (const row of [rowFromSnapshot, rowFromList]) {
+      const item = render(<SessionRowItem session={row} paused={false} onOpen={vi.fn()} />)
+      expect(item.container.querySelector(`#session-${row.jobId}-state`)).toHaveTextContent(
+        expected.word,
+      )
+      item.unmount()
+    }
+    const table = render(
+      <AgentSessionTable caption="Batch" names={{ title: 'Batch', subjects }} rows={[listRow]} />,
+    )
+    expect(
+      within(table.getAllByRole('row')[1]).getByText(WORK_STATE[expected.state].word),
+    ).toBeVisible()
+    table.unmount()
+    const lead = {
+      ...read.jobs[0],
+      id: 'a0000000-0000-4000-8000-0000000000e1',
+      stage: 'examine' as const,
+      subject_id: null,
+    }
+    expect(stepSummary('examine', [], [lead]).state).toBe(expected.state)
+  })
+
   it("never overrides a held or departed lot's own pill", () => {
     const held = render(
-      <LotStatusPill status={lotStatus({ ...groupLot(H.lot), held: true }, pair)} paused={false} />,
+      <LotStatusPill
+        status={lotStatus({ ...groupLot(H.lot), held: true }, SESSION_STATE[pair])}
+        paused={false}
+      />,
     )
     expect(held.container).toHaveTextContent('Waiting on Match')
     held.unmount()
     const left = render(
       <LotStatusPill
-        status={lotStatus({ ...groupLot(H.lot), membership: 'released' }, pair)}
+        status={lotStatus({ ...groupLot(H.lot), membership: 'released' }, SESSION_STATE[pair])}
         paused={false}
       />,
     )

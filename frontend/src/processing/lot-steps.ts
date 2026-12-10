@@ -125,7 +125,16 @@ export function stepSummary(
     // The lead session's state when there is one; older Reading and Identifying jobs otherwise.
     const lead = examineJobs.find((job) => job.subject_id === null && job.session_state)
     const states = lead
-      ? [workState(lead.session_state ?? lead.state, { paused })]
+      ? [
+          workState(
+            sessionAwareState(
+              lead.session_state ?? lead.state,
+              lead.session_state,
+              lead.continuation,
+            ),
+            { paused },
+          ),
+        ]
       : examineJobs.map((job) =>
           workState(sessionAwareState(job.state, job.session_state, job.continuation), { paused }),
         )

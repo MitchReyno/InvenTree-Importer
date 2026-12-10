@@ -9,13 +9,14 @@ import {
 } from '@invimport/contracts'
 import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
-import { leadSession, lotSession } from '../support/sessions.ts'
+import { lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
-import { type Fixture } from '../support/lot-pipeline.ts'
+import { photoWithNote, type Fixture } from '../support/lot-pipeline.ts'
+import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
@@ -50,6 +51,8 @@ import {
 const WAITING_PAGE = 20
 
 const ITEM_ID = /Inbox item ([0-9a-f-]{36})/
+/** Every inbox item a text names. */
+const ITEMS = /Inbox item ([0-9a-f-]{36})/g
 
 /**
  * A turn whose CLI takes the pending items, reports their delivery and then stops, which a host
@@ -893,8 +896,11 @@ test('a turn cancelled before its lost worker is recovered adds nothing to the c
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
     assert.deepEqual(enqueued, [session.attempt])
     const lost = latches.track(
-      runner.claim(session.attempt, async (_turn, context) => {
-        await stopped.wait(context.signal)
+      runner.claim(session.attempt, async () => {
+        // A lost worker hears nothing: not even the cancel's abort, which a live worker's
+        // watcher would deliver, so recovery is what settles it. Released after recovery, or at
+        // teardown.
+        await stopped.wait()
         throw new NativeSessionError('agent_process_failed')
       }),
     )
@@ -1225,9 +1231,18 @@ test('a crash-limited batch Examine lead is advised to start a fresh session, wi
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
-    const lead = await leadSession(fixture, capture, { state: 'queued' })
+    // The batch's lead, started as Processing starts it once a photo has settled.
+    await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
+    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const started = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
+      "SELECT id, current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine' AND subject_id IS NULL",
+      [batchId],
+    )
+    assert.equal(started.rowCount, 1, 'one lead')
+    const lead = { job: started.rows[0].id, attempt: started.rows[0].current_attempt_id }
     assert.equal(await runner.claim(lead.attempt, finishes), 'finished')
-    assert.equal(await send(fixture, batchId, lead.job, lead.attempt), 'accepted')
+    const sent = await sendItem(fixture, batchId, lead.job, lead.attempt, 'Check the tray again')
+    assert.equal(sent.answer, 'accepted')
     for (let crash = 1; crash <= CRASHED_TURN_LIMIT; crash += 1) {
       assert.equal(await wakeAndClaim(fixture, runner, lead.attempt, crashes), 'interrupted')
     }
@@ -1249,15 +1264,16 @@ test('a crash-limited batch Examine lead is advised to start a fresh session, wi
       [lead.job],
     )
     assert.equal(fresh.rows[0].subject_id, null)
-    let read = 0
+    const given: string[] = []
     const settled = await runner.claim(fresh.rows[0].current_attempt_id, async (turn) => {
+      given.push(...[...turn.text.matchAll(ITEMS)].map((match) => match[1]))
       for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
-        read += 1
+        given.push(...[...item.text.matchAll(ITEMS)].map((match) => match[1]))
         turn.onDelivered(item.seq)
       }
     })
     assert.equal(settled, 'finished')
-    assert.ok(read >= 1, 'the fresh lead reads the unread message')
+    assert.ok(given.includes(sent.itemId!), 'the fresh lead is given the unread message by its ID')
   } finally {
     await runner.dispose()
     await fixture.dispose()

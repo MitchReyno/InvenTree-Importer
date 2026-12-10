@@ -10,7 +10,7 @@ import {
   type WorkState,
 } from '#/components/ui'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
-import { workState } from '#/header/workSegments'
+import { sessionAwareState, workState } from '#/header/workSegments'
 import { listedLots, sessionSubject, shownLots } from '#/processing/source'
 import type { FailureLoader } from './SessionFailureDetails'
 import type { RawOutputReader } from './RawOutputDialog'
@@ -21,12 +21,20 @@ import type { BatchNames } from './AgentSessions'
 function rowState(session: AgentSessionDto): WorkState {
   // An ended attempt's own state is the outcome, even while its worker still holds the slot.
   if (ENDED.has(session.state)) {
-    return workState(session.state)
+    // An interrupted one that can't continue on a message has failed (`sessionAwareState`).
+    return workState(sessionAwareState(session.state, session.session_state, session.continuation))
   }
   if (session.paused && session.session_state !== 'finished') {
     return 'paused'
   }
-  return workState(session.session_state ?? session.state)
+  // A session only Start fresh continues reads as failed, as its counts and advice do.
+  return workState(
+    sessionAwareState(
+      session.session_state ?? session.state,
+      session.session_state,
+      session.continuation,
+    ),
+  )
 }
 
 const COLUMNS = [

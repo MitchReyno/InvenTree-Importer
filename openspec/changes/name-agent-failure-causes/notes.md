@@ -1615,3 +1615,32 @@ The crash limit is this branch's, so a crash-limited `interrupted` session count
 | C2 | The summary drops the crash stop | the PG count test (inside the batch) |
 | C3 | The header's other-batch flag drops the crash stop | the PG count test (from outside the batch) |
 | F1 | `sessionAwareState` ignores the continuation | the frontend pill and step-count tests |
+
+## 2026-12-11 — #527 review round 13 (at f514d575)
+
+Three blockers and two Medium test races, all introduced by this branch.
+
+### Findings and decisions
+
+1. **High: pills that disagreed.** `SourceSession` now carries the continuation from both projections (the Processing read's jobs and the session list's rows). The Examine lead summary (`stepSummary`), Processing's session rows (`SessionRowItem`) and the Agents table (`rowState`, both its ended-attempt branch and its session branch) now classify through `sessionAwareState`, and so `interruptedCannotResume`. Every frontend place that renders a session's state word or pill, by `grep -rn "workState(\|<StatePill\|workPill(\|'Interrupted'\|Waiting for you" frontend/src`:
+   - Through the shared rule: `lot-steps.ts` (the lot pill word, the lot state, the lead summary, the older Examine jobs), `ProcessingJobCard`, `LotStatusPill` and `LotTable` (from lot steps), `SessionRowItem`, `AgentSessionTable`, the history attempt pill (`attemptPill`, used by `SessionDrawerHeader` and `SessionPageHeader`), `StepPage` (its summary and focus come from `stepSummary` and lot steps), the masthead's job pills (`jobState`, from the server's `resume_unavailable` flag, which the server now sets for crash-limited sessions too).
+   - Justified, left as they are: `AttemptDivider` and `EarlierAttempts` name how a past attempt ended (`interrupted` is what happened to it, not whether it waits); `AgentLine` shows a status line's pill, and `subjectStatuses` no longer offers a crash-limited session's line (`sessionEnded`); `ActivityPopover`'s `stateWord` is the raw state under Details, for diagnostics; `workSummary.ts`'s session count and `workSegments.ts`' cause status line choose by attempt state the same way for `resume_unavailable` on main, and a crash-limited session's job is a header work item with the server's flag; `session-list.ts`' `FILTER_LABELS` and `StatePill`'s own words are labels, not classifications.
+   - Tests: `InterruptedSessionSurfaces.test.tsx` gains a crash-limited case (session `interrupted`, continuation `fresh`, stopped `crashed`) beside the ordinary interruption and `resume_unavailable`, on every surface it already covered, and a new check of the session row (from the snapshot and the list), the Agents table and the Examine lead summary. Mutations P1 (the row ignores the continuation), P2 (the table's ended branch ignores it) and P3 (the lead summary ignores it) each fail it.
+2. **Examine fixture.** The Examine lead regression now starts the lead as Processing does (a settled photo, then `triggerExamine`) rather than editing a Research input, and asserts the replacement is given the exact unread chat item, by its ID.
+3. **Docs.** `frontend/ARCHITECTURE.md` and `tasks.md` say current browsers send level 3 and levels 1 and 2 both read `crashed` as `failed` without `lot_group`; design.md's `crash_streak` row names `processingSummary` and the header's other-batch read as readers, through `crashedStop`.
+4. **Cancelled-worker race.** The simulated lost worker's driver now waits on a latch that ignores the turn's abort, released only after recovery or at teardown, so a live watcher's cancel can't settle it first.
+5. **Shared driver.** `scriptedRunner` keeps each claim's driver by the attempt it claims, and a claim clears only its own, so concurrent claims (the cross-batch test's A and B) never reset each other's.
+
+### Mutations (round 13)
+
+Frontend mutations restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| P1 | `SessionRowItem` ignores the continuation | the surfaces test's row check |
+| P2 | The Agents table's ended branch reads the attempt state alone | the surfaces test's table check (both can't-resume cases) |
+| P3 | The lead summary ignores the continuation | the surfaces test's lead check |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

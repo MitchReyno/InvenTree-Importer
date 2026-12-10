@@ -171,23 +171,30 @@ export async function scriptedRunner(
   },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'continuation-'))
-  let driver: SessionDriver = async () => undefined
+  // Each claim's driver, by the attempt it claims, so concurrent claims never share one.
+  const drivers = new Map<string, SessionDriver>()
   const deps: SessionRunnerDeps = {
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
     ...base,
-    drivers: { 'synthetic-session/1': (turn, context) => driver(turn, context) },
+    drivers: {
+      'synthetic-session/1': (turn, context) =>
+        (drivers.get(context.identity.attemptId) ?? (async () => undefined))(turn, context),
+    },
   }
   return {
     deps,
     /** Runs the attempt's next claim with `next` as its driver: the runner's outcome or error. */
     async claim(attemptId: string, next: SessionDriver) {
-      driver = next
+      drivers.set(attemptId, next)
       try {
         return String(await runSessionTurn(deps, attemptId, new AbortController().signal))
       } catch (error) {
         return (error as { code?: string; message?: string }).code ?? (error as Error).message
       } finally {
-        driver = async () => undefined
+        // Only this claim's own: a later claim of the attempt may have set its driver since.
+        if (drivers.get(attemptId) === next) {
+          drivers.delete(attemptId)
+        }
       }
     },
     dispose: () => rm(root, { recursive: true, force: true }),

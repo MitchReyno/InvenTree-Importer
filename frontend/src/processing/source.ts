@@ -68,6 +68,8 @@ export type SourceSession = {
   /** The active lot the session works on; null for the Examine lead session. */
   lotId: string | null
   state: NonNullable<Job['session_state']>
+  /** How the session continues, so a pill reads a crash-limited one as failed (`sessionAwareState`). */
+  continuation?: ContinuationStop
   /** The session's newest status line, if it has posted one. */
   status: string | null
   /** From the session list only: the current attempt's failure and the attempts before it. */
@@ -277,6 +279,7 @@ export function retainedJobsSource(
       subject: sessionSubject(lots, subject(job)),
       lotId: job.subject_id !== null && activeLotIds.has(job.subject_id) ? job.subject_id : null,
       state: job.session_state,
+      ...(job.continuation ? { continuation: job.continuation } : {}),
       status: job.latest_status?.text ?? null,
       ...(lots ? { lots } : {}),
     }
@@ -439,6 +442,7 @@ export function listedSessions(
       ...(shownLots(lots) ? { lots } : {}),
       lotId: row.subject_id !== null && activeLotIds.has(row.subject_id) ? row.subject_id : null,
       state: row.session_state,
+      ...(row.continuation ? { continuation: row.continuation } : {}),
       status: row.latest_status?.text ?? null,
       ...(row.failure ? { failure: row.failure } : {}),
       earlier: { count: row.earlier_attempt_count, attempts: earlierFromList(row) },
