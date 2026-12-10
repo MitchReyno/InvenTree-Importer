@@ -363,3 +363,25 @@ Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) 
 
 CI on PR-B (`1080118e`): `tests/pg/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
 Round 12 (narrow, on `396e7693`): the direct connections were closed without waiting, so the fixture could drop its database while one was still open. They are now awaited before `stop()`, which runs even if closing fails.
+
+## PR-C (task 4), from 2026-12-10
+
+Branch `feat/capture-agent-raw-output-vm` from `main` at `f716186c` (PR-B merged as #538). Baseline (4.1): `tests/shared-vm-*.test.ts` and `tests/live-frames.test.ts`, 161 passed.
+
+Grounding found at the start:
+
+- BI-032's shared codec `shared-vm/turn-end.ts` has landed, so the trailing `{ raw_output }` frame is a frame type of that codec.
+- BI-034 has not landed: no `capabilities` object exists in any greeting, so negotiation uses the flat `raw_output` alias.
+- No capture cutoff crosses any VM hop yet.
+- The guest digests the whole command packet (`journal.ts` `commandDigest`), and recovery probes resend the command the coordinator recorded through `recordChild`. So the cutoff travels in a `raw_output` field beside the command, sent only to a guest whose greeting advertised `raw_output`, and the guest strips it before digesting. An old guest never sees it.
+
+Build order:
+
+1. `RawOutputSink.collect` takes a small source interface (`provider`, `finalize(signal, cutoff)`), so a VM route collects a remote source whose `finalize` resolves the checked trailer. The runner's take-after-settlement path stays as it is.
+2. Codec: the sender's check (schema, serialized once, 4 MiB) and the receiver's check (schema; text on a withheld route; a journal-recovered turn), each logging `raw_output_dropped` with a reason code.
+3. A bounded trailer reader that owns the socket after the terminal frame, never throws, and closes the stream.
+4. Hops: `nativeTurn` takes its sink in `finally`, after `proxy.close()`; the tool worker sends the trailer under `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1` when the supervisor offers; `isolatedToolTurnAt` hands its socket to the reader; the guest relays the trailer; the coordinator hands its socket to the reader and collects a remote source into the turn's sink.
+5. The image label `io.bench-intake.raw-output-handshake` and `tool-turn.sh`.
+6. Process-tier and canary tests.
+
+Task 4.4 needs real Claude and Codex VM turns, which the PR-B handover's rules forbid (no real provider turns), so it waits on Mitch.
