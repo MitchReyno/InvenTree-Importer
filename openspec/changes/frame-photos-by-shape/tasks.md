@@ -126,7 +126,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Acceptance: spec "The evidence viewer fits by the page's shape" and "Review places observations beside portrait pages" scenarios; the `capture-media` delta's viewer density scenarios.
 
-- TDD approach: with stubbed root, scroller and sizer sizes, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
+- TDD approach: with stubbed measured sizes, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
 
 - Verification: viewer and Review tests, existing full-resolution tests, browser captures.
 
@@ -136,9 +136,9 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 4.2 RED: add rail placement and fit regressions, and one that focus stays in `LotObservations` across a portrait to landscape page change; see them fail.
 
-- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; measure an unshortened sizer for the fit; update existing viewer tests with height stubs and the rewritten density case; run the tests.
+- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; measure the unshortened fillable area for the fit (D5); update existing viewer tests with height stubs and the rewritten density case; run the tests.
 
-- [ ] 4.4 Check Review › Lots in the browser with portrait, landscape, strip and document pages; attach captures.
+- [ ] 4.4 Check Review › Lots in the browser with portrait, landscape, strip and document pages, including that only the document scrolls at Fit, with overlay and classic scrollbars; attach captures.
 
 - [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
 
