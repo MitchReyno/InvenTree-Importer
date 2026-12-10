@@ -1417,7 +1417,7 @@ test('padding escaped more than once past the reach of Bearer does not end its s
   err(rec, `Bearer${'\\\\t'.repeat(40)}${tokens[1]} kept\n`)
   // The reach counts unescaped characters, so the padding must outrun 64 of them.
   err(rec, `Bearer${'\\\\\\\\n'.repeat(70)}${tokens[2]} kept\n`)
-  err(rec, `Bearer${'\\\\u0009'.repeat(20)}${tokens[3]} kept\n`)
+  err(rec, `Bearer${'\\\\u0009'.repeat(70)}${tokens[3]} kept\n`)
   err(rec, `Bearer ${'\\\\u001b[0m'.repeat(10)}${tokens[4]} kept\n`)
   const record = (await finish(rec)) as RawOutputCaptureDto
   const text = record.stdout.text + record.stderr.text
@@ -1426,4 +1426,19 @@ test('padding escaped more than once past the reach of Bearer does not end its s
   }
   assert.ok(record.stdout.text.includes('kept'))
   assert.equal(record.stderr.text.match(/kept/g)?.length, 4)
+})
+
+test('a colour code escaped as unicode and quoted again does not end a Bearer span', async () => {
+  const rec = recorder({ secrets: [] })
+  const token = 'G'.repeat(30)
+  // `\u001b[0m` quoted once more: undoing the unicode escapes first leaves a backslash
+  // before both the escape character and its bracket.
+  const colour = JSON.stringify('\\u001b\\u005b0m').slice(1, -1)
+  const text = `prefix Bearer${' '.repeat(65)}${colour}${token}, kept`
+  line(rec, toolResult(text))
+  err(rec, `${text}\n`)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!(record.stdout.text + record.stderr.text).includes('G'.repeat(8)))
+  assert.ok(record.stdout.text.includes('kept'))
+  assert.ok(record.stderr.text.includes('kept'))
 })

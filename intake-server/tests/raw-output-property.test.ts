@@ -258,7 +258,10 @@ test('the redaction steps hold the rule without the final check withholding a li
   }
 })
 
-/** A formatting character written behind `depth` layers of JSON string escaping. */
+/**
+ * A character written behind `depth` layers of JSON string escaping. The innermost layer may be
+ * a `\uXXXX` escape, as serializers that escape every character write it.
+ */
 function escapedLayers(random: Random, character: string, depth: number) {
   let text = character
   for (let layer = 0; layer < depth; layer += 1) {
@@ -273,8 +276,10 @@ function bearerPadding(random: Random, units: number) {
   const parts: string[] = []
   for (let n = 0; n < units; n += 1) {
     if (random.int(5) === 0) {
-      // A colour code, with its escape character written at some depth.
-      parts.push(`${escapedLayers(random, '\u001b', random.int(5))}[${random.int(40)}m`)
+      // A colour code at one depth, each character escaped as `\uXXXX` or not on its own.
+      const code = `\u001b[${random.int(40)}m`
+      const depth = random.int(5)
+      parts.push([...code].map((c) => escapedLayers(random, c, depth)).join(''))
       continue
     }
     const character = random.pick([' ', '\t', '\n', '\r', '\f', '\b'])
@@ -282,6 +287,9 @@ function bearerPadding(random: Random, units: number) {
   }
   return parts.join('')
 }
+
+/** Characters that can continue a bearer token, so none may follow its placeholder. */
+const TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
 
 /** A Claude tool result carrying `content`, fed as `AgentChild` reports an accepted line. */
 function toolResultLine(rec: RawOutputRecorder, content: string) {
@@ -309,14 +317,18 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
     for (let layer = 0; layer < quoted; layer += 1) {
       content = JSON.stringify(content)
     }
-    const input = `seed ${seed}, quoted ${quoted}: ${JSON.stringify(text)}`
+    const route = random.pick(['stderr', 'early stderr', 'tool result'] as const)
+    const input = `seed ${seed}, ${route}, quoted ${quoted}: ${JSON.stringify(text)}`
 
     const rec = new RawOutputRecorder({ provider: 'claude', route: { kind: 'text' }, secrets: [] })
     rec.providerStarted()
-    if (random.int(2) === 0) {
+    if (route === 'tool result') {
+      toolResultLine(rec, content)
+    } else if (route === 'stderr') {
       rec.stderrChunk(Buffer.from(`${content}\n`), true)
     } else {
-      toolResultLine(rec, content)
+      rec.stderrChunk(Buffer.from(content), true)
+      rec.endedEarly()
     }
     const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
     assert.ok(record, `${input}: no record`)
@@ -326,11 +338,24 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
       assert.ok(!texts.some((kept) => kept.includes(piece)), `${input}: the token was kept`)
     }
     assert.ok(!texts.some((kept) => /bearer/i.test(kept)), `${input}: a Bearer word was kept`)
-    // Every padding unit is at least one character, so after 64 of them the token starts past
-    // the reach, and only the token may go. Tool output whose colour codes leave too many
-    // brackets unclosed is kept only as its size, which the walker decides before redaction.
+    // Redaction alone holds the rule: the final check never has to withhold a line.
+    const kept = `${record.stdout.text}\n${record.stderr.text}`
+    assert.ok(!kept.includes('line withheld'), `${input}: the final check withheld a line`)
+    // A span never stops inside a token, so no part of one follows its placeholder.
+    for (const view of texts) {
+      for (const match of view.matchAll(/\[redacted: authorization\]/g)) {
+        const next = view[match.index + match[0].length] ?? ''
+        assert.ok(!TOKEN_CHAR.test(next), `${input}: a token's end followed its placeholder`)
+      }
+    }
+    // Tool output whose colour codes leave too many brackets unclosed is kept only as its size,
+    // which the walker decides before redaction; otherwise the span shows, or an early end cut it.
     const withheld = record.stdout.text.includes('too much embedded JSON to inspect')
-    if (units >= 64 && !withheld) {
+    const shown = kept.includes('[redacted: authorization]') || kept.includes('[raw-output: cut:')
+    assert.ok(withheld || shown, `${input}: no placeholder shows the span`)
+    // Every padding unit is at least one character, so after 64 of them the token starts past
+    // the reach, and only the token may go. An early end may cut the text after it.
+    if (units >= 64 && !withheld && route !== 'early stderr') {
       tailsChecked += 1
       assert.ok(
         texts.some((kept) => kept.includes(tail)),

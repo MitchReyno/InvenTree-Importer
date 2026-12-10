@@ -38,9 +38,9 @@ const BEARER_LABEL = 'authorization'
 
 /**
  * One formatting unit that can sit between `Bearer` and its token, read in the unescaped view:
- * whitespace, a backspace, an ANSI control sequence, or a backslash left over from an escape.
+ * whitespace, a backspace, or an ANSI control sequence.
  */
-const BEARER_SEPARATOR = /[\s\u0008\\]|\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
+const BEARER_SEPARATOR = /[\s\u0008]|\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
 
 /** What each JSON string escape other than `\uXXXX` stands for. */
 const STRING_ESCAPES: Readonly<Record<string, string>> = {
@@ -79,18 +79,34 @@ function unescapeLayer(view: UnescapedView): UnescapedView {
   return { text, starts }
 }
 
+/** The view without its backslashes, each character keeping where it starts. */
+function withoutBackslashes(view: UnescapedView): UnescapedView {
+  let text = ''
+  const starts: number[] = []
+  for (let at = 0; at < view.text.length; at += 1) {
+    if (view.text[at] !== '\\') {
+      text += view.text[at]
+      starts.push(view.starts[at]!)
+    }
+  }
+  return { text, starts }
+}
+
 /**
- * Text kept in the record's form with every JSON string escape undone, layer after layer, so
- * padding reads as the formatting it stands for however deeply it was quoted. The kept form has
- * no `\uXXXX` left, so each layer can only halve a backslash run: the layers stop after at most
- * the logarithm of the longest run.
+ * Text kept in the record's form with every JSON string escape undone, layer after layer, then
+ * with the backslashes left over dropped, so padding reads as the formatting it stands for
+ * however deeply it was quoted. A leftover backslash is the remnant of an escape `decodedFully`
+ * undid out of layer order (it reads `\\u001b` as a backslash and an escape character), or text;
+ * dropping it can only join characters into a longer token, which is redacted whole. The kept
+ * form has no `\uXXXX` left, so each layer can only halve a backslash run: there are at most two
+ * more layers than the logarithm of the longest run, the last confirming nothing changed.
  */
 function unescapedView(text: string): UnescapedView {
   let view: UnescapedView = { text, starts: Array.from({ length: text.length }, (_, at) => at) }
   for (;;) {
     const next = unescapeLayer(view)
     if (next.text.length === view.text.length) {
-      return view
+      return withoutBackslashes(view)
     }
     view = next
   }
@@ -126,27 +142,14 @@ function bearerEnd(text: string, from: number) {
   return at
 }
 
-/** The first view position whose character starts at or after `offset` in the kept text. */
-function viewPosition(view: UnescapedView, offset: number) {
-  let low = 0
-  let high = view.starts.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (view.starts[middle]! < offset) {
-      low = middle + 1
-    } else {
-      high = middle
-    }
-  }
-  return low
-}
-
 /**
  * Each `Bearer` word in the kept text and what `bearerEnd` reaches after it. The reach and the
  * padding are read in the unescaped view, so no number of escape layers can end a span before
  * its token; each span is mapped back to the kept text, which is what gets replaced. Nothing
- * within the reach is parsed, so no formatting there can hide a token. Linear in the view: a word
- * whose reach ends inside an earlier span takes that span's end, so no stretch is read twice.
+ * within the reach is parsed, so no formatting there can hide a token. Linear in the view, once
+ * it is built: words come in order, so their view positions are found by one forward cursor, and
+ * a word whose reach ends inside an earlier span takes that span's end, so no stretch is read
+ * twice.
  */
 export function bearerSpans(text: string): Array<[number, number]> {
   const words = [...text.matchAll(BEARER_WORD)]
@@ -160,8 +163,13 @@ export function bearerSpans(text: string): Array<[number, number]> {
 
   const spans: Array<[number, number]> = []
   let reached = 0
+  // The first view position whose character starts at or after the current word's end.
+  let from = 0
   for (const match of words) {
-    const from = viewPosition(view, match.index + match[0].length)
+    const wordEnd = match.index + match[0].length
+    while (from < view.starts.length && view.starts[from]! < wordEnd) {
+      from += 1
+    }
     if (from + BEARER_REACH >= reached) {
       reached = Math.max(reached, bearerEnd(view.text, from))
     }
