@@ -128,7 +128,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - Node's `fetch` needs a proxy route to reach the egress socket. Task 2.1 picks `NODE_USE_ENV_PROXY` or a CONNECT tunnel through `node:https`; neither adds a package.
 
 - [x] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch. Split the turn keeper and version lanes into tasks 13 and 14, so each top-level task fits one PR.
-- [ ] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
+- [x] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
 - [ ] 2.2 RED: add failing guest tests:
   - [ ] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, stores a version, and answers its ID and model count with no token. A revoked token stores nothing, an unreachable provider reads as unavailable, and the OAuth refusal stores a version checked by shape only, marked as such. An unknown 401 body is a refusal, never the fallback.
   - [ ] 2.2.2 A version isn't used by a turn, a catalogue read or status unless named. A turn container mounts only its named version, never a versions directory. The 33rd version of a kind is refused. The guest deletes nothing on its own clock.
@@ -181,7 +181,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `pnpm test:deployment` for egress.
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 
-- Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause.
+- Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause. From task 2.1: the design names one durable `codex-api` home, but plain API-key turns use `sessions` and tool ones `tool-sessions` today; choose which is the API-key thread store (`codex-threads/api_key`), and keep `CODEX_HOME` at one fixed in-container path, since Codex's state database stores absolute rollout paths.
 
 - [ ] 3.0 Resolve deferred limit PM-6 in design.md "Risks and open decisions" before the isolation tests are written.
 - [ ] 3.1 Confirm the turn launcher, `catalogRoute`, the egress host sets and the tool worker mounts against the design.

@@ -857,3 +857,27 @@ Probed from the developer's Mac (never CI), with `Authorization: Bearer`, `anthr
 ## 2026-12-11T09:20+11:00 — Task 2.0: PR-A's deferred limits
 
 PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) were all resolved in the design on 2026-12-11 ("Risks and open decisions" lists where each one is resolved). PM-1's fence and PM-2's removal records were built by PR-A0 (#571). PM-3's default identity, PM-5's generation-based import and PM-8's dispatch envelope are for PR-A to build. Tasks 13 and 14 were split out before PR-A0.
+
+## 2026-12-11T10:30+11:00 — Task 2.1: the design checked against the code
+
+A read-only pass checked the nine items in task 2.1 against `main` after PR-A0. It probed the pinned Codex 0.166.0 and Node 24.22.2 locally. The design changed where the code or the probes disagreed, before any implementation:
+
+- **Thread paths (decision 7).** Confirmed by running Codex 0.166.0:
+  - The rollout files live under `sessions/` and `archived_sessions/`. `state_5.sqlite` and `thread_history_1.sqlite` move to wherever `CODEX_SQLITE_HOME` names.
+  - The state database stores absolute rollout paths, and a moved path fails `thread/resume`.
+  - So `CODEX_HOME` stays fixed at `/run/codex-state/account`, the thread store is bind-mounted by directory, and `CODEX_SQLITE_HOME` points into the store.
+  - The fake app-server keeps its threads in `cwd/fake-sessions`, so task 2.2.11 must first model the real layout, citing the probe.
+- **The proxy (decision 5).**
+  - `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY` at the loopback `providerProxy` sends `CONNECT api.anthropic.com:443` on Node 24.22.2, and a refused tunnel is a fetch error.
+  - Both management containers run with `--network=none`, so a missing proxy can't fall back to a direct connection.
+  - The Claude management process starts `providerProxy('claude')`, and `personal-claude.sh` mounts the egress directory into it.
+- **`use.lock` goes entirely (decision 7).** A pending sign-in held it exclusively for up to 15 minutes. With versions, a sign-in has its own home and a sign-out is a delete the keeper guards.
+- **Support detection (decision 10).** Support is decided per connection. A version 1 greeting on a version 2 worker is recognised and answered as outdated, not as a turn-admission mismatch.
+- **Labels kept.** `bench-credential-command/1` and `bench-model-catalog/1` stay as the HMAC and generation labels of the API-to-worker channel and the host key catalogue. Only the guest protocol names move to `/2`.
+- **Two token readers.** The raw-output recorder re-reads Claude's token at the end of a turn (`native-turn.ts`, `session-raw-output.ts`). It reads the mounted version instead, so the turn and its record use the same version.
+- **The keeper** has no selector, version or `retire` yet (`keeper.mjs` `checkStartRequest`). PR-A adds `default` resolution, mounting one version, and `retire`.
+- **Mount citations** now point at `tooling/deployment/keeper/container-specs.mjs`, since `tool-turn.sh` is gone.
+- **The catalogue fence.** The worker's `reader.fenced ? reader.generation()` check goes for guest readers with the `generation` operation; a list is fenced by the version it names. `fetchJson` cancels a 401 or 403 body unread, so the OAuth classifier needs its own path. The classifier ships disabled (task 1).
+- **`busy` while a check runs.** The command socket runs one command at a time. A slow `check` (bounded by the command deadline) answers `busy` to the server's clean-up `list` and `delete`, which retry on their next pass. This is accepted.
+- **Open for task 3:** the design names one durable `codex-api` home, but today plain and tool API-key turns use `sessions` and `tool-sessions` respectively. Task 3, which builds the API-key route, decides which one is the API-key thread store.
+- **Frames stay where they are.** The guest command frames remain in `intake-server/src/agents/shared-vm/`, with exact-key decoders, as today. Only the shared budget constant is in `@invimport/contracts`, since no other package speaks this guest protocol.
