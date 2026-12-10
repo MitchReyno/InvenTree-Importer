@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Server } from 'node:net'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
+import type { RawOutputCaptureDto } from '@invimport/contracts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { vmToolProfile } from '#/processing/session-policy.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -13,6 +14,9 @@ import { nativeTurn } from './native-turn.ts'
 import { sessionManifest } from './session-manifest.ts'
 import type { EvidenceDelivery } from './stage-evidence.ts'
 import { workerFailure, workerFrame } from './turn-end.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
+import { rawOutputHandshake } from './tool-client.ts'
 
 export interface ToolWorkerOptions {
   provider: 'claude' | 'codex'
@@ -35,14 +39,25 @@ export async function runToolWorker(options: ToolWorkerOptions) {
   const abort = new AbortController()
   socket.once('close', () => abort.abort())
   try {
-    await serveWorkerTurn(socket, (frames) => workerTurn(frames, options, abort.signal))
+    await serveWorkerTurn(socket, (frames, raw) => workerTurn(frames, options, abort.signal, raw))
   } finally {
     options.proxy.close()
   }
 }
 
-async function workerTurn(frames: Frames, options: ToolWorkerOptions, signal: AbortSignal) {
+async function workerTurn(
+  frames: Frames,
+  options: ToolWorkerOptions,
+  signal: AbortSignal,
+  raw: WorkerRawOutput,
+) {
   const message = await frames.read()
+  // Kept only under the launcher's handshake, when the supervisor asked for it.
+  const cutoff = rawOutputHandshake() ? receivedCutoff(message[RAW_OUTPUT_FIELD]) : undefined
+  if (cutoff !== undefined) {
+    raw.sink = new RawOutputSink(cutoff)
+    signal.addEventListener('abort', () => raw.sink?.discard(), { once: true })
+  }
   const manifest = sessionManifest(message.manifest)
   const identity = message.identity as SessionDriverContext['identity']
   if (
@@ -70,7 +85,7 @@ async function workerTurn(frames: Frames, options: ToolWorkerOptions, signal: Ab
   }
 
   await (options.runNative ?? nativeTurn)(
-    { manifest, identity, cwd, signal },
+    { manifest, identity, cwd, signal, ...(raw.sink ? { rawOutput: raw.sink } : {}) },
     message.opening as SessionTurn,
     request,
     true,
@@ -82,16 +97,38 @@ async function workerTurn(frames: Frames, options: ToolWorkerOptions, signal: Ab
  * Runs the tool worker's turn on its supervisor's connection, sends the frame for how the turn
  * ended and ends the connection. A pending reap sends nothing, so the supervisor confirms it.
  */
-export async function serveWorkerTurn(socket: Duplex, turn: (frames: Frames) => Promise<void>) {
+export async function serveWorkerTurn(
+  socket: Duplex,
+  turn: (frames: Frames, raw: WorkerRawOutput) => Promise<void>,
+) {
   const frames = new Frames(socket)
+  const raw: WorkerRawOutput = {}
+  let capture: Promise<RawOutputCaptureDto | undefined> | undefined
   try {
-    await turn(frames)
+    await turn(frames, raw)
+    // Finalized while the terminal frame goes out, which never waits for it.
+    capture = raw.sink?.take()
     await frames.send(workerFrame({ outcome: 'done' }))
   } catch (error) {
-    if (!(error instanceof ResearchReapPendingError)) {
+    if (error instanceof ResearchReapPendingError) {
+      raw.sink?.discard()
+    } else {
+      capture = raw.sink?.take()
       await frames.send(workerFailure(error)).catch(() => {})
+    }
+  }
+  try {
+    const record = await capture
+    const bytes = record && trailerBytes(record, 'worker')
+    if (bytes) {
+      await frames.sendBytes(bytes).catch(() => {})
     }
   } finally {
     socket.end()
   }
+}
+
+/** The worker's turn sink, set when the supervisor asked for the record under the handshake. */
+export interface WorkerRawOutput {
+  sink?: RawOutputSink
 }

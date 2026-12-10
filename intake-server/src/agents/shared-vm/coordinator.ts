@@ -13,6 +13,7 @@ import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/s
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
+import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
 import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
@@ -208,6 +209,8 @@ export async function startSessionBridge(
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
   const idle = new Map<TLSSocket, Frames>()
+  // Guests that send a turn's raw output record after its final frame when asked.
+  const trailerPeers = new WeakSet<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
@@ -298,6 +301,9 @@ export async function startSessionBridge(
           }
           if (greeting.terminalProbe === true) {
             probePeers.add(socket)
+          }
+          if (greeting[RAW_OUTPUT_FIELD] === true) {
+            trailerPeers.add(socket)
           }
           if (greeting.claudeSubscription === true) {
             subscriptions.set(socket, 'claude')
@@ -1012,6 +1018,31 @@ export async function startSessionBridge(
       ...(toolWorker ? { protected_hosts: options!.protectedHosts, evidenceRelease: 1 } : {}),
     }
     let dispatched = false
+    // Asked for only from a guest that offers it, for a turn whose runner keeps a record.
+    const rawOutput = context.rawOutput
+    const selection = context.manifest.agent
+    const trailer = rawOutput && selection && trailerPeers.has(socket) ? rawOutput : undefined
+    // Set once the trailer reader owns the connection; nothing here closes it after that.
+    let handedOff = false
+    const handOff = () => {
+      if (!trailer || !selection) {
+        return
+      }
+      context.signal.removeEventListener('abort', stop)
+      handedOff = true
+      trailer.collect(
+        trailerSource(
+          selection.provider,
+          awaitTrailer({
+            frames,
+            socket,
+            route: selection,
+            hop: 'final',
+            cutoff: trailer.cutoff,
+          }),
+        ),
+      )
+    }
     try {
       if (context.manifest.profile_id === 'synthetic-session/1') {
         await client.connect(
@@ -1037,7 +1068,12 @@ export async function startSessionBridge(
           throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
-        await frames.send(command)
+        // The cutoff goes beside the recorded command, as the time left when it is sent.
+        await frames.send(
+          trailer
+            ? { ...command, [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } }
+            : command,
+        )
       }
 
       await (context.sendGate ? context.sendGate(send) : send())
@@ -1047,6 +1083,7 @@ export async function startSessionBridge(
         const end = readFinalFrame(msg, context.manifest.agent?.provider)
         if (end && end.outcome !== 'done') {
           dispatched = false
+          handOff()
           throw turnEndError(end)
         }
         if (
@@ -1172,6 +1209,7 @@ export async function startSessionBridge(
           continue
         }
         if (end?.outcome === 'done') {
+          handOff()
           return
         }
         if (msg.started === true && context.manifest.profile_id === 'synthetic-session/1') {
@@ -1243,7 +1281,9 @@ export async function startSessionBridge(
       throw error
     } finally {
       context.signal.removeEventListener('abort', stop)
-      socket.destroy()
+      if (!handedOff) {
+        socket.destroy()
+      }
       await client.close()
     }
   }

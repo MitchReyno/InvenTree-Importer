@@ -8,6 +8,8 @@ const unlimited = Number.POSITIVE_INFINITY
 // The guest isn't told the image mode, so it reads whatever evidence reply the coordinator sends.
 export const guestEvidenceReplyLimit = unlimited
 const limit = 4 * 1024 * 1024
+/** The largest ordinary frame either side reads. */
+export const frameLimit = limit
 
 /** The largest evidence reply the coordinator reads from its tools and sends to the guest. */
 export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'preview') {
@@ -60,7 +62,11 @@ export class Frames {
   }
 
   async send(value: Record<string, unknown>, maxBytes = limit) {
-    const data = Buffer.from(JSON.stringify(value))
+    await this.sendBytes(Buffer.from(JSON.stringify(value)), maxBytes)
+  }
+
+  /** Sends a frame already serialized, so a caller that checked these bytes sends them. */
+  async sendBytes(data: Buffer, maxBytes = limit) {
     if (data.length > maxBytes) {
       throw new Error('runner_frame_limit')
     }
