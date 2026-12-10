@@ -57,6 +57,10 @@ function bytes(count: number) {
   return `${(count / (1024 * 1024)).toFixed(1)} MiB`
 }
 
+/** Shown with every turn's text: only credentials the app knows or can recognise are replaced. */
+const REDACTION_LIMIT =
+  'Redaction is best effort: credentials the app issued or recognises are replaced, but a secret a tool printed in another form may not be.'
+
 /** What the record left out or changed, in words, for the notes under the output. */
 function outputNotes(meta: RawOutputMetaDto) {
   const notes: string[] = []
@@ -85,6 +89,7 @@ function outputNotes(meta: RawOutputMetaDto) {
   if (meta.incomplete) {
     notes.push('Recording stopped before the turn ended, so later output may be missing.')
   }
+  notes.push(REDACTION_LIMIT)
   return notes
 }
 
@@ -233,13 +238,11 @@ export function RawOutputDialog({
                 <Output aria-label={stream} tabIndex={0}>
                   {shownText || <Muted as="span">Nothing was printed to {stream}.</Muted>}
                 </Output>
-                {outputNotes(turnText.meta).length > 0 && (
-                  <Notes aria-label="Notes on this output">
-                    {outputNotes(turnText.meta).map((note) => (
-                      <li key={note}>{note}</li>
-                    ))}
-                  </Notes>
-                )}
+                <Notes aria-label="Notes on this output">
+                  {outputNotes(turnText.meta).map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </Notes>
               </>
             )}
           </>

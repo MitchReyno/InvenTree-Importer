@@ -15,18 +15,20 @@ import {
   META_MAX_BYTES,
   RAW_OUTPUT_RETENTION_HOURS,
   STORED_LABEL_MAX_BYTES,
+  retainedSince,
   storedKind,
 } from './raw-output-storage.ts'
 
 /**
- * The conditions a row must meet to be selected at all, from `$1` (the attempt) on: within the
- * retention period as elapsed time, and every selected column within the writer's own size
- * limits, so a row the writer would never store is never sent to the API. A row left out reads as
- * unavailable. The turn read adds the same bound for `capture`.
+ * The conditions a row must meet to be selected at all, from `$1` (the attempt) on: captured
+ * within the retention period, as elapsed time, and not in the future, with every selected column
+ * within the writer's own size limits, so a row the writer would never store is never sent to the
+ * API. A row left out reads as unavailable. The turn read adds the same bound for `capture`.
  */
 const STORED_ROW = `
   attempt_id = $1
-  AND captured_at >= now() - make_interval(hours => $2)
+  AND captured_at >= ${retainedSince('now()', '$2')}
+  AND captured_at <= now()
   AND octet_length(provider) <= $3
   AND octet_length(settled_state) <= $3
   AND octet_length(meta) <= $4`

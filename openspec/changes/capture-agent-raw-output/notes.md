@@ -503,3 +503,13 @@ PR-D review round 3 (GPT-6.2 Sol, at `0e777348`): two blocking and two low findi
 4. Low: the picker regression used a list the server can't return; it now uses the 50-turn window, with turn 51 pushing turn 1 out.
 
 Pre-round-4 impact check: the writer now also refuses an unknown provider (`storedKind`), which its typed callers never pass, so no stored path changes; PR-B's storage PG tests pass with the sweep's hour cutoff (`raw-output-storage.test.ts` and `raw-output-reads.test.ts`, 50 passed). The list's SQL still never names `capture`. `STORED_ROW`'s parameters are shared by position from `$2` to `$4` in both reads, so each read's own parameters start at `$5`.
+
+PR-D review round 4 (GPT-6.2 Sol, at `ec06e459`): one blocking and two low findings, all fixed.
+
+1. Medium: a row dated in the future passed the cutoff and read as available. Part of round 3's rule was missing: "within the retention period" needs both ends. `STORED_ROW` now also requires `captured_at <= now()`; a regression reads a row dated a day ahead through both routes, and removing the bound fails it.
+2. Low: the elapsed-time regression seeded rows with day intervals, so it couldn't tell days from hours. The fixture now seeds by elapsed hours, and the cutoff expression is one helper, `retainedSince(clock, hours)`, used by the sweep and both reads. A PG test evaluates it at a fixed clock in `America/New_York` across its 1 November fall-back, where 14 calendar days and 336 hours differ by an hour; a day-based helper fails it.
+3. Low: the design's note that redaction is best effort for values the app didn't issue was missing. The dialog now shows it under every turn's text.
+
+A test fixture deadlock found on the way: `t.after` hooks run in registration order, so a test that released a checked-out client in a later hook than the fixture's `dispose` hung the file until the runner cut it. The clock-change test releases its client in `finally`.
+
+Pre-round-5 impact check: the sweep's delete now builds its cutoff through `retainedSince('now()', '$1')`, the same SQL as before; PR-B's storage tests pass (37). The upper bound only removes rows from the reads.

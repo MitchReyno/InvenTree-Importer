@@ -13,7 +13,7 @@ import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from '#/agents/raw-output-reads.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
-import { retainRawOutput } from '#/agents/raw-output-storage.ts'
+import { retainRawOutput, retainedSince } from '#/agents/raw-output-storage.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -67,7 +67,7 @@ async function store(
     INSERT INTO agent_session_raw_output
       (attempt_id, turn_count, provider, settled_state, meta, capture, captured_at)
     VALUES ($1, $2, $7, $8, $3, $4,
-      COALESCE($6::timestamptz, now() - make_interval(days => $5, mins => $9)))`,
+      COALESCE($6::timestamptz, now() - make_interval(hours => $5::int * 24, mins => $9)))`,
     [
       attempt,
       turn,
@@ -411,4 +411,37 @@ test('the cutoff is 14 days of elapsed time', async (t) => {
       ['1', false],
     ],
   )
+})
+
+test('a record dated in the future reads as unavailable', async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  await store(fixture, attempt, 1, { daysAgo: -1 })
+
+  assert.deepEqual((await list(fixture, attempt)).turns, [{ turn: '1', available: false }])
+  assert.deepEqual(await turn(fixture, attempt, '1'), { turn: '1', available: false })
+})
+
+test('the cutoff counts elapsed hours across a clock change', async (t) => {
+  const fixture = await fixtureFor(t)
+  const client = await fixture.db.pool.connect()
+  try {
+    // New York left daylight saving on 1 November 2026, inside the 14 days before this clock.
+    await client.query("SET TIME ZONE 'America/New_York'")
+    const clock = '2026-11-10T12:00:00-05:00'
+
+    const result = await client.query<{ cutoff: Date; calendar: Date }>(
+      `SELECT ${retainedSince('$1::timestamptz', '$2')} AS cutoff,
+         $1::timestamptz - make_interval(days => 14) AS calendar`,
+      [clock, 336],
+    )
+
+    const elapsed = new Date(Date.parse(clock) - 336 * 60 * 60 * 1000)
+    assert.equal(result.rows[0].cutoff.toISOString(), elapsed.toISOString())
+    // Calendar days would keep a record an hour longer here.
+    assert.notEqual(result.rows[0].calendar.toISOString(), elapsed.toISOString())
+  } finally {
+    // Released before the fixture's own cleanup, which waits for its clients.
+    client.release()
+  }
 })

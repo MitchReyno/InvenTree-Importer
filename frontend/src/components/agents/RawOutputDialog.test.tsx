@@ -78,6 +78,10 @@ test('nothing is read until the dialog opens, and the newest turn is shown first
 
   const dialog = await screen.findByRole('dialog', { name: /Raw output/ })
   expect(within(dialog).getByText('stdout of turn 2')).toBeInTheDocument()
+  // Every turn's text carries the redaction limit, even with nothing else to note.
+  const notes = within(dialog).getByRole('list', { name: 'Notes on this output' })
+  expect(within(notes).getAllByRole('listitem')).toHaveLength(1)
+  expect(within(notes).getByText(/Redaction is best effort/)).toBeInTheDocument()
   expect(read.rawOutput).toHaveBeenCalledWith('attempt', expect.any(AbortSignal))
   expect(read.rawOutputTurn).toHaveBeenCalledTimes(1)
   expect(read.rawOutputTurn).toHaveBeenCalledWith('attempt', '2', expect.any(AbortSignal))
@@ -176,6 +180,7 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
   ).toBeInTheDocument()
   expect(within(notes).getByText(/3 credential values were replaced/)).toBeInTheDocument()
   expect(within(notes).getByText(/Recording stopped before the turn ended/)).toBeInTheDocument()
+  expect(within(notes).getByText(/Redaction is best effort/)).toBeInTheDocument()
 })
 
 test('a withheld turn says why it has no text', async () => {

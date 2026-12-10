@@ -28,6 +28,14 @@ const LOCK_WAIT_MAX_MS = 1000
 export const RAW_OUTPUT_RETENTION_DAYS = 14
 /** The same period as elapsed time: a day-based interval would stretch across a clock change. */
 export const RAW_OUTPUT_RETENTION_HOURS = RAW_OUTPUT_RETENTION_DAYS * 24
+
+/**
+ * SQL for the oldest `captured_at` still retained as of `clock`, given the period in hours as
+ * `hours`; the sweep and the reads both use it, so they agree on one elapsed-time cutoff.
+ */
+export function retainedSince(clock: string, hours: string) {
+  return `${clock} - make_interval(hours => ${hours})`
+}
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000
 export const META_MAX_BYTES = 4 * 1024
 /** The `provider` and `settled_state` columns hold short fixed names; anything longer isn't one. */
@@ -398,7 +406,7 @@ export async function sweepRawOutput(
           `DELETE FROM agent_session_raw_output
             WHERE (attempt_id, turn_count) IN (
               SELECT attempt_id, turn_count FROM agent_session_raw_output
-               WHERE captured_at < now() - make_interval(hours => $1)
+               WHERE captured_at < ${retainedSince('now()', '$1')}
                ORDER BY captured_at
                LIMIT $2)`,
           [RAW_OUTPUT_RETENTION_HOURS, batchSize],
