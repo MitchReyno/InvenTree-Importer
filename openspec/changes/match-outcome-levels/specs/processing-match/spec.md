@@ -1,0 +1,73 @@
+# Capability delta
+
+## MODIFIED Requirements
+
+### Requirement: Fillable gaps
+
+Only a missing datasheet, key parameters and Part image SHALL be fillable on an existing Part. A missing manufacturer or supplier Part SHALL be shown in the match question, but SHALL NOT by itself offer fill what's missing. When a decision adds stock to a Part candidate the question showed, the lot names its manufacturer and MPN, or its supplier and SKU, and the Part lacks that manufacturer or supplier Part, the outcome SHALL name it as to be created, and apply SHALL create it under the existing Part.
+
+#### Scenario: Only a supplier Part missing
+
+- **GIVEN** an exact candidate Part that lacks only a supplier Part for this supplier
+- **WHEN** the match question is asked
+- **THEN** it shows the missing supplier Part and offers add stock, but not add stock and fill what's missing.
+
+### Requirement: The match question
+
+A lot with candidates SHALL get one app-owned question, listed in Needs you, quoting the candidates, the keys that matched, the agents' match notes, what the Part is missing and the Part's stock without a batch code, or that it has more stock than Match can list. Its options SHALL be add stock, add stock and fill what's missing (only when a fillable field is missing), new Part, already imported (leave the lot out) and something else. Research and Images for the lot SHALL NOT start while it is open. Several lots with exact matches MAY be offered as one batch question listing each.
+
+#### Scenario: Waiting for the decision
+
+- **GIVEN** a lot with an exact candidate
+- **WHEN** the match question is open
+- **THEN** Research and Images for that lot stay unstarted, and other lots continue.
+
+#### Scenario: A reel without a batch code
+
+- **GIVEN** a reel matched to CAP-0210, which has stock #1712 with no batch code, and no batch code on the label
+- **WHEN** the match question is asked
+- **THEN** CAP-0210's candidate shows #1712 as stock without a code, and the operator can choose Add as new stock of CAP-0210 or Already imported
+
+### Requirement: Validation compares the resolved target
+
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an existing Part, pass 3 SHALL also read the outcome's manufacturer and supplier Part again, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails.
+
+#### Scenario: New Part against an earlier run's Part
+
+- **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
+- **WHEN** B is prepared
+- **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+#### Scenario: Supplier Part created meanwhile
+
+- **GIVEN** packet B's outcome names its Mouser supplier Part as to be created under RES-0144
+- **WHEN** someone adds that supplier Part in InvenTree before preparation
+- **THEN** pass 3 blocks packet B as changed, and Check again asks packet B's question again with the supplier Part as existing
+
+## ADDED Requirements
+
+### Requirement: Match settles the manufacturer and supplier Part
+
+A decision that adds stock to a Part candidate the question showed SHALL name the lot's manufacturer Part and supplier Part, each as existing (with its InvenTree key), to be created, not applicable, or ambiguous, from complete reads of that Part's manufacturer Parts by MPN and supplier Parts by SKU. A read that fails or can't be proved complete SHALL make the search unavailable. A change in either SHALL ask the question again.
+
+#### Scenario: A missing supplier Part is created under an existing Part
+
+- **GIVEN** packet B decided as new stock of RES-0144, whose manufacturer Part exists and which has no Mouser supplier Part
+- **WHEN** the outcome is recorded and the lot is approved
+- **THEN** the outcome names the manufacturer Part as existing and the supplier Part 603-RC0603FR-0710KL as to be created, and apply creates it and links the new stock item to it
+
+#### Scenario: Two lots need the same supplier Part
+
+- **GIVEN** packets B and C both decided as new stock of RES-0144, each needing the same missing Mouser supplier Part
+- **WHEN** they are approved together
+- **THEN** apply creates the supplier Part once and links both stock items to it
+
+### Requirement: Lots that disagree on a shared create are blocked
+
+Preparation SHALL block two lots that need the same missing supplier Part linked to different manufacturer Parts, and SHALL create nothing for them.
+
+#### Scenario: Two lots disagree on a shared supplier Part
+
+- **GIVEN** packets B and C both need the same missing Mouser supplier Part of RES-0144, linked to different manufacturer Parts
+- **WHEN** they are prepared together
+- **THEN** both are blocked as conflicting, and nothing is created

@@ -1,0 +1,104 @@
+# Design assessment
+
+## Context and grounding
+
+The proposal's "Current behavior and evidence" names the code this change extends. Paths are under `intake-server/src` unless noted. In short:
+
+- **Holds.** `held.ts` and `gate.ts` hold stages on a lot's state and `waits`. Something else sets the lot `held` until Check again.
+- **Agents.** A write tool runs in one transaction that takes the Capture lock, then the job, attempt and session rows (`withSession` in `agents/tools/handlers.ts`). Operators reach agents through the inbox, and the wake sweep resumes `waiting_input`, `finished` and `interrupted` sessions that have unread items.
+- **BI-022 PR-G2b.** `processing/match/work.ts` holds `matchOwningStage(lot, researchRan)` and `matchWork`, whose `held` counts are `{research, images}`, each `{choice, other}`.
+- **From `match-with-examine`.** `match_advice`, `routeQuestion`, the eligible-lead rule, `operator_only` and tools `/2` (its design, "Examine learns of its questions through one routing helper" and "Rollout needs a second stage tool profile").
+- **From `match-provisional-answers`.** The lock order and the refusal of an agent answer on an operator-only question (its design, "One transition contract for answers, Change and Confirm"), and the sequence test this change extends.
+
+Complexity is high. The change adds follow-up state that several Match paths must end, across agent turns.
+
+## Goals and constraints
+
+- **Inputs, never outputs.** The app keeps running every search. A follow-up's reply and ask are inputs to Match. The proposal's scope item 1 maps to the requirements in `specs/processing-match` and `specs/header-workflow-status`.
+- **One rule, one place (BI-022 D9).** Whether a question is routed to the lead stays in `match-with-examine`'s `routeQuestion`, which the reply reopen calls. The end of a follow-up lives in the paths that end it, starting with `requestSearch`, so every caller ends it.
+- **Earlier sessions are untouched.** A follow-up needs a lead sealed with `native-session-stage-tools/2`.
+
+## Decisions and alternatives
+
+### Something else on an Examine-owned question goes to the lead
+
+Answering Something else records the answer as today and sets the lot `held`. When `matchOwningStage` is `examine` and the batch has an eligible lead, the same transaction creates a `processing_match_follow_up` row, sets `processing_match.follow_up_id` and appends a `match_follow_up` inbox item, carrying the text and the follow-up ID, to the lead's lineage.
+
+An eligible lead is as `match-with-examine` defines it (its design, "Examine learns of its questions through one routing helper"). With no eligible lead, no follow-up is created, and the lot is held with today's Check again wording.
+
+**Follow-up context.** A follow-up pins its lot, owner lineage, search generation and identity revision. A follow-up action names its `follow_up_id`. The app accepts it only in one transaction, in the write-tool lock order (Capture, then job, attempt and session, then Match), when `row.follow_up_id` equals it, it is `open`, the caller is its owner lineage, and the row's search generation and identity revision equal its pins. Otherwise the action is refused with `follow_up_ended`.
+
+The lead is not gated by Match, so the existing wake sweep reaches it. The turn has three outcomes:
+
+- **It replies** with `match_advice` carrying `follow_up_id` and `reply` text, and no option. Under the follow-up context check, the follow-up ends with `reply`, and an operator-only question opens with the reply on it (PM-1), routed through `routeQuestion`.
+- **It asks** with `ask` carrying `follow_up_id`. Under the follow-up context check, the question asked, or the existing one `ask` returns, is recorded as `asked_question_id`. The follow-up stays open, the lot stays held, and the popover says Examine asked the operator.
+- **It corrects the lot** with its existing tools (`propose`, `regroup`, `propose_lot`), under their own pins. A correction is not a follow-up action and carries no follow-up ID. A correction that changes the lot's identity or splits it requests a search or retires the lot, which ends the follow-up.
+
+**Ending a follow-up.** Every path that ends it does so in its own transaction, under the lot's Match lock:
+
+- Any `requestSearch` on the lot ends it with `search`, because the generation advances before the search settles. This covers Check again, identity changes, corrections and newer searches.
+- `reopenMatch` on a held lot ends it with `reopened` before opening its question.
+- A split or retirement of the lot ends it with `retired`.
+- A reply ends it with `reply`.
+- The lead's lineage being superseded or reaching a terminal state ends it with `owner_gone`. The lot stays held with Check again.
+
+**A linked ask after the end.** When a follow-up ends, its `asked_question_id` stays on the ended row as history. The question stays an ordinary agent question: it is non-blocking, and its answer goes to the lineage as an ordinary `answer` item that no longer touches the lot's Match. A late reply or ask naming the ended follow-up is refused.
+
+**Projection.** `matchWork` counts a `held` lot with an open follow-up as held for the follow-up of its owner stage, not as waiting on the operator's choice. While its `asked_question_id` is open, the lot counts as waiting on the operator.
+
+**Rejected for now: routing Research-owned Something else (PM-5).** A held lot is never runnable, and group delivery skips non-runnable members. Reaching Research would need a Match gate exception, a per-turn restricted tool set (tool lists are sealed today) and protection so that normal Research and Images work isn't released.
+
+**Rejected: a follow-up pin on the correction tools.** Every correction that matters to Match requests a search or retires the lot, and either ends the follow-up. A pin would add nothing.
+
+## State, authority and failure behavior
+
+| Field | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| `processing_match_advice.follow_up_id` and `.reply` (both null for ordinary advice) | An agent's reply to a follow-up, recorded as advice with no option | `match_advice` with `follow_up_id` and `reply`, under the follow-up context check | Never; kept as history | The reopened question, Processing › Match | Carries only a reply to an open follow-up, and then names no option |
+| `processing_match_follow_up` (id, lot_id, question_id, owner_stage, owner_lineage_id, search_generation, identity_revision, inbox_item_id, asked_question_id, state `open`/`replied`/`ended`, end_reason `reply`/`search`/`reopened`/`retired`/`owner_gone`, ended_at) | A Something else waiting on the lead | Something else's held branch, with an eligible lead | Ended by a reply, `requestSearch`, `reopenMatch`, a split or retirement, or the lineage going | Follow-up context check, `matchWork`, popover, Processing › Match | At most one open per lot; `owner_stage` is `examine` |
+| `processing_match_follow_up.asked_question_id` | The question the lead asked for this follow-up | `ask` with `follow_up_id`, under the context check | Never; kept as history when the follow-up ends | `matchWork`, popover | Set only while the follow-up is open |
+| `processing_match.follow_up_id` | The lot's open follow-up | Created with the follow-up | Every path that ends it | Follow-up context check, `matchWork` | Set only on a `held` lot, and names an `open` row for that lot |
+| Inbox item `match_follow_up` (follow_up_id, text) | Telling the lead of a Something else | Something else | Read by the lead | Lead turn, follow-up checks | Sent only to an eligible `/2` lead |
+
+**Authority.**
+
+- Replies and follow-up asks run with the session's tool authority, under the batch's Processing grant.
+- No agent path writes to InvenTree.
+
+**Failure.**
+
+- When a woken agent never replies, the follow-up stays open and Check again recovers.
+- A refused reply or ask returns `follow_up_ended`.
+
+## Verification strategy
+
+- **Fast tests:**
+  - `match-work` for the counts while a follow-up is open, and after the lead asks;
+  - contract tests for the `match_follow_up` inbox item shape.
+- **PG tests:** a follow-up's three outcomes, and Check again landing between delivery and each of reply, ask and a correction; Change on a held lot ending the follow-up; a late answer to a linked ask after the end.
+- **Sequence tests:** task 2 extends `match-provisional-answers`' generator with Something else, follow-up, reply, ask, Check again, Change on a held lot and split, with Review events injected between the advice tool's read and its write, checking the state table's invariants after every step.
+- **Frontend:** the follow-up wording.
+- **Live check:** one VM run on `bench-agent-m1-local` covering a Something else follow-up (ask Mitch first).
+
+## Migration, rollout and recovery
+
+- **Migrations.** PR-A adds `processing_match_follow_up`, `processing_match.follow_up_id`, the nullable `follow_up_id` and `reply` columns on `processing_match_advice`, and the inbox kind constraint with `match_follow_up`, in one migration numbered from the next free number when it is cut (`0069` is free today). Existing rows need no backfill, and rollback leaves new rows unread.
+- **Rollout.** Follow-ups need a lead sealed with tools `/2`, which `match-with-examine` ships (its design, "Rollout needs a second stage tool profile"). Sessions sealed with `/1` never see `match_follow_up` items, and their Something else is held as today.
+
+## Risks and open decisions
+
+**Decisions for Mitch.** The plan is written to each recommendation until Mitch decides.
+
+- **PM-1 — The agent changes nothing (board C, outcome 3).**
+  - **Recommended:** reopen the question with the agent's reply on it, as drawn. The reopened question is operator-only: Examine may advise on it but not answer it.
+  - **Alternative:** keep the lot held until Check again, as today.
+- **PM-5 — Something else on questions Research owns.**
+  - **Recommended:** defer. Keep today's hold, with the text shown and Check again.
+  - **Alternative:** a narrow follow-up gate that admits only the lot's Research lineage, limited to `read_lot`, `read_inbox`, `ask`, an identity proposal and the reply. It needs per-turn tool restriction in the tool server and a delivery exception for held lots.
+
+**Deferred limits.** PM-5, if deferred, becomes a follow-up item in the functionality index that owns the limit. The plan PR's body lists it.
+
+**Risks.**
+
+- The `header-workflow-status` delta is written as an added requirement because the stage-row requirement it refines is changed by BI-022's unmerged PR-G2b. Once PR-G2b merges, PR-A turns it into a modified block copied from that text.
+- Unverified until implementation: whether the database constrains the question kind. It is checked in task 1, which opens the reply's reopened question.

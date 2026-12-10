@@ -1,0 +1,51 @@
+# Capability delta
+
+## ADDED Requirements
+
+### Requirement: Something else goes to the Examine lead
+
+Answering Something else on a question Examine owns SHALL send the operator's text to the batch's current Examine lead, when it was sealed with the second stage tool profile, and the lot SHALL stay held until the lead follows up. The follow-up SHALL be one of: correcting the lot, after which Match searches again; asking the operator, which keeps the lot held; or replying without a change, which reopens the question with the reply on it, for the operator alone to answer.
+
+#### Scenario: Examine splits the lot
+
+- **GIVEN** packet B's question owned by Examine
+- **WHEN** the operator answers Something else "Packet B is two strips: one 10 kΩ, one 1 kΩ" and Examine splits it into two lots
+- **THEN** Match searches both new lots, and nothing about packet B waits on Examine any more
+
+#### Scenario: The agent replies without a change
+
+- **GIVEN** a Something else sent to Examine
+- **WHEN** Examine replies "Both strips are 10 kΩ" without changing the lot
+- **THEN** the question opens again with Examine's reply on it, and the operator can choose an option or answer Something else again
+
+#### Scenario: A finished session follows up
+
+- **GIVEN** Examine's lead session has finished
+- **WHEN** the operator answers Something else on a question Examine owns
+- **THEN** the session is resumed for the follow-up
+
+### Requirement: When a follow-up ends
+
+Any new search of the lot, including Check again, SHALL end its follow-up, as SHALL Change, a split or retirement of the lot, or the lead being replaced. An answer to a question Examine asked for an ended follow-up SHALL reach Examine without changing the lot's Match. A reply or ask SHALL name its follow-up, and SHALL be refused once it has ended; a follow-up reply SHALL be pinned and refused as an answer to a match question is.
+
+#### Scenario: A late reply
+
+- **GIVEN** a Something else sent to Examine, then Check again and a second Something else on the new question
+- **WHEN** Examine replies to the first
+- **THEN** the reply is refused and the lot waits on the second follow-up
+
+#### Scenario: Change while Examine follows up
+
+- **GIVEN** a Something else sent to Examine on packet B
+- **WHEN** the operator selects Change on packet B, and Examine then replies
+- **THEN** the reply is refused, and packet B's new question waits for the operator
+
+### Requirement: Something else without an eligible lead is held
+
+Something else on a question Research owns, or with no current lead sealed with the second profile, SHALL hold the lot until Check again.
+
+#### Scenario: A question Research owns
+
+- **GIVEN** a lot whose Research has run, with an open question
+- **WHEN** the operator answers Something else
+- **THEN** no agent is told, and the lot is held until Check again

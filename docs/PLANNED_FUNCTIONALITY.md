@@ -129,16 +129,45 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
-#### BI-041 — Match with Examine
+#### BI-048 — Match with Examine
 
-Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared, and may answer some provisionally when the app's own checks agree; approval waits until the operator confirms each provisional answer. Match settles the manufacturer and supplier Part of an existing target, shows the Part's stock without a batch code, and apply creates a missing manufacturer or supplier Part under the existing Part. Something else on a question Examine owns goes to the Examine lead, which corrects the lot, asks, or replies and reopens the question.
+Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared; the operator still answers. The app keeps running every search and checks every piece of advice. New `/7` sessions seal a second stage tool profile, which the later Match changes build on, while leads sealed earlier keep working without advice. It is the first of four changes split from one plan on 2026-12-11.
 
 - Change: `match-with-examine`
-- Status: Planned — plan in review; PM-1 to PM-8 await Mitch before delivery.
-- Size: XL — advice tool, a second stage tool profile and inbox items, outcome levels with new apply effects, provisional answers with an approval gate, Something else follow-ups, two sequence tests and a live VM check, in five delivery PRs (PR-A to PR-E).
+- Status: Planned — plan in review; PM-2 and PM-6 await Mitch before delivery.
+- Size: L — an advice tool, a second stage tool profile, a routing helper and inbox item, and the "Examine suggests" option, in one delivery PR plus a live VM check.
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
 - OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
 
+#### BI-049 — Match outcome levels
+
+Match settles the manufacturer Part and supplier Part of an existing target from complete reads, and shows the Part's stock without a batch code. Apply creates a missing manufacturer or supplier Part under the existing Part, through a new effects plan version with preconditions and recovery. Clear verdicts and operator-chosen Parts plan as today.
+
+- Change: `match-outcome-levels`
+- Status: Planned — plan in review; PM-3 and PM-8 await Mitch before delivery.
+- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and new apply effects, in one delivery PR.
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync. Independent of [BI-048](#bi-048--match-with-examine).
+- OpenSpec: [match-outcome-levels](../openspec/changes/match-outcome-levels/)
+
+#### BI-050 — Match provisional answers
+
+Examine may answer a match question it owns provisionally, only with new stock of the one exact candidate and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
+
+- Change: `match-provisional-answers`
+- Status: Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.
+- Size: L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged.
+- OpenSpec: [match-provisional-answers](../openspec/changes/match-provisional-answers/)
+
+#### BI-051 — Match Something else follow-ups
+
+Something else on a question Examine owns goes to the Examine lead instead of only holding the lot. The lead corrects the lot, asks the operator, or replies, which reopens the question for the operator. Something else on a question Research owns stays held as today.
+
+- Change: `match-something-else-follow-ups`
+- Status: Planned — plan in review; PM-1 and PM-5 await Mitch before delivery.
+- Size: M — follow-up state and its end paths, the reply and ask, popover wording and a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-050](#bi-050--match-provisional-answers) (`match-provisional-answers`) PR-A merged.
+- OpenSpec: [match-something-else-follow-ups](../openspec/changes/match-something-else-follow-ups/)
 
 #### BI-017 — Simple web access and setup for VM agents
 

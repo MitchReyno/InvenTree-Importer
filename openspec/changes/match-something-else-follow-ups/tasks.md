@@ -1,0 +1,85 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+- Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Specs:
+  - [processing-match](specs/processing-match/spec.md);
+  - [header-workflow-status](specs/header-workflow-status/spec.md).
+- Reuse recommendation: extend Match's own hold, the inbox, the wake sweep and the `match_advice` tool, with no new dependency (proposal, "Reuse and dependency assessment").
+- Change name: `match-something-else-follow-ups`. Index: BI-051.
+- Before the first delivery PR, resolve PM-1 and PM-5 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
+- Prerequisites:
+  - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `routeQuestion`, the eligible-lead rule, `operator_only` and tools `/2`.
+  - BI-050 (`match-provisional-answers`) PR-A merged: the operator-only refusal the reply's reopened question relies on, and the sequence test task 2 extends.
+  - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta.
+
+## Completion and commit ordering
+
+Complete and verify a checkbox action, then check it before committing the work it covers, staging `tasks.md` in the same commit. Review, publication, CI and merge actions stay unchecked until they happen.
+
+## Task map and dependencies
+
+| Task | Type | Prerequisites | Acceptance |
+| --- | --- | --- | --- |
+| 1. Something else to the Examine lead | Behaviour | BI-048 PR-A, BI-050 PR-A | processing-match: "Something else goes…", "When a follow-up ends", "Something else without an eligible lead is held"; header-workflow-status |
+| 2. Sequence test: follow-ups | Test | 1, BI-050 task 3 | State-table invariants in design |
+| 3. Live VM check of a follow-up | Qualification | 1–2 | Proposal outcome |
+| 4. Sync specs and archive | Docs | 1–3, BI-048 and BI-050 archived, BI-022 archived | All |
+
+## PR delivery map
+
+| Bundle | Outcome and included work | Tasks | Why this boundary | Prerequisites and order | Branch and subject | Gates |
+| --- | --- | --- | --- | --- | --- | --- |
+| PR-A Follow-up | Something else on an Examine-owned question goes to the lead, and the sequence test covers it | 1, 2 | An inbox and follow-up change, reviewable alone. Its reply reopens an operator-only question from BI-048 and BI-050, and task 2 extends BI-050's generator. | BI-048 PR-A and BI-050 PR-A merged. Base `main`. Migration: follow-up table, `follow_up_id`, the advice reply columns and the `match_follow_up` inbox kind. | `feat/match-something-else-follow-ups`; `feat(match-something-else-follow-ups): send Something else to Examine` | `pnpm contracts:check`, intake fast tests, the Match and wake PG files, the frontend checks, task 2's seed search, a demo recording. Independent review, CI green. |
+| PR-E Live VM check | A Something else follow-up on the agent VM | 3 | Needs every behaviour merged | PR-A merged; Mitch's go-ahead for the VM run. | `test/match-something-else-follow-ups-live`; `test(match-something-else-follow-ups): check a follow-up on the agent VM` | The run record on the PR. |
+| PR-Z Sync and archive | Sync the delta specs and archive the change | 4 | Closes the change | All merged; BI-048, BI-050 and BI-022 archived. | `docs/match-something-else-follow-ups-archive`; `docs(match-something-else-follow-ups): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
+
+PR-A takes the next free migration number when it is cut (`0069` is free today).
+
+## 1. Something else to the Examine lead
+
+- PR delivery: PR-A.
+- Outcome: Something else on an Examine-owned question reaches an eligible lead, and the lot waits on its follow-up. A correction, a reply or Check again ends the wait; asking keeps the lot held. Research-owned Something else, and lots with no eligible lead, are held as today (PM-5). The popover and Processing › Match say the lot waits for Examine's follow-up.
+- Scope:
+  - `processing_match_follow_up`, `processing_match.follow_up_id` and the advice `follow_up_id` and `reply` columns, with their migration, and the `match_follow_up` inbox kind.
+  - Creating the follow-up in `settleAnswer`'s held branch, and ending it in `requestSearch`, `reopenMatch`, split, retirement and the lineage's supersession.
+  - The follow-up context check, in the write-tool lock order, shared by the reply and `ask`.
+  - The reply path of `match_advice`, which reopens an operator-only question with the reply (PM-1) through `routeQuestion`.
+  - An optional `follow_up_id` on `ask` for `/2` sessions, recording `asked_question_id` for the question asked or returned.
+  - `matchWork`'s follow-up count and the popover's "held for Examine's follow-up" reason.
+  - The header-workflow-status delta turned into a modified block of "Stage rows in workflow details", copied from BI-022 PR-G2b's merged text.
+- Verification:
+  - PG tests for each follow-up outcome, a finished lead woken, a late reply refused after a second Something else, Check again landing between delivery and each of reply, ask and a correction, Change on a held lot ending the follow-up, a late answer to a linked ask reaching the lineage without touching Match, a Research-owned question held as today, and a `/1` lead held as today;
+  - a `match-work` fast test;
+  - popover and Match frontend tests.
+
+- [ ] 1.1 RED: the tests above.
+- [ ] 1.2 GREEN: follow-up state, routing, reply reopen, wording.
+- [ ] 1.3 Refactor and run the checks.
+
+## 2. Sequence test: follow-ups
+
+- PR delivery: PR-A.
+- Outcome: BI-050's task 3 generator extended with Something else, follow-up, reply, ask, Check again, Change on a held lot and split, with the same invariants and the same injection of Review events between the advice tool's read and its write.
+- Verification: a seed search of at least 500 seeds. It prints the seed and the sequence when it fails.
+
+- [ ] 2.1 Extend the generator and invariants.
+- [ ] 2.2 Run the seed search, fixing or recording each failure as a regression.
+
+## 3. Live VM check of a follow-up
+
+- PR delivery: PR-E.
+- Outcome: one run on `bench-agent-m1-local`, after Mitch's go-ahead. A Something else follow-up reopens or corrects a lot.
+- Verification: the run record attached to the PR.
+
+- [ ] 3.1 Ask Mitch for the go-ahead.
+- [ ] 3.2 Run, and attach the record.
+
+## 4. Sync specs and archive
+
+- PR delivery: PR-Z.
+
+- [ ] 4.1 Reconcile `tasks.md`.
+- [ ] 4.2 Run `pnpm openspec:overlap --change match-something-else-follow-ups`.
+- [ ] 4.3 Sync the delta specs.
+- [ ] 4.4 Record open items in `notes.md`, archive and update the index links.

@@ -28,7 +28,7 @@ This requirement does not change the guest built-in and web tools a shared VM pr
 
 ### Requirement: Second stage tool profile
 
-New `/7` session inputs SHALL seal `native-session-stage-tools/2`, and the claim of a `/7` session SHALL accept a sealed `native-session-stage-tools/1` or `/2`. A session sealed with `/1` SHALL keep its tools and SHALL NOT receive `match_question` or `match_follow_up` inbox items. Guidance for match advice SHALL be carried in the tool description and the items, so the sealed instructions and their digest are unchanged.
+New `/7` session inputs SHALL seal `native-session-stage-tools/2`, and the claim of a `/7` session SHALL accept a sealed `native-session-stage-tools/1` or `/2`. A session sealed with `/1` SHALL keep its tools and SHALL NOT receive `match_question` inbox items. Guidance for match advice SHALL be carried in the tool description and the items, so the sealed instructions and their digest are unchanged.
 
 #### Scenario: Two leads across the upgrade
 

@@ -4,7 +4,28 @@ Planned; no delivery PR has started.
 
 ## Changes to the plan
 
-None yet.
+### Split into four changes (2026-12-11)
+
+Plan reviews kept finding about ten blocking issues a round, because the plan's four features reach different safety-critical paths. Mitch decided on 2026-12-11 to keep all four in scope but plan and review each as its own change. This change keeps Advice only.
+
+| Part | Now in | Index | Old tasks → new tasks | PM items |
+| --- | --- | --- | --- | --- |
+| Advice, tools `/2`, `routeQuestion`, `operator_only`, "Examine suggests" | `match-with-examine` (this change) | BI-048 | 1 → 1, 2 → 2, 3 → 3, the advice part of 10 → 4, 11 → 5 | PM-2, PM-6 |
+| Outcome levels and stock without a code, validation and apply | [`match-outcome-levels`](../match-outcome-levels/) | BI-049 | 8 → 1, 9 → 2 | PM-3, PM-8 |
+| Provisional answers, Confirm before approval, their sequence test | [`match-provisional-answers`](../match-provisional-answers/) | BI-050 | 4 → 1, 5 → 2, 7 → 3, the provisional part of 10 → 4 | PM-4, PM-7 |
+| Something else follow-ups and their sequence test | [`match-something-else-follow-ups`](../match-something-else-follow-ups/) | BI-051 | 6 → 1, 7b → 2, the follow-up part of 10 → 3 | PM-1, PM-5 |
+
+- Old PR-B, PR-C and PR-D became the new changes' PR-A. Old PR-E split into one live check per agent change; outcome levels has no agent path, so it has none.
+- Each design section, decision, state-table row and risk moved to the change that builds it. Shared parts stay here, where they are built first: "Rollout needs a second stage tool profile", `routeQuestion` and the eligible-lead rule, `questionAnswerableNow` and `operator_only`. The later changes reference them by name.
+- Two state-table rows were split by the column or kind each change adds: `processing_match_advice`'s `follow_up_id` and `reply` columns, and the `match_follow_up` inbox kind, moved to `match-something-else-follow-ups`.
+- The delta specs were split by requirement, so that no two of the four changes modify the same requirement (the overlap check fails when two active changes have pending operations on one requirement):
+  - "The match question" is modified only by `match-outcome-levels`. Its "Examine suggests" sentence moved to this change's added requirement "The question shows Examine's advice".
+  - "Match questions are pinned" is modified only here, for advice. The provisional and follow-up pinning moved to added requirements in those changes.
+  - The `match_follow_up` half of "Second stage tool profile" moved to `match-something-else-follow-ups`, whose requirements already limit follow-ups to a lead sealed with the second profile.
+  - The activity popover requirement was split between `match-provisional-answers` and `match-something-else-follow-ups`.
+  - Strict validation flagged two requirements as too long after the split, so "When a follow-up ends" gave its last sentence to a new requirement, "Something else without an eligible lead is held".
+- The index entry was renumbered from BI-041 to BI-048, since `main` already uses BI-041 for "Test kinds and a shared test kit".
+- The plan review history below covers the plan before the split. Each new change starts its own review history.
 
 ## Unexpected challenges
 
@@ -66,4 +87,4 @@ The full reports are on the plan PR. Each round's dispositions are folded into t
 
 ## Open items
 
-- PM-1 to PM-8 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
+- PM-2 and PM-6 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)). The other PM items moved with their parts (see the split above).
