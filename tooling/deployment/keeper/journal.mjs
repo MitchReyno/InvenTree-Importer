@@ -59,7 +59,10 @@ export class Journal {
     await mkdir(this.recordsDir, { recursive: true, mode: 0o700 })
   }
 
-  /** Every journaled run. An entry that can't be parsed is kept by name, so it is still removed. */
+  /**
+   * Every journaled run. An entry that can't be parsed is kept by name, so it is still removed; a
+   * read that fails rejects, so a valid entry is never mistaken for a malformed one.
+   */
   async entries() {
     const names = await readdir(this.entriesDir)
     const entries = []
@@ -68,7 +71,12 @@ export class Journal {
       if (!RUN_ID.test(runId)) {
         continue
       }
-      const entry = await readJson(join(this.entriesDir, name)).catch(() => undefined)
+      const entry = await readJson(join(this.entriesDir, name)).catch((error) => {
+        if (error instanceof SyntaxError) {
+          return undefined
+        }
+        throw error
+      })
       entries.push(entry?.run_id === runId ? entry : { run_id: runId, phase: 'removing' })
     }
     return entries

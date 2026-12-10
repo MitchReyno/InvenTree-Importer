@@ -121,12 +121,12 @@ export class TurnKeeper {
     this.log = log ?? (() => {})
     this.ownsGuestFiles = ownsGuestFiles
     this.runs = new Map()
-    this.idleWaiters = new Set()
+    // Woken by `runsChanged` whenever a run is added, removed or becomes uncertain.
+    this.runWaiters = new Set()
     this.admission = { open: false }
     this.config = undefined
     // Set while an uncertain create waits for the other turns to end before Docker restarts.
     this.dockerRecovery = undefined
-    this.runWaiters = new Set()
   }
 
   /**
@@ -139,7 +139,15 @@ export class TurnKeeper {
     await mkdir(this.turnsDir, { recursive: true, mode: 0o700 })
     this.admission = await this.journal.admission()
     this.config = await this.journal.config()
-    const entries = await this.journal.entries()
+    let entries = []
+    await this.untilSucceeded('journal_read', async () => {
+      try {
+        entries = await this.journal.entries()
+        return { code: 0 }
+      } catch (error) {
+        return { code: null, stderr: error.message }
+      }
+    })
     if (entries.length > 0) {
       this.log({ event: 'recovery_docker_restart', runs: entries.map((entry) => entry.run_id) })
       await this.untilSucceeded('docker_restart', () =>
@@ -192,6 +200,7 @@ export class TurnKeeper {
     }
     const run = { entry, owner, removal: undefined, progress }
     this.runs.set(entry.run_id, run)
+    this.runsChanged()
     run.created = this.create(run)
     // A launcher that died before its start was read never sees an answer: stop the run now.
     if (owner?.gone) {
@@ -278,6 +287,7 @@ export class TurnKeeper {
     const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
     if (result.code === null) {
       run.entry.uncertain = true
+      this.runsChanged()
       await this.untilWritten(() => this.journal.write(run.entry))
     }
     if (result.code !== 0) {
@@ -338,9 +348,26 @@ export class TurnKeeper {
     await run.created.catch(() => undefined)
     await this.finishRemoval(run.entry)
     this.runs.delete(run.entry.run_id)
-    this.notifyIdle()
+    this.runsChanged()
+  }
+
+  /** The one place a change to the runs is announced, so no waiter misses one. */
+  runsChanged() {
     for (const waiter of [...this.runWaiters]) {
       waiter()
+    }
+  }
+
+  /** Resolves once `check()` holds, rechecking after each change to the runs. */
+  async untilRuns(check) {
+    while (!check()) {
+      await new Promise((resolve) => {
+        const waiter = () => {
+          this.runWaiters.delete(waiter)
+          resolve()
+        }
+        this.runWaiters.add(waiter)
+      })
     }
   }
 
@@ -352,15 +379,7 @@ export class TurnKeeper {
   recoverDocker(runId) {
     this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
     this.dockerRecovery ??= (async () => {
-      while (![...this.runs.values()].every((run) => run.entry.uncertain)) {
-        await new Promise((resolve) => {
-          const waiter = () => {
-            this.runWaiters.delete(waiter)
-            resolve()
-          }
-          this.runWaiters.add(waiter)
-        })
-      }
+      await this.untilRuns(() => [...this.runs.values()].every((run) => run.entry.uncertain))
       await this.untilSucceeded('docker_restart', () =>
         this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
       )
@@ -516,26 +535,18 @@ export class TurnKeeper {
     return { drained: true }
   }
 
-  idle(timeoutMs) {
-    if (this.runs.size === 0) {
-      return Promise.resolve()
-    }
-    return new Promise((resolve) => {
-      const waiter = () => {
-        clearTimeout(timer)
-        this.idleWaiters.delete(waiter)
-        resolve()
-      }
-      const timer = setTimeout(waiter, timeoutMs)
-      this.idleWaiters.add(waiter)
-    })
-  }
-
-  notifyIdle() {
-    if (this.runs.size === 0) {
-      for (const waiter of [...this.idleWaiters]) {
-        waiter()
-      }
+  /** Resolves once no run is left, or after `timeoutMs`. */
+  async idle(timeoutMs) {
+    const timeout = new AbortController()
+    // Waking every waiter is harmless: each rechecks its own condition.
+    const timer = setTimeout(() => {
+      timeout.abort()
+      this.runsChanged()
+    }, timeoutMs)
+    try {
+      await this.untilRuns(() => this.runs.size === 0 || timeout.signal.aborted)
+    } finally {
+      clearTimeout(timer)
     }
   }
 

@@ -611,3 +611,29 @@ Mutation checks: with fixes 1, 2 and 4 each undone, their tests fail.
 - `docker_recovering` reaches launchers as a refusal, exit 75, like `closed`; no reader matches on the code.
 - `writeNewDurably` has one caller, the reap claim. The claim's reader, the keeper's `reapReceiptAttempt`, is unchanged.
 - `detached` changes only the holder's process group. Its release is still stdin EOF, and the holder-death tests pass.
+
+## 2026-12-10T22:30+11:00 — PR-A0 review round 5 (GPT-6.2 Sol, 85c95697), real-VM smoke
+
+Real VM, `bench-agent-m1-local`, on 85c95697:
+
+- `vm:setup` upgraded the keeper; every step passed and admission was open for the new digest. The socket is `srw-------` root:root.
+- A SIGKILL of the keeper during a tool run: the supervisor respawned it, and recovery left no containers and wrote a removal record.
+- `tests/dispatch/smoke.sh bench-agent-m1-local bench-intake-runner:sast-a0-controlled`, with the controlled-provider runner built from this checkout, passed its sealed codex session and the synthetic session worker. The launch check found a bundle record for every container.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | Two overlapping create timeouts wedge the keeper: the Docker restart's wait rechecked only when a run was removed, not when a second run became uncertain. | See the rule below. |
+| 2 | A transient read error on a journal entry during recovery became a run-ID-only stand-in, which loses its paths and the receipt due. | `Journal.entries` rejects on read errors and keeps the stand-in only for malformed JSON; `recover` retries the read. Test: an unreadable entry is retried and recovered as written; it fails on the old journal. |
+| 3 | The README's fresh-VM smoke steps miss the keeper install, so smoke refuses before dispatch. | The README now installs the keeper with `bridge/turn-keeper.sh` and opens it before smoke on a dedicated VM. Not run on a fresh VM. |
+
+**Not converging: the run-lifecycle ordering class.** Round 4 finding 2 and round 5 finding 1 are both waits on run state in the keeper that missed an event. The shared rule: *every wait on the keeper's runs rechecks its condition after every change to them: a run admitted, a run becoming uncertain, a run removed.* Rather than patch the case:
+
+- One `runsChanged()` hook is called at each of those three points. One `untilRuns(check)` serves both waits: the Docker restart's, and `idle()` for drains, which replaced its own waiter set.
+- `tooling/tests/turn-keeper-sequence.test.cjs` checks the class directly. It drives the real keeper and journal in-process against a modelled engine and generates seeded sequences of starts, Docker answers, failures, timeouts, late registrations, stops, launcher deaths, `rm` failures, close-and-drain and reopen. Events land between the keeper's Docker calls, not only between runs. After every step it checks that Docker restarts only with every remaining run uncertain, and that no run settles while a timed-out create could still register. At the end: every start answered, runs and journal empty, no containers left, every admitted run recorded, the final drain settling.
+- On 85c95697's keeper it fails at seed 39 with this finding's deadlock. On the fix, the 40 seeds in `test:dev` and a search of seeds 41–340 (`KEEPER_SEQUENCE_SEED=41 KEEPER_SEQUENCE_SEEDS=300`) pass.
+
+**Impact check before round 6:**
+
+- Waiters: `rg -n "runWaiters|idleWaiters|notifyIdle|untilRuns|runsChanged" tooling/deployment/keeper` shows `untilRuns` used by `recoverDocker` and `idle`, `runsChanged` called from `start` (admitted), `launch` (uncertain), `removeRun` (removed) and the idle timer. `idleWaiters` and `notifyIdle` are gone.
+- `idle`'s timeout now wakes every waiter; each rechecks its own condition, so an early wake only costs a check.
+- `Journal.entries` has two callers: `recover` (now retried) and `drain`'s final check, where a read error rejects the drain as retryable rather than reporting drained.
