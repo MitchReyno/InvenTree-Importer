@@ -14,6 +14,7 @@ import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+import { DEADLINE_FIELD } from './journal.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
 import {
@@ -220,6 +221,8 @@ export async function startSessionBridge(
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
   const trailerPeers = new WeakSet<TLSSocket>()
+  // Guests that take the turn's remaining budget beside its command.
+  const deadlinePeers = new WeakSet<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
@@ -317,6 +320,9 @@ export async function startSessionBridge(
           }
           if (greeting[RAW_OUTPUT_FIELD] === true) {
             trailerPeers.add(socket)
+          }
+          if (greeting[DEADLINE_FIELD] === true) {
+            deadlinePeers.add(socket)
           }
           if (greeting.claudeSubscription === true) {
             subscriptions.set(socket, 'claude')
@@ -1126,12 +1132,16 @@ export async function startSessionBridge(
           throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
-        // The cutoff goes beside the recorded command, as the time left when it is sent.
-        await frames.send(
-          trailer
-            ? { ...command, [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } }
-            : command,
-        )
+        // The cutoff and the turn's deadline go beside the recorded command, as the time left
+        // when it is sent; an older guest is sent neither, since it would digest them.
+        const deadline = context.deadline
+        await frames.send({
+          ...command,
+          ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
+          ...(deadline !== undefined && deadlinePeers.has(socket)
+            ? { [DEADLINE_FIELD]: remainingMs(deadline) }
+            : {}),
+        })
       }
 
       await (context.sendGate ? context.sendGate(send) : send())
@@ -1459,6 +1469,7 @@ async function probeTerminal(
   signal: AbortSignal,
   requireReap = false,
 ) {
+  const endsAt = performance.now() + JOURNAL_PROBE_MS
   const deadline = requireReap
     ? signal
     : AbortSignal.any([signal, AbortSignal.timeout(JOURNAL_PROBE_MS)])
@@ -1478,9 +1489,11 @@ async function probeTerminal(
       idle.delete(socket)
       deadline.addEventListener('abort', stop, { once: true })
       try {
+        // The probe's time left, so a late peer spends none of it on optional reads; an older
+        // guest ignores it, as it ignores any key beside the command.
         await frames.send({
           inspectTerminal: command,
-          ...(requireReap ? { requireReap: true } : {}),
+          ...(requireReap ? { requireReap: true } : { [DEADLINE_FIELD]: remainingMs(endsAt) }),
         })
         const answer = await frames.read()
         // A removal receipt can land after one relay has already given up. Ask the next one

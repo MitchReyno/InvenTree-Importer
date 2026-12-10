@@ -1565,3 +1565,79 @@ The bundled `controlled-provider` runner was built from `122cb4eb`; its `dist/gu
 - `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
 - `journal-recovery.sh` against the candidate and `codec-controlled-fd99270a`: both pass.
 - The personal `bench-*` containers' names, states and start times were unchanged. Both test images were removed.
+
+## 2026-12-11 — PR-D review round 6 (at c4ca7b31)
+
+Five blocking findings, all introduced by this change. Round 5's rule held. The two High findings were the budgets not knowing the host's deadline.
+
+### Fixes
+
+1. **Deadline-aware budgets (findings 1 and 2, High).**
+   - **The wire.** A guest offers `deadline_ms: true` in its greeting (`DEADLINE_FIELD`, `journal.ts`). The session runner gives its driver `SessionDriverContext.deadline`, the instant its turn deadline fires. The coordinator sends `deadline_ms`, the milliseconds left, beside the command to a guest that offered it, and beside every probe the milliseconds its 45 s probe has left. The guest strips the field before digesting, like `raw_output`, and counts from its greeting.
+   - **Mixed versions.** An older guest is sent no deadline on a turn, since it would digest the field. On a probe it ignores the field, as it ignores any key beside `inspectTerminal`; checked against `fc48c0fa`'s and `main`'s guests, which read only `inspectTerminal` and `requireReap`. An older coordinator sends none, so the guest neither waits for publication nor reads a record. Its probe and replay get the outcome alone, as before this change. The design's "Replay detail is gated by the deadline field" and the compatibility row record this reversal of the earlier ungated replay.
+   - **Write side.** The guest waits `detailBudgetMs(now, DETAIL_WRITE_BUDGET_MS, DETAIL_REPORT_RESERVE_MS, deadline, cutoff)`. That is at most 200 ms, and only while the 1000 ms report reserve still fits before both the deadline and the cutoff. The reserve is twice the coordinator's 500 ms trailer wait. A budget of zero arms no timer: `settledWithin` returns at once for `ms <= 0`, and the guest doesn't call it.
+   - **Read side.** The guest passes `readBy`, its deadline minus `DETAIL_ANSWER_RESERVE_MS` (250 ms, one reply frame over the relay), or minus infinity when there is no deadline. `endWithDetail` reads for at most `min(200, readBy - now)`. With no time it starts no read and logs nothing.
+2. **Budget tests (finding 3).** In `shared-vm-detail-budget`:
+   - **Controlled clock.** A pure test of `detailBudgetMs` covers the cap, the reserve, a nearer cutoff, a spent deadline and cutoff, no deadline and a late peer. A mock-timer test of `settledWithin` waits until 199 ms and settles at 200, and a zero budget arms no timer. Each held-write test checks that the guest armed exactly one wait of 200 ms, in place of round 5's 1.5 s of slack. The held-read tests tick to 199 ms with no answer, then answer at 200.
+   - **The primary close is traced.** The entry's close waits until publication opens the record, or 2 s. The trace must read outcome synced, record opened, entry close, entry closed, renamed, directory synced, then the final frame.
+   - **Abort during the read.** A probe and a replay whose signal is aborted while the record read is held answer at once, under mock timers, so only the abort can end them.
+   - **The host's deadline.** Three guests whose deadline is absent, spent or past the cutoff arm no wait and report at once. Two coordinator-driven tests run the real guest through the bridge, with the rename held and the failure 150 ms before the turn deadline. One checks that the coordinator settles the failure with its cause; the other, with capture, checks that the trailer arrives. A late replacement peer, with 100 ms left and the record's `open` held, answers with the outcome alone, never opens the record and arms no timer.
+   - **Cleanup.** The held tests wait for publication to finish before their cleanup, fixing a race in which the root was removed under the released publication.
+3. **Fixture fidelity (finding 4).** The failure and capture now come from the real `AgentChild` and `RawOutputRecorder`: a line over the frame limit gives `agent_frame_capacity`, and a record whose refused stdout bytes exceed the frame limit (`child-lifecycle.ts:574`, `child.ts:198–200`, `raw-output.ts:264–267`).
+4. **Reason codes (finding 5).** The design and the runbook now give `setup` for a temporary name that can't be made, or any other unexpected setup failure, and `create` for a temporary file that can't be opened, including an `open` that throws. That matches `writeSynced` and the fault test.
+5. **Stale wording (Low, already on `main`).** `{ command, capture_ms }` is replaced by the flat `raw_output: { cutoff_ms }` field in `design.md` ("Where it's used") and in task 5's scope.
+
+### Wall-clock assertions (CI failure on c4ca7b31)
+
+CI failed `shared-vm-journal`'s "an abandoned entry still requires reconciliation once the probe stops waiting" at "an empty entry: waited for the bound". A wall-clock elapsed check came in under 200 ms. The search was `git diff origin/main -U0 -- intake-server/tests tooling | grep -E "Date\.now\(\)|performance\.now\(\)|elapsed|took|waited"`. The matches:
+
+| Test | Was | Now |
+| --- | --- | --- |
+| `shared-vm-journal`: an abandoned entry still requires reconciliation | `Date.now()` elapsed at least 200 ms | Mock timers: the probe's signal is aborted by a mocked 200 ms timer, the probe is still pending at 199 ms, and it gives up at 200 ms |
+| `shared-vm-journal`: another command's entry requires reconciliation at once | Elapsed under 1 s | Mock timers with no tick: only an answer without waiting can settle it |
+| `shared-vm-journal`: a probe stops waiting when its signal ends | Elapsed under 1 s, against a 5 s poll | Mock timers: the signal is aborted directly, so only the signal can end the poll's wait |
+| `shared-vm-turn-end`: a probe of an abandoned entry ends with the coordinator's connection | Elapsed under 2 s after a real TLS close | Kept, with a comment. It needs a real socket close. The alternative is the guest's own 12 s wait (`PROBE_ENTRY_WAIT_MS`), six times the bound. |
+| `shared-vm-detail-budget`: the two coordinator-driven near-deadline tests | (new) | Real clock, needed for the bridge's TLS and turn deadline. The correct guest sends at once, 150 ms before the deadline, so it has 150 ms to deliver a frame over loopback. The lead must stay under the 200 ms an unaware guest would wait, so that such a guest misses the deadline. |
+| `shared-vm-detail-budget`: the real recorder's `finalize` | `performance.now() + 60_000` as a cutoff | Not an assertion |
+
+The other sleeps in these files (`setTimeout(resolve, 300)` and similar) only let a step happen. No assertion depends on their length.
+
+### Mutations
+
+Each mutation was applied to a backed-up source, the named file run with a 15 s per-test timeout, and the source restored and checked with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The guest ignores the host's deadline | the turn-deadline coordinator test, and the no-deadline and spent-deadline tests |
+| No reserve | the pure budget test, and the spent-deadline and spent-cutoff tests |
+| No deadline waits the cap | the pure budget test and the no-deadline test |
+| A zero budget arms a timer | the `settledWithin` timer test |
+| The read ignores `readBy` | the late replacement peer test |
+| The read ignores the signal once started | the abort-during-read test |
+| Publication after the entry's close | the trace test (round 5's order check, which now includes the close) |
+| The probe gives up on its first incomplete read | the abandoned-entry test, on the controlled clock |
+
+### Impact check
+
+- **Callers of the changed functions.** `git grep -n -E "detailBudgetMs|settledWithin|readBy|DEADLINE_FIELD|context\.deadline|deadline:" -- intake-server/src` finds:
+  - the guest (the write wait, the probe's and the turn's `readBy`);
+  - `endWithDetail` (the read);
+  - the coordinator (greeting, command and probe);
+  - the session runner (`deadline`).
+  Other drivers (`builtInDriver`'s host adapters) ignore `deadline`, which is optional.
+- **Siblings.** `awaitTrailer` already bounds itself by the cutoff. The tool worker's report to its supervisor is unchanged, since the supervisor is the journal writer. A reap probe (`requireReap`) carries no deadline and reads no record.
+- **Between the calls.** The guest measures its budget after the outcome sync, and the read's budget at read time, after any entry wait. A deadline that passes during either just shortens the budget.
+- **Digests.** The coordinator records the command without `deadline_ms` (`recordChild`). The guest strips the field before digesting, so a probe resent with a different `deadline_ms` still matches. `shared-vm-turn-end`'s replay tests send the field on both deliveries.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine, with `shared-vm-detail-budget`) | 112 of 112 |
+| `shared-vm-detail-budget` alone, five runs in a row | 21 of 21 each time |
+| `shared-vm-journal` alone, three runs in a row | 31 of 31 each time |
+| `pnpm test:intake` | 292, 114 and 1357, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

@@ -1,5 +1,6 @@
-// The rule for a failed turn's detail record: its I/O is optional and bounded on both sides, so
-// losing the detail never delays, drops or changes the outcome, the report or the trailer.
+// The rule for a failed turn's detail record: its I/O is optional and bounded on both sides, by
+// what the host says it has left, so losing the detail never delays, drops or changes the outcome,
+// the report or the trailer.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -7,77 +8,152 @@ import * as fs from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RawOutputCaptureDto } from '@invimport/contracts'
+import { AgentChild, DEFAULT_LIMITS } from '#/agents/child.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
+import { RawOutputRecorder, RawOutputSink } from '#/agents/raw-output.ts'
 import { trailerSource } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
   awaitRecordedEnd,
   commandDigest,
+  DETAIL_ANSWER_RESERVE_MS,
   DETAIL_READ_BUDGET_MS,
+  DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
+  detailBudgetMs,
   journalTurn,
   journalTurnEnd,
+  settledWithin,
   type JournalFiles,
   type JournalOptions,
 } from '#/agents/shared-vm/journal.ts'
 import { journalEnvelope } from '#/agents/shared-vm/turn-end.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import {
+  bridgeFixture,
+  coordinatorTurn,
   deferred,
   guestManifest,
   guestOptions,
   guestRoot,
+  HOST_BUDGET,
   pairedGuestSocket,
 } from './support/vm-hops.ts'
 
-/** Room for a loaded test machine on top of a budget; a step held past it never settles. */
-const SLACK_MS = 1500
-
-// Produced on the plain route: a line over the frame limit (child-lifecycle.ts:574).
-const failed = () =>
-  new NativeSessionError('agent_turn_failed', {
-    cause: new NativeSessionError('agent_frame_capacity'),
+// A line over the frame limit, the failure the plain route produces with a cause
+// (child-lifecycle.ts:574), and the raw-output record the real recorder keeps for it: the child
+// reports the refused bytes before it fails (child.ts:198–200, raw-output.ts:264–267).
+async function frameLimitFailure() {
+  const recorder = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [],
   })
-const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
-const outcomeAlone = { terminalOutcome: 'agent_turn_failed' }
-const withCause = { ...outcomeAlone, cause: 'agent_frame_capacity' }
+  const child = new AgentChild(
+    process.execPath,
+    ['-e', `process.stdout.write('y'.repeat(${DEFAULT_LIMITS.frameBytes + 1024}) + '\\n')`],
+    tmpdir(),
+    { PATH: process.env.PATH },
+    new AbortController().signal,
+    'lines',
+    DEFAULT_LIMITS,
+    undefined,
+    { tap: recorder, providerIsChild: true },
+  )
+  let failure: unknown
+  try {
+    while ((await child.next()) !== undefined) {
+      /* read everything */
+    }
+  } catch (error) {
+    failure = error
+  } finally {
+    await child.close()
+  }
+  assert.ok(failure instanceof NativeSessionError && failure.code === 'agent_frame_capacity')
+  const record = await recorder.finalize(new AbortController().signal, performance.now() + 60_000)
+  assert.ok(record && record.stdout.bytes_refused > DEFAULT_LIMITS.frameBytes)
+  return { cause: failure, record }
+}
 
-function capture(): RawOutputCaptureDto {
-  return {
-    stdout: {
-      text: 'hello',
-      bytes_read: 5,
-      bytes_kept: 5,
-      bytes_omitted: 0,
-      bytes_refused: 0,
-      lines_read: 1,
-      lines_omitted: 0,
-    },
-    stderr: { text: '', bytes_read: 0, bytes_kept: 0, bytes_omitted: 0, bytes_refused: 0 },
-    redactions: 0,
-    incomplete: false,
+const produced = await frameLimitFailure()
+const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+const withCause = { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+
+/** The provider runner of a turn whose CLI failed that way, leaving that record. */
+function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
+  return async (context) => {
+    await before?.()
+    context.rawOutput?.collect(trailerSource('claude', Promise.resolve(produced.record)))
+    throw new NativeSessionError('agent_turn_failed', { cause: produced.cause })
   }
 }
 
-/** A provider runner that leaves a raw-output record and then fails. */
-const failsWithRecord: typeof nativeTurn = async (context) => {
-  context.rawOutput?.collect(trailerSource('claude', Promise.resolve(capture())))
-  throw failed()
+/** Records each timer `settledWithin` arms, with its delay, while the test runs. */
+function detailTimers(t: TestContext) {
+  const delays: number[] = []
+  const original = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', ((
+    callback: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (new Error().stack?.includes('settledWithin')) {
+      delays.push(ms ?? 0)
+    }
+    return original(callback, ms, ...rest)
+  }) as typeof setTimeout)
+  return delays
 }
+
+test('the budget is what the reply can spare, capped, and none without a known deadline', () => {
+  const now = 10_000
+  const write = (deadline: number | undefined, cutoff?: number) =>
+    detailBudgetMs(now, DETAIL_WRITE_BUDGET_MS, DETAIL_REPORT_RESERVE_MS, deadline, cutoff)
+  assert.equal(write(undefined), 0, 'an older coordinator sends no deadline')
+  assert.equal(write(now + 60_000), DETAIL_WRITE_BUDGET_MS)
+  assert.equal(write(now + DETAIL_REPORT_RESERVE_MS + 120), 120)
+  assert.equal(write(now + 60_000, now + DETAIL_REPORT_RESERVE_MS + 80), 80, 'the cutoff is nearer')
+  assert.equal(write(now + DETAIL_REPORT_RESERVE_MS - 1), 0, 'spent')
+  assert.equal(write(now + 60_000, now + 500), 0, 'a spent cutoff')
+  const read = (deadline: number) =>
+    detailBudgetMs(now, DETAIL_READ_BUDGET_MS, DETAIL_ANSWER_RESERVE_MS, deadline)
+  assert.equal(read(now + 45_000), DETAIL_READ_BUDGET_MS)
+  assert.equal(read(now + 100), 0, 'a late peer')
+})
+
+test('a bounded wait arms one timer for its budget, and none when there is no time', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const never = new Promise<void>(() => {})
+  let result: unknown
+  void settledWithin(never, DETAIL_WRITE_BUDGET_MS).then((value) => (result = value))
+  t.mock.timers.tick(DETAIL_WRITE_BUDGET_MS - 1)
+  await Promise.resolve()
+  assert.equal(result, undefined, 'still waiting one millisecond before the budget')
+  t.mock.timers.tick(1)
+  await new Promise((resolve) => process.nextTick(resolve))
+  assert.deepEqual(result, { settled: false })
+  t.mock.timers.reset()
+  const delays = detailTimers(t)
+  assert.deepEqual(await settledWithin(never, 0), { settled: false })
+  assert.deepEqual(delays, [])
+})
 
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
 
 /**
  * The guest's journal I/O with a shared trace, holding one step of the record's publication
- * until `release`. The entry's second sync is its outcome line's.
+ * until `release`. With `holdEntryClose`, the entry's close waits until publication has opened
+ * the record, or two seconds, so the trace shows which came first.
  */
-function tracedFiles(held?: WriteStep) {
+function tracedFiles(held?: WriteStep, holdEntryClose = false) {
   const trace: string[] = []
-  const timing = { outcomeSyncedAt: 0 }
   const gate = deferred()
   const reached = deferred()
+  const recordOpened = deferred()
+  const published = deferred()
   let entrySyncs = 0
   let renamed = false
   const hold = async (step: WriteStep) => {
@@ -96,6 +172,7 @@ function tracedFiles(held?: WriteStep) {
       const directory = flags === 'r' && !name.includes('.detail') && renamed
       if (temporary) {
         trace.push('record_open')
+        recordOpened.resolve()
         await hold('create')
       }
       const handle = await fs.open(file, flags, mode)
@@ -116,17 +193,24 @@ function tracedFiles(held?: WriteStep) {
           await handle.sync()
           if (entry && ++entrySyncs === 2) {
             trace.push('outcome_synced')
-            timing.outcomeSyncedAt = performance.now()
           }
           if (directory) {
             trace.push('directory_synced')
+            published.resolve()
           }
         },
         close: async () => {
           if (temporary) {
             await hold('close')
           }
+          if (entry && holdEntryClose) {
+            trace.push('entry_close')
+            await Promise.race([recordOpened.promise, delayMs(2000)])
+          }
           await handle.close()
+          if (entry) {
+            trace.push('entry_closed')
+          }
         },
       })
     },
@@ -137,7 +221,16 @@ function tracedFiles(held?: WriteStep) {
       trace.push('renamed')
     },
   }
-  return { files, trace, timing, release: gate.resolve, reached: reached.promise }
+  /** Lets the held step go and waits for publication to finish, before the test's cleanup. */
+  const finish = async () => {
+    gate.resolve()
+    await published.promise
+  }
+  return { files, trace, release: gate.resolve, finish, reached: reached.promise }
+}
+
+function delayMs(ms: number) {
+  return new Promise((resolve) => globalThis.setTimeout(resolve, ms))
 }
 
 /** A negotiated failed turn through the real plain guest, with its journal I/O replaced. */
@@ -145,6 +238,8 @@ async function guestTurn(
   t: TestContext,
   io: Pick<JournalOptions, 'files' | 'temporaryName'>,
   trace: string[],
+  budget: Record<string, unknown> = HOST_BUDGET,
+  cutoffMs = 10_000,
 ) {
   const root = await guestRoot(t)
   const command = {
@@ -160,48 +255,50 @@ async function guestTurn(
   const turn = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(root),
-    runNative: failsWithRecord,
+    runNative: failsWithRecord(),
     journalIo: io,
   })
   await turn.coordinator.frame()
-  turn.coordinator.send({ ...command, raw_output: { cutoff_ms: 10_000 } })
+  turn.coordinator.send({ ...command, ...budget, raw_output: { cutoff_ms: cutoffMs } })
   const final = await turn.coordinator.frame()
   trace.push('final_frame')
-  const reportedAt = performance.now()
   const trailer = await turn.coordinator.frame()
   const end = await turn.coordinator.end()
   const entry = join(root, 'sessions', command.lineage, command.attemptId + '-1')
-  return { root, command, entry, final, trailer, end, reportedAt, serving }
+  return { root, command, entry, final, trailer, end, serving }
 }
 
 for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_sync'] as const) {
-  test(`a record whose ${step} stalls doesn't hold the report, the trailer or the outcome`, async (t) => {
-    const { files, trace, timing, release, reached } = tracedFiles(step)
+  test(`a record whose ${step} stalls waits its budget, then the report and trailer go out`, async (t) => {
+    const delays = detailTimers(t)
+    const { files, trace, finish, reached } = tracedFiles(step)
     const turn = await guestTurn(t, { files }, trace)
-    t.after(release)
-    assert.deepEqual(turn.final, finalFrame)
-    assert.deepEqual(turn.trailer, { raw_output: capture() })
-    assert.deepEqual(turn.end, Buffer.alloc(0))
     // Publication reaches the held step, which never settles while the test runs.
     await reached
-    const waited = turn.reportedAt - timing.outcomeSyncedAt
-    assert.ok(waited < DETAIL_WRITE_BUDGET_MS + SLACK_MS, `reported ${waited} ms after the outcome`)
+    assert.deepEqual(turn.final, finalFrame)
+    assert.deepEqual(turn.trailer, { raw_output: produced.record })
+    assert.deepEqual(turn.end, Buffer.alloc(0))
+    assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS], 'one wait, for the whole budget')
     assert.equal(
       await readFile(turn.entry, 'utf8'),
       commandDigest(turn.command) + '\nagent_turn_failed\n',
     )
     await turn.serving
+    await finish()
   })
 }
 
-test('a record published in time is on disk before the report, and a probe recovers it', async (t) => {
-  const { files, trace } = tracedFiles()
+test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
+  const { files, trace } = tracedFiles(undefined, true)
   const turn = await guestTurn(t, { files }, trace)
   await turn.serving
-  // The report follows the record's publication, so a teardown after it keeps the record.
+  // Publication has opened the record before the entry's close starts, and the record is on disk
+  // before the report, so a teardown after the report keeps it.
   assert.deepEqual(trace, [
     'outcome_synced',
     'record_open',
+    'entry_close',
+    'entry_closed',
     'renamed',
     'directory_synced',
     'final_frame',
@@ -210,10 +307,28 @@ test('a record published in time is on disk before the report, and a probe recov
   const probe = await pairedGuestSocket(t, turn.root)
   const probing = serveGuestTurn(probe.socket, guestOptions(turn.root))
   await probe.coordinator.frame()
-  probe.coordinator.send({ inspectTerminal: turn.command })
+  probe.coordinator.send({ inspectTerminal: turn.command, ...HOST_BUDGET })
   assert.deepEqual(await probe.coordinator.frame(), withCause)
   await probing
 })
+
+for (const [name, budget, cutoffMs] of [
+  ['an older coordinator sends no deadline', {}, 10_000],
+  ['the deadline is spent', { deadline_ms: DETAIL_REPORT_RESERVE_MS - 1 }, 10_000],
+  ['the capture cutoff is spent', HOST_BUDGET, DETAIL_REPORT_RESERVE_MS - 1],
+] as const) {
+  test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
+    const delays = detailTimers(t)
+    const { files, trace, finish, reached } = tracedFiles('rename')
+    const turn = await guestTurn(t, { files }, trace, budget, cutoffMs)
+    await reached
+    assert.deepEqual(turn.final, finalFrame)
+    assert.deepEqual(turn.trailer, { raw_output: produced.record })
+    assert.deepEqual(delays, [])
+    await turn.serving
+    await finish()
+  })
+}
 
 test('a record whose setup throws leaves the report intact and rejects nothing unobserved', async (t) => {
   const unhandled: unknown[] = []
@@ -246,9 +361,60 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
   await turn.serving
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(turn.final, finalFrame)
-  assert.deepEqual(turn.trailer, { raw_output: capture() })
+  assert.deepEqual(turn.trailer, { raw_output: produced.record })
   assert.deepEqual(unhandled, [])
   assert.deepEqual(events, ['{"event":"journal_detail_unavailable","reason":"setup"}'])
+})
+
+/**
+ * A turn through the coordinator and the real plain guest whose failure lands `lead` ms before
+ * the turn's deadline, with the record's rename held, so only a bounded wait lets the report in.
+ * A real clock, since the bridge's TLS and turn deadline need one: a lead under the 200 ms an
+ * unaware guest would wait makes it miss the deadline, and leaves a correct guest that long to
+ * deliver a frame over loopback.
+ */
+async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
+  const fixture = await bridgeFixture(t)
+  const root = await guestRoot(t)
+  const { files, finish } = tracedFiles('rename')
+  const turnMs = 4000
+  const deadline = performance.now() + turnMs
+  const sink = capture ? new RawOutputSink(deadline) : undefined
+  const serving = serveGuestTurn(await fixture.connectGuest(), {
+    ...guestOptions(root),
+    runNative: failsWithRecord(() => delayMs(deadline - lead - performance.now())),
+    journalIo: { files },
+  }).catch(() => undefined)
+  const context: SessionDriverContext = {
+    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+    manifest: guestManifest('shared-vm-agent/1', 'claude'),
+    cwd: '/unused',
+    signal: AbortSignal.timeout(turnMs),
+    deadline,
+    recordChild: async () => {},
+    ...(sink ? { rawOutput: sink } : {}),
+  }
+  const settled = await fixture.bridge.driver(coordinatorTurn, context).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  await serving
+  await finish()
+  return { settled, record: await sink?.take() }
+}
+
+test('a failure just before the turn deadline still reaches the coordinator', async (t) => {
+  // Inside the report reserve, so the guest must not wait at all.
+  const { settled } = await nearDeadline(t, 150, false)
+  assert.ok(settled instanceof NativeSessionError, String(settled))
+  assert.equal(settled.code, 'agent_turn_failed')
+  assert.equal((settled.cause as NativeSessionError | undefined)?.code, 'agent_frame_capacity')
+})
+
+test('a failure just before the capture cutoff still delivers its trailer', async (t) => {
+  const { settled, record } = await nearDeadline(t, 150, true)
+  assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
+  assert.deepEqual(record, produced.record)
 })
 
 type ReadStep = 'open' | 'read' | 'close'
@@ -257,11 +423,17 @@ type ReadStep = 'open' | 'read' | 'close'
 function heldRead(step: ReadStep) {
   const gate = deferred()
   const closed = deferred()
+  const reached = deferred()
+  let opened = false
   const files: JournalFiles = {
     ...fs,
     open: async (file, flags, mode) => {
       const record = String(file).endsWith('.detail') && flags === 'r'
+      if (record) {
+        opened = true
+      }
       if (record && step === 'open') {
+        reached.resolve()
         await gate.promise
       }
       const handle = await fs.open(file, flags, mode)
@@ -271,12 +443,14 @@ function heldRead(step: ReadStep) {
       return Object.assign(Object.create(handle), {
         read: async (...args: Parameters<typeof handle.read>) => {
           if (step === 'read') {
+            reached.resolve()
             await gate.promise
           }
           return handle.read(...args)
         },
         close: async () => {
           if (step === 'close') {
+            reached.resolve()
             await gate.promise
           }
           await handle.close()
@@ -285,7 +459,13 @@ function heldRead(step: ReadStep) {
       })
     },
   }
-  return { files, release: gate.resolve, closed: closed.promise }
+  return {
+    files,
+    release: gate.resolve,
+    closed: closed.promise,
+    reached: reached.promise,
+    opened: () => opened,
+  }
 }
 
 const journalCommand = { turn: '1', lineage: 'lineage', text: 'opening' }
@@ -323,85 +503,112 @@ async function drops<T>(run: () => Promise<T>) {
 }
 
 const late = { event: 'turn_end_field_dropped', hop: 'journal', field: 'detail', reason: 'late' }
+const outcomeAlone = { outcome: 'agent_turn_failed' }
+
+/** The probe's and the replay's reads of the entry at `path`, the way the guest makes them. */
+function reads(path: string, signal = new AbortController().signal) {
+  return [
+    [
+      'probe',
+      (files: JournalFiles) =>
+        awaitRecordedEnd(path, journalCommand, { envelope: claude, files, signal }),
+    ],
+    [
+      'replay',
+      (files: JournalFiles) =>
+        journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
+          envelope: claude,
+          files,
+          signal,
+        }),
+    ],
+  ] as const
+}
 
 for (const step of ['open', 'read', 'close'] as const) {
-  test(`a record whose ${step} stalls leaves the probe and the replay the outcome alone in time`, async (t) => {
+  test(`a record whose ${step} stalls gives the outcome alone at the read budget`, async (t) => {
     const path = await recordedEntry(t)
-    const unhandled: unknown[] = []
-    const onUnhandled = (reason: unknown) => unhandled.push(reason)
-    process.on('unhandledRejection', onUnhandled)
-    t.after(() => process.off('unhandledRejection', onUnhandled))
-    for (const [name, read] of [
-      [
-        'probe',
-        (files: JournalFiles) =>
-          awaitRecordedEnd(path, journalCommand, {
-            envelope: claude,
-            files,
-            signal: AbortSignal.timeout(30_000),
-          }),
-      ],
-      [
-        'replay',
-        (files: JournalFiles) =>
-          journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
-            envelope: claude,
-            files,
-          }),
-      ],
-    ] as const) {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    for (const [name, read] of reads(path)) {
       const held = heldRead(step)
-      const started = performance.now()
-      const { value, events } = await drops(() => read(held.files))
-      const took = performance.now() - started
-      assert.deepEqual(value, { outcome: 'agent_turn_failed' }, name)
-      assert.ok(took < DETAIL_READ_BUDGET_MS + SLACK_MS, `${name} answered after ${took} ms`)
-      assert.deepEqual(events, [late], name)
+      let answered: unknown
+      const reading = drops(() => read(held.files)).then((value) => (answered = value))
+      await held.reached
+      t.mock.timers.tick(DETAIL_READ_BUDGET_MS - 1)
+      await delayImmediate()
+      assert.equal(answered, undefined, `${name} still reading before the budget`)
+      t.mock.timers.tick(1)
+      await reading
+      assert.deepEqual(answered, { value: outcomeAlone, events: [late] }, name)
       // The late read still closes its handle once its I/O returns.
       held.release()
       await held.closed
     }
-    await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(unhandled, [])
   })
 }
 
-test('a probe whose signal has ended answers from the outcome without opening the record', async (t) => {
+function delayImmediate() {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
   const path = await recordedEntry(t)
-  const opened: string[] = []
-  const files: JournalFiles = {
-    ...fs,
-    open: async (file, flags, mode) => {
-      opened.push(String(file))
-      return fs.open(file, flags, mode)
-    },
+  // No timer can fire, so only the abort ends the read.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const index of [0, 1]) {
+    const aborting = new AbortController()
+    const held = heldRead('read')
+    const [name, read] = reads(path, aborting.signal)[index]
+    const answer = drops(() => read(held.files))
+    await held.reached
+    aborting.abort()
+    assert.deepEqual(await answer, { value: outcomeAlone, events: [late] }, name)
+    held.release()
+    await held.closed
   }
-  const signal = AbortSignal.abort()
-  const { value, events } = await drops(() =>
-    awaitRecordedEnd(path, journalCommand, { envelope: claude, files, signal }),
+})
+
+test('a late replacement peer answers from the outcome without reading the record', async (t) => {
+  const root = await guestRoot(t)
+  const command = {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/1', 'claude'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+  }
+  const directory = join(root, 'sessions', command.lineage)
+  await fs.mkdir(directory, { recursive: true })
+  const entry = join(directory, command.attemptId + '-1')
+  await writeFile(entry, commandDigest(command) + '\nagent_turn_failed\n')
+  await writeFile(
+    entry + '.detail',
+    commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
   )
-  assert.deepEqual(value, { outcome: 'agent_turn_failed' })
-  assert.deepEqual(events, [late])
-  assert.deepEqual(
-    opened.filter((name) => name.endsWith('.detail')),
-    [],
-  )
+  const delays = detailTimers(t)
+  const held = heldRead('open')
+  t.after(held.release)
+  const probe = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(probe.socket, {
+    ...guestOptions(root),
+    journalIo: { files: held.files },
+  })
+  await probe.coordinator.frame()
+  // About 100 ms left: less than the answer's reserve.
+  probe.coordinator.send({ inspectTerminal: command, deadline_ms: 100 })
+  assert.deepEqual(await probe.coordinator.frame(), { terminalOutcome: 'agent_turn_failed' })
+  await probing
+  assert.equal(held.opened(), false)
+  assert.deepEqual(delays, [])
 })
 
 test('a record read in time is recovered by the probe and the replay', async (t) => {
   const path = await recordedEntry(t)
   const recovered = { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
-  assert.deepEqual(
-    await awaitRecordedEnd(path, journalCommand, {
-      envelope: claude,
-      signal: AbortSignal.timeout(30_000),
-    }),
-    recovered,
-  )
-  assert.deepEqual(
-    await journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
-      envelope: claude,
-    }),
-    recovered,
-  )
+  for (const [name, read] of reads(path)) {
+    assert.deepEqual(await read(fs), recovered, name)
+  }
 })

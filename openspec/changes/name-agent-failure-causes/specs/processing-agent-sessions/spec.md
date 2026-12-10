@@ -394,6 +394,18 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 - **WHEN** the guest reports the turn
 - **THEN** it sends its final frame and, when the turn negotiated one, its raw-output trailer without waiting further, with the outcome line intact; a removal after the report may lose the record, and a later recovery then settles from the outcome alone
 
+#### Scenario: A failure close to the host's deadline
+
+- **GIVEN** a failed turn whose outcome line is synced with less time left before the host's turn deadline, or the capture cutoff, than the report needs
+- **WHEN** the guest reports the turn
+- **THEN** it waits for no record and sends its final frame and trailer at once, and the host receives both
+
+#### Scenario: A late replacement peer
+
+- **GIVEN** a probe whose host has less time left than the answer needs, or a coordinator that sends no deadline
+- **WHEN** the guest finds the entry complete
+- **THEN** it answers from the recorded outcome at once, without reading the record
+
 #### Scenario: A record read slowly
 
 - **GIVEN** a complete failed entry whose record can't be read within the read budget, or a probe whose wait has ended

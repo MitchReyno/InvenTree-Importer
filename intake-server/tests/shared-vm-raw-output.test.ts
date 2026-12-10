@@ -36,6 +36,7 @@ import {
   pairedGuestSocket,
   toolWorkerListening,
   wire,
+  HOST_BUDGET,
 } from './support/vm-hops.ts'
 
 function capture(text = 'hello'): RawOutputCaptureDto {
@@ -431,7 +432,7 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   const second = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(second.socket, guestOptions(root))
   await second.coordinator.frame()
-  second.coordinator.send({ inspectTerminal: command })
+  second.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await second.coordinator.frame(), {
     terminalOutcome: 'agent_turn_failed',
     cause: 'agent_frame_capacity',
@@ -453,7 +454,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
     runNative: leaves(capture(), failed),
   })
   await first.coordinator.frame()
-  first.coordinator.send(command)
+  first.coordinator.send({ ...command, ...HOST_BUDGET })
   const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
   assert.deepEqual(await first.coordinator.frame(), final)
   assert.deepEqual(await first.coordinator.frame(), { raw_output: capture() })
@@ -468,7 +469,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
     },
   })
   await again.coordinator.frame()
-  again.coordinator.send(command)
+  again.coordinator.send({ ...command, ...HOST_BUDGET })
   assert.deepEqual(await again.coordinator.frame(), final)
   assert.deepEqual(await again.coordinator.end(), Buffer.alloc(0))
   await replaying

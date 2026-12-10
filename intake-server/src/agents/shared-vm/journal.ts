@@ -34,20 +34,54 @@ export const MAX_JOURNAL_DETAIL_BYTES = 4096
 const ENTRY_POLL_MS = 100
 
 /**
- * How long a guest lets a failed turn's detail record publish before it reports the turn. On
+ * The greeting flag and packet field that carry the host's remaining budget to a guest: a guest
+ * offers `deadline_ms: true`, and the coordinator then sends the milliseconds its turn has left
+ * beside the command. A probe carries the milliseconds the probe has left, which an older guest
+ * ignores. The guest counts from its greeting, so transit only shortens the budget.
+ */
+export const DEADLINE_FIELD = 'deadline_ms'
+
+/**
+ * The most a guest lets a failed turn's detail record publish before it reports the turn. On
  * healthy storage publication takes a few milliseconds, so the record is usually on disk before
  * the report and survives the relay's teardown that follows it. The bound keeps slow storage from
- * delaying the report: it is under half the 500 ms trailer wait (`RAW_OUTPUT_TRAILER_WAIT_MS`),
- * the guest never waits past the turn's capture cutoff, and it is a small fraction of the
- * coordinator's turn and 45 s probe budgets.
+ * delaying the report.
  */
 export const DETAIL_WRITE_BUDGET_MS = 200
 
 /**
- * How long a probe or a replayed command reads a complete entry's detail record before it answers
- * from the outcome alone, well within the probe's 12 s entry wait and the coordinator's 45 s.
+ * Time kept back before the host's turn deadline and the capture cutoff for sending the final
+ * frame and the raw-output trailer: twice the coordinator's 500 ms trailer wait
+ * (`RAW_OUTPUT_TRAILER_WAIT_MS`), which a trailer sent this far ahead always fits in.
  */
+export const DETAIL_REPORT_RESERVE_MS = 1000
+
+/** The most a probe or a replayed command reads a complete entry's detail record. */
 export const DETAIL_READ_BUDGET_MS = 200
+
+/**
+ * Time kept back before the host's deadline for sending a probe answer or a replayed final frame,
+ * one frame of under 5 KiB over the relay: far above a local write, with room for a loaded VM.
+ */
+export const DETAIL_ANSWER_RESERVE_MS = 250
+
+/**
+ * How long optional detail I/O may take now: at most `cap`, and only while `reserve` still fits
+ * before `deadline` and before `cutoff` when there is one. No known deadline gives none.
+ */
+export function detailBudgetMs(
+  now: number,
+  cap: number,
+  reserve: number,
+  deadline: number | undefined,
+  cutoff?: number,
+) {
+  if (deadline === undefined) {
+    return 0
+  }
+  const left = Math.min(deadline, cutoff ?? Infinity) - now - reserve
+  return Math.max(0, Math.min(cap, left))
+}
 
 /** The file operations a journal uses, injectable so a test can fail any step. */
 export type JournalFiles = Pick<typeof fileSystem, 'open' | 'rename' | 'unlink'>
@@ -76,6 +110,11 @@ export interface JournalOptions {
   files?: JournalFiles
   /** Names a detail record's temporary file; injectable so a test can fail publication's setup. */
   temporaryName?: (final: string) => string
+  /**
+   * When a replayed command's record read must have ended, on the `performance.now()` clock; a
+   * read gets no more than `DETAIL_READ_BUDGET_MS` either way. Absent means that cap alone.
+   */
+  readBy?: number
 }
 
 /** A step of publishing a detail record, named in `journal_detail_unavailable`. */
@@ -156,14 +195,14 @@ async function recordedOutcome(
 export async function recordedEnd(
   path: string,
   command: Record<string, unknown>,
-  options: Pick<JournalOptions, 'envelope' | 'files' | 'signal'> = {},
+  options: Pick<JournalOptions, 'envelope' | 'files' | 'signal' | 'readBy'> = {},
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
   const outcome = await recordedOutcome(path, command, files)
-  return endWithDetail(path, command, outcome, files, options.envelope, options.signal)
+  return endWithDetail(path, command, outcome, files, options)
 }
 
-export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files'> {
+export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' | 'readBy'> {
   /** Ends the wait for an entry still being written; the entry then requires reconciliation. */
   signal: AbortSignal
   /** How long to wait between reads of an entry still being written. */
@@ -185,7 +224,7 @@ export async function awaitRecordedEnd(
   for (;;) {
     const entry = entryState(await readText(files, path), digest)
     if (entry.kind === 'complete') {
-      return endWithDetail(path, command, entry.outcome, files, options.envelope, options.signal)
+      return endWithDetail(path, command, entry.outcome, files, options)
     }
     if (entry.kind === 'conflict' || options.signal.aborted) {
       throw reconciliationRequired()
@@ -198,25 +237,27 @@ export async function awaitRecordedEnd(
 }
 
 /**
- * A complete entry's end. The record is optional: a read that takes longer than
- * `DETAIL_READ_BUDGET_MS`, or that `signal` ends, answers from the outcome alone, and the late
- * read still closes its handle.
+ * A complete entry's end. The record is optional: it is read only while time is left before
+ * `readBy`, for at most `DETAIL_READ_BUDGET_MS`, and until `signal` ends. A read with no time left
+ * isn't started; one that runs out is dropped as `late`. Either way the answer is the outcome
+ * alone, and a late read still closes its handle.
  */
 async function endWithDetail(
   path: string,
   command: Record<string, unknown>,
   outcome: TurnOutcome,
   files: JournalFiles,
-  envelope: JournalEnvelope | undefined,
-  signal: AbortSignal | undefined,
+  options: Pick<JournalOptions, 'envelope' | 'signal' | 'readBy'>,
 ): Promise<TurnEnd> {
+  const envelope = options.envelope
   if (outcome === 'done' || !envelope) {
     return { outcome }
   }
-  // An ended wait doesn't start a read it can't wait for.
-  const read = signal?.aborted
-    ? ({ settled: false } as const)
-    : await settledWithin(boundedRecord(files, detailPath(path)), DETAIL_READ_BUDGET_MS, signal)
+  const budget = Math.min(DETAIL_READ_BUDGET_MS, (options.readBy ?? Infinity) - performance.now())
+  if (budget <= 0 || options.signal?.aborted) {
+    return { outcome }
+  }
+  const read = await settledWithin(boundedRecord(files, detailPath(path)), budget, options.signal)
   if (!read.settled) {
     envelope.dropRecord('late')
     return { outcome }
@@ -320,7 +361,8 @@ export async function settledWithin<Value>(
   ms: number,
   signal?: AbortSignal,
 ): Promise<{ settled: true; value: Value } | { settled: false }> {
-  if (signal?.aborted) {
+  // No time left arms no timer.
+  if (ms <= 0 || signal?.aborted) {
     return { settled: false }
   }
   let timer: ReturnType<typeof setTimeout> | undefined

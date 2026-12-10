@@ -76,8 +76,10 @@ test(
     t.after(() => legacy.socket.destroy())
     first.socket.destroy()
     const next = await peer()
-    const probe = await next.frames.read()
+    // The probe carries the time it has left (coordinator.ts, probeTerminal).
+    const { deadline_ms: left, ...probe } = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
+    assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
     await next.frames.send(probeAnswer(await recordedEnd(path, command)))
     assert.equal(await session, 'finished')
     assert.equal(starts, 1)
@@ -265,7 +267,9 @@ function lostReport(answer: Record<string, unknown>) {
     assert.equal((await first.frames.read()).ok, true)
     const next = await peer()
     first.socket.destroy()
-    assert.deepEqual(await next.frames.read(), { inspectTerminal: command })
+    const { deadline_ms: left, ...probe } = await next.frames.read()
+    assert.deepEqual(probe, { inspectTerminal: command })
+    assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
     await next.frames.send(answer)
   }
 }

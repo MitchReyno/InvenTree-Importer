@@ -35,6 +35,7 @@ import {
   bridgeFixture,
   coordinatorContext,
   coordinatorTurn,
+  HOST_BUDGET,
 } from './support/vm-hops.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
@@ -706,7 +707,7 @@ test('a memory kill crosses the real worker and the isolated guest, and its prob
     protected_hosts: [],
     evidenceRelease: 1,
   }
-  turn.coordinator.send(command)
+  turn.coordinator.send({ ...command, ...HOST_BUDGET })
   assert.deepEqual(await turn.coordinator.frame(), {
     failure: 'agent_turn_failed',
     cause: 'agent_memory_exhausted',
@@ -718,7 +719,7 @@ test('a memory kill crosses the real worker and the isolated guest, and its prob
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, isolated)
   assert.equal((await probe.coordinator.frame()).ready, protocol)
-  probe.coordinator.send({ inspectTerminal: command })
+  probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await probe.coordinator.frame(), {
     terminalOutcome: 'agent_turn_failed',
     cause: 'agent_memory_exhausted',
@@ -771,7 +772,7 @@ async function guestEnds(
     },
   })
   assert.equal((await turn.coordinator.frame()).ready, protocol)
-  turn.coordinator.send(command)
+  turn.coordinator.send({ ...command, ...HOST_BUDGET })
   if (profile === 'synthetic-session/1') {
     assert.deepEqual(await turn.coordinator.frame(), { started: true })
     turn.coordinator.send({ ok: true })
@@ -784,7 +785,7 @@ async function guestEnds(
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, guestOptions(root))
   assert.equal((await probe.coordinator.frame()).ready, protocol)
-  probe.coordinator.send({ inspectTerminal: command })
+  probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   const answer = await probe.coordinator.frame()
   assert.deepEqual(await probe.coordinator.end(), Buffer.alloc(0), 'after the probe answer')
   await probing
@@ -845,7 +846,7 @@ async function guestTurnAbortedAfter(t: TestContext, ticks: number) {
     },
   }).catch((error: Error) => error.name)
   assert.equal((await turn.coordinator.frame()).ready, protocol)
-  turn.coordinator.send(command)
+  turn.coordinator.send({ ...command, ...HOST_BUDGET })
   const settled = await serving
   return { settled, entry: await readFile(path, 'utf8'), digest: commandDigest(command) }
 }
@@ -876,7 +877,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, guestOptions(root))
   assert.equal((await probe.coordinator.frame()).ready, protocol)
-  probe.coordinator.send({ inspectTerminal: command })
+  probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   await new Promise((resolve) => setTimeout(resolve, 300))
   // It then appends its outcome line (journal.ts, journalEntry), completing the entry, and
   // publishes its record only after that, so this probe answers with the outcome alone.
@@ -890,7 +891,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   const again = await pairedGuestSocket(t, root)
   const probingAgain = serveGuestTurn(again.socket, guestOptions(root))
   assert.equal((await again.coordinator.frame()).ready, protocol)
-  again.coordinator.send({ inspectTerminal: command })
+  again.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await again.coordinator.frame(), {
     terminalOutcome: 'agent_turn_failed',
     cause: 'agent_frame_capacity',
@@ -908,12 +909,14 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
     (error: Error) => error.message,
   )
   assert.equal((await probe.coordinator.frame()).ready, protocol)
-  probe.coordinator.send({ inspectTerminal: command })
+  probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   await new Promise((resolve) => setTimeout(resolve, 300))
   // The coordinator's probe budget ends and closes the connection; the guest stops waiting.
   const closed = Date.now()
   probe.close()
   assert.equal(await probing, 'turn_requires_reconciliation')
+  // A real TLS close, so a real clock: the guest's own wait would run 12 s (PROBE_ENTRY_WAIT_MS),
+  // six times this bound, so the margin tells the two apart on a loaded runner.
   assert.ok(Date.now() - closed < 2000, 'stopped with the connection')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
 })
@@ -955,7 +958,10 @@ async function coordinatorReadsProbe(
   const command = await peer.frames.read()
   const prober = await fixture.guest(true, provider)
   peer.socket.destroy()
-  assert.deepEqual(await prober.frames.read(), { inspectTerminal: command })
+  // The probe carries the time it has left (coordinator.ts, probeTerminal).
+  const { deadline_ms: left, ...probe } = await prober.frames.read()
+  assert.deepEqual(probe, { inspectTerminal: command })
+  assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
   await prober.frames.send(answer)
   const settled = await running
   await closes(prober.socket)
@@ -1107,7 +1113,7 @@ test("a resent command gets the first report's outcome, cause and provider error
         },
       })
       assert.equal((await turn.coordinator.frame()).ready, protocol)
-      turn.coordinator.send(command)
+      turn.coordinator.send({ ...command, ...HOST_BUDGET })
       const final = await turn.coordinator.frame()
       assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
       await serving
@@ -1147,7 +1153,7 @@ test('a replayed admission timeout carries its cause in the final frame', async 
       },
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
-    turn.coordinator.send(command)
+    turn.coordinator.send({ ...command, ...HOST_BUDGET })
     const final = await turn.coordinator.frame()
     await serving
     return final

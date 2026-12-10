@@ -284,6 +284,12 @@ export function guestOptions(root: string) {
   }
 }
 
+/**
+ * The time a coordinator says it has left, sent beside a guest's command or probe
+ * (`DEADLINE_FIELD`, coordinator.ts). Without it the guest neither waits for nor reads a record.
+ */
+export const HOST_BUDGET = { deadline_ms: 30_000 }
+
 export const TIMING = {
   toolWorkerPeerWaitMs: 1500,
   peerWaitMs: 1500,
@@ -331,7 +337,20 @@ export async function bridgeFixture(t: TestContext) {
     return { socket, frames }
   }
 
-  return { bridge, guest }
+  /** A paired connection to the bridge, for a real guest handler to greet on. */
+  const connectGuest = async () => {
+    const socket: TLSSocket = connect({
+      ...(await pairing(join(root, 'bench-guest'))),
+      port,
+      host: '127.0.0.1',
+      servername: 'bench-coordinator',
+    })
+    t.after(() => socket.destroy())
+    await once(socket, 'secureConnect')
+    return socket
+  }
+
+  return { bridge, guest, connectGuest }
 }
 
 export const coordinatorTurn = {

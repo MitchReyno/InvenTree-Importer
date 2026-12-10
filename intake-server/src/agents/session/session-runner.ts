@@ -199,6 +199,11 @@ export interface SessionDriverContext {
   cwd: string
   signal: AbortSignal
   /**
+   * When the turn's deadline aborts `signal`, on the `performance.now()` clock; absent when the
+   * caller sets none. A VM guest is told the time left, so its optional work never outlasts it.
+   */
+  deadline?: number
+  /**
    * Commits what the turn is about to start outside its worker, before starting it, so a restart
    * can confirm it gone. The runner provides it; a guest-side context has none.
    */
@@ -1355,6 +1360,7 @@ export async function runSessionTurn(
 
   let expired = false
   const turnDeadlineMs = deps.turnDeadlineMs ?? SESSION_TURN_DEADLINE_MS
+  const deadlineAt = performance.now() + turnDeadlineMs
   const deadline = setTimeout(() => {
     expired = true
     turnControl.abort()
@@ -1362,7 +1368,7 @@ export async function runSessionTurn(
   const rawOutputWriter = deps.rawOutputWriter
   const rawOutput =
     deps.onRawOutput || rawOutputWriter
-      ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+      ? new RawOutputSink(deadlineAt - RAW_OUTPUT_CUTOFF_RESERVE_MS)
       : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
@@ -1496,6 +1502,7 @@ export async function runSessionTurn(
       manifest: current.manifest,
       cwd,
       signal: turnControl.signal,
+      deadline: deadlineAt,
       identity: { attemptId, turn: turnNumber.toString(), lineage: current.lineageId! },
       recordChild,
       releaseView: (viewSeq) => recordPhotoRelease(pool, attemptId, viewSeq),

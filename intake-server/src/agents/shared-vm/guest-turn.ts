@@ -13,7 +13,11 @@ import {
   awaitRecordedEnd,
   commandDigest,
   commitTurnEnd,
+  DEADLINE_FIELD,
+  DETAIL_ANSWER_RESERVE_MS,
+  DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
+  detailBudgetMs,
   settledWithin,
   type JournalOptions,
 } from './journal.ts'
@@ -105,12 +109,22 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     credentialCommands: true,
     // And send a turn's raw output record after its final frame when the command asks.
     [RAW_OUTPUT_FIELD]: true,
+    // And take the host's remaining budget beside the command, for optional detail I/O.
+    [DEADLINE_FIELD]: true,
     memoryBytes: options.memoryBytes,
   })
   const received = await frames.read()
   // The cutoff travels beside the command, so the journal digests the command the coordinator
   // recorded, and a recovery probe, which never carries it, still matches.
-  const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
+  const {
+    [RAW_OUTPUT_FIELD]: rawOutputField,
+    [DEADLINE_FIELD]: deadlineField,
+    ...packet
+  } = received
+  // When the host stops waiting for this turn or probe; unknown from an older coordinator.
+  const hostDeadline = receivedDeadline(deadlineField, greetedAt)
+  // A record is read only while an answer still fits before the host's deadline.
+  const readBy = hostDeadline === undefined ? -Infinity : hostDeadline - DETAIL_ANSWER_RESERVE_MS
   options.onClaimed?.()
   const probe = 'inspectTerminal' in packet
   if (
@@ -184,6 +198,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     }
     const end = await awaitRecordedEnd(path, command, {
       ...journal,
+      readBy,
       signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
     })
     await frames.send(probeAnswer(end))
@@ -294,19 +309,26 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const { end, detail } = await commitTurnEnd(path, command, execute, {
     ...journal,
     signal: abort.signal,
+    readBy,
   })
   // Finalized alongside the final frame; a replayed turn has none.
   const capture = ran && rawOutput ? rawOutput.take() : undefined
   if (!ran) {
     rawOutput?.discard()
   }
-  // The record usually lands first, so the relay's teardown after the report keeps it; a slow
-  // one keeps publishing in the background while the report goes out.
-  const budget = Math.min(
+  // The record usually lands first, so the relay's teardown after the report keeps it. It gets
+  // only time the report and trailer can spare before the host's deadline and the cutoff, and
+  // none when the host sent no deadline; a slower record keeps publishing in the background.
+  const budget = detailBudgetMs(
+    performance.now(),
     DETAIL_WRITE_BUDGET_MS,
-    cutoff === undefined ? Infinity : cutoff - performance.now(),
+    DETAIL_REPORT_RESERVE_MS,
+    hostDeadline,
+    cutoff,
   )
-  await settledWithin(detail, Math.max(0, budget))
+  if (budget > 0) {
+    await settledWithin(detail, budget)
+  }
   await frames.send(finalFrame(end))
   const record = await capture
   const bytes = record && trailerBytes(record, 'final')
@@ -325,4 +347,11 @@ function closedSignal(socket: TLSSocket) {
     socket.once('close', () => closed.abort())
   }
   return closed.signal
+}
+
+/** The host's deadline from the milliseconds it had left, counted from `from`, or undefined. */
+function receivedDeadline(field: unknown, from: number) {
+  return typeof field === 'number' && Number.isSafeInteger(field) && field >= 0
+    ? from + field
+    : undefined
 }
