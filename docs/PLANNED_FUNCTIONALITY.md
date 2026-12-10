@@ -141,22 +141,22 @@ Examine advises on the match questions it owns, marking one option "Examine sugg
 
 #### BI-049 — Match outcome levels
 
-Match settles the manufacturer Part and supplier Part of an existing target from complete reads, and shows the Part's stock without a batch code. Apply creates a missing manufacturer or supplier Part under the existing Part, through `bench-effects-plan/6`, the next version after BI-042's `/4` and BI-043's `/5`, with preconditions and recovery. Clear verdicts and operator-chosen Parts plan as today.
+Match settles the manufacturer Part and supplier Part of an existing target from complete reads, pass 3 checks them, and the Part's stock without a batch code shows on the candidate. Review shows a level to be created as not created by this import. Apply creating a missing manufacturer or supplier Part under the existing Part is a planning task in this change, "Plan the level effects after BI-043 merges", written against the merged BI-042 and BI-043 code. Clear verdicts and operator-chosen Parts plan as today.
 
 - Change: `match-outcome-levels`
-- Status: Planned — plan in review; PM-3, PM-8 and PM-9 await Mitch before delivery.
-- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and new apply effects in one delivery PR, then a cutover PR.
-- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c. [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) PR-D, which builds `bench-effects-plan/4`, and [BI-043](#bi-043--import-parity-with-the-cli) (`import-parity-with-cli`) PR-E, which builds `/5`, before this change's PR-A; BI-043 PR-H (its cutover) before this change's PR-B. BI-022's, BI-042's and BI-043's archives before this change's sync. Independent of [BI-048](#bi-048--match-with-examine).
+- Status: Planned — plan in review; PM-3 and PM-8 await Mitch before delivery; PM-9 is decided when the level effects planning task starts.
+- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and the not-created display in one delivery PR; then a plan PR for the level effects, whose delivery PRs it adds.
+- Prerequisites: the Match part (PR-A) waits only on [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-G2c. The level effects planning task waits on [BI-043](#bi-043--import-parity-with-the-cli)'s (`import-parity-with-cli`) archive, which follows [BI-042](#bi-042--write-approved-imports-to-a-real-inventree)'s (`write-to-real-inventree`). This change's sync waits on BI-022's archive and on the level effects' delivery PRs. Independent of [BI-048](#bi-048--match-with-examine).
 - OpenSpec: [match-outcome-levels](../openspec/changes/match-outcome-levels/)
 
 #### BI-050 — Match provisional answers
 
-Examine may answer a match question it owns provisionally, only with new stock of the one exact candidate and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
+Examine may answer a match question it owns provisionally, only with add stock or add stock and fill what's missing on the one exact candidate, and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
 
 - Change: `match-provisional-answers`
 - Status: Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.
 - Size: L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.
-- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged. BI-048's, BI-049's and BI-022's archives before this change's sync.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged. BI-048's and BI-022's archives before this change's sync; not BI-049's, which waits on its level effects, which this change doesn't use.
 - OpenSpec: [match-provisional-answers](../openspec/changes/match-provisional-answers/)
 
 #### BI-051 — Match Something else follow-ups

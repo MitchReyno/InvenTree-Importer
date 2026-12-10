@@ -49,6 +49,19 @@ The review covered all four changes; see [`match-with-examine`'s notes](../match
 - Siblings that accept an agent action on a held lot: `match_advice`'s advice path checks `questionAnswerableNow`, which already compares the binding (BI-048); the correction tools carry their own pins and end the follow-up through `requestSearch`. No other path links a question to a follow-up.
 - Set and clear: the new `binding` pin is set with the follow-up and never changes; a refusal for drift leaves the follow-up open, and the drift sweep's `requestSearch` ends it, in its own later transaction.
 
+### Round 2 (2026-12-11, gpt-6.2-sol on 028b350c)
+
+The review covered all four changes; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the round's other findings. The restructure of `match-outcome-levels`' apply side doesn't reach this change, which depends only on BI-048 and BI-050. This change's:
+
+- **Finding 8 (blocking): the two popover requirements disagreed while a linked ask was open.** Verified: "Follow-ups in the activity popover" forbade counting the lot as waiting for you throughout the follow-up, while "Examine's follow-up question in the activity popover" required that count while a linked ask is open, and the design keeps the follow-up open then. Fixed: the owning row's two states are mutually exclusive on one predicate, whether the follow-up's `asked_question_id` names an open question. The first requirement now covers only a follow-up with no open linked ask; the second says the owning row counts the lot as waiting for you and doesn't also say it waits for the follow-up. Both keep the successor hold, and both keep BI-022's rule that a successor stage that has already finished the lot doesn't count it as held, with a scenario. The design's Projection gives the two states as a table; task 1's scope and the `match-work` fast test cover each state, the hold in both and a finished successor.
+
+**Pre-review impact check.** Line numbers are at 028b350c, before the fixes.
+
+- Search: `git grep -n -e "waiting for you" -e "Waiting for you" -e "asked_question_id" -e "held for Examine"` over the four changes → this change's `design.md:44,55,57,68,69`, `specs/header-workflow-status/spec.md:7,13,17,23`, `tasks.md:48`, `notes.md:48` (history), and `match-provisional-answers/specs/header-workflow-status/spec.md:7`. `design.md:44,57` and the spec are rewritten to the two states; `design.md:55,68,69` (the linked ask after the end, the state table) still hold, since an ended follow-up leaves no hold; `tasks.md:48` is unchanged scope. BI-050's popover line counts a provisional answer as settled, a `decided` lot, which never has a follow-up, so the states don't overlap.
+- Search in `intake-server/src`: `processing/match/work.ts` → `matchWork` already projects held lots and an answerable set (`work.ts:91,101,159,221`); the follow-up states extend that one projection, so the popover and Processing › Match read the same counts.
+- Siblings: BI-022's "Stage rows in workflow details" (finished successors not held) is kept by reference, not modified, so the overlap rule still holds.
+- Set and clear: no stored field changes; the states are derived from `follow_up_id` and `asked_question_id` on each read.
+
 ## Open items
 
 - PM-1 and PM-5 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

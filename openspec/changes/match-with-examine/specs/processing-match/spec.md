@@ -44,13 +44,25 @@ When a match question opens on a lot whose Match belongs to Examine, and the bat
 
 ### Requirement: The question shows Examine's advice
 
-Where Examine has advised on the question, the question SHALL mark the suggested option "Examine suggests" with Examine's reasons.
+Where Examine has advised on the question, the question SHALL mark the suggested option "Examine suggests" with Examine's reasons. The mark SHALL show only while the app would accept an answer to the question, by the same check that accepts answers and advice.
 
 #### Scenario: Examine suggests an option
 
 - **GIVEN** packet B's question offers Add as new stock of RES-0144, Add stock and fill what's missing, It's a new Part and Something else
 - **WHEN** Examine advises Add as new stock of RES-0144, with "Date code 2407; RES-0144's stock is 2318 (#1712)" marked differs
 - **THEN** the question shows that option marked "Examine suggests" with Examine's reasons, and it stays open for the operator
+
+#### Scenario: A search that couldn't run hides the advice
+
+- **GIVEN** packet B's open question with Examine's advice
+- **WHEN** Check again can't read InvenTree, and packet B's question stays open
+- **THEN** the question shows no "Examine suggests" mark, and Examine's advice on it is refused, until a search settles the question again
+
+#### Scenario: A rebind before the drift search
+
+- **GIVEN** packet B's open question with Examine's advice
+- **WHEN** the operator binds packet B to another Part in Review, before Match searches it again
+- **THEN** the question shows no "Examine suggests" mark, and Examine's advice on it is refused
 
 ### Requirement: Advice is checked against the question
 

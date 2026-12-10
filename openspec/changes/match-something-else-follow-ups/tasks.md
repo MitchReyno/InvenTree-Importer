@@ -46,11 +46,11 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
   - The follow-up context check, in the write-tool lock order, shared by the reply and `ask`: the follow-up's pins, the live Capture binding against the pinned binding and the row's, identity currentness and lot retirement, all under the same locks.
   - The reply path of `match_advice`, which reopens an operator-only question with the reply (PM-1) through `routeQuestion`.
   - An optional `follow_up_id` on `ask` for `/2` sessions: the subject taken from the locked follow-up, a mismatched subject refused with `follow_up_subject_mismatch`, and `asked_question_id` recorded for the question asked, or for a returned existing or replacement question only after checking it is open, about the same lot and from the same lineage.
-  - `matchWork`'s follow-up count and the popover's wording, as the distinct requirements "Follow-ups in the activity popover" and "Examine's follow-up question in the activity popover" define it.
+  - `matchWork`'s follow-up count and the popover's wording, as the distinct requirements "Follow-ups in the activity popover" and "Examine's follow-up question in the activity popover" define it: the owning row in exactly one state, decided by whether the linked ask is open, the successor hold in both, and no hold counted by a successor that already finished the lot (design, Projection).
 - Verification:
   - PG tests for each follow-up outcome, a finished lead woken, a late reply refused after a second Something else, Check again landing between delivery and each of reply, ask and a correction, Change on a held lot ending the follow-up, a late answer to a linked ask reaching the lineage without touching Match, a Research-owned question held as today, and a `/1` lead held as today;
   - PG regressions: a Review rebind with the drift sweep held back refusing a reply and an ask, with nothing reopened or linked; a retired lot refusing both; an ask naming the whole batch or another lot refused; an ask returning an existing question about another lot linking nothing; a returned replacement question about the same lot linked;
-  - a `match-work` fast test;
+  - a `match-work` fast test for the owning row's two states (no open linked ask; an open linked ask), the successor hold in each, and a successor that already finished the lot;
   - popover and Match frontend tests.
 
 - [ ] 1.1 RED: the tests above.

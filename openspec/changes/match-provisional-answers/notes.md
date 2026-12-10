@@ -48,6 +48,23 @@ The review covered all four changes; see [`match-with-examine`'s notes](../match
 - Siblings: `match-something-else-follow-ups`' reply reopens an operator-only question. It inserts question rows and updates Match rows, which the agent writer may already do (`grantAgentWriter`), and inserts no answer, so the database guard doesn't touch it.
 - Ordering: the provisional entry runs after every advice check under the same locks, and the operator's entry is unchanged, so the transitions table needs no new row.
 
+### Round 2 (2026-12-11, gpt-6.2-sol on 028b350c)
+
+The review covered all four changes; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the round's other findings, and [`match-outcome-levels`' notes](../match-outcome-levels/notes.md) for the restructure of its apply side. This change's:
+
+- **Finding 7 (blocking): the deferred guard would see the question already closed.** Verified: `settleAnswer` inserts the answer and then calls `closeQuestion` in the same transaction (`processing/match/answers.ts`), so a deferred check of the question being open would refuse every valid provisional answer at commit. Fixed: the guard has two parts. A trigger that runs at once checks the provisional row when `provisionalBindAndSettle` inserts it, before `recordAnswer` and `closeQuestion`, under the held Capture, session and Match locks: question open, not `operator_only`, and the advice's option add stock or fill what's missing. The deferred constraint trigger checks only the same-question pairing of an agent-writer answer and its provisional row, both ways. The production-role PG test now asserts that the transaction **commits** and reads its rows back afterwards, and the refusal tests say which part refuses (design, "One decision core, two narrow entries", state table and verification; task 1).
+- **Non-blocking: the index entry named only new stock.** Fixed: BI-050's index entry names add stock and add stock and fill what's missing, as the design's condition (a) does.
+- **Prerequisite adjusted after `match-outcome-levels`' restructure.** This change reads only BI-049's level and uncoded stock facts (PR-A), never its level effects. Its sync no longer waits for BI-049's archive, which now waits on the level effects and so on BI-043's archive. Its requirements describe the facts in their own words and modify no requirement BI-049 modifies (tasks, prerequisites, task map and PR map; index).
+
+**Pre-review impact check.** Line numbers are at 028b350c, before the fixes.
+
+- Search: `git grep -n -i -e "deferred constraint" -e "not open" -e "operator_only"` over this change → `design.md:12,39,54,90,126,130,148`, `proposal.md:59`, `tasks.md:13,55`. `design.md:54` held the guard and is rewritten; `design.md:130` (state table) and `148` (verification) and `tasks.md:55` now say which check runs when; `design.md:39,90` (condition (c), operator-only refusal) are the tool's own checks under the locks and still hold; the others name the field only.
+- Search: `grep -rn -i "deferred c\|deferrable\|deferred trigger"` over the four changes → only this change's design and task 1. No other change adds a deferred check.
+- Search in `intake-server/src`: `grep -rn "closeQuestion("` → `answers.ts:448` (in `settleAnswer`, after `recordAnswer`), `choice.ts:109`, `settle.ts:188,210,644,676`. Only `answers.ts:448` runs in the provisional transaction, which is why the open check must run before it; the others close questions in other transactions and don't touch provisional rows.
+- Ordering: the provisional row now goes in before the answer row. `recordAnswer` and `closeQuestion` keep their order, and the operator's `applyAnswers` inserts no provisional row, so it is unchanged.
+- Set and clear: the provisional row is still set once and never cleared; only when its checks run changed.
+- Readers of BI-049's facts: the provisional conditions (design (b)) and the spec "Provisional add stock needs clear stock and levels"; neither reads a level effect, so the restructure changes nothing here but the archive wait.
+
 ## Open items
 
 - PM-4 and PM-7 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

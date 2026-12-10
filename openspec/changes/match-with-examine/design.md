@@ -43,7 +43,13 @@ Examine records advice with a new session tool, `match_advice`. It carries the `
 
 Otherwise the tool returns an error naming the reason, so the agent can retry with current data.
 
-**When advice shows.** Advice shows only while all of these hold: its question is the lot's open question, the lot's outcome and identity revisions equal its pins, and no search is pending. While a search is pending it is hidden. If that search keeps the question, the advice shows again; if it replaces the question, the advice stays as history and never shows again.
+**When advice shows.** Advice shows only while the app would accept it now: its question is the lot's open question, the lot's outcome and identity revisions equal its pins, and `questionAnswerableNow` holds for the question. The Match read calls the same predicate the write path calls, never a copy of some of its checks, so the display and `match_advice` can't disagree. The drawer and Needs you take the mark from the Match read, so they follow the same rule. That predicate is false, and the advice hidden, in these cases among others:
+
+- a search is pending;
+- a search settled `unavailable`, which advances the settled generation and sets the lot `unavailable` but leaves the question open and its revisions unchanged (`processing/match/settle.ts`, the `unavailable` step);
+- Review rebound the lot in Capture and the drift sweep hasn't requested a search yet (the binding checks in `answerRefusal`, `processing/match/answers.ts`).
+
+If a later search keeps the question, the advice shows again; if it replaces the question, the advice stays as history and never shows again.
 
 - **Rejected: letting the agent pick the option directly.** That is the "asking through an agent" BI-022 rejected: the app would lose the question as its record.
 - **Rejected: free-text advice only.** The "Examine suggests" mark needs an option to sit on.
@@ -109,9 +115,9 @@ Tools are offered on the sealed schema version and stage. The claim refuses a se
 
 - **Fast tests:** contract tests for the advice and the `match_question` inbox item shape.
 - **PG tests:**
-  - advice recorded and replaced; hidden while a search is pending, shown again after an equivalent search keeps the question, and refused and hidden after a replacing search; refused for a foreign lineage or evidence; `match_question` items for a Change question, marked operator-only;
+  - advice recorded and replaced; hidden while a search is pending, shown again after an equivalent search keeps the question, and refused and hidden after a replacing search; hidden and refused after a search settles `unavailable`, and after a Review rebind with the drift sweep held back, both with the question still open; refused for a foreign lineage or evidence; `match_question` items for a Change question, marked operator-only;
   - one test with two `/7` batches that runs native admission through both the Claude and Codex adapters: a lead sealed with tools `/1` (no tool, no items, operator-only, Something else held as today) and a lead sealed with `/2`, plus a Start fresh lead that reseals as `/2`.
-- **Sequence tests:** a seeded base generator in PR-A (task 4). It models the lead's turn as separate tool calls (read the inbox, read the batch or fetch evidence, then `match_advice`) and injects Review events in every gap between two calls, not only inside one locked call: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice`. After every step it checks this design's invariants: advice shows only under "When advice shows"; every advice row names an option of its question at its pins; no advice is accepted for a question that isn't answerable at its pins or a lot Examine doesn't own; each open question on an Examine-owned lot of a `/2` lead has its `match_question` item, and a `/1` lead has none. It prints the seed and the sequence on failure. `match-provisional-answers` and `match-something-else-follow-ups` extend it.
+- **Sequence tests:** a seeded base generator in PR-A (task 4). It models the lead's turn as separate tool calls (read the inbox, read the batch or fetch evidence, then `match_advice`) and injects Review events in every gap between two calls, not only inside one locked call: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice`. It also injects a search settling `unavailable` and a Review rebind with the drift sweep held back. After every step it checks this design's invariants: advice shows only under "When advice shows", and never while `questionAnswerableNow` is false for its question; every advice row names an option of its question at its pins; no advice is accepted for a question that isn't answerable at its pins or a lot Examine doesn't own; each open question on an Examine-owned lot of a `/2` lead has its `match_question` item, and a `/1` lead has none. It prints the seed and the sequence on failure. `match-provisional-answers` and `match-something-else-follow-ups` extend it.
 - **Frontend:** the "Examine suggests" option in both states.
 - **Live check:** one VM run on `bench-agent-m1-local` covering advice (ask Mitch first).
 

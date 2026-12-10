@@ -3,16 +3,15 @@
 ## Plan context
 
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Spec: [processing-match](specs/processing-match/spec.md).
-- Reuse recommendation: extend Match's own search, covered fingerprint and outcomes, and the apply plan's typed bindings, with no new dependency (proposal, "Reuse and dependency assessment").
+- Reuse recommendation: extend Match's own search, covered fingerprint and outcomes, and BI-022's honest display of what a deployment can't apply, with no new dependency (proposal, "Reuse and dependency assessment").
 - Change name: `match-outcome-levels`. Index: BI-049.
-- Before the first delivery PR, resolve PM-3, PM-8 and PM-9 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
+- Before PR-A, resolve PM-3 and PM-8 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations. PM-9 is decided when task 3 starts.
 - Prerequisites:
-  - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match.
-  - BI-042 (`write-to-real-inventree`) PR-D, which builds `bench-effects-plan/4`, and BI-043 (`import-parity-with-cli`) PR-E, which builds `/5` and its expected-state create on an existing Part, before PR-A: `/6` extends `/5`.
-  - BI-043 PR-H, its cutover to `/5`, before PR-B, which cuts over to `/6`.
-  - BI-022's, BI-042's and BI-043's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text; `apply-execution` has pending deltas from all three.
+  - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match, before PR-A. PR-A waits on nothing else.
+  - BI-043 (`import-parity-with-cli`) archived, which follows BI-042 (`write-to-real-inventree`) archived, before task 3 starts, unless PM-9 chooses folding into `/5` (design, PM-9).
+  - BI-022's sync and archive, and every delivery task that task 3 adds, before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text.
   - Independent of BI-048 (`match-with-examine`).
-- Dependents: BI-050 (`match-provisional-answers`) needs PR-A merged.
+- Dependents: BI-050 (`match-provisional-answers`) needs PR-A merged. It doesn't use the level effects.
 
 ## Completion and commit ordering
 
@@ -23,19 +22,21 @@ Complete and verify a checkbox action, then check it before committing the work 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
 | 1. Level reads on the outcome and stock without a code | Behaviour | BI-022 PR-G2c | processing-match: "The match question", "Match settles the manufacturer and supplier Part", "One rule for equal MPNs and SKUs" |
-| 2. Validation and apply for levels under an existing Part | Behaviour | 1; BI-042 PR-D, BI-043 PR-E | processing-match: "Validation compares the resolved target", "Fillable gaps", "Match settles the manufacturer and supplier Part", "Lots that disagree on a shared create are blocked"; processing-match: "One rule for equal MPNs and SKUs"; apply-execution: "Apply Match levels under an existing Part", "Match levels leave earlier plans as approved" (deployment without `/6`) |
-| 3. Cutover to `/6` | Behaviour | 2; BI-043 PR-H | apply-execution: "Match levels leave earlier plans as approved" (plan approved before the cutover) |
-| 4. Sync specs and archive | Docs | 1–3, BI-022, BI-042 and BI-043 archived | All |
+| 2. Validation and display for levels | Behaviour | 1 | processing-match: "Validation compares the resolved target", "Fillable gaps", "Match settles the manufacturer and supplier Part" (a level to be created shown as not created), "One rule for equal MPNs and SKUs" |
+| 3. Plan the level effects after BI-043 merges | Planning | 2; BI-043 archived (or BI-043 PR-E merged, if PM-9 folds into `/5`) | Design constraints C1–C6; the design addendum, spec deltas and delivery tasks reviewed and merged |
+| Tasks added by 3 | Behaviour | As task 3 plans them | As task 3 plans them |
+| 4. Sync specs and archive | Docs | 1–3 and every task 3 adds; BI-022 archived | All |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work | Tasks | Why this boundary | Prerequisites and order | Branch and subject | Gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A Levels | Match settles the manufacturer and supplier Part, and apply can create them under an existing Part, with `/6` unprovisioned | 1, 2 | Outcome levels and the effects that consume them ship together, so a level never shows as to be created on a plan that can't make it; until the cutover, preparation says a level isn't created on this deployment. | BI-022 PR-G2c, BI-042 PR-D and BI-043 PR-E merged; independent of BI-048. Base `main`. Migration: only if the outcome contract moves to `/2` or the `/6` operation kinds need one. | `feat/match-outcome-levels`; `feat(match-outcome-levels): settle the manufacturer and supplier Part` | `pnpm contracts:check`, intake fast tests, the retained-plan contract tests with `/1`–`/5` byte stability, the Match and apply PG files against the fake InvenTree, the frontend checks. Independent review, CI green. |
-| PR-B Cutover | Provision `/6` and cut targets over to it | 3 | Changes retained-target behaviour, reviewed apart from new code, as BI-042 and BI-043 do. | PR-A and BI-043 PR-H merged. Migration: the deployment capability check and the cutover build list. | `feat/match-outcome-levels-cutover`; `feat(match-outcome-levels): cut targets over to effects plan 6` | Cutover tests over the build list, an earlier approved plan running as approved, the dev setup test. Independent review, CI green. |
-| PR-Z Sync and archive | Sync the delta specs and archive the change | 4 | Closes the change | PR-A and PR-B merged; BI-022, BI-042 and BI-043 archived. | `docs/match-outcome-levels-archive`; `docs(match-outcome-levels): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
+| PR-A Levels | Match settles the manufacturer and supplier Part, pass 3 checks them, and Review shows a level to be created as not created by this import | 1, 2 | Outcome levels and their validation and display ship together, so a level never shows without pass 3 checking it. Apply is unchanged. | BI-022 PR-G2c merged; independent of BI-048. Base `main`. Migration: only if the outcome contract moves to `/2` and its storage needs one. | `feat/match-outcome-levels`; `feat(match-outcome-levels): settle the manufacturer and supplier Part` | `pnpm contracts:check`, intake fast tests, the Match and preparation PG files, the frontend checks, a demo recording. Independent review, CI green. |
+| PR-P Level effects plan | The design addendum, spec deltas, delivery tasks and PR map for the level effects | 3 | A plan reviewed against merged code before anything is built | PR-A merged; BI-043 archived (or BI-043 PR-E merged, if PM-9 folds into `/5`); PM-9 decided. | `docs/match-outcome-levels-effects-plan`; `docs(match-outcome-levels): plan the level effects` | Strict validation, the overlap check, plan review rounds until clean against C1–C6, CI green. |
+| Delivery PRs added by PR-P | As PR-P plans them | Tasks added by 3 | As PR-P plans them | PR-P merged | As PR-P plans them | As PR-P plans them |
+| PR-Z Sync and archive | Sync the delta specs and archive the change | 4 | Closes the change | Every other bundle merged; BI-022 archived. | `docs/match-outcome-levels-archive`; `docs(match-outcome-levels): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
 
-Each migration takes the next free number when its PR is cut.
+Each migration takes the next free number when its PR is cut. Task 3 inserts its delivery tasks before task 4 and renumbers task 4 in the same plan PR.
 
 ## 1. Level reads on the outcome and stock without a code
 
@@ -56,36 +57,36 @@ Each migration takes the next free number when its PR is cut.
 - [ ] 1.2 GREEN: reads, facts, fingerprint, levels, view.
 - [ ] 1.3 Refactor and run the checks.
 
-## 2. Validation and apply for levels under an existing Part
+## 2. Validation and display for levels
 
 - PR delivery: PR-A.
-- Outcome: for an outcome that records levels, pass 3 re-reads them and the uncoded stock fact and blocks on `level_changed`, `level_unknown`, `level_ambiguous` and `uncoded_stock_changed`; other outcomes keep today's pass 3. On a deployment holding `/6`, preparation writes a `bench-effects-plan/6` with typed level bindings, shows the levels, and blocks `level_conflict`; on one without it, preparation plans as today and shows a level to be created as not created. Apply creates a missing manufacturer or supplier Part under an existing Part and links the new stock item to the supplier Part, with preconditions, receipts and recovery by key.
+- Outcome: for an outcome that records levels, pass 3 re-reads them and the uncoded stock fact and blocks on `level_changed`, `level_unknown`, `level_ambiguous` and `uncoded_stock_changed`; other outcomes keep today's pass 3. Preparation plans every lot as today, never blocks for a level to be created, and the preparation tree and Part record show such a level as not created by this import.
 - Scope:
   - Level findings in `processing/match/validation.ts`, only for outcomes with `levels`; `chosenPartValidation` and the clear-verdict path unchanged.
-  - `review/preparation-tree.ts` and the plan builder: the `/6` bindings, shared create keys and `level_conflict`, and the not-created note on an earlier capability.
-  - `execution/effects/effects-plan.ts`: `bench-effects-plan/6` and build `bench-effects/6` in the version table and decoder, with `/1`–`/5` unchanged.
-  - `execution/effects/effects-capability.ts`: the `owned-fake-effects/6` and `inventree-effects/3` manifests and `CAPABILITY_GATES` entries, unprovisioned.
-  - `execution/effects/*`: preconditions by the complete walk and `mpnKey`, dispatch waiting on `{create: key}`, the supplier and stock bodies, receipts.
-  - `execution/effects/effects-sent-body.ts`: recovery checks of `manufacturer_part` and `supplier_part` against the resolved references, and attribution by key under `mpnKey`.
-  - The fake InvenTree's `/6` behaviour and the effect results, each behaviour citing its source.
-- Verification: retained-plan contract tests (`/6` round trip, `/1`–`/5` still decoding with unchanged bytes, a reference to a missing create refused); PG tests for pass 3 unchanged on an operator-chosen Part and on a clear verdict resolved to an earlier run's Part; PG apply tests against the fake InvenTree for two lots sharing one supplier create, a `level_conflict`, an `existing` reference gone before dispatch, an existing row under an equivalent spelling refusing a create at the precondition and attributed in recovery, and a lost create response recovered; receipt tests.
+  - `review/preparation-tree.ts` and the records read: each level and its finding, and a `create` level as not created by this import, following "Unsupported record changes are honest" (`openspec/specs/review-records/spec.md`) and the `confirmed_unavailable` wording (`frontend/src/components/review/records/ExistingPartFills.tsx`).
+  - No change to `execution/effects/*`, the plan builder's output or any capability.
+- Verification: PG tests for each level finding; pass 3 unchanged on an operator-chosen Part and on a clear verdict resolved to an earlier run's Part; a lot with a `create` level prepared and approved with plan bytes equal to the same lot without levels and nothing created for the level; an existing row under an equivalent spelling read as `existing` by pass 3; frontend tests for the not-created wording.
 
-- [ ] 2.1 RED: validation, preparation and apply tests.
-- [ ] 2.2 GREEN: findings, the `/6` plan and effects.
+- [ ] 2.1 RED: the tests above.
+- [ ] 2.2 GREEN: findings and display.
 - [ ] 2.3 Refactor and run the checks.
 
-## 3. Cutover to `/6`
+## 3. Plan the level effects after BI-043 merges
 
-- PR delivery: PR-B.
-- Outcome: the `pnpm dev` mock and designated targets move to `bench-effects/6`, and plans approved earlier still run as approved.
+- PR delivery: PR-P.
+- Outcome: a reviewed plan, in this change, for apply creating a missing manufacturer or supplier Part under an existing Part and linking new stock to its supplier Part, written against the merged BI-042 and BI-043 code and the main specs they leave.
 - Scope:
-  - A migration adding the `/6` build and capabilities to the deployment capability check, and `bench-effects/6` to BI-042's generalised cutover build list.
-  - The dev setup provisioning `owned-fake-effects/6`, and `pnpm apply:designate --next-build` (BI-043) reaching `inventree-effects/3`.
-- Verification: cutover tests parameterised over `/5`→`/6` for owned and designated targets; a `/5` plan approved before the cutover running as approved with no level effect; the dev setup test.
+  - Decide PM-9 with Mitch first.
+  - A design addendum covering the design's "What the addendum must cover", and stating how it meets each of constraints C1–C6.
+  - Spec deltas against the then-current main specs, including the modified capability gates C2 names.
+  - Delivery tasks, inserted before task 4, with their PR map, and the index entry's prerequisites (C1).
+  - A state table for every persisted field the effects add.
+- Approach: read the merged effects plan, capability, cutover and recovery code first, then write the addendum. Record what changed from the earlier `/6` design in `notes.md`.
+- Verification: strict validation, the overlap check, and plan review rounds until a round finds nothing blocking within C1–C6 and the change's bar.
 
-- [ ] 3.1 RED: the tests above.
-- [ ] 3.2 GREEN: migration, provisioning and cutover.
-- [ ] 3.3 Refactor and run the checks.
+- [ ] 3.1 Decide PM-9 with Mitch.
+- [ ] 3.2 Write the addendum, deltas and tasks against the merged code.
+- [ ] 3.3 Review rounds until clean; merge PR-P.
 
 ## 4. Sync specs and archive
 

@@ -51,11 +51,11 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
   - A migration for `processing_match_advice` and `processing_match_question.operator_only`.
   - `questionAnswerableNow`, extracted from `requireAnswerable` in `processing/match/answers.ts` and used by both.
   - `processing/match/advice.ts`, which runs as a write tool (Capture, then job, attempt and session, then the lot's Match lock), validates lineage, ownership, the inbox item, the pins `(question_id, outcome_revision, identity_revision)` and the evidence, then records advice.
-  - The Match read's "When advice shows" rule.
+  - The Match read's "When advice shows" rule, calling `questionAnswerableNow`, the predicate the write path calls.
 - Approach: follow the design's "Advice is a tool call the app checks" and "Rollout needs a second stage tool profile".
 - Verification:
   - fast contract tests;
-  - PG tests for advice recorded and replaced; refused and hidden while a search is pending; shown again and accepted after an equivalent search keeps the question; refused and never shown after a replacing search; refused from a foreign or superseded lineage, on a Research-owned lot, for the wrong option, and for evidence outside the lot or the question bytes;
+  - PG tests for advice recorded and replaced; refused and hidden while a search is pending; shown again and accepted after an equivalent search keeps the question; refused and never shown after a replacing search; hidden and refused after a search settles `unavailable` with the question still open; hidden and refused after a Review rebind of the lot with the drift sweep held back; refused from a foreign or superseded lineage, on a Research-owned lot, for the wrong option, and for evidence outside the lot or the question bytes;
   - a PG test with a `/1` lead and a `/2` lead in two `/7` batches that runs native admission through the Claude and Codex adapters, and a Start fresh lead resealed as `/2`.
 
 - [ ] 1.1 RED: contract and PG tests above.
@@ -94,7 +94,7 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 ## 4. Sequence test: advice
 
 - PR delivery: PR-A.
-- Outcome: a seeded randomised sequence test, the base generator that BI-050 and BI-051 extend. A lead turn is a sequence of separate tool calls: read the inbox, read the batch or fetch evidence, then `match_advice`. The generator injects Review events in every gap between two of those calls, as well as between turns: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice` with its old pins. It checks the design's invariants after every step (see the design's verification strategy). Tasks 1 and 2 keep their transaction-level scenario tests.
+- Outcome: a seeded randomised sequence test, the base generator that BI-050 and BI-051 extend. A lead turn is a sequence of separate tool calls: read the inbox, read the batch or fetch evidence, then `match_advice`. The generator injects Review events in every gap between two of those calls, as well as between turns: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice` with its old pins. It also injects a search settling `unavailable` and a Review rebind with the drift sweep held back. It checks the design's invariants after every step (see the design's verification strategy). Tasks 1 and 2 keep their transaction-level scenario tests.
 - Scope: the generator, its event set and invariants in an intake-server PG test, built so later changes add events and invariants without copying it. Fixture replies stay within the `@invimport/contracts` limits and pin evidence and version IDs, and the simulated Review events cite the `intake-server/src` code they follow.
 - Verification: a seed search of at least 500 seeds. It prints the seed and the sequence when it fails, and each failure found becomes a hand-written regression.
 

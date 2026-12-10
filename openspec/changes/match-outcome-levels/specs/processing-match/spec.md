@@ -4,7 +4,7 @@
 
 ### Requirement: Fillable gaps
 
-Only a missing datasheet, key parameters and Part image SHALL be fillable on an existing Part. A missing manufacturer or supplier Part SHALL be shown in the match question, but SHALL NOT by itself offer fill what's missing. When a decision adds stock to a Part candidate the question showed, the lot names its manufacturer and MPN, or its supplier and SKU, and the Part lacks that manufacturer or supplier Part, the outcome SHALL name it as to be created, and apply SHALL create it under the existing Part.
+Only a missing datasheet, key parameters and Part image SHALL be fillable on an existing Part. A missing manufacturer or supplier Part SHALL be shown in the match question, but SHALL NOT by itself offer fill what's missing. When a decision adds stock to a Part candidate the question showed, the lot names its manufacturer and MPN, or its supplier and SKU, and the Part lacks that manufacturer or supplier Part, the outcome SHALL name it as to be created. Until apply can create it, preparation SHALL plan the lot as before, SHALL NOT block it for that level, and SHALL show the level as not created by this import, as unsupported record changes are shown.
 
 #### Scenario: Only a supplier Part missing
 
@@ -62,34 +62,18 @@ Preparation and approval SHALL compare a lot's Match outcome with the Part its s
 
 A decision that adds stock to a Part candidate the question showed SHALL name the lot's manufacturer Part and supplier Part, each as existing (with its InvenTree key), to be created, not applicable, or ambiguous, from complete reads of all that Part's manufacturer Parts and supplier Parts. A read that fails or can't be proved complete SHALL make the search unavailable. A change in either SHALL ask the question again.
 
-#### Scenario: A missing supplier Part is created under an existing Part
+#### Scenario: A missing supplier Part under an existing Part
 
 - **GIVEN** packet B decided as new stock of RES-0144, whose manufacturer Part exists and which has no Mouser supplier Part
-- **WHEN** the outcome is recorded and the lot is approved
-- **THEN** the outcome names the manufacturer Part as existing and the supplier Part 603-RC0603FR-0710KL as to be created, and apply creates it and links the new stock item to it
-
-#### Scenario: Two lots need the same supplier Part
-
-- **GIVEN** packets B and C both decided as new stock of RES-0144, each needing the same missing Mouser supplier Part
-- **WHEN** they are approved together
-- **THEN** apply creates the supplier Part once and links both stock items to it
+- **WHEN** the outcome is recorded and packet B is prepared
+- **THEN** the outcome names the manufacturer Part as existing and the supplier Part 603-RC0603FR-0710KL as to be created, the preparation tree says this import doesn't create that supplier Part, and packet B's stock is planned under RES-0144 as before
 
 ### Requirement: One rule for equal MPNs and SKUs
 
-An MPN or SKU SHALL equal another when the two are the same after Unicode compatibility normalisation, upper-casing and removing whitespace. Match, validation and apply SHALL use that one rule. A read that shows no manufacturer or supplier Part matches SHALL read all the Part's rows, not filter them by one spelling.
+An MPN or SKU SHALL equal another when the two are the same after Unicode compatibility normalisation, upper-casing and removing whitespace. Match and validation SHALL use that one rule. A read that shows no manufacturer or supplier Part matches SHALL read all the Part's rows, not filter them by one spelling.
 
 #### Scenario: A supplier Part under another spelling
 
 - **GIVEN** packet B with SKU 603-RC0603FR-0710KL, and RES-0144 has a Mouser supplier Part stored as `603-rc0603fr-07 10kl`
 - **WHEN** packet B is decided as new stock of RES-0144
-- **THEN** the outcome names that supplier Part as existing, and apply creates no second one
-
-### Requirement: Lots that disagree on a shared create are blocked
-
-Preparation SHALL block two lots that need the same missing supplier Part linked to different manufacturer Parts, and SHALL create nothing for them.
-
-#### Scenario: Two lots disagree on a shared supplier Part
-
-- **GIVEN** packets B and C both need the same missing Mouser supplier Part of RES-0144, linked to different manufacturer Parts
-- **WHEN** they are prepared together
-- **THEN** both are blocked as conflicting, and nothing is created
+- **THEN** the outcome names that supplier Part as existing, and the preparation tree shows no supplier Part to be created

@@ -10,7 +10,7 @@ After this change:
 
 This change is the first of four that together build "Match with Examine". On 2026-12-11 Mitch split the plan so each part is planned and reviewed on its own (see [notes.md](notes.md#changes-to-the-plan)). The other three build on this one:
 
-- [`match-outcome-levels`](../match-outcome-levels/): Match settles the manufacturer and supplier Part, and apply creates them under an existing Part. It is independent of this change.
+- [`match-outcome-levels`](../match-outcome-levels/): Match settles the manufacturer and supplier Part; apply creating a missing one under an existing Part is planned there after BI-043 merges. It is independent of this change.
 - [`match-provisional-answers`](../match-provisional-answers/): Examine may answer some questions provisionally, confirmed before approval. It needs this change and `match-outcome-levels`.
 - [`match-something-else-follow-ups`](../match-something-else-follow-ups/): Something else on an Examine-owned question goes to the Examine lead. It needs this change and `match-provisional-answers`.
 

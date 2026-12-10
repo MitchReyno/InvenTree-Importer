@@ -51,7 +51,12 @@ Complexity is high. The change adds an agent write path to Match decisions and a
 - `INSERT` on `processing_match_answer`, `processing_match_outcome` and `processing_match_provisional`;
 - the Capture columns the bind writes that `grantCaptureAgentWrites` lacks, listed from `bindTarget` in task 1 (such as the Part subject's choice), and nothing else.
 
-A database guard keeps the grant narrow. A deferred constraint trigger refuses an answer row inserted by a role in `intake_agent_writer_marker` unless a `processing_match_provisional` row for the same question commits with it, and refuses a provisional row whose question is `operator_only` or not open, or whose decision is not add stock or fill what's missing. So the agent writer still can't write an ordinary operator answer.
+A database guard keeps the grant narrow. It has two parts, because the answer path closes the question in the same transaction (`settleAnswer` inserts the answer and then calls `closeQuestion`, `processing/match/answers.ts`), so a check of the question's state at commit would see it closed and refuse a valid answer:
+
+- **At insertion.** `provisionalBindAndSettle` inserts the `processing_match_provisional` row first, before `recordAnswer` and `closeQuestion`, while it holds the Capture, session and Match locks. A row-level trigger that runs at once (not deferred) refuses that row unless its question is open and not `operator_only`, and the option of the advice it names is add stock or fill what's missing.
+- **At commit.** A deferred constraint trigger checks only the pairing: an answer row inserted by a role in `intake_agent_writer_marker` needs a `processing_match_provisional` row for the same question, and a provisional row needs an answer row for its question, both in the same transaction. It reads no question state.
+
+So the agent writer still can't write an ordinary operator answer, and a valid provisional answer commits.
 
 - **Rejected: handing the tool an `OperatorCommandScope`.** It would give the agent every operator Capture command, including quantity, location and other lots.
 - **Rejected: a `SECURITY DEFINER` function that records the whole decision.** The outcome bytes and stage modes are built in TypeScript, so the function would either trust them unchecked or duplicate the decision logic in SQL.
@@ -123,7 +128,7 @@ Confirm does not move the outcome revision. A still-current preparation therefor
 | Field | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
 | `processing_match_answer` (unchanged, immutable) | An answer to a question | The shared decision logic, from `applyAnswers` or `provisionalBindAndSettle` | Never | Outcome, Confirm, `provisionalRefusals` | `actor_id` is an operator: the operator who answered, or the batch's configured operator for a provisional answer |
-| `processing_match_provisional` (question_id, lineage, attempt, advice, at), immutable | The answer was recorded by an agent | `provisionalBindAndSettle`, from `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match, the database guard | Only add stock or fill what's missing; never on an `operator_only` or closed question; every answer the agent writer inserts has one (database guard) |
+| `processing_match_provisional` (question_id, lineage, attempt, advice, at), immutable | The answer was recorded by an agent | `provisionalBindAndSettle`, from `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match, the database guard | Only add stock or fill what's missing; never on an `operator_only` or closed question, checked when the row is inserted, before the answer closes the question; every answer the agent writer inserts has one, and every provisional row has its answer, checked at commit (database guard) |
 | `processing_match_confirmation` (question_id, outcome revision, operator, at), immutable | The operator confirmed a provisional answer | Confirm or Confirm all | Never; Change makes a new active answer | `provisionalRefusals`, the notice | References a provisional row; its outcome revision was the lot's when inserted |
 | Active answer (derived) | The lot's current answer | Derived: the answer of `outcome(row.outcome_revision).question_id` | — | Confirm, `provisionalRefusals`, the notice | No other answer row counts |
 
@@ -145,7 +150,8 @@ This change also reads `match-with-examine`'s `operator_only` and `match-outcome
 - **Fast tests:** `match-rules` for the provisional conditions (a)–(c).
 - **PG tests:**
   - a provisional answer that rebinds the lot to the decided Part, settling it and applying its modes in one transaction, run as the agent writer role provisioned by `grantAgentWriter` (production-equivalent roles, not the test superuser);
-  - the same role refused a direct answer insert with no provisional row, and a provisional row on an `operator_only` question, by the database guard;
+  - the provisional answer's transaction asserted to **commit** as that role, with its answer, provisional and outcome rows read back afterwards, not only its statements succeeding, since the pairing check runs at commit;
+  - the same role refused a direct answer insert with no provisional row (at commit), a provisional row with no answer (at commit), and a provisional row on an `operator_only` or closed question or for New Part (at insertion), by the database guard;
   - each ordering in the transitions table, and an eligibility refusal committing advice only;
   - Confirm writing a confirmation row, the live notice clearing, approval refused until confirmed and then allowed, and preparation succeeding with unconfirmed answers.
 - **Sequence tests:** task 3 extends `match-with-examine`'s base generator (its task 4) with provisional answers, Confirm and Confirm all. The generator models the lead's turn as separate tool calls (read the inbox, read evidence, then `match_advice` with or without `answer: true`) and injects Review events in the gaps between them: edits, Undo, removal, Check again (new, equivalent and replacing), Change, operator answers and stale retries of an earlier call. It checks the state table's invariants after every step. The transaction-level scenario tests above stay.

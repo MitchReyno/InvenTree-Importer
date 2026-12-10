@@ -41,7 +41,7 @@ Otherwise the action is refused with `follow_up_ended` and changes nothing. A re
 The lead is not gated by Match, so the existing wake sweep reaches it. The turn has three outcomes:
 
 - **It replies** with `match_advice` carrying `follow_up_id` and `reply` text, and no option. Under the follow-up context check, the follow-up ends with `reply`, and an operator-only question opens with the reply on it (PM-1), routed through `routeQuestion`.
-- **It asks** with `ask` carrying `follow_up_id`. Under the follow-up context check, the ask's subject is the follow-up's lot, taken from the locked follow-up row. An ask with `follow_up_id` that names no subject is asked about that lot; one that names the whole batch or another subject is refused with `follow_up_subject_mismatch`, and nothing is asked or linked. When `ask` returns an existing or replacement question instead of a new one, it is recorded only after checking that it is open, about the same lot and asked by the same lineage; otherwise the call is refused and links nothing. The linked question is recorded as `asked_question_id`. The follow-up stays open, the lot stays held, and the popover says Examine asked the operator.
+- **It asks** with `ask` carrying `follow_up_id`. Under the follow-up context check, the ask's subject is the follow-up's lot, taken from the locked follow-up row. An ask with `follow_up_id` that names no subject is asked about that lot; one that names the whole batch or another subject is refused with `follow_up_subject_mismatch`, and nothing is asked or linked. When `ask` returns an existing or replacement question instead of a new one, it is recorded only after checking that it is open, about the same lot and asked by the same lineage; otherwise the call is refused and links nothing. The linked question is recorded as `asked_question_id`. The follow-up stays open, the lot stays held, and while that question is open the popover counts the lot as waiting for the operator on it (see Projection).
 - **It corrects the lot** with its existing tools (`propose`, `regroup`, `propose_lot`), under their own pins. A correction is not a follow-up action and carries no follow-up ID. A correction that changes the lot's identity or splits it requests a search or retires the lot, which ends the follow-up.
 
 **Ending a follow-up.** Every path that ends it does so in its own transaction, under the lot's Match lock:
@@ -54,7 +54,14 @@ The lead is not gated by Match, so the existing wake sweep reaches it. The turn 
 
 **A linked ask after the end.** When a follow-up ends, its `asked_question_id` stays on the ended row as history. The question stays an ordinary agent question: it is non-blocking, and its answer goes to the lineage as an ordinary `answer` item that no longer touches the lot's Match. A late reply or ask naming the ended follow-up is refused.
 
-**Projection.** `matchWork` counts a `held` lot with an open follow-up as held for the follow-up of its owner stage, not as waiting on the operator's choice. While its `asked_question_id` is open, the lot counts as waiting on the operator.
+**Projection.** `matchWork` puts a `held` lot with an open follow-up in exactly one of two states on its owning row, decided by one predicate, whether the follow-up's `asked_question_id` names an open question:
+
+| Linked ask | Owning row (Examine) | Successor rows (Research, Images) |
+| --- | --- | --- |
+| None, or answered or closed | Waits for Examine's follow-up; not counted as waiting for you | Queued, held for Examine's follow-up |
+| Open | Waiting for you, for that question; not also counted as waiting for the follow-up | Queued, held for Examine's follow-up |
+
+In both states the successor hold stands, since the lot stays held until the follow-up ends. A successor stage that has already finished the lot doesn't count it as held, keeping BI-022's rule in "Stage rows in workflow details".
 
 **Rejected for now: routing Research-owned Something else (PM-5).** A held lot is never runnable, and group delivery skips non-runnable members. Reaching Research would need a Match gate exception, a per-turn restricted tool set (tool lists are sealed today) and protection so that normal Research and Images work isn't released.
 
@@ -83,7 +90,7 @@ The lead is not gated by Match, so the existing wake sweep reaches it. The turn 
 ## Verification strategy
 
 - **Fast tests:**
-  - `match-work` for the counts while a follow-up is open, and after the lead asks;
+  - `match-work` for the counts while a follow-up is open with no linked ask, while its linked ask is open, and after that ask is answered, checking that the owning row is in exactly one state and the successor hold stands in each; and a successor that already finished the lot not counting it as held;
   - contract tests for the `match_follow_up` inbox item shape.
 - **PG tests:**
   - a follow-up's three outcomes, and Check again landing between delivery and each of reply, ask and a correction; Change on a held lot ending the follow-up; a late answer to a linked ask after the end;

@@ -11,7 +11,7 @@
 - Before the first delivery PR, resolve PM-4 and PM-7 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
 - Prerequisites:
   - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `questionAnswerableNow`, `routeQuestion`, `operator_only`, tools `/2` and the base sequence generator task 3 extends.
-  - BI-049 (`match-outcome-levels`) PR-A merged: the level and uncoded stock facts the provisional check reads.
+  - BI-049 (`match-outcome-levels`) PR-A merged: the level and uncoded stock facts the provisional check reads. This change doesn't use BI-049's level effects, and its sync doesn't wait for BI-049's archive, which waits on them: this change's requirements describe the facts they read in their own words, and no requirement is modified by both changes.
   - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text.
 - Dependents: BI-051 (`match-something-else-follow-ups`) needs PR-A merged; its sequence test extends task 3's generator.
 
@@ -27,7 +27,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 | 2. Confirm before approval | Behaviour | 1 | approval-preparation: "Examine's answers are listed…", "Confirm Examine's answers…"; processing-match: "Approval checks the lot's Match state" |
 | 3. Sequence test: advice, provisional answers, Change and Confirm | Test | 1, 2 | State-table invariants in design |
 | 4. Live VM check of a provisional answer | Qualification | 1–3 | Proposal outcome |
-| 5. Sync specs and archive | Docs | 1–4, BI-048 and BI-049 archived, BI-022 archived | All |
+| 5. Sync specs and archive | Docs | 1–4, BI-048 archived, BI-022 archived | All |
 
 ## PR delivery map
 
@@ -35,7 +35,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A Provisional | Provisional answers, confirmation before approval, and their sequence test | 1, 2, 3 | A provisional answer must never be approvable unconfirmed, so it ships with the gate. Its limits read BI-049's level facts. | BI-048 PR-A and BI-049 PR-A merged. Base `main`. Migration: the immutable provisional and confirmation tables. | `feat/match-provisional-answers`; `feat(match-provisional-answers): let Examine answer provisionally, confirmed before approval` | `pnpm contracts:check`, intake fast tests, the Match answer and approval PG files, the frontend checks, task 3's seed search, a demo recording. Independent review, CI green. |
 | PR-E Live VM check | A provisional answer and its confirmation on the agent VM | 4 | Needs every behaviour merged | PR-A merged; Mitch's go-ahead for the VM run. | `test/match-provisional-answers-live`; `test(match-provisional-answers): check a provisional answer on the agent VM` | The run record on the PR. |
-| PR-Z Sync and archive | Sync the delta specs and archive the change | 5 | Closes the change | All merged; BI-048, BI-049 and BI-022 archived. | `docs/match-provisional-answers-archive`; `docs(match-provisional-answers): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
+| PR-Z Sync and archive | Sync the delta specs and archive the change | 5 | Closes the change | All merged; BI-048 and BI-022 archived. | `docs/match-provisional-answers-archive`; `docs(match-provisional-answers): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
 
 PR-A takes the next free migration number when it is cut (`0069` is free today).
 
@@ -48,11 +48,11 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
   - The shared decision logic extracted from `applyAnswers` (`plan`, `questionAnswerableNow`, the binding decision from `bindTarget`, `recordAnswer` and `settleAnswer`), taking a binding port. `applyAnswers` keeps `lockCaptureForOperatorCommand` and passes its `OperatorCommandScope`, unchanged in behaviour.
   - `provisionalBindAndSettle`, called by `match_advice` inside its write-tool transaction after re-running every check, with a `ProvisionalBindPort` built from the tool wrapper's locked Capture: relink one lot to the decided Part's subject, retain Match's read as its observation, commit one `match_provisional_decision` command.
   - `grantAgentWriter` (`processing/grants.ts`): `INSERT` on `processing_match_answer`, `processing_match_outcome` and `processing_match_provisional`, and the Capture columns the bind writes that `grantCaptureAgentWrites` lacks, listed here from `bindTarget` before the grant is written.
-  - The immutable `processing_match_provisional` table and the database guard on agent-writer answers, with their migration.
+  - The immutable `processing_match_provisional` table and the database guard on agent-writer answers, with their migration: an immediate trigger on the provisional row (question open, not `operator_only`, add stock or fill what's missing), checked when `provisionalBindAndSettle` inserts it before `recordAnswer` and `closeQuestion`; and a deferred constraint trigger for the answer and provisional pairing only.
   - The provisional card and Change in Processing › Match.
 - Verification:
   - fast tests for each condition;
-  - PG tests, run as the agent writer role that `grantAgentWriter` provisions, as production does: a provisional answer that rebinds the lot, settling it and applying its modes (add stock skipping Research) in one transaction; the role refused a direct answer insert without a provisional row and a provisional row on an `operator_only` question; an eligibility refusal committing advice only; refused for New Part; refused with uncoded stock `some` or `unknown`; each ordering in the design's transitions table; and Change rerunning work;
+  - PG tests, run as the agent writer role that `grantAgentWriter` provisions, as production does: a provisional answer that rebinds the lot, settling it and applying its modes (add stock skipping Research) in one transaction that is asserted to commit, with its rows read back afterwards; the role refused a direct answer insert without a provisional row and a provisional row without an answer, both at commit, and a provisional row on an `operator_only` or closed question at insertion; an eligibility refusal committing advice only; refused for New Part; refused with uncoded stock `some` or `unknown`; each ordering in the design's transitions table; and Change rerunning work;
   - the operator's existing answer PG tests, unchanged, through `applyAnswers`;
   - frontend tests for the card, for a stale operator answer keeping the selection, and for the popover counting a provisional answer as settled.
 
