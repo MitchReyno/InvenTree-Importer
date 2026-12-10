@@ -1436,3 +1436,29 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 - #586: a wake selected just before Pause still queues (Medium, on main); `TODO(#586)` in `queueSessionResume`.
 - Planned worker restarts count toward the limit (Medium); to be filed at merge.
 - #559 and #567 (Medium).
+
+## 2026-12-11 — #527 review round 7 (at 8dccaf91)
+
+Two documentation findings introduced by this branch, fixed here; no runtime change.
+
+### Findings and decisions
+
+1. **Docs promised a message continues a crash-limited session.** The crash-limit requirement now says its continuation is `fresh`, stopped `crashed`, whatever it is sent (kept out of the continuation requirement, which strict validation holds to 500 characters), and the scenarios that promise `message` or a wake on a message (the failure read, "The continuation follows what happens next", pause and archive, a message no turn reads yet) are qualified as below the crash limit, the failure read also with no wake already owed. `agents/ARCHITECTURE.md` names the exception where it says a message continues the `RESUMABLE` states. design.md's "No claim needs the check" and the `crashLimitSql` comment now say a live session at the limit is `interrupted`, and one cancelled after it keeps a streak of three that nothing reads, as the state table records.
+2. **The stale-wake scenario promised the wake waits for the claim.** It now says the wake finds the session running if the claim commits within its 1 s lock timeout, and otherwise rolls back with `55P03` and is deferred; either way it queues nothing. The settlement-while-deciding scenario adds the same third outcome, and "A claim holds the slot lock" now says the second claim rolls back and tries again rather than waiting.
+
+Also found by `format:check`: round 3's copy change left `frontend/src/OperatorReview.test.tsx` unformatted; formatted here.
+
+### Claims checked against the code
+
+Searched the change's design, proposal and spec, `agents/ARCHITECTURE.md`, `intake-server/README.md` and `ARCHITECTURE.md`, `tooling/deployment/README.md`, the main `processing-agent-sessions` spec and the contract docs (`session-continuation.ts`, `agents.ts`, `client-agents.ts`) for "message continues / wakes / resumes", "continue it", "woken", "wakes it", "re-queues" and "wake waits / takes":
+
+- design.md's continuation table (`interrupted` and crash-limited → `fresh` first, then the sweep-wake and message rows): matches `stateStep` and `decideContinuation`'s order. Unchanged.
+- design.md's receipt rule (`woken`): matches `wakesDue`. Unchanged.
+- spec: the failure read, "continuation follows what happens next", pause and archive, and "a message the inbox takes but no turn reads yet": qualified (finding 1). "A message after the limit" and the requirement's run rules: already right. The stale-wake, settle-while-deciding and slot-lock scenarios: fixed (finding 2). "A wake waits too long for a held job": right. The interrupted-session advice scenario (line 293) is conditioned on a `message` continuation: right.
+- `agents/ARCHITECTURE.md`: the worker's sweep paragraph already excepts crash-limited sessions and describes the deferral; the continuation paragraph is fixed (finding 1).
+- Contracts: `message`'s action doc, the `via` lot doc and the advice copy describe the action, not a state: right. `CRASHED_TURN_LIMIT`'s doc and the `woken` and `deliverInstructions` docs: right.
+- `intake-server/ARCHITECTURE.md:154` ("woken by the notification") is about the media render worker; not this change. The READMEs make no such claim.
+
+### Open items
+
+Unchanged from round 6: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

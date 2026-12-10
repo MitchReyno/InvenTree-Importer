@@ -74,7 +74,7 @@ The server alone SHALL work out how a session continues, from the runner's gates
 
 #### Scenario: A read projects the crash's advice from the continuation
 
-- **GIVEN** that failure, on a session still current, in a live batch
+- **GIVEN** that failure, on a session still current, in a live batch, below the crash limit and with no wake already owed
 - **WHEN** its failure is read, as a summary or as its details
 - **THEN** the session's continuation is `message`, and the failure's recovery says to send the session a message to continue it, while the retained diagnostic is unchanged
 
@@ -86,13 +86,13 @@ The server alone SHALL work out how a session continues, from the runner's gates
 
 #### Scenario: The continuation follows what happens next
 
-- **GIVEN** an `interrupted` session whose failure is retained
+- **GIVEN** an `interrupted` session below the crash limit whose failure is retained
 - **WHEN** it is read after a message wakes it, after its turn starts running, after its cancellation commits but before the worker settles its row, or after Start fresh replaces it
 - **THEN** its continuation is, in turn, `queued`, `running` (its recovery says to wait until the process is confirmed stopped), `fresh` with `cancelled` as what stopped it, and `replaced`, offering neither a message nor Start fresh
 
 #### Scenario: Pause and archive come first, in order
 
-- **GIVEN** an `interrupted` session in a batch whose agents are paused, in an archived batch, or both
+- **GIVEN** an `interrupted` session below the crash limit in a batch whose agents are paused, in an archived batch, or both
 - **WHEN** it is read
 - **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; once the inbox holds a message for it, the continuation is `queued` with the same steps, since the wake sweep continues it when they are cleared; a stopped session in an archived batch needs only Resume archived batch before Start fresh
 
@@ -110,7 +110,7 @@ The server alone SHALL work out how a session continues, from the runner's gates
 
 #### Scenario: A message the inbox takes but no turn reads yet
 
-- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **GIVEN** an idle session below the crash limit whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
 - **WHEN** it is read
 - **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
 
@@ -128,7 +128,7 @@ The server alone SHALL work out how a session continues, from the runner's gates
 
 ### Requirement: A session whose turns keep crashing waits for Start fresh
 
-The wake sweep SHALL NOT queue an `interrupted` session whose last three settled turns each ended interrupted, for any pending item, new message, owed mode or group repair. Only a turn that settles finished, waiting for input or queued for its next message, or a new attempt, SHALL end that run; a turn requeued after an admission timeout, and a failure whose diagnostic wasn't kept, SHALL NOT. Its continuation SHALL be `fresh`, stopped `crashed`.
+The wake sweep SHALL NOT queue an `interrupted` session whose last three settled turns each ended interrupted, for any pending item, new message, owed mode or group repair. Only a turn that settles finished, waiting for input or queued for its next message, or a new attempt, SHALL end that run; a turn requeued after an admission timeout, and a failure whose diagnostic wasn't kept, SHALL NOT. Its continuation SHALL be `fresh`, stopped `crashed`, whatever it is sent.
 
 #### Scenario: The same message crashes the CLI each time
 
@@ -198,13 +198,13 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 
 - **GIVEN** a session that crashed twice, and a wake that has found it owed a turn
 - **WHEN** another worker queues it, its third turn crashes and settles before the first wake writes
-- **THEN** no fourth turn starts: the first wake either decides after that settlement and refuses, or before the second wake and the turn it queues for
+- **THEN** no fourth turn starts: the first wake either decides after that settlement and refuses, decides before the second wake and the turn it queues for, or gives up on its locks after its 1 s lock timeout (`55P03`), changing nothing
 
 #### Scenario: A claim takes its slot while a stale wake waits
 
 - **GIVEN** a wake that planned from an idle session, and another worker that has since queued it and is claiming its slot
 - **WHEN** the wake takes its locks
-- **THEN** it waits for the claim, finds the session running and queues nothing, and neither transaction fails with a deadlock
+- **THEN** if the claim commits within the wake's 1 s lock timeout, the wake finds the session running; otherwise it rolls back with `55P03` and the sweep defers it. Either way it queues nothing, and neither transaction fails with a deadlock
 
 #### Scenario: The state a wake leaves is the one it found under its locks
 
@@ -216,7 +216,7 @@ A wake SHALL take the locks a turn's settlement takes, in the same order, before
 
 - **GIVEN** one batch's claim holding the actor's slot lock, and another batch's session claiming too
 - **WHEN** the operator messages the second batch's session
-- **THEN** the message is taken at once, and both claims go on once the first commits
+- **THEN** the message is taken at once; the second claim, finding the slot lock held, rolls back and tries again, and goes on once the first commits
 
 #### Scenario: A wake waits too long for a held job
 

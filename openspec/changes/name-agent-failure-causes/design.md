@@ -355,7 +355,7 @@ A turn that crashes settles `interrupted` and leaves its delivered items unackno
 - The sweep's two capped candidate scans leave it out, so crash-limited sessions can't fill their pages and crowd out sessions with work: the pending-inbox query filters on the same SQL, and the pending-groups scan counts a group only when `resumeOwed` would queue it. The uncapped owed-modes query needs no filter; `queueSessionResume` refuses what it finds.
 - `readFacts` (`continuation.ts`) reads it, and `decideContinuation` gives an `interrupted` crash-limited session `fresh`, stopped `crashed`, instead of `message`.
 
-No claim needs the check: a session is queued only by `queueSessionResume` or by a settlement, and a crash-limited session is `interrupted`, since a clean settlement would have cleared its streak.
+No claim needs the check: a session is queued only by `queueSessionResume` or by a settlement, and a live session at the limit is `interrupted`, since a clean settlement would have cleared its streak. Cancelling it leaves the streak at three on a `cancelled` session, which nothing reads, as the state table records.
 
 **Stored in the settlement.** The streak is a column the settlement writes in its own transaction, under its locks, from the state it settles; nothing else decides it. The failure rows were the first choice, but their absence isn't evidence of recovery: an admission timeout's requeue writes none, and `retainSessionFailure` survives a refused insert by design, so a crash could look like a clean turn. The raw output record (`agent_session_raw_output`) keeps each turn's settled state, but it is written after the settlement commits and may be dropped, so it can't decide a wake either.
 

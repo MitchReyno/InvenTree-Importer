@@ -1744,9 +1744,7 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
   expect(await screen.findByText(/Saved, but the agents could not be told yet/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Send to the agents again' }))
   expect(deliverInstructions).toHaveBeenCalledTimes(2)
-  expect(
-    await screen.findByText('Sent to 2 sessions.'),
-  ).toBeVisible()
+  expect(await screen.findByText('Sent to 2 sessions.')).toBeVisible()
 })
 
 test('after E opens the quick editor, J and K still move between lots with their editors closed', async () => {
