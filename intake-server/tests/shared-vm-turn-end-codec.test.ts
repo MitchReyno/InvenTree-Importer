@@ -20,11 +20,11 @@ import {
   type TurnEnd,
 } from '#/agents/shared-vm/turn-end.ts'
 
-// Claude's failed result (session-adapters.ts:316–323).
+// Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
-// Claude's sign-in failure (session-adapters.ts:284–291).
+// Claude's sign-in failure (session-adapters.ts:255–262).
 const login = { kind: 'authentication_failed', result: null, http_status: null }
-// A Codex turn error (session-adapters.ts:640–655), as codexTurnError normalizes it.
+// A Codex turn error (session-adapters.ts:684–705), as codexTurnError normalizes it.
 const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
 
 function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
@@ -50,17 +50,17 @@ function resumeWith(message: string, cause?: string) {
 
 test('turnEndOf maps each error to one turn end', () => {
   const cases: [string, unknown, TurnEnd][] = [
-    // produced: session-adapters.ts:331
+    // produced: session-adapters.ts:354
     ['an unavailable resume', new SessionResumeUnavailable(), { outcome: 'resume_unavailable' }],
-    // produced: native-turn.ts:46
+    // produced: native-turn.ts:62
     ['a login failure', nse('agent_login_required'), { outcome: 'agent_login_required' }],
-    // produced: session-adapters.ts:289–291
+    // produced: session-adapters.ts:260–262
     [
       'a login failure with a provider error',
       nse('agent_login_required', { providerError: login }),
       { outcome: 'agent_login_required', providerError: login },
     ],
-    // produced: session-adapters.ts:317–323
+    // produced: session-adapters.ts:289–296
     [
       'a failed turn with a provider error',
       nse('agent_turn_failed', { providerError: listed }),
@@ -72,7 +72,7 @@ test('turnEndOf maps each error to one turn end', () => {
       nse('agent_turn_failed', { cause: nse('agent_memory_exhausted') }),
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     ],
-    // produced: child.ts:337
+    // produced: child.ts:343
     [
       'a specific code',
       nse('agent_protocol_invalid'),
@@ -90,7 +90,7 @@ test('turnEndOf maps each error to one turn end', () => {
       new Error('agent_login_required'),
       { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
     ],
-    // produced: session-adapters.ts:308 and :584
+    // produced: session-adapters.ts:279 and :606
     ['a tool refusal', nse('agent_tool_refused'), { outcome: 'agent_tool_refused' }],
     ['a policy refusal', nse('agent_policy_refused'), { outcome: 'agent_policy_refused' }],
     // injected: the fact keeps the refusal's provider error; each envelope decides whether to
@@ -151,28 +151,28 @@ test('the worker and final envelopes send the same fields under their own keys',
   const cases: [string, TurnEnd, Record<string, unknown>, Record<string, unknown>][] = [
     // produced: a finished turn (worker-turn.ts, guest-turn.ts)
     ['done', { outcome: 'done' }, { outcome: 'done' }, { done: true }],
-    // produced: session-adapters.ts:331
+    // produced: session-adapters.ts:354
     [
       'an unavailable resume',
       { outcome: 'resume_unavailable' },
       { outcome: 'resume_unavailable' },
       { failure: 'resume_unavailable' },
     ],
-    // produced: session-adapters.ts:317–323
+    // produced: session-adapters.ts:289–296
     [
       'a failed turn with a provider error',
       { outcome: 'agent_turn_failed', providerError: listed },
       { outcome: 'agent_turn_failed', provider_error: listed },
       { failure: 'agent_turn_failed', provider_error: listed },
     ],
-    // produced: session-adapters.ts:640–655
+    // produced: session-adapters.ts:684–705
     [
       'a Codex failed turn with a provider error',
       { outcome: 'agent_turn_failed', providerError: codexRateLimit },
       { outcome: 'agent_turn_failed', provider_error: codexRateLimit },
       { failure: 'agent_turn_failed', provider_error: codexRateLimit },
     ],
-    // produced: child-lifecycle.ts:531
+    // produced: child-lifecycle.ts:532
     [
       'a failed turn with a cause',
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
@@ -186,7 +186,7 @@ test('the worker and final envelopes send the same fields under their own keys',
       { outcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
       { failure: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
     ],
-    // produced: session-adapters.ts:289–291
+    // produced: session-adapters.ts:260–262
     [
       'a login failure with a provider error',
       { outcome: 'agent_login_required', providerError: login },
@@ -297,9 +297,9 @@ test("each reader checks a provider error against the turn's own provider", () =
     unknown,
     unknown,
   ][] = [
-    // produced: session-adapters.ts:640–655
+    // produced: session-adapters.ts:684–705
     ['a Codex failed turn', 'agent_turn_failed', 'codex', codexRateLimit, codexRateLimit],
-    // produced: session-adapters.ts:317–323 and :289–291
+    // produced: session-adapters.ts:289–296 and :260–262
     ['a Claude failed turn', 'agent_turn_failed', 'claude', listed, listed],
     ['a Claude login', 'agent_login_required', 'claude', login, login],
     // injected: a provider error from the other provider's route
@@ -310,7 +310,8 @@ test("each reader checks a provider error against the turn's own provider", () =
       codexRateLimit,
       { kind: 'unknown', result: null, http_status: 429 },
     ],
-    // Codex reports no result, so a Claude result is not kept.
+    // injected: a provider error from the other provider's route. Codex reports no result, so a
+    // Claude result is not kept.
     [
       'a Claude kind on a Codex turn',
       'agent_turn_failed',
@@ -352,7 +353,7 @@ test('a provider error is dropped on a route with no provider', () => {
 test('each cause is kept or dropped with its reason', () => {
   for (const envelope of ['worker', 'final'] as const) {
     const unregistered: FieldDrop[] = [{ hop: envelope, field: 'cause', reason: 'unregistered' }]
-    // produced: a memory kill (child-lifecycle.ts:531) and an untyped error; the rest injected.
+    // produced: a memory kill (child-lifecycle.ts:532) and an untyped error; the rest injected.
     const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
       [
         'registered',
@@ -431,11 +432,11 @@ test('a frame that is not a turn end reads as none, with nothing dropped', () =>
     readWorkerFrame({ outcome: 'agent_timeout', cause: 'x' }, 'claude', report),
     undefined,
   )
-  // produced: the progress request (native-turn.ts:90), as the guest relays it
+  // produced: the progress request (native-turn.ts:104), as the guest relays it
   assert.equal(readFinalFrame({ progress: true }, 'claude', report), undefined)
   // injected: `done` as a failure
   assert.equal(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
-  // produced: the removal receipt (guest-turn.ts:153); an empty answer is injected
+  // produced: the removal receipt (guest-turn.ts:151); an empty answer is injected
   assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
   assert.equal(readProbeAnswer({}, report), undefined)
   assert.deepEqual(drops, [])
