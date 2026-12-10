@@ -120,6 +120,11 @@ None yet.
   - **Low:** an image named `run` was mistaken for the subcommand; the image is now looked for after it.
   - **Low:** `tasks.md` 1.6 and the design's latency row now say PR-1 measured through the L1 and L2 harnesses.
   - **Impact check.** Callers of `witness_stop`: `witness_finish` (both harnesses) and `live-tools.sh`'s cleanup. Callers of `WITNESS_STOP`: `witness_stop` and `smoke.sh`'s cleanup, whose leftover check already treats a kept PID file as left behind. Only `launchProblems` reads the checker change. The six kept L1 logs pass the stricter checker. O1 and an L2 case (Codex, web on) passed on the VM on this harness, with nothing left behind.
+- **2026-12-10T17:40+11:00, PR-1 review round 8 (GPT-6.2 Sol, 887a5fad), the last round.** The round found three issues reported as blocking and one low. None is a defect in a launch path that runs today, and the stopping rule ends the loop here, after eight rounds; the remaining findings are recorded.
+  - **Fixed: an environment file could carry `NODE_OPTIONS` past the check.** No launcher uses `--env-file`, so a record with one now fails. Regression added for both spellings.
+  - **Fixed (low):** the design said the launch ID is assigned when the offer arrives; the code assigns it when the coordinator asks the relay to start the guest. `tasks.md`'s verification list now names the L1/L2 harness measurement too.
+  - **Recorded:** `witness_stop` waits on the shell running `guest`, not the transport it starts, and `smoke.sh`'s cleanup tries the VM-side stop once. Both are more cases of the cleanup class in [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546), added there. Neither was seen in any row.
+  - **Recorded:** a computed dynamic `import(path)` isn't in esbuild's metafile, so a `.ts` target would pass the build ([#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548), Low, `TODO(#548)` in `build-guest.cjs`). No current entry has one, and detecting them in dependency code needs its own allowlist design.
 
 ## Plan review
 
@@ -407,5 +412,5 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
 - **Two checkouts on one VM:** deferred limit; enforcement owned by `vm-checkout-ownership` (BI-039).
-- **Known issues from PR-1:** [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539) (a relay once stayed running after `SIGTERM`), [#540](https://github.com/MitchReyno/InvenTree-Importer/issues/540) (the status pump treats a Lima multiplexing warning as a failed start; `TODO(#540)` in `relay.mjs`), [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546) (qualification witness or marker left after an interrupted row; `TODO(#546)` in `witness.sh`).
+- **Known issues from PR-1:** [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539) (a relay once stayed running after `SIGTERM`), [#540](https://github.com/MitchReyno/InvenTree-Importer/issues/540) (the status pump treats a Lima multiplexing warning as a failed start; `TODO(#540)` in `relay.mjs`), [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546) (qualification witness or marker left after an interrupted row; `TODO(#546)` in `witness.sh`), [#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548) (a computed dynamic import of a `.ts` file passes the bundle build; `TODO(#548)` in `build-guest.cjs`).
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

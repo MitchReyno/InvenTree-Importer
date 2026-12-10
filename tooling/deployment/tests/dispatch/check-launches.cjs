@@ -77,6 +77,10 @@ function recordProblem(name, record) {
   if (options.some((arg) => arg.startsWith('--entrypoint'))) {
     return `${name} replaces the entrypoint: ${JSON.stringify(options)}`
   }
+  // An environment file could set NODE_OPTIONS where the check above can't see it.
+  if (options.some((arg) => arg.startsWith('--env-file'))) {
+    return `${name} reads an environment file: ${JSON.stringify(options)}`
+  }
   const command = args.slice(at + 1)
   if (JSON.stringify(command) !== JSON.stringify(COMMAND[identity.role])) {
     return `${name} (${identity.role}) ran ${JSON.stringify(command)}`

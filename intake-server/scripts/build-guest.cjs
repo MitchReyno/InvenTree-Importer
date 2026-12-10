@@ -147,6 +147,7 @@ function buildOptions(entryPoints, outdir) {
 }
 
 /** Fails when any output still imports TypeScript source. */
+// TODO(#548): a computed `import(path)` isn't in the metafile, so a `.ts` target passes here.
 function refuseTypeScriptImports(metafile) {
   const found = []
   for (const [output, details] of Object.entries(metafile.outputs)) {

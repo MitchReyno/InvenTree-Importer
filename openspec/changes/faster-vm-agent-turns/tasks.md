@@ -72,7 +72,7 @@
   - `pnpm typecheck:intake`
   - `pnpm vm:setup` to rebuild the runner, then every row of the design's qualification matrix: O1–O3 through `tests/dispatch/smoke.sh` on the controlled targets (O3 is its four scenario modes), and L1–L3 on the personal image. The fake-Lima process tier runs too, as regressions.
   - A live turn on each of the four subscription routes through `pnpm dev`: Claude and Codex, with `INTAKE_VM_AGENT_TOOLS` on and off.
-  - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching launch ID, for a few turns on each of the four subscription routes (two `pnpm dev` configurations, as in 1.6), attached to the PR.
+  - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching launch ID, for a few turns on each of the four subscription routes (two `pnpm dev` configurations, as in 1.6; PR-1 measured through the L1 and L2 harnesses instead), attached to the PR.
 - **Risks and decisions:** a path-relative read or dynamic import in the guest graph would fail only in the bundle. The qualification matrix is the gate. The one eval `Worker` (`claude-store-reader.ts`) takes a source string and is unaffected.
 
 - [x] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.

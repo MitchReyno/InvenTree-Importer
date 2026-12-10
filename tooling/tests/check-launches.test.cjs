@@ -122,6 +122,18 @@ test('a container that replaces its entrypoint fails, even with the right comman
   }
 })
 
+test('a container that reads an environment file fails, as it could set NODE_OPTIONS', () => {
+  for (const extra of [['--env-file', 'node-options.env'], ['--env-file=node-options.env']]) {
+    const supervisor = record(A, 'supervisor', {
+      options: ['-d', '--name', `bench-tool-${A}-peer`, ...extra],
+    })
+    const log = dispatch(A) + record(A, 'egress') + record(A, 'worker') + supervisor
+    const problems = launchProblems(log, started([A]), MARKER)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    assert.match(problems[0], /reads an environment file/)
+  }
+})
+
 test('an image named like the docker subcommand is found after it', () => {
   const name = `bench-turn-${A}`
   const plain = line({
