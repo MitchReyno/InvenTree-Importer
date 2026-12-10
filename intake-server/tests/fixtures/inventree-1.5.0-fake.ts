@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
+import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 
 /**
@@ -17,16 +17,13 @@ export const FAKE_READER_TOKEN = 'owned-fake-reader-token'
 
 type Json = Record<string, unknown>
 
-const FIXTURES = new URL('./inventree-1.5.0/', import.meta.url)
-
 /**
  * A recorded reply body from the task 1 fixtures. Replies are built from these rather than
  * retyped, so the fake answers what the server answered.
  */
 function recorded(name: string, step?: number): Json {
-  const file = JSON.parse(readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8')) as Json
-  const entry = step === undefined ? file : (file.steps as Json[])[step]!
-  return (entry.response as Json).body as Json
+  const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
+  return entry.response.body as Json
 }
 
 function recordedRow(name: string): Json {

@@ -124,3 +124,12 @@ Pre-review impact check:
 - **Set and cleared state.** No new stored state; `fake_stock` rows from `stock_two_rows` are ordinary items.
 
 Checks after the fixes: the replay test failed 4 of 16 on the pre-fix fake (route 501, 401 header, two stored rows, Part tags) and passes 16 of 16 after. The replay test with the 10 PG files run before passed 184/184, `tests/process/manual.test.ts` passed 4/4, and the fast suite passed 1353/1353. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+
+### Round 2 (PR-C, reviewed head `4977e09d`), 2026-12-11T06:49+11:00
+
+No blocking findings. Two minor points, both fixed:
+
+- **N1: the fake had its own recordings loader.** `inventree-1.5.0-fake.ts` read fixtures by file name. `recorded` now goes through `caseNamed` and `sequenceNamed` in `tests/support/inventree-recordings.ts`, which look up by each fixture's `name` field. Every fixture the fake reads has a `name` equal to its file name, so the replies are unchanged.
+- **N2: 5.3.6 sat between 5.3.1 and 5.3.2 in `tasks.md`.** Moved to the end of 5.3.
+
+Impact check: `recorded` is the fake's only fixture reader; the shared loader is the one the replay and recordings tests already use. Checks: the replay test with `stage-effects` and `record-effects` 49/49, the recordings test 15/15; typecheck, `lint:readability` and `format:check` clean.

@@ -191,11 +191,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - [ ] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
 - [ ] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
   - [ ] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
-  - [ ] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
   - [ ] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
   - [ ] 5.3.3 `/4` reply decoders shared by confirmation and verification.
   - [ ] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
   - [ ] 5.3.5 Recovery: `resend_link` after a scan showing no owner, a confirming scan after a refused resend, and verify for an unreadable scan.
+  - [ ] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
 - [ ] 5.4 Preparation and review choose `/4` for a `/4` deployment; preview and result labels for the new steps; contracts regenerated.
 - [ ] 5.5 Refactor and verify `/1`–`/3` behaviour and bytes are unchanged.
 - [ ] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
