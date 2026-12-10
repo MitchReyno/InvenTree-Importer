@@ -23,7 +23,16 @@ export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'previ
 export const protocol = 'bench-vm-turn/1'
 // TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
-  constructor(private readonly socket: Duplex) {}
+  /** The socket's error, kept from when it happened until a read reports it. */
+  private failure: Error | undefined
+
+  constructor(private readonly socket: Duplex) {
+    // Kept for the socket's whole life, between reads too: an error with no listener would end
+    // the process. The next read reports it.
+    socket.on('error', (error: Error) => {
+      this.failure ??= error
+    })
+  }
 
   /**
    * Exactly `size` bytes, taken from the socket's buffer no more than are needed, so bytes past
@@ -52,6 +61,9 @@ export class Frames {
 
   /** Resolves when more bytes may be read; rejects when the socket has ended, closed or failed. */
   private readable() {
+    if (this.failure) {
+      return Promise.reject(this.failure)
+    }
     if (this.socket.readableEnded || this.socket.destroyed) {
       return Promise.reject(new Error('runner_disconnected'))
     }

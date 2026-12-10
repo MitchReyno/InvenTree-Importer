@@ -738,3 +738,10 @@ PR-E code review round 6 (at `737d8a00`): three findings, all fixed.
 3. **P2:** the tail's bookkeeping (gathering the ring, counting omissions, reversing) ran thousands of entries without a slicer check. It now checks every 256 entries (`BOOKKEEPING_STRIDE`) and before the reverse.
 
 Suites: unit 341; PG and process 106, including `sessions.test.ts`.
+
+PR-E code review round 7 (at `361d3d19`): two findings, both fixed.
+
+1. **P1, a regression from round 6's reader:** `Frames` removed its `error` listener between reads, which the old async iterator kept. A socket reset while the guest journals, relays a tool request or holds a lazy trailer could end the process with an uncaught `ECONNRESET`, even with retention off. The reader now keeps one `error` listener for the socket's whole life and the next read rejects with the error. Test added; it fails without the listener.
+2. **P2:** an early pool that lost an idle client while a later pool warmed would leave a slot the check counts as spare. Raw output now checks that every budgeted pool still holds all its connections before the check and again after its dial, and closes its connection if one doesn't.
+
+Suites: unit 342; PG and process 106.

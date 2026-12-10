@@ -897,3 +897,16 @@ test('reading the terminal frame leaves an already-buffered trailer unread in th
   assert.deepEqual(await frames.read(), { done: true })
   assert.equal(reader.readableLength, trailer.length)
 })
+
+test('a socket error between frame reads is held for the next read, not thrown', async () => {
+  const socket = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      done()
+    },
+  })
+  const frames = new Frames(socket)
+  // No read is waiting: without the reader's own listener this would be an uncaught error.
+  socket.emit('error', new Error('reset by peer'))
+  await assert.rejects(frames.read(), /reset by peer/)
+})

@@ -290,23 +290,25 @@ async function main() {
     // connection is opened in full and held first, and raw output opens its one connection only
     // if the role, database and server still have room for it. Both happen before DBOS launches,
     // while nothing else uses the pools, so what the check counts is what the worker holds.
-    const poolsHeld =
-      RAW_OUTPUT_RETENTION &&
-      (await prewarmPools([
-        [db.pool, DEFAULT_POOL_CONNECTIONS],
-        ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS] as const] : []),
-        ...(schedulerPools
-          ? ([
-              [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
-              [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
-            ] as const)
-          : []),
-      ]))
+    const budgetedPools: (readonly [Pool, number])[] = RAW_OUTPUT_RETENTION
+      ? [
+          [db.pool, DEFAULT_POOL_CONNECTIONS],
+          ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS] as const] : []),
+          ...(schedulerPools
+            ? ([
+                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
+                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
+              ] as const)
+            : []),
+        ]
+      : []
+    const poolsHeld = RAW_OUTPUT_RETENTION && (await prewarmPools(budgetedPools))
     if (poolsHeld) {
       rawOutputConnection = await openRawOutputConnection(
         agentDatabaseUrl,
         db.pool,
         shutdown.signal,
+        () => poolsFull(budgetedPools),
       )
     }
     // Records are stored only while the store's connection can't log a bound value. The sweep
@@ -540,6 +542,11 @@ function schedulerPool(connectionString: string, max: number) {
   return pool
 }
 
+/** Whether each pool still holds all of its budgeted connections, open or checked out. */
+function poolsFull(pools: readonly (readonly [Pool, number])[]) {
+  return pools.every(([pool, count]) => pool.totalCount >= count)
+}
+
 /** Opens every pool in full. A failure leaves raw output off for the process, never the worker. */
 async function prewarmPools(pools: readonly (readonly [Pool, number])[]) {
   try {
@@ -561,16 +568,25 @@ async function openRawOutputConnection(
   connectionString: string,
   checkPool: Pool,
   signal: AbortSignal,
+  /** Whether every budgeted pool still holds all its connections; checked before and after. */
+  stillFull: () => boolean,
 ) {
   try {
-    if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
+    if (!stillFull() || !(await rawOutputConnectionAvailable(checkPool, signal))) {
       return undefined
     }
-    return await RawOutputConnection.open(
+    const connection = await RawOutputConnection.open(
       connectionString,
       performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS,
       signal,
     )
+    // A pool that lost a connection while raw output dialed could need the slot it took.
+    if (!stillFull()) {
+      await connection.close()
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
+    return connection
   } catch {
     rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
     return undefined
