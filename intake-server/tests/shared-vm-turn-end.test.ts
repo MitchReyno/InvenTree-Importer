@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { commandDigest } from '#/agents/shared-vm/journal.ts'
+import { commandDigest, ENTRY_POLL_MS } from '#/agents/shared-vm/journal.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
@@ -37,7 +37,7 @@ import {
   coordinatorTurn,
   HOST_BUDGET,
 } from './support/vm-hops.ts'
-import { detailClock } from './support/detail-clock.ts'
+import { detailClock, ioSettled, watchingEntry } from './support/detail-clock.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
@@ -881,16 +881,30 @@ test('a probe waits for an entry its original guest is still completing, then an
   const digest = commandDigest(command)
   // The original guest has synced its digest and passed its abort check.
   await writeFile(path, digest + '\n')
+  const entry = watchingEntry(path)
   const probe = await pairedGuestSocket(t, root)
-  const probing = serveGuestTurn(probe.socket, guestOptions(root))
+  let answered = false
+  const probing = serveGuestTurn(probe.socket, {
+    ...guestOptions(root),
+    journalFiles: entry.files,
+  }).finally(() => {
+    answered = true
+  })
   assert.equal((await probe.coordinator.frame()).ready, protocol)
+  // The probe's poll runs only when the test moves its clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  // The guest has read the digest-only entry, and waits on its poll instead of answering.
+  await entry.state.sawIncomplete
+  await ioSettled()
+  assert.equal(answered, false)
   // It then appends its outcome line (journal.ts, journalEntry), completing the entry, and
-  // publishes its record only after that, so this probe answers with the outcome alone.
+  // publishes its record only after that, so the next poll answers with the outcome alone.
   await appendFile(path, 'agent_turn_failed\n')
+  t.mock.timers.tick(ENTRY_POLL_MS)
   assert.deepEqual(await probe.coordinator.frame(), { terminalOutcome: 'agent_turn_failed' })
   await probing
+  t.mock.timers.reset()
 
   // A later probe reads the record once it is published. Produced on the plain route: a line
   // over the frame limit (child-lifecycle.ts:574).

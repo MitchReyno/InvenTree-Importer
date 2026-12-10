@@ -127,6 +127,33 @@ test('a bounded wait ends at its deadline, keeps only a result that beat it, and
   assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS, 100], 'no timer without time')
 })
 
+test('a pause between sampling the clock and arming the timer never carries the wait past its deadline', async (t) => {
+  const clock = detailClock(t)
+  const never = new Promise<void>(() => {})
+  // Past the deadline by the time the timer is armed: settled at once, the timer cleared.
+  let start = clock.now
+  clock.stepAfterNextRead(150)
+  let result: unknown
+  void settledBy(never, start + 100).then((value) => (result = value))
+  await ioSettled()
+  assert.deepEqual(result, { settled: false }, 'settled without the timer running')
+  assert.deepEqual(clock.delays, [100])
+
+  // Part of the way there: armed again for what is left, so it ends at the deadline.
+  start = clock.now
+  result = undefined
+  clock.stepAfterNextRead(30)
+  void settledBy(never, start + 100).then((value) => (result = value))
+  await clock.armed(3)
+  assert.deepEqual(clock.delays, [100, 100, 70])
+  clock.advance(69)
+  await ioSettled()
+  assert.equal(result, undefined, 'still waiting a millisecond before the deadline')
+  clock.advance(1)
+  await ioSettled()
+  assert.deepEqual(result, { settled: false })
+})
+
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
 
 /**
@@ -389,7 +416,8 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * that waits at all arms a detail timer.
  */
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
-  const clock = detailClock(t)
+  // The trailer's own timers wait for the clock too, so only real frames decide the trailer.
+  const clock = detailClock(t, { trailerTimers: true })
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
   const { files, finish } = tracedFiles('rename')
@@ -420,7 +448,12 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   )
   await serving
   await finish()
-  return { settled, record: await sink?.take(), delays: clock.delays }
+  return {
+    settled,
+    record: await sink?.take(),
+    delays: clock.delays,
+    trailerDelays: clock.trailerDelays,
+  }
 }
 
 test('a failure inside the report reserve before the turn deadline waits for no record', async (t) => {
@@ -432,10 +465,16 @@ test('a failure inside the report reserve before the turn deadline waits for no 
 })
 
 test('a failure inside the report reserve before the capture cutoff still delivers its trailer', async (t) => {
-  const { settled, record, delays } = await nearDeadline(t, DETAIL_REPORT_RESERVE_MS - 1, true)
+  const { settled, record, delays, trailerDelays } = await nearDeadline(
+    t,
+    DETAIL_REPORT_RESERVE_MS - 1,
+    true,
+  )
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(record, produced.record)
   assert.deepEqual(delays, [])
+  // The guest's capture wait and the coordinator's trailer wait were held to the clock.
+  assert.ok(trailerDelays.length >= 2, String(trailerDelays))
 })
 
 test('a failure with time to spare waits only what the reserve leaves', async (t) => {
@@ -809,6 +848,39 @@ test('a pause after the read is checked, before its fields are used, drops it as
     // then carries the clock past it before the reader uses the fields.
     clock.now = start + allowance - 1
     clock.stepAfterNextRead(6)
+    held.release()
+    assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
+    await held.closed
+    clock.now = start
+  }
+})
+
+test('a deadline crossed while the record is being decoded drops it as late', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = detailClock(t)
+  const allowance = 120
+  for (const name of ['probe', 'replay']) {
+    const start = clock.now
+    const held = heldRead('read')
+    // Decoding the fields takes the clock past the deadline the read itself still met.
+    const envelope = {
+      ...claude,
+      read: (...args: Parameters<typeof claude.read>) => {
+        clock.now = start + allowance + 1
+        return claude.read(...args)
+      },
+    }
+    const options = { envelope, files: held.files, readBy: start + allowance }
+    const reading = drops(() =>
+      name === 'probe'
+        ? awaitRecordedEnd(path, journalCommand, {
+            ...options,
+            signal: new AbortController().signal,
+          })
+        : journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), options),
+    )
+    await held.reached
+    clock.now = start + allowance - 1
     held.release()
     assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
     await held.closed

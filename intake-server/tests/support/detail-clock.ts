@@ -15,7 +15,21 @@ interface DetailTimer {
  * bridge's and the file system's included, keeps real time, and file bytes and framing stay real,
  * so a detail wait or read ends by its I/O unless the test advances the clock past its deadline.
  */
-export function detailClock(t: TestContext, start = 1_000_000) {
+export function detailClock(
+  t: TestContext,
+  {
+    start = 1_000_000,
+    trailerTimers = false,
+  }: {
+    start?: number
+    /**
+     * Also holds the raw-output trailer's timers to the clock: the guest's `RawOutputSink.take`
+     * and the coordinator's `awaitTrailer`, so real frames decide a trailer's fate, not a live
+     * 500 ms timer racing a loaded runner.
+     */
+    trailerTimers?: boolean
+  } = {},
+) {
   const realSetTimeout = globalThis.setTimeout
   const realClearTimeout = globalThis.clearTimeout
   const timers = new Set<DetailTimer>()
@@ -27,6 +41,8 @@ export function detailClock(t: TestContext, start = 1_000_000) {
     now: start,
     /** The delay of each detail timer armed, in order. */
     delays,
+    /** The delay of each trailer timer armed, with `trailerTimers`. */
+    trailerDelays: [] as number[],
     /** Resolves once `count` detail timers have been armed in all. */
     armed(count = 1) {
       return new Promise<void>((resolve) => {
@@ -65,7 +81,20 @@ export function detailClock(t: TestContext, start = 1_000_000) {
     ms?: number,
     ...rest: unknown[]
   ) => {
-    if (!new Error().stack?.includes('settledBy')) {
+    const stack = new Error().stack ?? ''
+    const trailer =
+      trailerTimers && (stack.includes('awaitTrailer') || stack.includes('RawOutputSink.take'))
+    if (trailer) {
+      const timer: DetailTimer = {
+        at: clock.now + (ms ?? 0),
+        run: () => callback(...rest),
+        done: false,
+      }
+      timers.add(timer)
+      clock.trailerDelays.push(ms ?? 0)
+      return timer as unknown as ReturnType<typeof setTimeout>
+    }
+    if (!stack.includes('settledBy')) {
       return realSetTimeout(callback, ms, ...rest)
     }
     const timer: DetailTimer = {
@@ -117,4 +146,36 @@ export function publicationBarrier() {
     },
   }
   return { files, published }
+}
+
+/**
+ * `files` that note each read of the journal entry at `path`: `sawIncomplete` resolves once a
+ * reader has read it without an outcome line, and `reads` counts the reads.
+ */
+export function watchingEntry(path: string, files: JournalFiles = fs) {
+  let release = () => {}
+  const state = {
+    reads: 0,
+    sawIncomplete: new Promise<void>((resolve) => (release = resolve)),
+  }
+  const watched: JournalFiles = {
+    ...files,
+    open: async (file, flags, mode) => {
+      const handle = await files.open(file, flags, mode)
+      if (String(file) !== path || flags !== 'r') {
+        return handle
+      }
+      return Object.assign(Object.create(handle), {
+        readFile: async (...args: Parameters<typeof handle.readFile>) => {
+          const text = String(await handle.readFile(...args))
+          state.reads += 1
+          if (!/\n[a-z_]+\n$/.test(text)) {
+            release()
+          }
+          return text
+        },
+      })
+    },
+  }
+  return { files: watched, state }
 }

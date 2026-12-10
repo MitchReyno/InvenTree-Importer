@@ -70,7 +70,7 @@ Not included:
 - **New categories or codes.** Every remap uses an existing category, so an older build still validates stored failures (the memory change's rollback problem, archived design "Migration, rollout and recovery").
 - **Rewriting stored failures.** Failures already retained keep the category they were stored with.
 
-Compatibility: no database migration. A first report's final frame is unchanged; the probe answer and the journal gain optional data that older versions ignore. A command replayed to a journalled entry now carries its recorded detail in the final frame, which an older coordinator already reads, so it settles there as the first report would have. The [design](design.md#wire-and-journal-compatibility) covers each mix of host and guest versions and a rollback.
+Compatibility: no database migration. A first report's final frame is unchanged; the probe answer and the journal gain optional data that older versions ignore. A command replayed to a journalled entry carries its recorded detail in the final frame only when its coordinator sends the time it has left, and the record's read fits it; an older coordinator sends none, so its replay gets the outcome alone, as today. The [design](design.md#wire-and-journal-compatibility) covers each mix of host and guest versions and a rollback.
 
 ## Reuse and dependency assessment
 

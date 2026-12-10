@@ -1920,3 +1920,62 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1378, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 11 (at c549b4a0)
+
+Five blocking findings, all introduced by this change. Two items were already on `main`:
+
+- `proposal.md`'s replay sentence, which still described the original plan. It is fixed here.
+- #623, which is marked `TODO(#623)`.
+
+### Findings and fixes
+
+1. **Arming the timer could extend the wait (High).** `settledBy` now rechecks the absolute deadline right after arming its timer. If time slipped by a millisecond or more, it clears the timer and arms it again for what is left. If nothing is left, it settles at once as late. A timer's delay therefore never outlives its deadline.
+   - **Regression:** "a pause between sampling the clock and arming the timer never carries the wait past its deadline". A slip past the deadline settles at once without the timer. A 30 ms slip re-arms for 70 ms, and the wait ends at the deadline (pending at 99 ms of 100, settled at 100).
+   - **Mutation:** without the recheck, it fails.
+2. **Acceptance after validation.** `endWithDetail` now takes the digest the entry was validated with (`recordedEnd` and `awaitRecordedEnd` compute it once), so the command isn't serialized and hashed again. The final deadline and signal check now comes after parse and decode, at the point the fields are accepted. Drop events from a record that is read but then rejected as late are still logged, since they describe the record.
+   - **Regression:** "a deadline crossed while the record is being decoded drops it as late". The read and the check both meet the deadline at 119 ms, then decoding moves the clock to 121 ms. The probe and the replay must give the outcome alone with `late`.
+   - **Mutation:** with the final check before parse and decode, it fails.
+3. **The pending-entry tests didn't establish the incomplete read.** A new `watchingEntry` (`tests/support/detail-clock.ts`) goes through the journal's file-operations seam and resolves once a reader has read the entry without its outcome line. The three pending-entry tests now:
+   - wait for that read, and check the probe hasn't answered;
+   - append the outcome, or let the turn finish;
+   - tick the probe's mocked poll clock by `ENTRY_POLL_MS`, now exported, and check that the next read answers.
+
+   The tests are "a probe that arrives before the outcome line waits for it", "a probe that arrives while the turn still runs" and the guest-level "a probe waits for an entry its original guest is still completing". **Mutation:** a guest that refuses incomplete entries fails all three.
+4. **The near-cutoff trailer test raced live 500 ms timers.** `detailClock(t, { trailerTimers: true })` also holds the guest's `RawOutputSink.take` and the coordinator's `awaitTrailer` timers to the clock, so real frames decide the trailer. The near-deadline bridge tests use it, and the trailer test asserts those timers were held.
+5. **Docs.**
+   - Task 6's outcome, task 6.2.1 and design's test plan limit the no-file claim to failures before publication. After the rename, recovery uses whatever valid record remains.
+   - `proposal.md` now says an older coordinator's replay gets the outcome alone.
+
+### Live timers the PR's tests still depend on
+
+Search: `git diff origin/main...HEAD -U0 -- intake-server/tests` and the working tree, for added `setTimeout(`, `AbortSignal.timeout(`, `delayMs(` and `delay(`. Real-time timers that remain:
+
+| Where | Timer | Why it is safe |
+| --- | --- | --- |
+| `shared-vm-journal`, `probed()` | `AbortSignal.timeout(300)` | It is only a ceiling. A complete entry answers on the first read. The tests that probe an entry that never completes (a partial outcome line, another command's entry) must reject, which they do at the timeout or at once; the timer can't change their answer. |
+| `shared-vm-journal`, the two pending-entry tests | `AbortSignal.timeout(10_000)` | A ceiling. The order comes from `watchingEntry` and mocked poll ticks. |
+| `shared-vm-journal`, the abandoned-entry test | `setTimeout(bound.abort, 200)` | Mocked: it runs under `t.mock.timers`. |
+| `shared-vm-detail-budget`, `tracedFiles(…, holdEntryClose)` | `delayMs(2000)` | A fallback only a wrong order reaches: the record opens before the entry's close is even entered. Without it, the mutation would hang rather than fail. |
+| `shared-vm-turn-end`, the abandoned-probe test | `setTimeout(300)`, then `Date.now()` under 2 s | It needs a real TLS close. The entry never completes, so the sleep can't change the answer, and the alternative to the close is the guest's 12 s wait. |
+| `process/shared-vm-terminal`, the probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling for a turn whose peer answers at once. |
+| `tests/support/vm-hops.ts`, `pairedGuestSocket` and `connectGuest` | a 10 ms accept poll, and `secureConnect` | Waits for a connection; no assertion depends on their length. |
+| The bridge's `TIMING` (peer waits of 1.5–5 s) | coordinator peer waits | Every bridge test provides its peer before or during the wait. |
+
+### Impact check
+
+- **Callers of the changed functions.** `recordedOutcome` (now digest-based) is called by `recordedEnd` and by `journalTurn`'s replay path, which computes the digest itself. `endWithDetail` is called by `recordedEnd` and `awaitRecordedEnd`. `settledBy` is called by the write wait and the read.
+- **Sibling.** `awaitTrailer` (`main`'s code, unchanged here) arms once and rechecks its deadline when a frame arrives. A slip before its timer is armed can only delay its giving up. A frame that arrives late is still dropped, and nothing waits on it inside a host deadline, as the detail wait does.
+- **Wire.** Unchanged, so no VM run is needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 121 of 121 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
+| `pnpm test:intake` | 295, 114 and 1380, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

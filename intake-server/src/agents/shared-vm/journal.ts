@@ -31,7 +31,7 @@ export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number
 export const MAX_JOURNAL_DETAIL_BYTES = 4096
 
 /** How often a probe reads an entry its guest is still completing. */
-const ENTRY_POLL_MS = 100
+export const ENTRY_POLL_MS = 100
 
 /**
  * The greeting flag and packet field that carry the host's remaining budget to a guest: a guest
@@ -178,10 +178,10 @@ function reconciliationRequired() {
 // A probe may observe completed work but must never create a journal or run a turn.
 async function recordedOutcome(
   path: string,
-  command: Record<string, unknown>,
+  digest: string,
   files: JournalFiles,
 ): Promise<TurnOutcome> {
-  const entry = entryState(await readText(files, path), commandDigest(command))
+  const entry = entryState(await readText(files, path), digest)
   if (entry.kind !== 'complete') {
     throw reconciliationRequired()
   }
@@ -200,8 +200,9 @@ export async function recordedEnd(
   options: Pick<JournalOptions, 'envelope' | 'files' | 'signal' | 'readBy'> = {},
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
-  const outcome = await recordedOutcome(path, command, files)
-  return endWithDetail(path, command, outcome, files, options)
+  const digest = commandDigest(command)
+  const outcome = await recordedOutcome(path, digest, files)
+  return endWithDetail(path, digest, outcome, files, options)
 }
 
 export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' | 'readBy'> {
@@ -224,7 +225,7 @@ export async function awaitRecordedEnd(
   for (;;) {
     const entry = entryState(await readText(files, path), digest)
     if (entry.kind === 'complete') {
-      return endWithDetail(path, command, entry.outcome, files, options)
+      return endWithDetail(path, digest, entry.outcome, files, options)
     }
     if (entry.kind === 'conflict' || options.signal.aborted) {
       throw reconciliationRequired()
@@ -242,7 +243,7 @@ export async function awaitRecordedEnd(
  */
 async function endWithDetail(
   path: string,
-  command: Record<string, unknown>,
+  digest: string,
   outcome: TurnOutcome,
   files: JournalFiles,
   options: Pick<JournalOptions, 'envelope' | 'signal' | 'readBy'>,
@@ -258,14 +259,19 @@ async function endWithDetail(
     return { outcome }
   }
   const read = await settledBy(boundedRecord(files, detailPath(path)), deadline, options.signal)
-  // Checked again in the same synchronous run that accepts the fields: a pause after `settledBy`
-  // checked can't let a record be used past its deadline.
-  if (!read.settled || performance.now() >= deadline || options.signal?.aborted) {
+  if (!read.settled) {
     envelope.dropRecord('late')
     return { outcome }
   }
-  const fields = recordedDetail(read.value, commandDigest(command), envelope)
-  return fields ? envelope.read(outcome, fields) : { outcome }
+  // Parsed, decoded and accepted in one synchronous run, using the digest the entry was
+  // validated with; the deadline and signal are checked where the fields are accepted.
+  const fields = recordedDetail(read.value, digest, envelope)
+  const end = fields ? envelope.read(outcome, fields) : { outcome }
+  if (performance.now() >= deadline || options.signal?.aborted) {
+    envelope.dropRecord('late')
+    return { outcome }
+  }
+  return end
 }
 
 /** The fields of an entry's detail record, or undefined when it has none it can use. */
@@ -369,7 +375,20 @@ export async function settledBy<Value>(
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   const given = new Promise<{ settled: false }>((resolve) => {
-    timer = setTimeout(() => resolve({ settled: false }), ms)
+    // A pause between reading the clock and arming the timer must not carry it past the deadline:
+    // armed again for what is left, or settled at once once nothing is.
+    let armedFor = ms
+    timer = setTimeout(() => resolve({ settled: false }), armedFor)
+    for (let left = deadline - performance.now(); left < armedFor - 1;) {
+      clearTimeout(timer)
+      if (left <= 0) {
+        resolve({ settled: false })
+        break
+      }
+      armedFor = left
+      timer = setTimeout(() => resolve({ settled: false }), armedFor)
+      left = deadline - performance.now()
+    }
     onAbort = () => resolve({ settled: false })
     signal?.addEventListener('abort', onAbort, { once: true })
   })
@@ -442,7 +461,7 @@ export async function journalTurn(
     execute,
     (outcome) => ({ outcome }),
     { signal, files },
-    () => recordedOutcome(path, command, files),
+    () => recordedOutcome(path, commandDigest(command), files),
   )
   return result
 }

@@ -13,12 +13,13 @@ import {
   commandDigest,
   journalTurn,
   journalTurnEnd,
+  ENTRY_POLL_MS,
   MAX_JOURNAL_DETAIL_BYTES,
   recordedEnd,
   type JournalFiles,
 } from '#/agents/shared-vm/journal.ts'
 import { journalEnvelope, type TurnEnd } from '#/agents/shared-vm/turn-end.ts'
-import { detailClock } from './support/detail-clock.ts'
+import { detailClock, watchingEntry } from './support/detail-clock.ts'
 
 // Every test reads records on one controlled clock: a detail read's timer never runs, so a read
 // ends by its own I/O, never by racing a live 200 ms timer. Entry waits keep their own timers.
@@ -637,7 +638,10 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   // The turn has passed its abort check; the entry holds only its digest.
   await reachedOutcome.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
-  const watched = watchingDetail()
+  // The probe's poll runs only when the test moves its clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const entry = watchingEntry(path)
+  const watched = watchingDetail(entry.files)
   let settled = false
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
@@ -646,14 +650,18 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   }).finally(() => {
     settled = true
   })
-  // Several reads find the entry incomplete; none opens a record or settles the probe.
-  await new Promise((resolve) => setTimeout(resolve, 150))
+  // The probe has read the incomplete entry, and waits on its poll instead of answering.
+  await entry.state.sawIncomplete
+  await ioSettled()
   assert.equal(settled, false)
   assert.deepEqual(watched.opened, [])
-  // The outcome line completes the entry while the record is still held.
+  // The outcome line completes the entry while the record is still held; the next poll reads it.
   outcome.release()
   await reachedDetail.held
+  t.mock.timers.tick(ENTRY_POLL_MS)
   assert.deepEqual(await probe, outcomeAlone)
+  assert.ok(entry.state.reads >= 2, String(entry.state.reads))
+  t.mock.timers.reset()
   detail.release()
   assert.deepEqual(await writing, memoryKill)
   assert.deepEqual(await replayed(path), memoryKill)
@@ -721,14 +729,25 @@ test('a probe that arrives while the turn still runs reads the entry it complete
     { envelope: claude },
   )
   await running.held
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const entry = watchingEntry(path)
+  let settled = false
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
+    files: entry.files,
     signal: AbortSignal.timeout(10_000),
+  }).finally(() => {
+    settled = true
   })
-  await new Promise((resolve) => setTimeout(resolve, 100))
+  // The probe has read the digest-only entry, and waits on its poll.
+  await entry.state.sawIncomplete
+  await ioSettled()
+  assert.equal(settled, false)
   finish.release()
   assert.deepEqual(await writing, { outcome: 'done' })
+  t.mock.timers.tick(ENTRY_POLL_MS)
   assert.deepEqual(await probe, { outcome: 'done' })
+  t.mock.timers.reset()
 })
 
 test("another command's entry requires reconciliation at once, without waiting", async (t) => {
