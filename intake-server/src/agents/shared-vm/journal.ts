@@ -33,14 +33,30 @@ export const MAX_JOURNAL_DETAIL_BYTES = 4096
 /** How often a probe reads an entry its guest is still completing. */
 const ENTRY_POLL_MS = 100
 
+/**
+ * How long a guest lets a failed turn's detail record publish before it reports the turn. On
+ * healthy storage publication takes a few milliseconds, so the record is usually on disk before
+ * the report and survives the relay's teardown that follows it. The bound keeps slow storage from
+ * delaying the report: it is under half the 500 ms trailer wait (`RAW_OUTPUT_TRAILER_WAIT_MS`),
+ * the guest never waits past the turn's capture cutoff, and it is a small fraction of the
+ * coordinator's turn and 45 s probe budgets.
+ */
+export const DETAIL_WRITE_BUDGET_MS = 200
+
+/**
+ * How long a probe or a replayed command reads a complete entry's detail record before it answers
+ * from the outcome alone, well within the probe's 12 s entry wait and the coordinator's 45 s.
+ */
+export const DETAIL_READ_BUDGET_MS = 200
+
 /** The file operations a journal uses, injectable so a test can fail any step. */
 export type JournalFiles = Pick<typeof fileSystem, 'open' | 'rename' | 'unlink'>
 
 /**
  * Why a detail record can't be used: too large, not a digest line and an object line, another
- * command's, or unreadable.
+ * command's, unreadable, or not read within `DETAIL_READ_BUDGET_MS`.
  */
-export type UnusableRecord = 'oversized' | 'malformed' | 'other_command' | 'unreadable'
+export type UnusableRecord = 'oversized' | 'malformed' | 'other_command' | 'unreadable' | 'late'
 
 /** The turn-end codec's rules for a detail record's fields (`journalEnvelope` in `turn-end.ts`). */
 export interface JournalEnvelope {
@@ -58,10 +74,13 @@ export interface JournalOptions {
   /** Without one, an entry is written and read with its outcome alone. */
   envelope?: JournalEnvelope
   files?: JournalFiles
+  /** Names a detail record's temporary file; injectable so a test can fail publication's setup. */
+  temporaryName?: (final: string) => string
 }
 
 /** A step of publishing a detail record, named in `journal_detail_unavailable`. */
-type DetailStep = 'oversized' | 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
+type DetailStep =
+  'setup' | 'oversized' | 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
 
 export function commandDigest(command: Record<string, unknown>) {
   return createHash('sha256').update(JSON.stringify(command)).digest('hex')
@@ -137,11 +156,11 @@ async function recordedOutcome(
 export async function recordedEnd(
   path: string,
   command: Record<string, unknown>,
-  options: Pick<JournalOptions, 'envelope' | 'files'> = {},
+  options: Pick<JournalOptions, 'envelope' | 'files' | 'signal'> = {},
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
   const outcome = await recordedOutcome(path, command, files)
-  return endWithDetail(path, command, outcome, files, options.envelope)
+  return endWithDetail(path, command, outcome, files, options.envelope, options.signal)
 }
 
 export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files'> {
@@ -166,7 +185,7 @@ export async function awaitRecordedEnd(
   for (;;) {
     const entry = entryState(await readText(files, path), digest)
     if (entry.kind === 'complete') {
-      return endWithDetail(path, command, entry.outcome, files, options.envelope)
+      return endWithDetail(path, command, entry.outcome, files, options.envelope, options.signal)
     }
     if (entry.kind === 'conflict' || options.signal.aborted) {
       throw reconciliationRequired()
@@ -178,17 +197,31 @@ export async function awaitRecordedEnd(
   }
 }
 
+/**
+ * A complete entry's end. The record is optional: a read that takes longer than
+ * `DETAIL_READ_BUDGET_MS`, or that `signal` ends, answers from the outcome alone, and the late
+ * read still closes its handle.
+ */
 async function endWithDetail(
   path: string,
   command: Record<string, unknown>,
   outcome: TurnOutcome,
   files: JournalFiles,
   envelope: JournalEnvelope | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<TurnEnd> {
   if (outcome === 'done' || !envelope) {
     return { outcome }
   }
-  const fields = await recordedDetail(path, commandDigest(command), files, envelope)
+  // An ended wait doesn't start a read it can't wait for.
+  const read = signal?.aborted
+    ? ({ settled: false } as const)
+    : await settledWithin(boundedRecord(files, detailPath(path)), DETAIL_READ_BUDGET_MS, signal)
+  if (!read.settled) {
+    envelope.dropRecord('late')
+    return { outcome }
+  }
+  const fields = recordedDetail(read.value, commandDigest(command), envelope)
   if (!fields) {
     return { outcome }
   }
@@ -196,13 +229,7 @@ async function endWithDetail(
 }
 
 /** The fields of an entry's detail record, or undefined when it has none it can use. */
-async function recordedDetail(
-  path: string,
-  digest: string,
-  files: JournalFiles,
-  envelope: JournalEnvelope,
-) {
-  const record = await boundedRecord(files, detailPath(path))
+function recordedDetail(record: RecordRead, digest: string, envelope: JournalEnvelope) {
   if (record.kind === 'missing') {
     return undefined
   }
@@ -285,11 +312,40 @@ async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
 export type CommittedTurn = { end: TurnEnd; detail: Promise<void> }
 
 /**
+ * Whether `task` settled within `ms`, or before `signal` ended, with its value. A task still
+ * running afterwards keeps running; it must not reject, since nothing observes it.
+ */
+export async function settledWithin<Value>(
+  task: Promise<Value>,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<{ settled: true; value: Value } | { settled: false }> {
+  if (signal?.aborted) {
+    return { settled: false }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  const given = new Promise<{ settled: false }>((resolve) => {
+    timer = setTimeout(() => resolve({ settled: false }), ms)
+    onAbort = () => resolve({ settled: false })
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([task.then((value) => ({ settled: true as const, value })), given])
+  } finally {
+    clearTimeout(timer)
+    if (onAbort) {
+      signal?.removeEventListener('abort', onAbort)
+    }
+  }
+}
+
+/**
  * Runs a turn at most once for its exact command. The entry's digest is synced before any
  * provider effect, and the turn's outcome line completes it. This resolves once the entry is
- * complete; a failed turn's detail record is then published, best effort, so a caller can
- * report the end without waiting on it. A partial entry requires reconciliation. A command that
- * finds its entry gets the recorded end without running again.
+ * complete, with the publication of a failed turn's detail record already started; the caller
+ * decides how long to give it (`DETAIL_WRITE_BUDGET_MS`). A partial entry requires
+ * reconciliation. A command that finds its entry gets the recorded end without running again.
  */
 export async function commitTurnEnd(
   path: string,
@@ -346,9 +402,10 @@ export async function journalTurn(
  * The journal's one write path. `execute`'s result is awaited directly and the abort checked
  * straight after, then the outcome line is submitted at once: a guest torn down after the check
  * (a relay removes a tool supervisor as soon as its connection closes, `relay.mjs`
- * `stopGuest`) has already started the write that completes the entry. Only then does the detail
- * record's publication start, so losing the guest during it loses the detail, never the
- * outcome. It resolves without waiting for that publication, which it returns.
+ * `stopGuest`) has already started the write that completes the entry. The detail record's
+ * publication starts straight after the outcome line is synced, so losing the guest during it
+ * loses the detail, never the outcome. It resolves without waiting for that publication, which it
+ * returns with its failures already handled.
  */
 async function journalEntry<Result>(
   path: string,
@@ -370,27 +427,28 @@ async function journalEntry<Result>(
     return { result: await recorded(), detail: Promise.resolve() }
   }
   let result: Result
-  let end: TurnEnd
+  let detail = Promise.resolve()
   try {
     await file.writeFile(digest + '\n')
     await file.sync()
     await syncDirectory(files, dirname(path))
     result = await execute()
     options.signal?.throwIfAborted()
-    end = endOf(result)
+    const end = endOf(result)
     await file.writeFile(end.outcome + '\n')
     await file.sync()
+    // The detail takes no signal, and a failure in it doesn't fail the completed entry.
+    const fields = options.envelope?.detail(end)
+    if (fields) {
+      const record = digest + '\n' + JSON.stringify(fields) + '\n'
+      detail = publishDetail(files, path, record, options.temporaryName).catch(() =>
+        detailUnavailable('setup'),
+      )
+    }
   } finally {
     await file.close()
   }
-  // The detail takes no signal, and a failure in it doesn't fail the completed entry.
-  const detail = options.envelope?.detail(end)
-  return {
-    result,
-    detail: detail
-      ? publishDetail(files, path, digest + '\n' + JSON.stringify(detail) + '\n')
-      : Promise.resolve(),
-  }
+  return { result, detail }
 }
 
 /**
@@ -399,13 +457,18 @@ async function journalEntry<Result>(
  * `journal_detail_unavailable`; the entry is already complete, and recovers its outcome alone
  * unless a record survives at the final name.
  */
-async function publishDetail(files: JournalFiles, path: string, record: string) {
+async function publishDetail(
+  files: JournalFiles,
+  path: string,
+  record: string,
+  temporaryName = randomTemporaryName,
+) {
   if (Buffer.byteLength(record) > MAX_JOURNAL_DETAIL_BYTES) {
     detailUnavailable('oversized')
     return
   }
   const final = detailPath(path)
-  const temporary = final + '.tmp-' + randomBytes(8).toString('hex')
+  const temporary = temporaryName(final)
   const written = await writeSynced(files, temporary, record)
   if (written !== 'synced') {
     detailUnavailable(written)
@@ -428,6 +491,10 @@ async function publishDetail(files: JournalFiles, path: string, record: string) 
     await removeQuietly(files, final)
     await syncDirectory(files, dirname(path)).catch(() => {})
   }
+}
+
+function randomTemporaryName(final: string) {
+  return final + '.tmp-' + randomBytes(8).toString('hex')
 }
 
 /** Writes and syncs a new file, returning `synced` or the step that failed. */

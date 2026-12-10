@@ -362,7 +362,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 ### Requirement: The journal keeps a turn's outcome first
 
-The guest SHALL complete a turn's journal entry with its outcome before it writes the turn's record, so losing the guest while it writes the record loses only the record. A probe that finds the entry still being completed for the same command SHALL wait for it, within the probe's existing time budget, without running the turn.
+The guest SHALL complete a turn's journal entry with its outcome before it writes the turn's record, so losing the guest while it writes the record loses only the record. The record's I/O SHALL be bounded on both sides: losing the record never delays, drops or changes the outcome, the report or the trailer. A probe that finds the entry still being completed for the same command SHALL wait for it, within the probe's existing time budget, without running the turn.
 
 #### Scenario: Interrupted before the outcome
 
@@ -382,11 +382,23 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 - **WHEN** the journal probe or a re-sent command reads the entry while the record is still at the final name
 - **THEN** the turn keeps the record's cause and provider error, since the record's bytes were synced before the rename
 
-#### Scenario: The report doesn't wait for the record
+#### Scenario: A record that publishes in time
 
-- **GIVEN** a guest whose failed turn's outcome line is synced and whose record is still being published
+- **GIVEN** a guest whose failed turn's outcome line is synced and whose record publishes within the write budget
+- **WHEN** the guest reports the turn and is then removed, as the relay removes a tool supervisor once the coordinator closes the connection
+- **THEN** the record is already at its final name, and a later probe or re-sent command recovers its fields
+
+#### Scenario: A record that publishes slowly
+
+- **GIVEN** a guest whose failed turn's record hasn't published when the write budget ends
 - **WHEN** the guest reports the turn
-- **THEN** it sends its final frame and, when the turn negotiated one, its raw-output trailer without waiting for the record, and finishes only once the record's publication has ended
+- **THEN** it sends its final frame and, when the turn negotiated one, its raw-output trailer without waiting further, with the outcome line intact; a removal after the report may lose the record, and a later recovery then settles from the outcome alone
+
+#### Scenario: A record read slowly
+
+- **GIVEN** a complete failed entry whose record can't be read within the read budget, or a probe whose wait has ended
+- **WHEN** the probe or a re-sent command reads the entry
+- **THEN** it answers from the recorded outcome alone, and the record is logged as dropped for being late
 
 #### Scenario: A probe while the guest completes the entry
 

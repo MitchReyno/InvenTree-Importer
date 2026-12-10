@@ -1479,3 +1479,81 @@ The runner was the `controlled-provider` target built from `e22a03ed`. Since #54
 - `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
 - `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass. The journal's write order didn't change this round; the script was rerun because the guest now reports before the record finishes publishing.
 - The personal `bench-*` containers' names, states and start times were the same before and after. Both test images were removed from the VM.
+
+## 2026-12-11 — PR-D review round 5 (at 324898bc)
+
+Five blocking findings, all introduced by this change. They are the same class as every round so far: optional detail I/O timed against the outcome, the report, the relay's teardown or a recovery read. Mitch approved a design change that closes the class, rather than another fix for one case.
+
+### The rule
+
+Detail I/O is optional and bounded on both sides. Losing the detail is an accepted, documented outcome. It is never a reason to delay, drop or change the outcome, the report or the trailer. `design.md` states it once, under "Detail I/O is optional and bounded".
+
+### Design decision: publish within a budget, then report
+
+Round 4 reported first and published alongside. On the tool route the coordinator closes the connection straight after the final frame, or after the trailer when there is one, and the relay then removes the supervisor. So round 4 lost the record in the normal case whenever removal beat the rename (finding 1). Round 4 had also moved publication behind the entry handle's close, so a probe could beat it.
+
+The new order:
+
+1. Publication starts straight after the outcome line is synced, before the entry handle closes, inside one boundary whose handler is attached when the task is created.
+2. The guest takes the raw-output capture.
+3. The guest waits for publication for at most `DETAIL_WRITE_BUDGET_MS` (200 ms), and never past the capture cutoff.
+4. The guest reports.
+
+In the common case the record is on disk before the report, so it survives the teardown that follows. Slow storage costs the report at most 200 ms. That is under half the 500 ms trailer wait, which starts only when the coordinator reads the final frame, and negligible against the turn and probe budgets.
+
+Publication left running after the budget keeps running while the process lives. Its loss to a removal after the report is accepted, and documented in design.md (crash points, the rule, accepted losses), the spec ("A record that publishes slowly"), ARCHITECTURE and the runbook.
+
+A relay-driven test of both close orders needs `limactl` and a VM, so it can't run in the process tier. Instead, the fast-path test checks the shared trace for the record's directory sync before the first report byte. The teardown either close order triggers can therefore only come after the record is published.
+
+### Fixes
+
+1. **Teardown after the report could kill publication (High).** Fixed by the order above.
+2. **Recovery reads could suppress a known answer (High).**
+   - Once the entry is validated, the record is read for at most `DETAIL_READ_BUDGET_MS` (200 ms). The probe's signal cuts the read short, and an already-ended signal starts no read.
+   - A read that runs out is logged as `turn_end_field_dropped` with field `detail` and the new reason `late`, and the answer is the outcome alone.
+   - The I/O (`boundedRecord`) never rejects and still closes its handle. Parsing happens only after it returns in time, so a late read logs nothing more.
+3. **Publication could reject before the guest awaited it.** The task's `.catch` is attached at creation and logs `journal_detail_unavailable` with the new step `setup`. The temporary name comes from an injectable `temporaryName` (default: random bytes), so a test can make setup throw.
+4. **The held-I/O test passed with the wrong order.** Replaced by tests of the rule that record a shared trace (`shared-vm-detail-budget`):
+   - Each write step (create, write, sync, close, rename, directory sync) is held. The report must arrive within the budget plus slack after the outcome sync, the trailer and the end of the stream must arrive, and the outcome must be intact.
+   - In the fast path, the trace must read outcome synced, record opened, renamed, directory synced, then the final frame, and a probe recovers the cause.
+   - A setup throw leaves the report intact, logs `setup` and rejects nothing unobserved.
+   - Each read step (open, read, close) is held. The probe and the replay must answer from the outcome alone within the budget plus slack, log `late`, close the handle once released, and reject nothing.
+   - A probe whose signal has already ended must open no record.
+   - A record read in time is recovered by both.
+5. **The runbook's provider-error example.**
+   - The drop examples are now a provider error that isn't an object and any provider error on a route with no provider (a synthetic session).
+   - Normalization is described separately: an unlisted kind becomes `unknown`, and an unlisted result type or an out-of-range status becomes null (`failure-model.ts`, `providerError`).
+
+### Mutations
+
+Each mutation was applied to a backed-up source, `shared-vm-detail-budget` run with a 20 s per-test timeout, and the source restored and checked with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The guest waits for the whole publication | all six held-write tests (timed out) |
+| The guest reports without waiting (round 4's order) | the fast-path order test, and four held-write tests |
+| No handler at creation | the setup-throw test (an unhandled rejection) |
+| The record read without a budget | all three held-read tests (timed out) |
+| The probe's ended signal ignored | the ended-signal test |
+
+### Impact check
+
+- **Callers.**
+  - `git grep -n -E "commitTurnEnd\(|journalTurnEnd\(|settledWithin\(|recordedEnd\(|awaitRecordedEnd\(" -- intake-server/src tooling` finds the guest (`commitTurnEnd`, `settledWithin`, the probe's `awaitRecordedEnd`), `journalEntry`'s replay path (`recordedEnd`, now with the turn's signal) and the journal's own definitions.
+  - `journalTurnEnd` still waits for the whole publication, for the deployment scripts and the journal tests. `journalTurn` writes and reads no record.
+- **Siblings.** The trailer reader (`awaitTrailer`) already bounds its wait and never rejects, which is the same rule. The tool worker's report is unchanged: the supervisor journals.
+- **Moved.** Publication now starts before the entry handle's close again, as before round 4. A failed close still fails the turn before any report, with publication running in the background with its handler attached. The capture is now taken before the budget wait, so finalization overlaps it.
+- **Between the calls.** An abort after the outcome sync doesn't reach publication, which takes no signal. A connection that closes during the budget wait makes the sends fail afterwards, as an unsent report did before.
+- **Readers of the record.** Unchanged, apart from the bound: a read past it answers as a missing record does, and logs `late`.
+- **Round 1–4 tests.** The journal's order, kill-point, probe-wait and microtask tests pass unchanged. Round 4's ordering test was replaced by the rule tests.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files, with the new `shared-vm-detail-budget` | 104 of 104 |
+| `pnpm test:intake` | 292, 114 and 1349, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
