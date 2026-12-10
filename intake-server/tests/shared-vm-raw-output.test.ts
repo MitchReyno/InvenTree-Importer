@@ -410,3 +410,63 @@ test('the coordinator asks a guest that offers it, settles at once and keeps the
     await closes(peer.socket)
   }
 })
+
+test("the runner's routine abort after the result leaves the trailer to arrive", async (t) => {
+  const fixture = await bridgeFixture(t)
+  const peer = await fixture.guest(false, 'claude', { raw_output: true })
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const control = new AbortController()
+  const running = fixture.bridge.driver(coordinatorTurn, {
+    ...coordinatorContext('claude'),
+    signal: control.signal,
+    rawOutput: sink,
+  })
+  await peer.frames.read()
+  await peer.frames.send({ done: true })
+  await running
+  // As the runner does once it has classified the result (session-runner.ts, `turnControl`).
+  control.abort()
+  await peer.frames.send({ raw_output: capture() })
+  assert.deepEqual(await sink.take(), capture())
+})
+
+test('the cutoff is the time left when the command is sent, after the child is recorded', async (t) => {
+  const fixture = await bridgeFixture(t)
+  const peer = await fixture.guest(false, 'claude', { raw_output: true })
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const running = fixture.bridge
+    .driver(coordinatorTurn, {
+      ...coordinatorContext('claude'),
+      rawOutput: sink,
+      recordChild: () => new Promise((resolve) => setTimeout(resolve, 1_000)),
+    })
+    .catch(() => undefined)
+  const command = await peer.frames.read()
+  const left = (command.raw_output as { cutoff_ms: number }).cutoff_ms
+  assert.ok(left <= 9_000, `${left} ms left`)
+  // The recorded command, which a recovery probe resends, carries no cutoff.
+  await peer.frames.send({ done: true })
+  await running
+})
+
+test('a turn settled from the journal has no record', async (t) => {
+  const fixture = await bridgeFixture(t)
+  const peer = await fixture.guest(true, 'claude', { raw_output: true })
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const running = fixture.bridge
+    .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+  const command = await peer.frames.read()
+  const prober = await fixture.guest(true, 'claude', { raw_output: true })
+  peer.socket.destroy()
+  const probe = await prober.frames.read()
+  assert.equal('raw_output' in (probe.inspectTerminal as Record<string, unknown>), false)
+  assert.equal(command.attemptId, (probe.inspectTerminal as Record<string, unknown>).attemptId)
+  await prober.frames.send({ terminalOutcome: 'done' })
+  await prober.frames.send({ raw_output: capture() })
+  assert.equal(await running, undefined)
+  assert.equal(await sink.take(), undefined)
+})
