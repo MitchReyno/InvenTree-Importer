@@ -267,11 +267,11 @@ export function readJournalDetail(
 }
 
 /** The journal's detail record rules, reading a provider error for the turn's own route. */
-export function journalEnvelope(provider: Provider, report: DropReport = logDrop): JournalEnvelope {
+export function journalEnvelope(provider: Provider): JournalEnvelope {
   return {
     detail: journalDetail,
-    read: (outcome, fields) => readJournalDetail(outcome, fields, provider, report),
-    dropRecord: (reason) => report({ hop: 'journal', field: 'detail', reason }),
+    read: (outcome, fields) => readJournalDetail(outcome, fields, provider),
+    dropRecord: (reason) => logDrop({ hop: 'journal', field: 'detail', reason }),
   }
 }
 

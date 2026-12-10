@@ -3,7 +3,8 @@
 // the report or the trailer.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import crypto, { randomUUID } from 'node:crypto'
+import { syncBuiltinESMExports } from 'node:module'
 import * as fs from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,6 @@ import {
   journalTurnEnd,
   settledBy,
   type JournalFiles,
-  type JournalOptions,
 } from '#/agents/shared-vm/journal.ts'
 import { journalEnvelope } from '#/agents/shared-vm/turn-end.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
@@ -234,7 +234,7 @@ function traceFinalFrame<Socket extends TLSSocket>(socket: Socket, trace: string
 /** A negotiated failed turn through the real plain guest, with its journal I/O replaced. */
 async function guestTurn(
   t: TestContext,
-  io: Pick<JournalOptions, 'files' | 'temporaryName'>,
+  files: JournalFiles,
   trace: string[],
   budget: Record<string, unknown> = HOST_BUDGET,
   cutoffMs = 10_000,
@@ -255,7 +255,7 @@ async function guestTurn(
   const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
-    journalIo: io,
+    journalFiles: files,
   })
   await turn.coordinator.frame()
   turn.coordinator.send({ ...command, ...budget, raw_output: { cutoff_ms: cutoffMs } })
@@ -272,7 +272,7 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
     const clock = detailClock(t)
     const { files, trace, finish, reached } = tracedFiles(step)
     // Publication holds at the step; the guest reports only once the clock passes its deadline.
-    const turn = await guestTurn(t, { files }, trace, HOST_BUDGET, 10_000, async () => {
+    const turn = await guestTurn(t, files, trace, HOST_BUDGET, 10_000, async () => {
       await reached
       await clock.armed()
       clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
@@ -299,7 +299,7 @@ test('publication starts before the entry is closed, and a record in time preced
   const clock = detailClock(t)
   const { files, trace, finish } = tracedFiles('rename', true)
   void clock.armed().then(finish)
-  const turn = await guestTurn(t, { files }, trace)
+  const turn = await guestTurn(t, files, trace)
   await turn.serving
   assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
   // The required order only: the outcome is synced before publication starts, publication starts
@@ -331,7 +331,7 @@ for (const [name, budget, cutoffMs] of [
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
     const clock = detailClock(t)
     const { files, trace, finish, reached } = tracedFiles('rename')
-    const turn = await guestTurn(t, { files }, trace, budget, cutoffMs)
+    const turn = await guestTurn(t, files, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
@@ -360,16 +360,20 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
   t.after(() => {
     process.stderr.write = write
   })
-  const turn = await guestTurn(
-    t,
-    {
-      files,
-      temporaryName: () => {
-        throw new Error('entropy_unavailable')
-      },
-    },
-    trace,
-  )
+  // The entropy source fails where publication names its temporary file, at the test boundary.
+  const randomBytes = crypto.randomBytes
+  t.mock.method(crypto, 'randomBytes', ((...args: Parameters<typeof randomBytes>) => {
+    if (new Error().stack?.includes('publishDetail')) {
+      throw new Error('entropy_unavailable')
+    }
+    return randomBytes(...args)
+  }) as typeof randomBytes)
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  const turn = await guestTurn(t, files, trace)
   await turn.serving
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(turn.final, finalFrame)
@@ -399,7 +403,7 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
     runNative: failsWithRecord(async () => {
       clock.now = deadline - lead
     }),
-    journalIo: { files },
+    journalFiles: files,
   }).catch(() => undefined)
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -472,7 +476,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   const serving = serveGuestTurn(traceFinalFrame(await fixture.connectGuest(), trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
-    journalIo: { files },
+    journalFiles: files,
   }).catch(() => undefined)
   const real = { ...context, identity: { ...context.identity, attemptId: randomUUID() } }
   const settled = await fixture.bridge.driver(coordinatorTurn, real).then(
@@ -514,7 +518,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   const replaying = serveGuestTurn(replay.socket, {
     ...guestOptions(root),
     runNative: async () => assert.fail('executed twice'),
-    journalIo: { files: held.files },
+    journalFiles: held.files,
   })
   await replay.coordinator.frame()
   replay.coordinator.send(replayed)
@@ -557,7 +561,7 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   t.after(held.release)
   const probing = serveGuestTurn(await fixture.connectGuest(), {
     ...guestOptions(root),
-    journalIo: { files: held.files },
+    journalFiles: held.files,
   }).catch(() => undefined)
   peer.socket.destroy()
   const settled = await running
@@ -792,6 +796,26 @@ test('a pause between computing the read deadline and arming its timer only shor
   }
 })
 
+test('a pause after the read is checked, before its fields are used, drops it as late', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = detailClock(t)
+  const allowance = 120
+  for (const [name, read] of readsBy(path, clock.now + allowance)) {
+    const start = clock.now
+    const held = heldRead('read')
+    const reading = drops(() => read(held.files))
+    await held.reached
+    // `settledBy` reads the clock a millisecond before the deadline and keeps the read; a pause
+    // then carries the clock past it before the reader uses the fields.
+    clock.now = start + allowance - 1
+    clock.stepAfterNextRead(6)
+    held.release()
+    assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
+    await held.closed
+    clock.now = start
+  }
+})
+
 test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
   const path = await recordedEntry(t)
   // No detail timer runs, so only the abort ends the read.
@@ -835,7 +859,7 @@ test('a late replacement peer answers from the outcome without reading the recor
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, {
     ...guestOptions(root),
-    journalIo: { files: held.files },
+    journalFiles: held.files,
   })
   await probe.coordinator.frame()
   // About 100 ms left: less than the answer's reserve.

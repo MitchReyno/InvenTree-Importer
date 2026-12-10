@@ -19,7 +19,7 @@ import {
   DETAIL_WRITE_BUDGET_MS,
   detailDeadline,
   settledBy,
-  type JournalOptions,
+  type JournalFiles,
   writeNewDurably,
 } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
@@ -60,8 +60,8 @@ export interface GuestTurnOptions {
   onClaimed?: () => void
   /** The VM's total memory, which the coordinator sizes concurrent turns by; absent if unread. */
   memoryBytes?: number
-  /** Replaces the journal's file operations and temporary names, so a test can hold or fail them. */
-  journalIo?: Pick<JournalOptions, 'files' | 'temporaryName'>
+  /** The journal's file operations, the file-system boundary its tests hold or fail; `node:fs`. */
+  journalFiles?: JournalFiles
 }
 
 /** Serves exactly one turn or terminal probe on `socket`, then ends it. */
@@ -175,7 +175,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   // A recorded provider error is checked against the route the turn ran on.
   const journal = {
     envelope: journalEnvelope(manifest.agent?.provider),
-    ...options.journalIo,
+    ...(options.journalFiles ? { files: options.journalFiles } : {}),
   }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)

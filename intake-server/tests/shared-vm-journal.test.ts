@@ -159,7 +159,6 @@ function probed(path: string, files?: JournalFiles, waitMs = 300) {
     envelope: claude,
     files,
     signal: AbortSignal.timeout(waitMs),
-    pollMs: 20,
   })
 }
 
@@ -644,7 +643,6 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
     envelope: claude,
     files: watched.files,
     signal: AbortSignal.timeout(10_000),
-    pollMs: 20,
   }).finally(() => {
     settled = true
   })
@@ -689,7 +687,6 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
       envelope: claude,
       files: watched.files,
       signal: bound.signal,
-      pollMs: 20,
     }).then(
       () => 'answered',
       (error: Error) => error.message,
@@ -727,7 +724,6 @@ test('a probe that arrives while the turn still runs reads the entry it complete
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     signal: AbortSignal.timeout(10_000),
-    pollMs: 20,
   })
   await new Promise((resolve) => setTimeout(resolve, 100))
   finish.release()
@@ -746,7 +742,6 @@ test("another command's entry requires reconciliation at once, without waiting",
       awaitRecordedEnd(path, command, {
         envelope: claude,
         signal: new AbortController().signal,
-        pollMs: 20,
       }),
       /turn_requires_reconciliation/,
     )
@@ -763,7 +758,6 @@ test('a probe stops waiting when its signal ends, as the closed connection ends 
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     signal: closed.signal,
-    pollMs: 5_000,
   })
   await ioSettled()
   closed.abort()

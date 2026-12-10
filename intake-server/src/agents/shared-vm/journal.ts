@@ -100,8 +100,6 @@ export interface JournalOptions {
   /** Without one, an entry is written and read with its outcome alone. */
   envelope?: JournalEnvelope
   files?: JournalFiles
-  /** Names a detail record's temporary file; injectable so a test can fail publication's setup. */
-  temporaryName?: (final: string) => string
   /**
    * When a replayed command's record read must have ended, on the `performance.now()` clock; a
    * read gets no more than `DETAIL_READ_BUDGET_MS` either way. Absent means that cap alone.
@@ -209,8 +207,6 @@ export async function recordedEnd(
 export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' | 'readBy'> {
   /** Ends the wait for an entry still being written; the entry then requires reconciliation. */
   signal: AbortSignal
-  /** How long to wait between reads of an entry still being written. */
-  pollMs?: number
 }
 
 /**
@@ -234,9 +230,7 @@ export async function awaitRecordedEnd(
       throw reconciliationRequired()
     }
     // An ended wait still reads the entry once more before giving up.
-    await delay(options.pollMs ?? ENTRY_POLL_MS, undefined, { signal: options.signal }).catch(
-      () => {},
-    )
+    await delay(ENTRY_POLL_MS, undefined, { signal: options.signal }).catch(() => {})
   }
 }
 
@@ -264,15 +258,14 @@ async function endWithDetail(
     return { outcome }
   }
   const read = await settledBy(boundedRecord(files, detailPath(path)), deadline, options.signal)
-  if (!read.settled) {
+  // Checked again in the same synchronous run that accepts the fields: a pause after `settledBy`
+  // checked can't let a record be used past its deadline.
+  if (!read.settled || performance.now() >= deadline || options.signal?.aborted) {
     envelope.dropRecord('late')
     return { outcome }
   }
   const fields = recordedDetail(read.value, commandDigest(command), envelope)
-  if (!fields) {
-    return { outcome }
-  }
-  return envelope.read(outcome, fields)
+  return fields ? envelope.read(outcome, fields) : { outcome }
 }
 
 /** The fields of an entry's detail record, or undefined when it has none it can use. */
@@ -497,9 +490,7 @@ async function journalEntry<Result>(
     const fields = options.envelope?.detail(end)
     if (fields) {
       const record = digest + '\n' + JSON.stringify(fields) + '\n'
-      detail = publishDetail(files, path, record, options.temporaryName).catch(() =>
-        detailUnavailable('setup'),
-      )
+      detail = publishDetail(files, path, record).catch(() => detailUnavailable('setup'))
     }
   } finally {
     await file.close()
@@ -513,18 +504,13 @@ async function journalEntry<Result>(
  * `journal_detail_unavailable`; the entry is already complete, and recovers its outcome alone
  * unless a record survives at the final name.
  */
-async function publishDetail(
-  files: JournalFiles,
-  path: string,
-  record: string,
-  temporaryName = randomTemporaryName,
-) {
+async function publishDetail(files: JournalFiles, path: string, record: string) {
   if (Buffer.byteLength(record) > MAX_JOURNAL_DETAIL_BYTES) {
     detailUnavailable('oversized')
     return
   }
   const final = detailPath(path)
-  const temporary = temporaryName(final)
+  const temporary = final + '.tmp-' + randomBytes(8).toString('hex')
   const written = await writeSynced(files, temporary, record)
   if (written !== 'synced') {
     detailUnavailable(written)
@@ -547,10 +533,6 @@ async function publishDetail(
     await removeQuietly(files, final)
     await syncDirectory(files, dirname(path)).catch(() => {})
   }
-}
-
-function randomTemporaryName(final: string) {
-  return final + '.tmp-' + randomBytes(8).toString('hex')
 }
 
 /** Writes and syncs a new file, returning `synced` or the step that failed. */

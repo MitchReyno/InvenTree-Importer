@@ -1,4 +1,6 @@
+import * as fs from 'node:fs/promises'
 import type { TestContext } from 'node:test'
+import type { JournalFiles } from '#/agents/shared-vm/journal.ts'
 
 interface DetailTimer {
   at: number
@@ -95,4 +97,24 @@ export async function ioSettled() {
   for (let turn = 0; turn < 10; turn += 1) {
     await new Promise((resolve) => setImmediate(resolve))
   }
+}
+
+/**
+ * The guest's journal file operations, with `published` resolving once a detail record has been
+ * renamed to its final name, where a probe or replay can read it: a barrier for a test whose
+ * turn didn't wait for its record, as one from an older coordinator doesn't.
+ */
+export function publicationBarrier() {
+  let resolve = () => {}
+  const published = new Promise<void>((settle) => (resolve = settle))
+  const files: JournalFiles = {
+    ...fs,
+    rename: async (from, to) => {
+      await fs.rename(from, to)
+      if (String(to).endsWith('.detail')) {
+        resolve()
+      }
+    },
+  }
+  return { files, published }
 }

@@ -38,6 +38,7 @@ import {
   wire,
   HOST_BUDGET,
 } from './support/vm-hops.ts'
+import { detailClock, publicationBarrier } from './support/detail-clock.ts'
 
 function capture(text = 'hello'): RawOutputCaptureDto {
   const bytes = Buffer.byteLength(text)
@@ -411,8 +412,12 @@ test('the guest offers the trailer and sends it after the final frame when asked
 })
 
 test('a probe of a turn asked for its trailer matches the journaled command, and sends none', async (t) => {
+  detailClock(t)
   const root = await guestRoot(t)
   const command = directCommand()
+  // The turn models a coordinator that sends no time left, so its guest doesn't wait for the
+  // record: the probe starts only once the record is at its final name.
+  const barrier = publicationBarrier()
   // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
   const failed = new NativeSessionError('agent_turn_failed', {
     cause: new NativeSessionError('agent_frame_capacity'),
@@ -421,6 +426,7 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
     runNative: leaves(capture(), failed),
+    journalFiles: barrier.files,
   })
   await first.coordinator.frame()
   first.coordinator.send({ ...command, raw_output: { cutoff_ms: 10_000 } })
@@ -428,6 +434,7 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   assert.deepEqual(await first.coordinator.frame(), final)
   assert.deepEqual(await first.coordinator.frame(), { raw_output: capture() })
   await serving
+  await barrier.published
   // The coordinator's recovery probe resends the command it recorded, with no cutoff.
   const second = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(second.socket, guestOptions(root))
@@ -442,6 +449,9 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
 })
 
 test('a command replayed to its completed entry runs no turn and sends no trailer', async (t) => {
+  // The first delivery's guest waits for its record, as its timer can't run; the replay's read
+  // ends by its own I/O.
+  detailClock(t)
   const root = await guestRoot(t)
   const command = { ...directCommand(), raw_output: { cutoff_ms: 10_000 } }
   // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).

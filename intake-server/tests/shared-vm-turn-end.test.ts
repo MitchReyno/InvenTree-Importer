@@ -37,6 +37,7 @@ import {
   coordinatorTurn,
   HOST_BUDGET,
 } from './support/vm-hops.ts'
+import { detailClock } from './support/detail-clock.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
@@ -672,6 +673,8 @@ test('a Codex rate limit crosses the real worker sender and the isolated guest w
 })
 
 test('a memory kill crosses the real worker and the isolated guest, and its probe answer keeps it', async (t) => {
+  // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
+  detailClock(t)
   // Produced: a tool worker's memory kill (child-lifecycle.ts:533), which only the tool route
   // reads (native-turn.ts:76–77).
   const memoryKill = () => nse('agent_memory_exhausted')
@@ -793,6 +796,8 @@ async function guestEnds(
 }
 
 test("the guest's final frame and probe answer for each error, as sent", async (t) => {
+  // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
+  detailClock(t)
   const root = await guestRoot(t)
   assert.deepEqual(await guestEnds(t, root, 'shared-vm-agent/1', undefined), {
     final: { done: true },
@@ -869,6 +874,8 @@ async function journalledCommand(root: string) {
 }
 
 test('a probe waits for an entry its original guest is still completing, then answers it', async (t) => {
+  // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
+  detailClock(t)
   const root = await guestRoot(t)
   const { command, path } = await journalledCommand(root)
   const digest = commandDigest(command)
@@ -949,9 +956,11 @@ async function coordinatorReadsProbe(
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,
   answer: Record<string, unknown>,
   provider: Provider = 'claude',
+  resume?: string,
 ) {
   const peer = await fixture.guest(true, provider)
-  const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext(provider)).then(
+  const turn = resume ? { ...coordinatorTurn, resume } : coordinatorTurn
+  const running = fixture.bridge.driver(turn, coordinatorContext(provider)).then(
     () => undefined,
     (error: unknown) => error,
   )
@@ -962,6 +971,7 @@ async function coordinatorReadsProbe(
   const { deadline_ms: left, ...probe } = await prober.frames.read()
   assert.deepEqual(probe, { inspectTerminal: command })
   assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
+  assert.equal((probe.inspectTerminal as Record<string, unknown>).resume, resume)
   await prober.frames.send(answer)
   const settled = await running
   await closes(prober.socket)
@@ -984,13 +994,15 @@ test("the coordinator's reading of each probe answer", async (t) => {
   const fixture = await bridgeFixture(t)
   // Produced rows are the guest's probe answer (guest-turn.ts, probeAnswer of the journal's
   // recorded end); each names the code whose end the journal recorded.
-  const cases: [Record<string, unknown>, Record<string, unknown>][] = [
+  const cases: [Record<string, unknown>, Record<string, unknown>, string?][] = [
     // Produced: a done turn.
     [{ terminalOutcome: 'done' }, { settled: 'done' }],
-    // Produced: session-adapters.ts:331, which records no detail.
+    // Produced only for a turn that resumes a session (session-adapters.ts:135–136, 353–354), so
+    // this turn carries `resume`, and the probe resends it; it records no detail.
     [
       { terminalOutcome: 'resume_unavailable' },
       { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
+      'fixture-session',
     ],
     // Produced: native-turn.ts:46.
     [
@@ -1065,9 +1077,9 @@ test("the coordinator's reading of each probe answer", async (t) => {
     // Injected: an empty answer.
     [{}, { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' }],
   ]
-  for (const [answer, expected] of cases) {
+  for (const [answer, expected, resume] of cases) {
     assert.deepEqual(
-      decoded(await coordinatorReadsProbe(fixture, answer)),
+      decoded(await coordinatorReadsProbe(fixture, answer, 'claude', resume)),
       expected,
       JSON.stringify(answer),
     )
@@ -1075,6 +1087,8 @@ test("the coordinator's reading of each probe answer", async (t) => {
 })
 
 test("a resent command gets the first report's outcome, cause and provider error, without running again", async (t) => {
+  // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
+  detailClock(t)
   const root = await guestRoot(t)
   const cases: [string, unknown][] = [
     // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574) and Claude's
@@ -1133,6 +1147,8 @@ test("a resent command gets the first report's outcome, cause and provider error
 })
 
 test('a replayed admission timeout carries its cause in the final frame', async (t) => {
+  // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
+  detailClock(t)
   const root = await guestRoot(t)
   const command = {
     protocol,

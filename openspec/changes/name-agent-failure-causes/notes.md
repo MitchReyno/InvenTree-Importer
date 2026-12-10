@@ -1860,3 +1860,63 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1377, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 10 (at 991fcb86)
+
+Five blocking findings, all introduced by this change. CI at `991fcb86` passed. Mitch's decision: fix all five, and keep reviewing until a round finds nothing this PR introduced.
+
+The finding already on `main` is filed as #623 (Medium): the inherited startup-timeout PG tests raise a native admission timeout from a `synthetic-session/1` driver. It is left as is, with `TODO(#623)` at both sites in `tests/pg/startup-timeouts.test.ts`, and it is an open item here.
+
+### Findings and fixes
+
+1. **Detail could be used after its deadline.** `endWithDetail` now checks the deadline and the signal again after `settledBy` returns, then hashes, parses and decodes in the same synchronous run, with no `await` between that check and acceptance. **Regression:** "a pause after the read is checked, before its fields are used, drops it as late". `settledBy` reads the clock a millisecond before the deadline, and the clock then steps 6 ms past it before the fields are used; the probe and the replay must both give the outcome alone with `late`. Dropping the final check fails it.
+2. **Positive recovery tests raced publication and live I/O.**
+   - The two raw-output tests and the five `shared-vm-turn-end` tests that read a record now run on `detailClock`.
+   - In each negotiated original turn, the guest's wait can end only when publication does, which establishes publication before the probe.
+   - The raw-output probe test's original turn models a coordinator that sends no time left. It stays unnegotiated, and a new `publicationBarrier` (`tests/support/detail-clock.ts`) holds the probe until the record is at its final name.
+3. **Resume fixture.** The `resume_unavailable` probe row now runs a turn that resumes (`resume: 'fixture-session'`), since only a resumed turn produces it (`session-adapters.ts:135–136, 353–354`). `coordinatorReadsProbe` asserts that the probe resends `resume`, and that the other rows have none.
+4. **Docs.**
+   - The PG replay comment now describes a negotiated replay through the unchanged final-frame decoder, and says an older coordinator's replay gets the outcome alone.
+   - Task 6.2.4 matches.
+   - A missing record is silent only when its absence is established within the read budget. A look for it that runs out first logs `late`. This is reflected in the spec's "No record" scenario, task 6.2.1, design's Read bullet and ARCHITECTURE.
+5. **Test hooks in production code.**
+   - `temporaryName` is gone from the journal's options and the guest's. The setup-failure regression now faults `crypto.randomBytes` at the test boundary, only when `publishDetail` calls it, with `syncBuiltinESMExports` so `journal.ts`'s named import sees the mock. Publication runs on its real path.
+   - **Other options only tests set.** `git diff origin/main...HEAD -- intake-server/src` for added optional parameters and defaults:
+     - `AwaitOptions.pollMs` is removed; the tests use the 100 ms default, on their controlled clocks.
+     - `journalEnvelope`'s `report` parameter is removed; nothing set it.
+     - **Kept, as boundary seams:**
+       - `GuestTurnOptions.journalFiles` (renamed from `journalIo`) and `JournalOptions.files`, the file-system boundary the design's task 6 planned.
+       - The codec readers' `report` parameters (`readJournalDetail` and the readers on `main`), the codec's logging sink.
+     - **Kept, as production inputs:** `SessionDriverContext.deadline`, `probeTerminal`'s `turnDeadline` and `JournalOptions.readBy`.
+
+### Tests that read a detail record, and their clock
+
+The search covered each test in the PR's changed test files (`git diff --name-only origin/main -- tests`) whose body uses `HOST_BUDGET`, `deadline_ms`, `readBy`, `awaitRecordedEnd`, `recordedEnd`, `journalTurnEnd` or the journal tests' read helpers.
+
+- **`shared-vm-detail-budget`.** All 13 matching tests are on `detailClock` (a `for` loop counts as one).
+- **`shared-vm-journal`.** All 27 matching tests are on `detailClock`, through `beforeEach`.
+- **`shared-vm-raw-output`.** Both matching tests are on `detailClock`: the probe of a turn asked for its trailer (with `publicationBarrier`), and the replay to a completed entry.
+- **`shared-vm-turn-end`.** Five matching tests are on `detailClock`: the isolated memory kill, the guest's final frame and probe answer, the probe that waits for an entry, the resent command, and the replayed admission timeout. Two stay on real time:
+  - "the supervisor's reading of each worker frame" matched only because the next test's helper follows it in the file; it reads no record.
+  - "a probe of an abandoned entry ends with the coordinator's connection" reads no record (the entry is incomplete), and needs a real TLS close.
+- **Process and PG tiers.** `process/shared-vm-terminal` calls `recordedEnd` without an envelope, which reads no record. `pg/startup-timeouts` decodes injected frames.
+
+### Impact check
+
+- **Readers of the acceptance change.** Only `endWithDetail`, which serves the probe and the replay.
+- **Siblings.**
+  - The write wait is unaffected: it doesn't use the record, only waits for it.
+  - `awaitTrailer` reads its frame and returns within one check.
+- **Wire.** Unchanged, so no VM run is needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 119 of 119 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 28, 31, 21 and 17 of each, all passing every time |
+| `pnpm test:intake` | 295, 114 and 1378, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

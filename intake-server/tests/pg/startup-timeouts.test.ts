@@ -88,6 +88,7 @@ test('an admission timeout goes back to the queue twice, then fails as a startup
   const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
   const turns: string[] = []
 
+  // TODO(#623): a synthetic-session/1 session whose driver throws a native VM admission timeout.
   const timesOut: SessionDriver = async (_turn, context) => {
     turns.push(context.identity.turn)
     await context.recordChild!({ kind: 'vm', command: '{}' })
@@ -173,9 +174,11 @@ test('an admission timeout recovered by the journal probe goes back to the queue
 
 test('an admission timeout replayed in a final frame goes back to the queue', async (t) => {
   const { fixture, attempt } = await vmSession(t)
-  // Produced: the guest's final frame for a command replayed to a journalled entry with that
-  // cause (shared-vm-turn-end.test.ts checks the guest sends it). The final-frame decoding is the
-  // one an older coordinator runs, so this is how an older coordinator settles it too.
+  // Produced: the guest's final frame for a negotiated replay, a command re-sent with the
+  // coordinator's time left to a journalled entry with that cause, whose record's read fits that
+  // time (shared-vm-turn-end.test.ts checks the guest sends it). It goes through the final-frame
+  // decoder, unchanged by this change. An older coordinator sends no time left, so its replay
+  // gets the outcome alone.
   const frame = { failure: 'agent_turn_failed', cause: 'agent_admission_timeout' }
   await requeuedTwiceThenFails(fixture, attempt, decodedBy('final', frame))
 })
@@ -186,6 +189,7 @@ test('a turn that runs resets the startup timeouts', async (t) => {
   const capture = await fixture.seedCapture()
   const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 
+  // TODO(#623): a synthetic-session/1 session whose driver throws a native VM admission timeout.
   const timesOut: SessionDriver = async () => {
     throw guestAdmissionTimeout()
   }

@@ -315,8 +315,8 @@ When a VM turn settled from the guest's journal failed, it SHALL keep each field
 #### Scenario: No record
 
 - **GIVEN** a complete failed entry with no record beside it: one a guest from before this change wrote, or one whose record wasn't published, or not yet
-- **WHEN** the journal probe answers or a command is replayed
-- **THEN** the turn settles from its recorded outcome alone, and nothing is logged
+- **WHEN** the journal probe answers or a command is replayed, and the record's absence is established within the read budget
+- **THEN** the turn settles from its recorded outcome alone, and nothing is logged; a look for the record that runs out first is a read that runs out, and logs `late`
 
 #### Scenario: A record read but not usable
 
