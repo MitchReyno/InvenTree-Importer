@@ -587,6 +587,22 @@ test('a type-only re-export carries no capability; a value re-export does', () =
   ])
 })
 
+test('a support module that re-exports a file write passes it on', () => {
+  const result = checkFixture({
+    'pkg/tests/support/save.ts': "export { writeFile as save } from 'node:fs/promises'\n",
+    'pkg/tests/support/all-fs.ts': "export * from 'node:fs/promises'\n",
+    'pkg/tests/support/read.ts': "export { readFile as load } from 'node:fs/promises'\n",
+    'pkg/tests/unit/local/save.test.ts': "import { save } from '../../support/save.ts'\nsave\n",
+    'pkg/tests/unit/local/all.test.ts':
+      "import { writeFile } from '../../support/all-fs.ts'\nwriteFile\n",
+    'pkg/tests/unit/local/load.test.ts': "import { load } from '../../support/read.ts'\nload\n",
+  })
+  assert.deepEqual(rules(result).sort(), [
+    'unit-imports-effectful-support tests/unit/local/all.test.ts',
+    'unit-imports-effectful-support tests/unit/local/save.test.ts',
+  ])
+})
+
 test('a type-only pg import keeps a unit file clean', () => {
   const result = checkFixture({
     'pkg/tests/unit/local/db/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../../../support/pure.ts'\nexport type P = Pool\nrows\n`,
@@ -674,6 +690,8 @@ test('a package test file no test script collects is reported', () => {
       },
     }),
     'pkg/tests/policy/local/only-local.test.ts': 'export {}\n',
+    'pkg/src/colocated.test.ts': 'export {}\n',
+    'pkg/dist/built.test.js': 'export {}\n',
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
@@ -682,6 +700,7 @@ test('a package test file no test script collects is reported', () => {
       "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
   })
   assert.deepEqual(rules(result).sort(), [
+    'uncollected-test src/colocated.test.ts',
     'uncollected-test tests/policy/local/only-local.test.ts',
     'uncollected-test tests/unit/local/nested/deeper.test.ts',
     'uncollected-test tests/unit/local/renamed.spec.ts',

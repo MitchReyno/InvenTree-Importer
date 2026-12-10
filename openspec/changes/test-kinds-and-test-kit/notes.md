@@ -451,3 +451,16 @@ Impact check of these fixes:
 - **`onAfterRetryTask`.** It runs once per attempt. Cleanup happens there only when the attempt ended skipped, so passing and failing tests are unchanged and still restore in `onAfterRunTask`.
 - **The scripts change.** The fast `test` of the intake server, contracts and media decoder adds a glob that matches nothing today. Node accepts a quoted glob with no matches, and the fast intake suite was run on the change. `test:policy` is unchanged.
 - **The re-export rule.** It touches only `export … from` declarations. `pnpm lint:tests` passes on the repository.
+
+### PR-A round 6 (2026-12-11, GPT-6.2 Sol, reviewed `34b8ad92`)
+
+Three blocking findings and one Low:
+
+1. **A test skipped while it runs can still leave a stub, by way of `aroundEach`.** Its stubs are restored before `aroundEach` resumes, so that teardown sees the original. A stub it sets after that lasts into `afterAll`, because Vitest's skip path calls no runner hook after `aroundEach`. **Decision: not fixed, recorded as a Low known issue after merge.** This is the third round in a row on restoration timing for skipped tests, and the stopping rule says to stop patching case by case. Vitest gives no runner boundary after `aroundEach` on the skip path, so no runner hook can close it. No frontend test uses `aroundEach` or skips itself while running. `frontend/TESTING.md` now names this exact case, so the documented guarantee holds.
+2. **A test under a Node package's `src/` went uncollected silently.** This is the inventory half of round 5's rule, "every file named like a test is run by a script CI runs". Fixed: the inventory now walks the whole package, leaving out `node_modules`, `dist`, `coverage` and dot directories. No package has a test-like file outside `tests/` today.
+3. **An aliased re-export hid a file write.** `export { writeFile as save } from 'node:fs/promises'` passed no names to the capability lookup. Fixed: value re-exports pass their original names, and `export *` passes every writing name. Regressions cover an aliased writing re-export, `export *` and a read-only re-export.
+4. **Low, below the bar: `VACUUM INTO` from an in-memory SQLite database writes a file.** It needs explicit export SQL. To be filed as a Low known issue after merge.
+
+Findings 2 and 3 failed against `34b8ad92`'s static check.
+
+Impact check: the static check's inventory and its capability map are both read by `pnpm lint:tests` and the CI placement step, and the repository still passes. The re-export change touches only `export … from` declarations. Before this change, a value re-export of a non-`fs` module already counted as a runtime import; it still does.

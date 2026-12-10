@@ -83,18 +83,21 @@ const FRONTEND = join(ROOT, 'frontend')
 const FRONTEND_TEST_NAME =
   /\.(?:(?:dom|policy)\.test\.ts|(?:feature\.)?test\.tsx)$|(?<!\.(?:dom|policy))\.test\.ts$/
 
-function walk(directory, keep) {
+// Directories in a package that hold no tests of its own: build output and coverage reports.
+const NOT_TESTS = new Set(['dist', 'coverage'])
+
+function walk(directory, keep, skip = new Set()) {
   if (!existsSync(directory)) {
     return []
   }
   const found = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.')) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.') || skip.has(entry.name)) {
       continue
     }
     const path = join(directory, entry.name)
     if (entry.isDirectory()) {
-      found.push(...walk(path, keep))
+      found.push(...walk(path, keep, skip))
     } else if (keep(path)) {
       found.push(path)
     }
@@ -183,7 +186,14 @@ function scanModule(file) {
         clause.elements.length > 0 &&
         clause.elements.every((element) => element.isTypeOnly)
       if (!node.isTypeOnly && !onlyTypeSpecifiers) {
-        addRuntimeImport(node.moduleSpecifier.text, [], null)
+        // `export *` and `export * as x` pass on every export, the writing ones included.
+        const names =
+          clause && ts.isNamedExports(clause)
+            ? clause.elements
+                .filter((element) => !element.isTypeOnly)
+                .map((element) => (element.propertyName ?? element.name).text)
+            : [...FS_WRITE_NAMES]
+        addRuntimeImport(node.moduleSpecifier.text, names, null)
       }
     } else if (
       ts.isCallExpression(node) &&
@@ -376,9 +386,11 @@ function collectedPatterns(directory) {
 
 function checkPackage(pkg, capabilitiesOf, report) {
   const testsDirectory = join(pkg.directory, 'tests')
-  // Every file named like a test must be one some test script runs; any other silently stops.
+  // Every file named like a test, anywhere in the package, must be one a CI script runs; any
+  // other silently stops running.
   const patterns = collectedPatterns(pkg.directory)
-  for (const candidate of walk(testsDirectory, (file) => TEST_LIKE.test(file))) {
+  const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS)
+  for (const candidate of candidates) {
     if (isSupportModule(candidate)) {
       continue
     }
