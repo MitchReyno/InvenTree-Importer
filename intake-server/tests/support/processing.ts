@@ -23,7 +23,7 @@ import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
-import { RAW_OUTPUT_CONNECTIONS } from '#/agents/raw-output-storage.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
@@ -116,10 +116,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
       // The runner role, as dev setup makes it, also has the worker's raw output connection.
-      const limit =
-        purpose === 'runner'
-          ? DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT_CONNECTIONS
-          : DEFAULT_POOL_CONNECTIONS
+      const limit = purpose === 'runner' ? PROCESSING_CONNECTION_LIMIT : DEFAULT_POOL_CONNECTIONS
       await db.pool.query(
         `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )

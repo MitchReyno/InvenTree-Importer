@@ -2,9 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
-import { escapeIdentifier, type Pool } from 'pg'
-import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
-import { RAW_OUTPUT_CONNECTIONS } from '#/agents/raw-output-storage.ts'
+import { database } from '#/db/database.ts'
+import { PROCESSING_CONNECTION_LIMIT, raiseConnectionLimit } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -134,22 +133,6 @@ async function newState(
       fixture.db.close(),
     ])
   }
-}
-
-/** The session worker's turns' pool, and the connection it keeps apart for raw output. */
-const PROCESSING_CONNECTION_LIMIT = DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT_CONNECTIONS
-
-/** Raises a role's connection limit to `minimum`; one already higher, or unlimited, is kept. */
-async function raiseConnectionLimit(pool: Pool, role: string, minimum: number) {
-  const current = await pool.query<{ limit: number }>(
-    'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = $1',
-    [role],
-  )
-  const limit = current.rows[0]?.limit
-  if (limit === undefined || limit === -1 || limit >= minimum) {
-    return
-  }
-  await pool.query(`ALTER ROLE ${escapeIdentifier(role)} CONNECTION LIMIT ${minimum}`)
 }
 
 async function main() {
