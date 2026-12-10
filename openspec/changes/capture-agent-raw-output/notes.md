@@ -349,3 +349,8 @@ Round 8 (GPT-6.2 Sol, on `2dafce75`): nothing reachable with retention off; two 
 - Fixed (Minor): the record being stored counts toward the writer's capacity of 8; the writer test now uses a capacity of two with one in flight.
 
 Round-9 impact check: `accepts()` and `enqueue()` share `held()` and `drop()`; `storing` is set and cleared inside the one store loop, in a `finally`. The only reader of the drop event is the log.
+
+Round 9 (GPT-6.2 Sol, on `aef8a37d`): no finding blocks PR-B.
+
+- Deferred to PR-D (plan limit, out of scope here): raw output events, including the deferred drop report, write to stderr on the worker's event loop, which a slow sink can block.
+- Fixed (Minor): the sweep-shutdown test polled `pg_stat_activity` inside the locking transaction, whose activity view is fixed at its first read; it now polls from another connection and asserts the delete was seen waiting before the abort.

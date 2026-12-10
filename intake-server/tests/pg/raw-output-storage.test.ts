@@ -1194,18 +1194,21 @@ test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
   const shutdown = new AbortController()
   const sweep = startRawOutputSweep(fixture.runner.pool, shutdown.signal)
   try {
-    // The batch's delete is sent and waiting on the lock.
-    for (let tries = 0; tries < 100; tries += 1) {
-      const waiting = await blocker.query(
+    // The batch's delete is sent and waiting on the lock, read outside the locking transaction,
+    // whose view of the activity is fixed at its first read.
+    let blocked = false
+    for (let tries = 0; tries < 100 && !blocked; tries += 1) {
+      const waiting = await fixture.db.pool.query(
         `SELECT 1 FROM pg_stat_activity
           WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE 'DELETE%'`,
         [fixture.runner.name],
       )
-      if (waiting.rowCount) {
-        break
+      blocked = Boolean(waiting.rowCount)
+      if (!blocked) {
+        await sleep(50)
       }
-      await sleep(50)
     }
+    assert.equal(blocked, true)
     const started = performance.now()
     shutdown.abort()
     await sweep.close()
@@ -1214,7 +1217,7 @@ test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
     let stillWaiting = 1
     for (let tries = 0; tries < 40 && stillWaiting; tries += 1) {
       await sleep(50)
-      const waiting = await blocker.query(
+      const waiting = await fixture.db.pool.query(
         `SELECT 1 FROM pg_stat_activity
           WHERE usename = $1 AND state = 'active' AND query LIKE 'DELETE%'`,
         [fixture.runner.name],
