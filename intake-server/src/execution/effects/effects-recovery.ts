@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { supportedRecoveries, executorRuns, executorGuards } from '#/execution/schema.ts'
+import {
+  supportedRecoveries,
+  executorRuns,
+  executorGuards,
+  type SupportedRecoveryKind,
+} from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedStates } from './effects-state.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.ts'
@@ -14,13 +19,13 @@ export async function selectSupportedRecovery(
   runId: string,
   key: string,
   actorId: string,
-  kind: 'resume_effect' | 'verify_effect',
+  kind: SupportedRecoveryKind,
 ) {
   const authority = await lockRun(client, runId)
   if (authority.actorId !== actorId || !isEffectsPlan(authority.plan)) {
     throw new Error('recovery_scope_mismatch')
   }
-  if (kind === 'resume_effect') {
+  if (kind !== 'verify_effect') {
     await requireEarlierWriteOpen(client, authority.plan)
   }
   const states = await supportedStates(client, runId, authority.plan)
@@ -31,7 +36,17 @@ export async function selectSupportedRecovery(
   if (state.conflict) {
     throw new Error('effect_conflict_recorded')
   }
-  if (kind === 'verify_effect') {
+  if (kind === 'resend_link') {
+    // Only a link whose latest read-back proved the key unowned, with nothing else unknown.
+    if (
+      state.kind !== 'link_stock_barcode' ||
+      state.certainty !== 'unknown' ||
+      state.verification !== 'missing_or_changed' ||
+      states.some((item) => item.certainty === 'unknown' && item !== state)
+    ) {
+      throw new Error('link_not_resendable')
+    }
+  } else if (kind === 'verify_effect') {
     if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
       throw new Error('unattributed_effect_not_verifiable')
     }

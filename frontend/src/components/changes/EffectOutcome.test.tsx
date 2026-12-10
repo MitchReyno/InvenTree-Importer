@@ -84,3 +84,73 @@ test('an effect needing manual inspection tells the operator to check the Part i
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
+
+const line = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
+  operation_key: id(4),
+  part_subject_id: id(5),
+  kind: 'link_stock_barcode',
+  label: 'Link the stock item to its intake barcode',
+  dependencies: [id(5)],
+  inputs: { barcode: 'bi1:source:lot' },
+  certainty: 'unknown',
+  remote_pks: ['7101'],
+  verification: 'missing_or_changed',
+  recovery_action: 'resend_link',
+  ...extra,
+})
+
+test('a link whose read-back found no owner offers its one resend', () => {
+  render(<EffectOutcome effect={line({})} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByRole('button', {
+      name: 'Link the intake barcode again: Link the stock item to its intake barcode',
+    }),
+  ).toBeVisible()
+})
+
+test('a key owned by another item names it and offers nothing', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        conflict: 'attribution_conflict',
+        key_owner: '7105',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not written: the stock item or its intake barcode belonged to another barcode or item in InvenTree (stock item #7105). Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('a lost stock photo upload names the stock item to inspect', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'stock_attachment',
+        label: 'Attach selected photo to the stock item',
+        inputs: { artifact: id(6), version: id(7) },
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        manual_inspection: true,
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'It isn’t known whether this was written, and nothing here can check it. Look at stock item #7101 in InvenTree. It is never sent again.',
+    ),
+  ).toBeVisible()
+})

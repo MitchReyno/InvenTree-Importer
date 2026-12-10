@@ -5,7 +5,10 @@ import { Link, Paragraph, Small, Button } from '#/components/ui'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
-/** Why a Part image or gaps fill was not written: its re-read found the field no longer empty. */
+/**
+ * Why an effect was not written: a Part field's re-read found it no longer empty, or a stock
+ * line's intake barcode belonged to another item.
+ */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
   datasheet_present: 'the Part had a datasheet in InvenTree before this run could add one',
@@ -15,6 +18,16 @@ const CONFLICTS: Record<Conflict, string> = {
     'the parameter’s empty value was filled in InvenTree before this run could fill it',
   parameter_missing:
     'the empty parameter it was to fill is gone from InvenTree, or now has another template',
+  attribution_key_taken:
+    'another stock item already carried this line’s intake barcode, so no stock was created',
+  attribution_conflict:
+    'the stock item or its intake barcode belonged to another barcode or item in InvenTree',
+}
+
+const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, string> = {
+  verify_effect: 'Inspect known original effect',
+  resume_effect: 'Resume selected original effect',
+  resend_link: 'Link the intake barcode again',
 }
 
 interface Props {
@@ -47,9 +60,17 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       ? `Created new ${record} #${effect.remote_pks[0]}`
       : 'Historical effect confirmed'
   } else if (effect.conflict) {
-    status = `Not written: ${CONFLICTS[effect.conflict]}. Nothing was changed, and it isn’t sent again.`
+    const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
+    status = `Not written: ${CONFLICTS[effect.conflict]}${owner}. Nothing was changed, and it isn’t sent again.`
+  } else if (effect.attribution_unreadable) {
+    status =
+      'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'
   } else if (effect.manual_inspection) {
-    const part = effect.inputs.part ? `Part ${effect.inputs.part}` : 'the Part'
+    const part = effect.stock_item
+      ? `stock item #${effect.stock_item}`
+      : effect.inputs.part
+        ? `Part ${effect.inputs.part}`
+        : 'the Part'
     status = `It isn’t known whether this was written, and nothing here can check it. Look at ${part} in InvenTree. It is never sent again.`
   } else if (effect.rejected) {
     status =
@@ -72,10 +93,7 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       {/* A conflict or an effect only InvenTree can settle is never offered again. */}
       {!planned && effect.recovery_action && !effect.conflict && !effect.manual_inspection && (
         <Button disabled={busy} onClick={recover}>
-          {effect.recovery_action === 'verify_effect'
-            ? 'Inspect known original effect'
-            : 'Resume selected original effect'}
-          : {effect.label}
+          {ACTIONS[effect.recovery_action]}: {effect.label}
         </Button>
       )}
       {fix && (

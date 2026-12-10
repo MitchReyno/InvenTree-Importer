@@ -18,6 +18,7 @@ import {
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
 import type { EffectsPlan } from './effects-plan.ts'
+import { supportedStates } from './effects-state.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
 
 export type SupportedRecovery = typeof supportedRecoveries.$inferSelect
@@ -68,7 +69,7 @@ export async function authorizeSupportedRequest(
       throw new Error('recovery_authority_changed')
     }
     if (kind === 'create') {
-      await refuseUnrecoverableCreate(client, context.runId, step, recovery)
+      await refuseUnrecoverableCreate(client, context, step, recovery)
     }
     const previous = await executeDatabaseQuery(
       queryDatabase(client)
@@ -112,10 +113,24 @@ export async function authorizeSupportedRequest(
 
 async function refuseUnrecoverableCreate(
   client: PoolClient,
-  runId: string,
+  context: SupportedJournalContext,
   step: EffectStep,
   recovery: SupportedRecovery | undefined,
 ) {
+  const runId = context.runId
+  if (recovery?.kind === 'resend_link') {
+    // The one resendable request: its own unknown link may be resent, and nothing else unknown.
+    const states = await supportedStates(client, runId, context.plan)
+    const own = states.find((state) => state.operationKey === effectStepKey(step))
+    if (
+      own?.kind !== 'link_stock_barcode' ||
+      own.conflict ||
+      states.some((state) => state.certainty === 'unknown' && state !== own)
+    ) {
+      throw new Error('unknown_effect_blocks_create')
+    }
+    return
+  }
   if ((await snapshot(client, runId)).state === 'recovery_required') {
     throw new Error('unknown_effect_blocks_create')
   }

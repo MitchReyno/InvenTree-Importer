@@ -85,8 +85,11 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
   operationKey: uuid('operation_key').notNull(),
   actorId: uuid('actor_id').notNull(),
   cancelVersion: bigint('cancel_version', { mode: 'bigint' }).notNull(),
-  kind: text().$type<'resume_effect' | 'verify_effect'>().notNull(),
+  kind: text().$type<SupportedRecoveryKind>().notNull(),
 })
+
+/** Migration 0071 adds `resend_link`, a `/4` link's one selected resend. */
+export type SupportedRecoveryKind = 'resume_effect' | 'verify_effect' | 'resend_link'
 
 export const supportedIntents = pgTable('executor_supported_intent', {
   id: uuid().primaryKey(),
@@ -132,12 +135,15 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 })
 
 // Migration 0053: one recorded conflict per `/3` existing-Part write, bound to its re-read.
+// Migration 0071 adds a `/4` stock line's key owned before its create, or a link's conflict.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
   | 'parameter_present'
   | 'parameter_filled'
   | 'parameter_missing'
+  | 'attribution_key_taken'
+  | 'attribution_conflict'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

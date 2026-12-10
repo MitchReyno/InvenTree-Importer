@@ -637,6 +637,17 @@ export async function manualRunSnapshot(
         }
       })
     : null
+
+  // A `/4` link or stock attachment names the confirmed item of the stock line it depends on.
+  const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
+    const line = supported?.find((state) => state.operationKey === stockKey)
+    return (item.kind === 'link_stock_barcode' || item.kind === 'stock_attachment') &&
+      line?.certainty === 'confirmed' &&
+      line.remotePks.length === 1
+      ? { stock_item: line.remotePks[0] }
+      : {}
+  }
+
   const supportedEffects = supported?.map((item) => {
     const effect = isEffectsPlan(preparation.plan)
       ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
@@ -658,6 +669,7 @@ export async function manualRunSnapshot(
       remote_pks: item.remotePks,
       verification: item.verification,
       ...(item.rejected ? { rejected: true as const } : {}),
+      ...lineItem(item, effect?.dependencies[0]),
       ...supportedEffectResultState(item, {
         inactive,
         recoveryRequired: journal.state === 'recovery_required',

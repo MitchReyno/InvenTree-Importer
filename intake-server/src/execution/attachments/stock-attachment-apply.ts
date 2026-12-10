@@ -1,0 +1,144 @@
+import type { inventoryTransport } from '#/inventory/transport.ts'
+import type { ApplyDependencies } from '#/execution/apply.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+import type {
+  SupportedJournalContext,
+  SupportedRecovery,
+} from '#/execution/effects/effects-journal.ts'
+import type { EffectOperation } from '#/execution/effects/effects-plan.ts'
+import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
+import { supportedStates, type SupportedState } from '#/execution/effects/effects-state.ts'
+import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
+import { recordPartAttachmentAssessment, verifyPartAttachment } from './part-attachment-apply.ts'
+import { partAttachmentMultipart } from './part-attachment-wire.ts'
+
+type Transport = ReturnType<typeof inventoryTransport>
+
+/**
+ * A `/4` stock attachment (design D6): one multipart upload to `/api/attachment/` naming
+ * `stockitem` and the line's confirmed, linked item, confirmed only by its metadata and downloaded
+ * bytes, as a Part attachment is. A lost upload with no PK is never uploaded again.
+ */
+export async function applyStockAttachmentEffect(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: EffectOperation,
+  recovery: SupportedRecovery | undefined,
+  current: SupportedState,
+  states: SupportedState[],
+): Promise<'continue' | 'stop'> {
+  const attachment = context.plan.attachments.find(
+    (item) => stockAttachmentKey(item.artifactKey) === step.operationKey,
+  )!
+  const {
+    artifactKey,
+    stockOperationKey: _stock,
+    destination: _destination,
+    ...version
+  } = attachment
+  const [stockKey, linkKey] = step.dependencies
+  const stock = states.find((state) => state.operationKey === stockKey)
+  const link = states.find((state) => state.operationKey === linkKey)
+  const stockPk =
+    stock?.certainty === 'confirmed' && stock.remotePks.length === 1 ? stock.remotePks[0] : null
+
+  const verify = async () => {
+    const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
+      (item) => item.operationKey === step.operationKey,
+    )!
+    if (!stockPk || state.remotePks.length !== 1 || !state.createIntentId) {
+      return
+    }
+    const verification = await verifyPartAttachment({
+      transfer: { version: version as MediaPlanEvidence },
+      partPk: stockPk,
+      remotePk: state.remotePks[0],
+      artifactKey,
+      modelType: 'stockitem',
+      request: (requestKind, spec, send, max) =>
+        performSupportedRequest(deps, context, step, requestKind, spec, send, recovery, max),
+      metadata: (pk) => transport.readPartAttachmentMetadata(context.plan, pk),
+      file: (input) => transport.readPartAttachmentFile(context.plan, input),
+    })
+    if (verification) {
+      await recordPartAttachmentAssessment(
+        deps.pool,
+        context.runId,
+        step.operationKey,
+        state.createIntentId,
+        state.remotePks[0],
+        stockPk,
+        verification,
+      )
+    }
+  }
+
+  if (recovery?.kind === 'verify_effect') {
+    await verify()
+    return 'continue'
+  }
+  if (current.certainty === 'confirmed') {
+    return 'continue'
+  }
+  if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {
+    return 'stop'
+  }
+  // Only an attributed item gets a file, so an upload never names stock the run can't identify.
+  if (!stockPk || link?.certainty !== 'confirmed') {
+    return 'continue'
+  }
+  const destination = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'read',
+    { kind: 'get_stock', step: 'before_attachment', pk: stockPk },
+    () => transport.readSupported(context.plan, 'create_stock', stockPk),
+    recovery,
+  )
+  try {
+    if (
+      !destination ||
+      destination.status !== 200 ||
+      responsePk(responseObject(destination.bytes).pk) !== stockPk
+    ) {
+      return 'stop'
+    }
+  } catch {
+    return 'stop'
+  }
+  if (!deps.mediaStore) {
+    throw new Error('media_storage_unavailable')
+  }
+  const multipart = partAttachmentMultipart(
+    {
+      artifactKey,
+      partPk: stockPk,
+      version: version as MediaPlanEvidence,
+      modelType: 'stockitem',
+    },
+    await deps.mediaStore.read(attachment.blobDigest),
+  )
+  await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'create',
+    {
+      kind: 'stock_attachment',
+      stockPk,
+      artifactKey,
+      versionId: attachment.versionId,
+      blobDigest: attachment.blobDigest,
+      multipartDigest: multipart.digest,
+      contentType: multipart.contentType,
+      body: {},
+    },
+    () => transport.sendStockAttachment(context.plan, multipart.body, multipart.contentType),
+    recovery,
+  )
+  await verify()
+  return 'continue'
+}

@@ -1,0 +1,509 @@
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
+import { fourthEffectsFixture, keyHash, type FourthEffects } from '../support/fourth-effects.ts'
+
+const image = (label: string) => Buffer.from(`synthetic stock photo ${label}`)
+/** The stock line's own requests: scans, links, the create and item reads, in order. */
+const STOCK_STEP = /^\/api\/(barcode\/(link\/)?|stock\/([1-9][0-9]*\/)?)$/
+
+async function stockSteps(f: FourthEffects) {
+  return (await f.requests())
+    .filter((record) => STOCK_STEP.test(record.path))
+    .map((record) => `${record.method} ${record.path.replace(/\/[1-9][0-9]*\//, '/<pk>/')}`)
+}
+
+/** The step a journalled intent is for, read from its retained specification. */
+async function intentKind(f: FourthEffects, intentId: string | undefined) {
+  if (!intentId) {
+    return null
+  }
+  const row = (
+    await f.fixture.db.pool.query(
+      'SELECT request_bytes FROM executor_supported_intent WHERE id=$1',
+      [intentId],
+    )
+  ).rows[0]
+  return (JSON.parse(row.request_bytes.toString('utf8')) as { kind?: string }).kind ?? null
+}
+
+async function stateOf(f: FourthEffects, runId: string, key: string) {
+  return (await f.states(runId)).find((state) => state.operationKey === key)!
+}
+
+const inactive = { inactive: true, recoveryRequired: false }
+
+test('an attributed /4 stock line scans, creates without a barcode, links and reads back', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+    assert.deepEqual(await stockSteps(f), [
+      'POST /api/barcode/',
+      'POST /api/stock/',
+      'GET /api/stock/<pk>/',
+      'POST /api/barcode/link/',
+      'POST /api/barcode/',
+    ])
+    const [create] = await f.requests('POST', '/api/stock/')
+    const sent = JSON.parse(create.body.toString('utf8'))
+    assert.equal('barcode' in sent, false, 'the create carries no barcode')
+    assert.equal(sent.quantity, '17')
+    const items = await f.fixture.fake.items()
+    assert.equal(items.length, 1)
+    assert.equal(items[0].barcode_hash, keyHash(f.stock('a').barcode))
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    const link = await stateOf(f, runId, linkEffectKey(f.capture.a.id))
+    assert.deepEqual([stock.certainty, stock.remotePks], ['confirmed', [items[0].pk]])
+    assert.deepEqual([link.certainty, link.remotePks], ['confirmed', [items[0].pk]])
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a stock create answered as a one-element list confirms a decimal quantity', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve({ operations: [f.stock('a', { quantity: '2.5' })] })
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.equal(stock.certainty, 'confirmed')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('several rows returned keep both PKs unknown and send no link', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    await f.fixture.fake.fault('stock_two_rows')
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'recovery_required')
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.equal(stock.certainty, 'unknown')
+    assert.deepEqual(
+      stock.remotePks,
+      (await f.fixture.fake.items()).map((item) => item.pk),
+    )
+    assert.equal(stock.remotePks.length, 2)
+    assert.deepEqual(await f.requests('POST', '/api/barcode/link/'), [])
+    assert.equal((await f.requests('POST', '/api/barcode/')).length, 1, 'no read-back scan')
+    await assert.rejects(
+      f.recover(runId, f.capture.a.id, 'verify_effect'),
+      /unattributed_effect_not_verifiable/,
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a lost create with no PK stays unknown and is never adopted by its key', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve({ operations: [f.stock('a'), f.stock('b')] })
+    await f.fixture.fake.fault('drop_response')
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'recovery_required')
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.deepEqual([stock.certainty, stock.remotePks], ['unknown', []])
+    assert.equal((await f.requests('POST', '/api/stock/')).length, 1, 'lot b is not created')
+    assert.equal((await f.requests('POST', '/api/barcode/')).length, 1, 'no adopting scan')
+    await f.fixture.fake.fault('')
+    for (const kind of ['verify_effect', 'resume_effect'] as const) {
+      await assert.rejects(
+        f.recover(runId, f.capture.a.id, kind),
+        /unattributed_effect_not_verifiable|effect_create_not_recoverable/,
+      )
+    }
+    await assert.rejects(
+      f.recover(runId, linkEffectKey(f.capture.a.id), 'resume_effect'),
+      /effect_create_not_recoverable/,
+    )
+    await assert.rejects(f.reserve({ operations: [f.stock('b')] }))
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a key already owned before the create settles as attribution_key_taken', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const version = await f.seedVersion('image/png', image('taken'))
+    const { runId } = await f.reserve({
+      evidence: [version],
+      attachments: [f.attachment('a', version)],
+    })
+    await f.fixture.fake.fault('key_taken')
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    assert.deepEqual(await f.requests('POST', '/api/stock/'), [])
+    assert.deepEqual(await f.requests('POST', '/api/attachment/'), [])
+    const [owner] = await f.fixture.fake.items()
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.deepEqual(
+      [stock.certainty, stock.conflict, stock.keyOwner],
+      ['none', 'attribution_key_taken', owner.pk],
+    )
+    assert.deepEqual(supportedEffectResultState(stock, inactive).conflict, 'attribution_key_taken')
+    await assert.rejects(
+      f.recover(runId, f.capture.a.id, 'resume_effect'),
+      /effect_conflict_recorded/,
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a scan answer that proves nothing sends no create and waits for recovery', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    await f.fixture.fake.fault('scan_unreadable')
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    assert.deepEqual(await f.requests('POST', '/api/stock/'), [])
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.equal(stock.attributionUnreadable, true)
+    assert.equal(supportedEffectResultState(stock, inactive).recovery_action, 'resume_effect')
+    await f.fixture.fake.fault('')
+    const resumed = await f.recover(runId, f.capture.a.id, 'resume_effect')
+    await f.apply(runId, { recoveryIds: [resumed] })
+    const created = await stateOf(f, runId, f.capture.a.id)
+    assert.equal(created.certainty, 'confirmed')
+    assert.equal(created.attributionUnreadable, false)
+    const link = linkEffectKey(f.capture.a.id)
+    assert.equal((await stateOf(f, runId, link)).certainty, 'none')
+    const linked = await f.recover(runId, link, 'resume_effect')
+    const final = await f.apply(runId, { recoveryIds: [linked] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a lost link response is confirmed by verify_effect when the read-back was unreadable', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    await f.fixture.fake.fault('link_lost')
+    const result = await f.apply(runId, {
+      checkpoint: async (phase, _kind, intentId) => {
+        if (
+          phase === 'result_committed' &&
+          (await intentKind(f, intentId)) === 'link_stock_barcode'
+        ) {
+          await f.fixture.fake.fault('scan_unreadable')
+        }
+      },
+    })
+    assert.equal(result.state, 'recovery_required')
+    const key = linkEffectKey(f.capture.a.id)
+    const link = await stateOf(f, runId, key)
+    assert.deepEqual([link.certainty, link.verification], ['unknown', 'unavailable'])
+    assert.equal(supportedEffectResultState(link, inactive).recovery_action, 'verify_effect')
+    await f.fixture.fake.fault('')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    const final = await f.apply(runId, { recoveryIds: [verify] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+/** A link whose reply was lost and which has not committed yet, so its read-back finds no owner. */
+async function deferredLink(f: FourthEffects) {
+  const { runId } = await f.reserve()
+  await f.fixture.fake.fault('link_deferred')
+  const result = await f.apply(runId)
+  await f.fixture.fake.fault('')
+  assert.equal(result.state, 'recovery_required')
+  const key = linkEffectKey(f.capture.a.id)
+  const link = await stateOf(f, runId, key)
+  assert.deepEqual([link.certainty, link.verification], ['unknown', 'missing_or_changed'])
+  assert.equal(supportedEffectResultState(link, inactive).recovery_action, 'resend_link')
+  return { runId, key }
+}
+
+async function oneKeyOnOneItem(f: FourthEffects) {
+  const items = await f.fixture.fake.items()
+  const keyed = items.filter((item) => item.barcode_hash === keyHash(f.stock('a').barcode))
+  assert.equal(items.length, 1)
+  assert.equal(keyed.length, 1)
+}
+
+test('a lost link that commits before the resend is refused and confirmed by the scan', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    const resend = await f.recover(runId, key, 'resend_link')
+    const final = await f.apply(runId, {
+      recoveryIds: [resend],
+      checkpoint: async (phase, _kind, intentId) => {
+        if (
+          phase === 'intent_committed' &&
+          (await intentKind(f, intentId)) === 'link_stock_barcode'
+        ) {
+          assert.equal(await f.fixture.fake.commitDeferredLinks(), 1)
+        }
+      },
+    })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+    await oneKeyOnOneItem(f)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a lost link that commits after the resend is refused by InvenTree', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    const resend = await f.recover(runId, key, 'resend_link')
+    const final = await f.apply(runId, { recoveryIds: [resend] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    assert.equal(await f.fixture.fake.commitDeferredLinks(), 0)
+    await oneKeyOnOneItem(f)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a link whose own key is already on the item sends nothing and confirms by the scan', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    assert.equal(await f.fixture.fake.commitDeferredLinks(), 1)
+    const resend = await f.recover(runId, key, 'resend_link')
+    const final = await f.apply(runId, { recoveryIds: [resend] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+    await oneKeyOnOneItem(f)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('an item keyed before the link settles as attribution_conflict with no link sent', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    const result = await f.apply(runId, {
+      checkpoint: async (phase, _kind, intentId) => {
+        if (phase === 'result_committed' && (await intentKind(f, intentId)) === 'create_stock') {
+          const [item] = await f.fixture.fake.items()
+          await f.fixture.fake.keyItem(item.pk, 'FOREIGN-LABEL-1')
+        }
+      },
+    })
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    assert.deepEqual(await f.requests('POST', '/api/barcode/link/'), [])
+    const [item] = await f.fixture.fake.items()
+    assert.equal(item.barcode_hash, keyHash('FOREIGN-LABEL-1'), 'the foreign barcode is kept')
+    const link = await stateOf(f, runId, linkEffectKey(f.capture.a.id))
+    assert.deepEqual(
+      [link.certainty, link.conflict, link.keyOwner],
+      ['none', 'attribution_conflict', item.pk],
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a read-back naming another item settles the link as attribution_conflict', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    await f.fixture.fake.fault('link_deferred')
+    const result = await f.apply(runId, {
+      checkpoint: async (phase, _kind, intentId) => {
+        if (
+          phase === 'result_committed' &&
+          (await intentKind(f, intentId)) === 'link_stock_barcode'
+        ) {
+          await f.fixture.fake.fault('key_taken')
+        }
+      },
+    })
+    await f.fixture.fake.fault('')
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    const key = linkEffectKey(f.capture.a.id)
+    const link = await stateOf(f, runId, key)
+    const owner = (await f.fixture.fake.items()).find(
+      (item) => item.barcode_hash === keyHash(f.stock('a').barcode),
+    )!
+    assert.deepEqual(
+      [link.certainty, link.conflict, link.keyOwner],
+      ['none', 'attribution_conflict', owner.pk],
+    )
+    await assert.rejects(f.recover(runId, key, 'resend_link'), /effect_conflict_recorded/)
+    assert.equal(await f.fixture.fake.commitDeferredLinks(), 0, 'the late link is refused')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a stock photo is uploaded to /api/attachment/ and confirmed by its downloaded bytes', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const version = await f.seedVersion('image/png', image('attached'))
+    const attachment = f.attachment('a', version)
+    const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+    const [item] = await f.fixture.fake.items()
+    const [upload] = await f.requests('POST', '/api/attachment/')
+    const form = upload.body.toString('latin1')
+    assert.match(form, /name="model_type"\r\n\r\nstockitem\r\n/)
+    assert.match(form, new RegExp(`name="model_id"\\r\\n\\r\\n${item.pk}\\r\\n`))
+    const state = await stateOf(f, runId, stockAttachmentKey(attachment.artifactKey))
+    assert.equal(state.certainty, 'confirmed')
+    assert.deepEqual(await f.requests('POST', '/api/stock/attachment/'), [])
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a lost stock attachment upload stays unknown for inspection and is never uploaded again', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const version = await f.seedVersion('image/png', image('lost'))
+    const attachment = f.attachment('a', version)
+    const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
+    await f.fixture.fake.fault('attachment_drop')
+    const result = await f.apply(runId)
+    await f.fixture.fake.fault('')
+    assert.equal(result.state, 'recovery_required')
+    const key = stockAttachmentKey(attachment.artifactKey)
+    const state = await stateOf(f, runId, key)
+    assert.deepEqual([state.certainty, state.remotePks], ['unknown', []])
+    assert.deepEqual(supportedEffectResultState(state, inactive), {
+      recovery_action: null,
+      manual_inspection: true,
+    })
+    for (const kind of ['verify_effect', 'resume_effect'] as const) {
+      await assert.rejects(
+        f.recover(runId, key, kind),
+        /unattributed_effect_not_verifiable|effect_create_not_recoverable/,
+      )
+    }
+    assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+for (const fault of ['attachment_wrong_bytes', 'attachment_redirect'] as const) {
+  test(`a stock attachment download under ${fault} is never confirmed until verified`, async () => {
+    const f = await fourthEffectsFixture()
+    try {
+      const version = await f.seedVersion('image/png', image(fault))
+      const attachment = f.attachment('a', version)
+      const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
+      await f.fixture.fake.fault(fault)
+      const result = await f.apply(runId)
+      await f.fixture.fake.fault('')
+      assert.equal(result.state, 'recovery_required')
+      const key = stockAttachmentKey(attachment.artifactKey)
+      const state = await stateOf(f, runId, key)
+      assert.equal(state.certainty, 'unknown')
+      assert.equal(state.remotePks.length, 1)
+      assert.equal(
+        state.verification,
+        fault === 'attachment_wrong_bytes' ? 'missing_or_changed' : null,
+      )
+      const verify = await f.recover(runId, key, 'verify_effect')
+      const final = await f.apply(runId, { recoveryIds: [verify] })
+      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+    } finally {
+      await f.dispose()
+    }
+  })
+}
+
+test('/4 parameter fills send model_type "part" and confirm against the dotted reply', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    await f.fixture.fake.seedMatch({
+      parameters: [{ pk: 5501, model_type: 'part', model_id: 144, template: 202, data: '' }],
+    })
+    const fill = (template: string, value: string, expected: { row: string | null }) => ({
+      kind: 'parameter' as const,
+      partSubjectId: f.capture.partId,
+      part: '144',
+      template,
+      value,
+      expected: expected.row === null ? { row: null } : { row: expected.row, data: '' as const },
+    })
+    const { runId } = await f.reserve({
+      gapsFills: [fill('201', '4.7 kΩ', { row: null }), fill('202', '1%', { row: '5501' })],
+    })
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+    const [create] = await f.requests('POST', '/api/parameter/')
+    assert.deepEqual(JSON.parse(create.body.toString('utf8')), {
+      template: '201',
+      data: '4.7 kΩ',
+      model_type: 'part',
+      model_id: '144',
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('/4 sets an existing Part image and adds its datasheet against the 1.5.0 fake', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const picture = await f.seedVersion('image/png', image('part'))
+    const datasheet = await f.seedVersion(
+      'application/pdf',
+      Buffer.from('%PDF-1.7\n% RES-0144\n%%EOF\n'),
+    )
+    const { runId } = await f.reserve({
+      evidence: [picture, datasheet],
+      partImages: [
+        {
+          partSubjectId: f.capture.partId,
+          part: '144',
+          partOperationKey: null,
+          version: picture,
+          expected: { image: null },
+        },
+      ],
+      gapsFills: [
+        {
+          kind: 'datasheet',
+          partSubjectId: f.capture.partId,
+          part: '144',
+          artifactKey: randomUUID(),
+          version: datasheet,
+          expected: { datasheet: null },
+        },
+      ],
+    })
+    const result = await f.apply(runId)
+    assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+    const writes = (await f.requests())
+      .filter((record) => record.method !== 'GET')
+      .map((record) => `${record.method} ${record.path}`)
+    // The catalogue effects run before the fixture's stock line is attributed.
+    assert.deepEqual(writes, [
+      'PATCH /api/part/144/',
+      'POST /api/attachment/',
+      'POST /api/barcode/',
+      'POST /api/stock/',
+      'POST /api/barcode/link/',
+      'POST /api/barcode/',
+    ])
+  } finally {
+    await f.dispose()
+  }
+})

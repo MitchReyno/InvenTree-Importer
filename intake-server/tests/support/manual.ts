@@ -17,6 +17,8 @@ import {
   RECORD_EFFECTS_CAPABILITY,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
+  FOURTH_EFFECTS_BUILD,
+  OWNED_FOURTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { realpath } from 'node:fs/promises'
@@ -57,10 +59,6 @@ import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { clientLevel } from './client-level.ts'
 
-/** The owned fake's `/4` capability and its build (design D3); no plan version encodes them yet. */
-const OWNED_FOURTH_CAPABILITY = 'owned-fake-effects/4'
-const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
-
 /**
  * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
  * includes every `/1` effect, `/3` both, and `/4` all three.
@@ -72,7 +70,7 @@ function effectsDeployment(options: {
   fourth?: boolean
 }) {
   if (options.fourth) {
-    return { capability: OWNED_FOURTH_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
+    return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
   }
   if (options.stage) {
     return { capability: STAGE_EFFECTS_CAPABILITY, build: STAGE_EFFECTS_BUILD } as const
@@ -97,7 +95,7 @@ export async function manualFixture(
     /**
      * An `owned-fake-effects/4` deployment on build `bench-effects/4`, with the fake answering as
      * InvenTree 1.5.0 (design D10). The runner holds the writer token and the web the reader's.
-     * No plan version prepares for it until task 5 adds `bench-effects-plan/4`.
+     * Preparation encodes `bench-effects-plan/4` for it.
      */
     fourth?: boolean
     /** Also serves synthetic Processing on the same disposable database, for connected journeys. */

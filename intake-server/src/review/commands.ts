@@ -108,11 +108,7 @@ export async function runCommand(
           [selected, selectedAttachments, selectedEffects, selectedAssessments].filter(
             (keys) => keys.length,
           ).length !== 1 ||
-          selectedEffects.some(
-            (key) =>
-              current.supported_effects?.find((effect) => effect.operation_key === key)
-                ?.recovery_action !== 'resume_effect',
-          ) ||
+          selectedEffects.some((key) => !resumableAction(current, key)) ||
           selectedAssessments.some(
             (key) =>
               current.supported_effects?.find((effect) => effect.operation_key === key)
@@ -139,7 +135,7 @@ export async function runCommand(
               runId,
               effectKey,
               config.actorId,
-              'resume_effect',
+              resumableAction(current, effectKey)!,
             ),
           )
         }
@@ -208,4 +204,12 @@ export async function runCommand(
       },
     ),
   )
+}
+
+/** The write recovery an effect offers, if any: a resume, or a `/4` link's one resend. */
+function resumableAction(current: Awaited<ReturnType<typeof manualRunSnapshot>>, key: string) {
+  const action = current.supported_effects?.find(
+    (effect) => effect.operation_key === key,
+  )?.recovery_action
+  return action === 'resume_effect' || action === 'resend_link' ? action : null
 }

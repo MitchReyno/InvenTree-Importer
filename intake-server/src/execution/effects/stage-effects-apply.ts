@@ -21,7 +21,7 @@ import {
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
-import { confirmedPartPk } from './effects-body.ts'
+import { confirmedPartPk, parameterModelType } from './effects-body.ts'
 import {
   recordSupportedAssessment,
   recordSupportedConflict,
@@ -280,8 +280,8 @@ function parameterConflict(
 }
 
 /** Where a parameter row belongs: InvenTree names a Part's parameter model `part.part`. */
-function parameterDestination(fill: ParameterFill, part: string) {
-  return { template: fill.template, model_type: PART_PARAMETER_MODEL, model_id: part }
+function parameterDestination(plan: EffectsPlan, fill: ParameterFill, part: string) {
+  return { template: fill.template, model_type: parameterModelType(plan), model_id: part }
 }
 
 async function sendStageWrite(
@@ -296,7 +296,7 @@ async function sendStageWrite(
   if (effect.kind === 'parameter_fill') {
     const fill = effect.fill
     if (fill.expected.row === null) {
-      const body = { ...parameterDestination(fill, part), data: fill.value }
+      const body = { ...parameterDestination(context.plan, fill, part), data: fill.value }
       await performSupportedRequest(
         deps,
         context,
@@ -311,7 +311,11 @@ async function sendStageWrite(
     const row = fill.expected.row
     const sent = { data: fill.value }
     // The 200 confirms only when it names this row on this Part and template, with the value.
-    const confirmed = { pk: row, ...parameterDestination(fill, part), data: fill.value }
+    const confirmed = {
+      pk: row,
+      ...parameterDestination(context.plan, fill, part),
+      data: fill.value,
+    }
     await performSupportedRequest(
       deps,
       context,
@@ -498,9 +502,10 @@ function writeObserved(effect: StageEffect, part: string, row: Record<string, un
   if (effect.kind !== 'parameter_fill') {
     return false
   }
-  const destination = parameterDestination(effect.fill, part)
+  // Reads keep InvenTree's dotted label whichever model type the write sent.
+  const destination = { template: effect.fill.template, model_id: part }
   return (
-    row.model_type === destination.model_type &&
+    row.model_type === PART_PARAMETER_MODEL &&
     samePk(row.model_id, destination.model_id) &&
     samePk(row.template, destination.template) &&
     row.data === effect.fill.value

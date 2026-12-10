@@ -1,5 +1,7 @@
 import {
+  catalogueEffects,
   effectsCapable,
+  FOURTH_EFFECTS_VERSION,
   isEffectsPlan,
   MAX_PLAN_BYTES,
   MAX_PLAN_EFFECTS,
@@ -8,6 +10,7 @@ import {
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import { uploadsOverServerLimit } from '#/execution/effects/fourth-effects-scope.ts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { mediaEvidence } from '#/media/schema.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
@@ -83,7 +86,7 @@ export function planCapacityIssue(plan: ExecutablePlan) {
   const effectsExceeded =
     isEffectsPlan(plan) &&
     (plan.parts.length > MAX_PLAN_PARTS ||
-      plan.effects.length > MAX_PLAN_EFFECTS ||
+      catalogueEffects(plan).length > MAX_PLAN_EFFECTS ||
       plan.operations.length > MAX_PLAN_OPERATIONS)
   const fills = isEffectsPlan(plan) ? (plan.gapsFills?.length ?? 0) : 0
   if (fills > MAX_GAPS_FILLS) {
@@ -302,6 +305,44 @@ async function observePreparation(
     )
   }
   return issues
+}
+
+/** `/4` blocks each file InvenTree 1.5.0 would refuse as too large, naming it (design D6). */
+async function oversizedUploadIssues(
+  client: Parameters<typeof queryDatabase>[0],
+  batchId: string,
+  plan: ExecutablePlan,
+) {
+  if (plan.version !== FOURTH_EFFECTS_VERSION) {
+    return []
+  }
+  const oversized = uploadsOverServerLimit(plan)
+  if (!oversized.length) {
+    return []
+  }
+  const labels = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ id: mediaEvidence.id, label: mediaEvidence.label })
+      .from(mediaEvidence)
+      .where(
+        and(
+          eq(mediaEvidence.batchId, batchId),
+          inArray(
+            mediaEvidence.id,
+            oversized.map((file) => file.version.evidenceId),
+          ),
+        ),
+      ),
+  )
+  return oversized.map((file) => {
+    const label = labels.find((row) => row.id === file.version.evidenceId)?.label ?? 'A file'
+    const size = (Number(file.version.byteSize) / (1024 * 1024)).toFixed(1)
+    return issue(
+      'attachment_exceeds_server_limit',
+      `${label} is ${size} MiB; InvenTree accepts uploads up to 10 MiB. Choose a smaller file.`,
+      file.lotId,
+    )
+  })
 }
 
 /** Older commands retained every issue inline. Page their replay once under the original scope. */
@@ -592,6 +633,7 @@ export async function prepareSelection(
       if (capacity) {
         issues.push(capacity)
       }
+      issues.push(...(await oversizedUploadIssues(client, batchId, plan)))
     }
     let response: ManualPreparationResultDto
     if (issues.length || !plan) {

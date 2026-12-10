@@ -159,8 +159,45 @@ function barcodeHash(data: string) {
 
 export async function initializeInventreeFake(pool: Pool) {
   await pool.query(
-    `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT ''`,
+    `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
+     CREATE TABLE IF NOT EXISTS fake_deferred_link (
+       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+       item text NOT NULL,
+       hash text NOT NULL
+     );`,
   )
+}
+
+/**
+ * Commits each `link_deferred` link as InvenTree would have on arrival: a key no item holds is
+ * put on the item (replacing its key, as `sequence_link_replaces_key.json` recorded); a key any
+ * item holds is refused, as `barcode_link_taken.json`. Returns the links committed.
+ */
+export async function commitDeferredLinks(pool: Pool) {
+  return transaction(pool, async (client) => {
+    await lockBarcodes(client)
+    const pending = await client.query('SELECT item, hash FROM fake_deferred_link ORDER BY id')
+    await client.query('DELETE FROM fake_deferred_link')
+    let committed = 0
+    for (const link of pending.rows as { item: string; hash: string }[]) {
+      if (!(await keyOwner(client, link.hash))) {
+        await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [
+          link.item,
+          link.hash,
+        ])
+        committed += 1
+      }
+    }
+    return committed
+  })
+}
+
+/** Another writer links its own barcode to an item, as a person scanning a label would. */
+export async function keyItem(pool: Pool, item: string, data: string) {
+  await pool.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [
+    item,
+    barcodeHash(data),
+  ])
 }
 
 function reply(response: ServerResponse, status: number, body: unknown) {
@@ -264,7 +301,10 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `scan_unreadable`: a scan answers 503;
  * - `key_taken`: before a scan or link of a free key, another item takes the key;
  * - `link_lost`: the link is stored and its reply lost;
+ * - `link_deferred`: the link's reply is lost and it commits only when a test commits it;
  * - `attachment_drop`: the upload is stored and its reply lost;
+ * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
+ * - `attachment_redirect`: a download answers a redirect to another host;
  * - `read_unavailable`: a read answers 503.
  */
 export async function inventreeFakeRequest(
@@ -363,7 +403,7 @@ export async function inventreeFakeRequest(
   }
   const file = ATTACHMENT_FILE.exec(path)
   if (request.method === 'GET' && file) {
-    await attachmentFile(pool, response, file[1]!, file[2]!, file[3]!)
+    await attachmentFile(pool, response, fault, file[1]!, file[2]!, file[3]!)
     return true
   }
   if (request.method === 'POST' && path === '/api/parameter/') {
@@ -582,9 +622,20 @@ async function barcodeLink(
     if (owner) {
       return { kind: 'taken' as const, owner }
     }
+    if (fault === 'link_deferred') {
+      await client.query('INSERT INTO fake_deferred_link (item, hash) VALUES ($1, $2)', [
+        itemPk,
+        hash,
+      ])
+      return { kind: 'deferred' as const }
+    }
     await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [itemPk, hash])
     return { kind: 'linked' as const }
   })
+  if (outcome.kind === 'deferred') {
+    response.destroy()
+    return
+  }
   if (outcome.kind === 'missing') {
     unmodelled(response, 'link_item_missing')
     return
@@ -743,6 +794,7 @@ async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) 
 async function attachmentFile(
   pool: Pool,
   response: ServerResponse,
+  fault: string,
   modelType: string,
   modelId: string,
   filename: string,
@@ -756,5 +808,11 @@ async function attachmentFile(
     unmodelled(response, 'attachment_file_missing')
     return
   }
-  response.writeHead(200, { 'content-type': row.media_type }).end(row.bytes)
+  if (fault === 'attachment_redirect') {
+    response.writeHead(302, { location: 'http://media.invalid/' }).end()
+    return
+  }
+  const bytes =
+    fault === 'attachment_wrong_bytes' ? Buffer.concat([row.bytes, Buffer.from('x')]) : row.bytes
+  response.writeHead(200, { 'content-type': row.media_type }).end(bytes)
 }

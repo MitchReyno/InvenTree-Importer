@@ -1,5 +1,7 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
+  commitDeferredLinks,
+  keyItem,
   initializeInventreeFake,
   inventreeFakeRequest,
   type FakeBehaviour,
@@ -223,6 +225,14 @@ export async function inventoryFake(
       return (
         await pool.query('SELECT pk,part,location,quantity,barcode FROM fake_stock ORDER BY pk')
       ).rows
+    },
+    /** Commits the links a `link_deferred` fault held back; returns how many were stored. */
+    async commitDeferredLinks() {
+      return commitDeferredLinks(pool)
+    },
+    /** Puts another writer's barcode on an item. */
+    async keyItem(pk: string, data: string) {
+      await keyItem(pool, pk, data)
     },
     /** Stock items under the InvenTree 1.5.0 behaviour, with the key hash each carries. */
     async items() {

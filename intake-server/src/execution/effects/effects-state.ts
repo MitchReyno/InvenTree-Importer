@@ -13,6 +13,8 @@ import {
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
+import { stockAttachmentKey } from './fourth-effects-scope.ts'
+import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
   operationKey: string
@@ -23,8 +25,16 @@ export interface SupportedState {
   verification: 'matches' | 'missing_or_changed' | 'unavailable' | null
   /** The latest create got a validation error (400) and no record is attributed to it. */
   rejected: boolean
-  /** A `/3` existing-Part write refused because its re-read found the field filled; never sent. */
+  /**
+   * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
+   * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
+   * or key another barcode holds.
+   */
   conflict: SupportedConflictReason | null
+  /** The item a `/4` conflict names, read from the conflict's own retained reply. */
+  keyOwner: string | null
+  /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
+  attributionUnreadable: boolean
 }
 
 /** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
@@ -48,6 +58,19 @@ function fileExpectation(plan: EffectsPlan, operation: { operationKey: string; k
           part: binding.part,
           partOperationKey: binding.partOperationKey,
           blobDigest: binding.version.blobDigest,
+        }
+      : undefined
+  }
+  if (operation.kind === 'stock_attachment') {
+    const attachment = plan.attachments.find(
+      (item) => stockAttachmentKey(item.artifactKey) === operation.operationKey,
+    )
+    // The expected item is the one the stock line's own create was confirmed as.
+    return attachment
+      ? {
+          part: null,
+          partOperationKey: attachment.stockOperationKey,
+          blobDigest: attachment.blobDigest,
         }
       : undefined
   }
@@ -95,10 +118,19 @@ export async function supportedStates(
   }
   const conflicts = await executeDatabaseQuery(
     db
-      .select({ operationKey: supportedConflicts.operationKey, reason: supportedConflicts.reason })
+      .select({
+        operationKey: supportedConflicts.operationKey,
+        reason: supportedConflicts.reason,
+        responseBytes: supportedResults.responseBytes,
+      })
       .from(supportedConflicts)
+      .leftJoin(supportedResults, eq(supportedResults.intentId, supportedConflicts.intentId))
       .where(eq(supportedConflicts.runId, runId)),
   )
+  const scans =
+    plan.version === 'bench-effects-plan/4'
+      ? await latestScans(client, runId)
+      : new Map<string, ScanOutcome>()
   const assessments = await executeDatabaseQuery(
     db
       .select()
@@ -106,7 +138,7 @@ export async function supportedStates(
       .where(eq(supportedAssessments.runId, runId))
       .orderBy(asc(supportedAssessments.createdAt), asc(supportedAssessments.id)),
   )
-  return [
+  const states: SupportedState[] = [
     ...plan.effects.map((effect) => ({ operationKey: effect.operationKey, kind: effect.kind })),
     ...plan.operations.map((operation) => ({
       operationKey: operation.operationKey,
@@ -133,11 +165,14 @@ export async function supportedStates(
       expectedPart = known?.remotePks?.length === 1 ? known.remotePks[0] : null
     }
 
+    // One key names one item, so a read-back naming the item confirms every send of its link.
+    const link = operation.kind === 'link_stock_barcode'
+
     const positiveReceipt = (row: (typeof rows)[number]) =>
       row.remotePks?.length === 1 &&
       receipts.some((receipt) => {
         if (
-          receipt.createIntentId !== row.id ||
+          (!link && receipt.createIntentId !== row.id) ||
           receipt.remotePk !== row.remotePks?.[0] ||
           receipt.outcome !== 'matches'
         ) {
@@ -154,12 +189,17 @@ export async function supportedStates(
         )
       })
 
-    const unresolved = rows.some(
-      (row) =>
-        row.certainty !== 'none' &&
-        !(row.certainty === 'confirmed' && !transfer) &&
-        !positiveReceipt(row),
-    )
+    const conflict = conflicts.find((item) => item.operationKey === operation.operationKey)
+    // A link whose key or item another barcode holds has no effect: a late commit is refused.
+    const settled = link && conflict?.reason === 'attribution_conflict'
+    const unresolved =
+      !settled &&
+      rows.some(
+        (row) =>
+          row.certainty !== 'none' &&
+          !(row.certainty === 'confirmed' && !transfer) &&
+          !positiveReceipt(row),
+      )
     const confirmed = rows.find(
       (row) => (row.certainty === 'confirmed' && !transfer) || positiveReceipt(row),
     )
@@ -172,11 +212,18 @@ export async function supportedStates(
       latest?.outcome === 'response' &&
       // Only a validation error refuses the value; 401, 403, 404 or 429 say nothing about it.
       latest.status === 400
+    const scan = scans.get(operation.operationKey)
     return {
       rejected,
-      conflict:
-        conflicts.find((conflict) => conflict.operationKey === operation.operationKey)?.reason ??
-        null,
+      conflict: conflict?.reason ?? null,
+      keyOwner:
+        conflict?.responseBytes && conflict.reason.startsWith('attribution_')
+          ? conflictOwner(conflict.responseBytes)
+          : null,
+      attributionUnreadable:
+        operation.kind === 'create_stock' && rows.length === 0 && !conflict
+          ? scan?.kind === 'unreadable'
+          : false,
       ...operation,
       certainty,
       remotePks,
@@ -184,4 +231,54 @@ export async function supportedStates(
       verification: receipts.at(-1)?.outcome ?? null,
     }
   })
+  return withLinkedItems(plan, states)
+}
+
+/**
+ * A link can only have keyed the item it names, so one interrupted before its result is still
+ * attributed to its line's created item and can be read back.
+ */
+function withLinkedItems(plan: EffectsPlan, states: SupportedState[]) {
+  return states.map((state) => {
+    if (state.kind !== 'link_stock_barcode' || state.remotePks.length || !state.createIntentId) {
+      return state
+    }
+    const line = plan.effects.find((effect) => effect.operationKey === state.operationKey)
+    const stock = states.find((item) => item.operationKey === line?.dependencies[0])
+    return stock?.certainty === 'confirmed' && stock.remotePks.length === 1
+      ? { ...state, remotePks: stock.remotePks }
+      : state
+  })
+}
+
+/** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */
+async function latestScans(client: Pool | PoolClient, runId: string) {
+  const rows = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        operationKey: supportedIntents.operationKey,
+        requestBytes: supportedIntents.requestBytes,
+        status: supportedResults.status,
+        responseBytes: supportedResults.responseBytes,
+        outcome: supportedResults.outcome,
+      })
+      .from(supportedIntents)
+      .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
+      .where(and(eq(supportedIntents.runId, runId), eq(supportedIntents.kind, 'read')))
+      .orderBy(asc(supportedIntents.createdAt), asc(supportedIntents.id)),
+  )
+  const scans = new Map<string, ScanOutcome>()
+  for (const row of rows) {
+    const spec = scanSpecification(row.requestBytes)
+    if (spec?.step === 'before_create') {
+      // A lost reply proves nothing either.
+      scans.set(
+        row.operationKey,
+        row.outcome === 'response'
+          ? classifyScan(row.status, row.responseBytes, spec.barcode)
+          : { kind: 'unreadable' },
+      )
+    }
+  }
+  return scans
 }

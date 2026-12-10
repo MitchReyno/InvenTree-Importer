@@ -5,11 +5,8 @@ import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
-import {
-  capabilityAdmits,
-  effectsManifestDigestFor,
-  stageEffectsAdmitted,
-} from '#/execution/effects/effects-capability.ts'
+import { capabilityAdmits, stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import { fourthEffects } from '#/execution/effects/fourth-effects-scope.ts'
 import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -17,6 +14,8 @@ import { partIdentities, recordIdentities } from '#/execution/schema.ts'
 import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
+  FOURTH_EFFECTS_VERSION,
+  effectsPlanManifestDigest,
   effectsVersionFor,
   companyCreateKey,
   locationCreateKey,
@@ -199,22 +198,46 @@ export function supportedPlan(
   const stagePlan = stageEffectsAdmitted(binding.capability)
   const recordPlan = capabilityAdmits(binding.capability, 'create_location')
   const version = effectsVersionFor(binding.capability)
-  const effects = [
-    ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
-    ...parts.flatMap(partEffects),
-    ...partTransferEffects(partAttachments),
-    ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
-  ]
   const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
     ...(recordPlan ? (material.companies ?? []) : []).flatMap(
       (company) => company.logoVersions ?? [],
     ),
     ...(stagePlan ? stage.versions : []),
   ])
+  const operations = material.effects.map((effect) => {
+    const target = resolvedTarget(effect, parts)
+    const draft = records.locations.find(
+      (location) => locationCreateKey(location.draftId) === effect.location_operation_key,
+    )
+    return {
+      operationKey: effect.lot_id,
+      contributionKey: effect.contribution_key,
+      part: resolvedPartPk(target),
+      partOperationKey:
+        target.kind === 'new' && 'part_operation_key' in effect ? effect.part_operation_key : null,
+      location: effect.location_id ?? draft?.prior?.pk ?? null,
+      ...(recordPlan
+        ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }
+        : {}),
+      quantity: effect.quantity,
+      barcode: effect.barcode,
+    }
+  })
+  const attachments = [
+    ...selectedAttachments(material, evidence),
+    ...(stagePlan ? stage.attachments : []),
+  ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey))
+  const effects = [
+    ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
+    ...parts.flatMap(partEffects),
+    ...partTransferEffects(partAttachments),
+    ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
+    ...(version === FOURTH_EFFECTS_VERSION ? fourthEffects(operations, attachments) : []),
+  ]
   return {
     version,
     build: EFFECTS_VERSIONS[version].build,
-    capability: EFFECTS_VERSIONS[version].capability,
+    capability: binding.capability,
     deploymentId: binding.deploymentId,
     targetId: binding.targetId,
     contextId: binding.contextId,
@@ -223,38 +246,15 @@ export function supportedPlan(
     sourceId,
     originalSourceKey,
     mediaConfigured: material.mediaConfigured === true,
-    manifestDigest: effectsManifestDigestFor(version),
+    manifestDigest: effectsPlanManifestDigest(version, binding.capability),
     parts,
     partAttachments,
     effects,
-    operations: material.effects.map((effect) => {
-      const target = resolvedTarget(effect, parts)
-      const draft = records.locations.find(
-        (location) => locationCreateKey(location.draftId) === effect.location_operation_key,
-      )
-      return {
-        operationKey: effect.lot_id,
-        contributionKey: effect.contribution_key,
-        part: resolvedPartPk(target),
-        partOperationKey:
-          target.kind === 'new' && 'part_operation_key' in effect
-            ? effect.part_operation_key
-            : null,
-        location: effect.location_id ?? draft?.prior?.pk ?? null,
-        ...(recordPlan
-          ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }
-          : {}),
-        quantity: effect.quantity,
-        barcode: effect.barcode,
-      }
-    }),
+    operations,
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
     ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
-    attachments: [
-      ...selectedAttachments(material, evidence),
-      ...(stagePlan ? stage.attachments : []),
-    ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey)),
+    attachments,
     mediaInputsDigest: mediaManifestDigest(material.mediaInputs ?? new Map()),
   }
 }

@@ -76,10 +76,20 @@ export const SupportedEffectKind = Type.Union(
       'part_image',
       'datasheet_fill',
       'parameter_fill',
+      'link_stock_barcode',
+      'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
-/** Why a Part image or gaps fill was refused: its re-read found the field no longer empty. */
+/**
+ * A plan's catalogue effects (100), plus a `/4` plan's stock creates, links and up to eight
+ * stock attachments on each of its ten stock lines.
+ */
+export const MAX_SUPPORTED_EFFECTS = 200
+/**
+ * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
+ * no longer empty, or a `/4` stock line whose key or item another barcode already holds.
+ */
 export const SupportedEffectConflict = Type.Union(
   (
     [
@@ -88,6 +98,8 @@ export const SupportedEffectConflict = Type.Union(
       'parameter_present',
       'parameter_filled',
       'parameter_missing',
+      'attribution_key_taken',
+      'attribution_conflict',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -131,6 +143,7 @@ export const SupportedEffectResult = object({
     Type.Null(),
     Type.Literal('resume_effect'),
     Type.Literal('verify_effect'),
+    Type.Literal('resend_link'),
   ]),
   /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
   rejected: Type.Optional(Type.Literal(true)),
@@ -141,6 +154,12 @@ export const SupportedEffectResult = object({
    * sent again.
    */
   manual_inspection: Type.Optional(Type.Literal(true)),
+  /** The item a `/4` conflict names: the key's owner, or the created item another barcode keys. */
+  key_owner: Type.Optional(PositivePk),
+  /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
+  attribution_unreadable: Type.Optional(Type.Literal(true)),
+  /** The confirmed stock item a `/4` link or stock attachment belongs to, to inspect it by. */
+  stock_item: Type.Optional(PositivePk),
 })
 export const effectsSchemas = {
   InventoryModel,

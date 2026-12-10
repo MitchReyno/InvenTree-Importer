@@ -41,6 +41,8 @@ interface VerificationContext {
   artifactKey: string
   /** A datasheet fill's comment; omitted for other Part attachments. */
   comment?: string
+  /** A `/4` stock attachment's model; `partPk` is then the stock item's PK. */
+  modelType?: 'stockitem'
   request: PartAttachmentRequest
   metadata: (pk: string) => Promise<Response>
   file: (input: { pk: string; partPk: string; path: string }) => Promise<Response>
@@ -53,10 +55,12 @@ export async function verifyPartAttachment(context: VerificationContext) {
     partPk: context.partPk,
     version: context.transfer.version,
     ...(context.comment === undefined ? {} : { comment: context.comment }),
+    ...(context.modelType ? { modelType: context.modelType } : {}),
   }
+  const model = context.modelType ? { modelType: context.modelType } : {}
   const metadata = await context.request(
     'verify',
-    { kind: 'get_part_attachment', pk: context.remotePk, partPk: context.partPk },
+    { kind: 'get_part_attachment', pk: context.remotePk, partPk: context.partPk, ...model },
     () => context.metadata(context.remotePk),
   )
   if (!metadata) {
@@ -88,6 +92,7 @@ export async function verifyPartAttachment(context: VerificationContext) {
       path: parsed.path,
       metadataIntentId: metadata.intentId,
       blobDigest: context.transfer.version.blobDigest,
+      ...model,
     },
     () => context.file({ pk: context.remotePk, partPk: context.partPk, path: parsed.path }),
     20971520,

@@ -59,14 +59,18 @@ function processing(fixture: Fixture) {
 async function stageFixture(
   t: TestContext,
   records: MatchFakeRecords = {},
-  deployment: 'stage' | 'records' = 'stage',
+  deployment: 'stage' | 'records' | 'fourth' = 'stage',
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
   const fixture = await manualFixture({
     media: true,
     match: true,
     wrapMatchReader,
-    ...(deployment === 'stage' ? { stage: true } : { records: true }),
+    ...(deployment === 'stage'
+      ? { stage: true }
+      : deployment === 'fourth'
+        ? { fourth: true }
+        : { records: true }),
   })
   t.after(() => fixture.dispose())
   await fixture.fake.seedMatch(records)
@@ -1726,4 +1730,78 @@ test('a retained /6 lot prepared on the /3 deployment keeps its single attachmen
     stored.attachments.map((item) => item.versionId),
     [attached.version],
   )
+})
+
+test('a /4 deployment prepares bench-effects-plan/4, then scans, creates, links and attaches the stock photo', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  const { batchId, lots } = await decided(fixture, 'add_stock_1')
+  const [a] = lots
+  const [stock] = await crops(fixture, batchId, a, 1)
+  await confirmImages(fixture, batchId, a, null, [stock])
+  const preview = await prepared(fixture, batchId, [a])
+  const stored = await plan(fixture, preview)
+  assert.equal(stored.version, 'bench-effects-plan/4')
+  assert.equal(preview.capability, 'owned-fake-effects/4')
+  assert.deepEqual(
+    preview.supported_effects?.map((effect) => [effect.kind, effect.label]),
+    [
+      ['link_stock_barcode', 'Link the stock item to its intake barcode'],
+      ['stock_attachment', 'Attach selected photo to the stock item'],
+    ],
+  )
+  assert.equal((await treeOf(fixture, preview)).complete, true)
+  const run = await approveAndRun(fixture, preview)
+  assert.equal(run.state, 'settled_complete', JSON.stringify(run))
+  const writes = (await fixture.fake.records())
+    .filter((record) => record.method !== 'GET')
+    .map((record) => `${record.method} ${record.path}`)
+  assert.deepEqual(writes, [
+    'POST /api/barcode/',
+    'POST /api/stock/',
+    'POST /api/barcode/link/',
+    'POST /api/barcode/',
+    'POST /api/attachment/',
+  ])
+  assert.deepEqual(
+    run.supported_effects
+      ?.filter((effect) => effect.kind !== 'create_stock')
+      .map((effect) => [effect.kind, effect.certainty]),
+    [
+      ['link_stock_barcode', 'confirmed'],
+      ['stock_attachment', 'confirmed'],
+    ],
+  )
+})
+
+test('a /4 lot with a 12 MiB photo is blocked naming it, and nothing is planned', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  const { batchId, lots } = await decided(fixture, 'add_stock_1')
+  const [a] = lots
+  const [stock] = await crops(fixture, batchId, a, 1)
+  await confirmImages(fixture, batchId, a, null, [stock])
+  const large = await seedOriginal(
+    fixture,
+    batchId,
+    'image/png',
+    [a],
+    Buffer.alloc(12 * 1024 * 1024, 7),
+  )
+  await fixture.db.pool.query(
+    `INSERT INTO media_attachment_selection(id,batch_id,subject_id,mode,version_id,destination,revision,actor_id)
+     VALUES($1,$2,$3,'selected',$4,'lot_attachment',1,$5)`,
+    [randomUUID(), batchId, a, large.version, fixture.identity.actor],
+  )
+  const label = (
+    await fixture.db.pool.query('SELECT label FROM media_evidence WHERE id=$1', [large.evidence])
+  ).rows[0].label as string
+  const result = await prepare(fixture, batchId, [a])
+  assert.equal(result.status, 'blocked', JSON.stringify(result))
+  const limit = (result as { issues: ManualIssueDto[] }).issues.filter(
+    (value) => value.code === 'attachment_exceeds_server_limit',
+  )
+  assert.equal(limit.length, 1, JSON.stringify(result))
+  assert.equal(limit[0].lot_id, a)
+  assert.match(limit[0].message, new RegExp(`^${label} is 12.0 MiB`))
+  const rows = await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_preparation')
+  assert.equal(rows.rows[0].n, 0, 'no plan is stored')
 })
