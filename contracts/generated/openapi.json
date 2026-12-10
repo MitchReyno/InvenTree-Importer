@@ -29543,6 +29543,10 @@
                       "const": true,
                       "type": "boolean"
                     },
+                    "resume_unavailable": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "steps": {
                       "maxItems": 5,
                       "type": "array",
@@ -30462,6 +30466,10 @@
                           }
                         }
                       }
+                    },
+                    "archived_batch": {
+                      "const": true,
+                      "type": "boolean"
                     }
                   }
                 }
@@ -30916,6 +30924,10 @@
                         }
                       }
                     }
+                  },
+                  "archived_batch": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 }
               },
@@ -350370,6 +350382,10 @@
                 }
               }
             }
+          },
+          "archived_batch": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },

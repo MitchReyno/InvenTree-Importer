@@ -1036,6 +1036,15 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Interrupted classification:** searched `'interrupted'` in `intake-server/src/processing/steps.ts` and `attention/projection.ts`: `failedJobItems` still lists an interrupted attempt as a need-you item, and `processing.failed` counts it; the stage counts now say waiting, which also needs the operator.
 - **`workSummary` callers:** the chip and the popover's idle flag both pass the same counts as their bars.
 
+### PR-G2b review round 9 (Codex gpt-6.2-sol, `38a43a98`, 2026-12-10)
+
+- **Three blocking, all the one-cause class.**
+  - **Fixed — an unresumable session read "Waiting for you" in the headline, Details and an uncounted row.** The header marks it `resume_unavailable`; `jobState` and uncounted steps read it as failed. Tests: PG header read for both interrupted outcomes, inside and outside the batch; frontend unit (all red without the fix).
+  - **Fixed — the batch pill disappeared with Match as the only work and no question.** A counted active row shows it (`hasActiveRow`). Tests: searching and couldn't-search with nothing listed (red on `38a43a98`).
+  - **Fixed — an archived batch asked for a match choice the command refuses.** Match work carries `archived_batch` from the read's snapshot; the reason and headline ask for Resume archived batch. Tests: PG both reads; frontend row and headline (red without the fix).
+- The new fields are read level 2 (`archived_batch`, not `archived`, which the Processing snapshot already has).
+- **Stopping rule:** this is round 9 of a PR loop; the review-loop rule caps PR loops near three rounds and asks Mitch before continuing. Round 10 waits on his decision.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

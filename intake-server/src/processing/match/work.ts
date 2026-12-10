@@ -174,12 +174,15 @@ export async function readMatchWork(
   client: PoolClient,
   batchId: string,
   sources: Omit<Parameters<typeof matchWork>[0], 'researchOwned' | 'answerable'>,
+  /** Whether the batch is archived, from the caller's snapshot: the answer command refuses then. */
+  archived: boolean,
 ) {
-  return matchWork({
+  const work = matchWork({
     ...sources,
     researchOwned: await researchOwnedLots(client, batchId),
     answerable: await answerableLots(client, batchId, sources.lots),
   })
+  return archived ? { ...work, archived_batch: true as const } : work
 }
 
 /** The asking lots whose open question the answer command would take an answer for now. */

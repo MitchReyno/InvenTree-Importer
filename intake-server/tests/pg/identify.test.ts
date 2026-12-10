@@ -386,12 +386,17 @@ test('a replacing amendment opens a conflict question and searches nothing, even
   const work = async () => {
     const read = await matchOf(fixture, batchId)
     return transaction(fixture.db.pool, (client) =>
-      readMatchWork(client, batchId, {
-        lots: read.lots,
-        questions: read.questions,
-        jobs: [],
-        liveLotIds: new Set([lot.id]),
-      }),
+      readMatchWork(
+        client,
+        batchId,
+        {
+          lots: read.lots,
+          questions: read.questions,
+          jobs: [],
+          liveLotIds: new Set([lot.id]),
+        },
+        false,
+      ),
     )
   }
   // The conflict waits on the operator, under Research, which is identifying the lot.

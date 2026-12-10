@@ -238,6 +238,10 @@ export function jobState(item: WorkItem): WorkState {
   if (item.kind === 'processing' && item.parked) {
     return 'queued'
   }
+  // An interrupted session that can't resume has failed, as the counts read it.
+  if (item.kind === 'processing' && item.resume_unavailable) {
+    return 'failed'
+  }
 
   return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
 }
@@ -485,14 +489,17 @@ export function processingSegments(
   /** An uncounted batch the header lists as going through Match. */
   matchBatch = false,
 ): StageStep[] {
-  // A parked job waits for Match or its group's continuation, so its step reads queued.
+  // Each step reads as its job does: parked as queued, an unresumable interruption as failed.
   const retained = items.flatMap((item) =>
     item.kind === 'processing'
-      ? item.steps.map((step) =>
-          item.parked && step.state === 'waiting_for_user'
-            ? { ...step, state: 'queued' as const }
-            : step,
-        )
+      ? item.steps.map((step) => {
+          if (item.parked && step.state === 'waiting_for_user') {
+            return { ...step, state: 'queued' as const }
+          }
+          return item.resume_unavailable && step.state === 'interrupted'
+            ? { ...step, state: 'failed' as const }
+            : step
+        })
       : [],
   )
   // A session whose job was cut from the bounded work list still says what its stage is doing.
@@ -577,6 +584,11 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
  * A counted batch's pill state: its most pressing active row, so the pill and rows share one
  * cause. A batch with no active row reads its listed jobs.
  */
+/** Whether a counted batch has a row with work to show, so its heading carries a pill. */
+export function hasActiveRow(rows: readonly ProgressStep[]) {
+  return rows.some((row) => ACTIVE.has(row.state))
+}
+
 export function countedBatchState(rows: readonly ProgressStep[], jobs: WorkItem[]): WorkState {
   return (
     mostPressing(rows.map((row) => row.state).filter((state) => ACTIVE.has(state))) ??
@@ -669,6 +681,10 @@ function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchC
   const own = match?.own
   switch (cause) {
     case 'match_question':
+      // The answer command refuses in an archived batch, so the choice waits for its Resume.
+      if (own && counts?.match?.archived_batch) {
+        return `Resume archived batch to choose a match for ${plural(own.questions, 'lot')}`
+      }
       return (
         own &&
         `${plural(own.questions, 'lot')} need${own.questions === 1 ? 's' : ''} you to choose a match`

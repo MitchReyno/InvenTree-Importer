@@ -91,7 +91,11 @@ function matchNeeds(match: MatchWorkDto | undefined) {
   const lots = (key: 'questions' | 'unavailable') => match.examine[key] + match.research[key]
 
   return [
-    { lots: lots('questions'), text: 'Match waiting for you' },
+    {
+      lots: lots('questions'),
+      // The answer command refuses in an archived batch, so the choice waits for its Resume.
+      text: match.archived_batch ? 'Resume archived batch for Match' : 'Match waiting for you',
+    },
     { lots: lots('unavailable'), text: 'Match couldn’t search InvenTree' },
   ]
     .filter((entry) => entry.lots > 0)

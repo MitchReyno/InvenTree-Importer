@@ -111,12 +111,17 @@ export function recordsReader(
         : undefined
       const matchWork =
         match && processing
-          ? await readMatchWork(client, batchId, {
-              lots: match.lots,
-              questions: match.questions,
-              jobs,
-              liveLotIds: live,
-            })
+          ? await readMatchWork(
+              client,
+              batchId,
+              {
+                lots: match.lots,
+                questions: match.questions,
+                jobs,
+                liveLotIds: live,
+              },
+              snapshot.archived,
+            )
           : undefined
       return { records, processing, match, matchWork, stageWork }
     })

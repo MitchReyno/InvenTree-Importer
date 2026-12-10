@@ -279,6 +279,26 @@ test('outside its batch, a paused Match batch is counted and listed as going thr
   assert.equal(entry.match_work?.open_questions, 1)
 })
 
+test('an archived Match batch’s questions say so in both reads', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await operatorLots(fixture)
+  const batchId = capture.batch.id
+  await settle(fixture)
+  assert.equal((await headerEntry(fixture, batchId)).match_work?.archived_batch, undefined)
+  const current = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
+  const archived = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: current.revision,
+    change: { kind: 'batch', archived: true },
+  })
+  assert.equal(archived.status, 200, JSON.stringify(archived.value))
+
+  // The answer command refuses in an archived batch, so both reads mark its Match work.
+  const header = (await headerEntry(fixture, batchId)).match_work
+  assert.equal(header?.archived_batch, true)
+  assert.equal(header?.open_questions, 1)
+  assert.equal((await attentionOf(fixture, batchId)).processing.match_work?.archived_batch, true)
+})
+
 test('a build from before Match work reads the header, attention, Processing and activity reads without it', async (t) => {
   const fixture = await matchFixture(t)
   const capture = await operatorLots(fixture)

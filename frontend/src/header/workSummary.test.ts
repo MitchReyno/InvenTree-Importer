@@ -194,6 +194,19 @@ describe('workSummary inside a batch', () => {
       })
     })
 
+    it('asks for Resume archived batch, not a choice, in an archived batch', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        match: { ...match({ questions: 1, unsettled: 1 }), archived_batch: true },
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Resume archived batch for Match · 1',
+        idle: false,
+      })
+    })
+
     it('names a search that couldn’t run', () => {
       const summary = workSummary({ ...inBatch, data: quiet, match: match({ unavailable: 2 }) })
 

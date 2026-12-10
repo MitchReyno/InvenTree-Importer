@@ -18,6 +18,8 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   match_work: 2,
   match_batches: 2,
   parked: 2,
+  resume_unavailable: 2,
+  archived_batch: 2,
 }
 
 /** The schemas a build at `level` validates these reads with: today's, without later fields. */

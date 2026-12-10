@@ -134,6 +134,8 @@ export const HeaderWork = object({
         blocked_code: Type.Union([ProcessingBlocker, Type.Null()]),
         /** Waiting for Match or its group's continuation, not the operator: show it queued. */
         parked: Type.Optional(Type.Literal(true)),
+        /** An interrupted session that can't resume: the job has failed, not waiting for a message. */
+        resume_unavailable: Type.Optional(Type.Literal(true)),
         steps: Type.Array(object({ stage: ProcessingStageV2, state: ProcessingState }), {
           maxItems: 5,
         }),

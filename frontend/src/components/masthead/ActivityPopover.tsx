@@ -13,6 +13,7 @@ import {
   batchPaused,
   batchState,
   countedBatchState,
+  hasActiveRow,
   batchStepCounts,
   jobState,
   processingSegments,
@@ -246,9 +247,10 @@ function ProcessingJob({
     <JobBody aria-label={`${title} · Processing`}>
       <Head>
         <b>{title}</b>
-        {(jobs.length > 0 || questions > 0 || sessions.length > 0) && (
-          <StatePill state={state} detail={detail} />
-        )}
+        {(jobs.length > 0 ||
+          questions > 0 ||
+          sessions.length > 0 ||
+          (!!counts && hasActiveRow(steps))) && <StatePill state={state} detail={detail} />}
       </Head>
       {paused && (
         <PausedRow>

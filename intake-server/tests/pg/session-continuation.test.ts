@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { levelZeroIssues } from '../support/read-level-zero.ts'
 import { legacySessionQuestion, lotSession, nextSessionAttempt } from '../support/sessions.ts'
@@ -332,6 +333,45 @@ for (const [name, facts, expected] of REGRESSIONS) {
     })
     try {
       assert.deepEqual(await checkSingleCase(fixture, runner, facts, name), expected)
+    } finally {
+      await runner.dispose()
+      await fixture.dispose()
+    }
+  })
+}
+
+for (const outcome of ['interrupted', 'resume_unavailable'] as const) {
+  test(`the header reads an interrupted session as ${outcome === 'interrupted' ? 'waiting' : 'failed'} when it ${outcome === 'interrupted' ? 'can' : 'can’t'} resume`, async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    const runner = await scriptedRunner({
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      toolUrl: 'http://127.0.0.1:1/unused',
+    })
+    try {
+      const { batchId, job } = await arrange(fixture, runner, {
+        outcome,
+        job: 'current',
+        cancel: false,
+        paused: false,
+        archived: false,
+      })
+      const config = fixture.config as unknown as HeaderReadConfig
+      const unresumable = outcome === 'resume_unavailable'
+      // Inside the batch and from outside it, the job and its stage's counts agree.
+      for (const open of [batchId, undefined]) {
+        const read = await headerWork(fixture.db.pool, config, open)
+        const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === job)
+        assert.equal(item?.kind === 'processing' && item.state, 'interrupted', JSON.stringify(item))
+        assert.equal(item?.kind === 'processing' && item.resume_unavailable === true, unresumable)
+        const steps = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+        const stage = Object.values(steps ?? {}).find((step) => step.jobs > 0 && step.ready === 0)
+        assert.deepEqual(
+          [stage?.failed, stage?.waiting],
+          unresumable ? [1, 0] : [0, 1],
+          String(open),
+        )
+      }
     } finally {
       await runner.dispose()
       await fixture.dispose()

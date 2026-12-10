@@ -10514,6 +10514,8 @@ export interface components {
                 blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
                 /** @constant */
                 parked?: true;
+                /** @constant */
+                resume_unavailable?: true;
                 steps: {
                     stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
@@ -10629,6 +10631,8 @@ export interface components {
                             other: number;
                         };
                     };
+                    /** @constant */
+                    archived_batch?: true;
                 };
             }[];
             paused_batches: {
@@ -10703,6 +10707,8 @@ export interface components {
                             other: number;
                         };
                     };
+                    /** @constant */
+                    archived_batch?: true;
                 };
                 steps: {
                     examine: {
@@ -66711,6 +66717,8 @@ export interface components {
                     other: number;
                 };
             };
+            /** @constant */
+            archived_batch?: true;
         };
         MatchAnswer: {
             /** Format: int64 */

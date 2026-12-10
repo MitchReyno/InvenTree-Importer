@@ -1,4 +1,5 @@
-import { inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
+import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
@@ -67,12 +68,17 @@ export async function processingHeaderWork(
       steps: countStageWork(counted, live),
       ...(match.pipeline === 'match'
         ? {
-            match_work: await readMatchWork(client, id, {
-              lots: match.lots,
-              questions: match.questions,
-              jobs: counted,
-              liveLotIds: live,
-            }),
+            match_work: await readMatchWork(
+              client,
+              id,
+              {
+                lots: match.lots,
+                questions: match.questions,
+                jobs: counted,
+                liveLotIds: live,
+              },
+              capture.snapshot.archived,
+            ),
           }
         : {}),
     })
@@ -93,6 +99,9 @@ export async function processingHeaderWork(
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
         ...(job.parked ? { parked: true as const } : {}),
+        ...(job.session_state === 'resume_unavailable'
+          ? { resume_unavailable: true as const }
+          : {}),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
       })
@@ -116,6 +125,28 @@ export async function processingHeaderWork(
       )
     : []
   const stageById = new Map(stages.map((job) => [job.id, job.stage]))
+  // An interrupted session that can't resume has failed, as the counts read it.
+  const interrupted = remaining.filter((job) => job.state === 'interrupted')
+  const unresumable = new Set(
+    interrupted.length
+      ? (
+          await executeDatabaseQuery(
+            queryDatabase(client)
+              .select({ attemptId: agentSessions.attemptId })
+              .from(agentSessions)
+              .where(
+                and(
+                  inArray(
+                    agentSessions.attemptId,
+                    interrupted.map((job) => job.attempt_id),
+                  ),
+                  eq(agentSessions.sessionState, 'resume_unavailable'),
+                ),
+              ),
+          )
+        ).map((row) => row.attemptId)
+      : [],
+  )
   for (const job of remaining) {
     const stage = stageById.get(job.job_id)
     if (!stage) {
@@ -132,6 +163,7 @@ export async function processingHeaderWork(
       occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
       ...(job.parked ? { parked: true as const } : {}),
+      ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
     })

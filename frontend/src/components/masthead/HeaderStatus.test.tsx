@@ -1245,6 +1245,51 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
   expect(within(job).queryByText(/Waiting for you/)).toBeNull()
 })
 
+for (const [name, examine, pill] of [
+  ['searching', { searching: 1, unsettled: 1 }, 'Working'],
+  ['couldn’t search', { unavailable: 1, unsettled: 1 }, 'Waiting for you'],
+] as const) {
+  test(`a batch whose only work is Match shows its pill while Match ${name}`, async () => {
+    const user = userEvent.setup()
+    const api = client()
+    vi.mocked(api.work).mockResolvedValue({
+      ...processingWork(),
+      work: [],
+      active_sessions: [],
+      lane_occupied: false,
+      batch_steps: [
+        {
+          batch_id: batchId,
+          paused: false,
+          lots: 1,
+          steps: {
+            examine: quietStep,
+            research: quietStep,
+            images: quietStep,
+            inventory: quietStep,
+          },
+          match_work: {
+            examine: { ...quietMatch, ...examine },
+            research: quietMatch,
+            open_questions: 0,
+            held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+          },
+        },
+      ],
+      match_batches: [batchId],
+    })
+    render(<HeaderStatus client={api} batchId={batchId} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+    const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole(
+      'region',
+      { name: /· Processing$/ },
+    )
+    const heading = job.firstElementChild as HTMLElement
+    expect(heading).toHaveTextContent(pill)
+  })
+}
+
 test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the attention read', async () => {
   const user = userEvent.setup()
   const api = client()

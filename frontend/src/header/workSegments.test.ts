@@ -149,6 +149,19 @@ describe('processingSegments', () => {
     expect(jobState(parked)).toBe('queued')
   })
 
+  it('reads an uncounted interrupted job whose session can’t resume as failed', () => {
+    const unresumable = {
+      ...job('research', 'interrupted', 2),
+      resume_unavailable: true as const,
+    }
+    const steps = processingSegments([unresumable], undefined, false)
+
+    expect(steps[1].state).toBe('failed')
+    expect(jobState(unresumable)).toBe('failed')
+    // One a message resumes still waits for the operator.
+    expect(jobState(job('research', 'interrupted', 3))).toBe('waiting_for_you')
+  })
+
   it('reads Examine waiting on questions as waiting for you, even with its lead job ready', () => {
     const steps = processingSegments(
       [],
@@ -406,6 +419,16 @@ describe('Match within Examine and Research', () => {
   const readyLead = { examine: { jobs: 1, ready: 1 } }
 
   const choice = (n: number) => ({ research: { choice: n }, images: { choice: n } })
+
+  it('asks for Resume archived batch, not a choice, when the batch is archived', () => {
+    const asking = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
+    const archived = { ...asking, match: { ...asking.match!, archived_batch: true as const } }
+
+    expect(row(archived, 0)).toMatchObject({
+      state: 'waiting_for_you',
+      reason: 'Resume archived batch to choose a match for 1 lot',
+    })
+  })
 
   it('lists three stages for a Match batch and four for an earlier one', () => {
     expect(batchStages(matchCounts({}))).toEqual(['examine', 'research', 'images'])

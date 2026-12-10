@@ -11,6 +11,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   match_work: 2,
   match_batches: 2,
   parked: 2,
+  resume_unavailable: 2,
+  archived_batch: 2,
 }
 
 /** The read level a request declares; 0 for a build from before read levels. */

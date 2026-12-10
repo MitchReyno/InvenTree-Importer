@@ -324,6 +324,8 @@ export const MatchWork = object({
    * operator's choice (a question or Something else), or for anything else Match is doing.
    */
   held: object({ research: MatchStageHeld, images: MatchStageHeld }),
+  /** The batch is archived: its questions wait for Resume archived batch before a choice. */
+  archived_batch: Type.Optional(Type.Literal(true)),
 })
 
 /** An answer to one match question: its one step's value. */
