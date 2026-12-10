@@ -1,0 +1,291 @@
+# Design assessment
+
+## Context and grounding
+
+The app already has every layer this change needs, and `/3` (#316) is a worked example of adding a kind of effect through all of them:
+
+1. a capture value;
+2. a records read with a proposed value and a source chip;
+3. a confirm action;
+4. a fact bound into review;
+5. a preparation read of the target;
+6. a sealed plan entry;
+7. an executor step with committed intent and confirmation;
+8. a fake that models the endpoint;
+9. a preview row and a result row.
+
+This change adds about a dozen kinds through the same layers. That breadth makes it complex, though few of its decisions are new.
+
+Grounding, from the investigation of 2026-12-11:
+
+- **Capture.**
+  - Lot context lives in `capture_context` (migration 0012), with batch defaults in `capture/batch-defaults.ts` and selections and history in `capture/repository.ts`.
+  - Location and supplier drafts (`capture/locations.ts`, `capture/catalogue.ts`) are the pattern for catalogue drafts.
+  - Examine already proposes `date_code`, `packaging {kind, seal}`, `condition`, `nos_signals` and `nsn` (`contracts/src/processing.ts`, `examine-identity/1`).
+- **Records.**
+  - Proposed values and the "Not supported yet" texts are in `contracts/src/records-proposed.ts` (`existingPartUnsupported`), `contracts/src/catalogue-assessment.ts` and `contracts/src/records-projection.ts`.
+- **Preparation.**
+  - `review/stage-plan.ts`, `review/effects-plan.ts` and `review/preparation-tree.ts` build the plan.
+  - `review/prepare-selection.ts:103` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
+- **Executor.**
+  - Bodies are in `execution/effects/effects-body.ts` (`copy_category_parameters: false` for new Parts).
+  - Expected-value re-reads exist for `/3` fills (`effects/stage-effects-*`).
+  - Attachment responses are bounded at 20 MiB (`execution/response.ts`).
+- **Media.**
+  - The media decoder uses `pdfjs-dist` 6.4.299, `sharp` and `@napi-rs/canvas` (`media-decoder/package.json`). It renders and reads PDFs but can't write them.
+- **Research fetch.**
+  - `research/source-policy.ts` canonicalises URLs, pins public DNS answers, refuses protected origins and bounds URL and answer counts. `research/source-fetch.ts` performs the bounded fetch.
+- **CLI reference.**
+  - `backend/src/invimport/inventree/stock.py` and `stockimport.py`: stock body, tags `PATCH`, status mapping, notes rendering.
+  - `parts.py`: category, template and manufacturer creation.
+  - `datasheets.py`: placement, page cut, "Datasheet (full document)".
+  - `archive.py`: deterministic zip.
+
+## Goals and constraints
+
+The [proposal](proposal.md) defines the outcome. The delta specs define the behaviour: `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection` and `capture-media`.
+
+Constraints:
+
+- **Every written value is confirmed.** Context and proposals never become effects silently (`capture-batch-settings` "Explicit retained settings and context").
+- **One approval, one journal.** No new write path outside the executor.
+- **Executor guarantees hold.** These are intent before send, one send, unknown kept unknown, and no adoption by search. One exception, BI-042's own-key barcode scan, is unchanged.
+- **Retained approvals keep their meaning.** `/1`–`/4` plans keep their bytes and builds.
+- **Lands on BI-042.** `/5` extends `/4`: real reply decoding, barcode attribution, stock attachments, manifest gating.
+
+## Decisions and alternatives
+
+### D1. One plan version, `bench-effects-plan/5`, for every new kind
+
+**Choice.** One version adds all the kinds this change brings. It runs under `owned-fake-effects/5` and `inventree-effects/2`, and is built as `bench-effects/5`. Delivery is staged: each PR adds kinds to the `/5` encoder, decoder and executor behind a capability that is not provisioned until the last behaviour PR merges, so `/5` is never qualified in a partial state.
+
+**Rejected.**
+- **A version per kind (`/5` stock details, `/6` catalogue, and so on).** Each version needs a cutover, a manifest, a fake mode and a qualification. Five cutovers on retained targets cost more than staging the code behind an unprovisioned capability.
+- **Extending `/4` in place.** That changes the meaning of retained `/4` approvals, which the plan-version rule forbids.
+
+**Trade-off.** Kinds merged early can't be used until `/5` is provisioned, so their value arrives together at the end.
+
+### D2. Stock details as lot selections, proposed from Examine and context
+
+**Choice.** Each detail is a new selection field on the lot, with the same five modes and immutable history as quantity (`capture-records` "Capture selection modes and history"):
+
+- batch, tags, packaging kind and seal, condition, notes, unit price and currency, approximate mark;
+- batch defaults for tags, packaging and batch, through `batch-defaults.ts`.
+
+**Proposals.** The records read shows each detail's proposed value with its source:
+
+- Examine for date code, packaging, seal, condition, NOS and NSN;
+- lot and batch context for tags and notes;
+- Research for stock notes.
+
+Confirm writes a selection with the operator as actor and the proposal's source kept in the selection's provenance. Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+
+**Plan.** Preparation reads confirmed selections only, and binds them into the lot's review facts, so an edit needs review again.
+
+**Rendering (CLI `stockimport.py`).**
+- Packaging: `"<kind>, <seal>"`, truncated to 50 characters at a word boundary, and refused in Review if it can't fit.
+- Notes: Markdown in the CLI's order (lot notes, markings, Research stock notes), only when non-empty.
+- Status: as in the spec.
+
+**Rejected.**
+- **Reading Examine values straight into the plan.** That breaks the confirmed-values constraint.
+- **Using the existing lot context `tags` column as the stock tags.** Context is human input that "MUST NOT silently become approved effects". It stays context and is proposed.
+
+### D3. Stock tags are a separate step after the barcode link
+
+**Choice.** The `/5` stock line is create → link (BI-042) → `PATCH /api/stock/<pk>/?tags=true {tags}` → read-back.
+
+**Why separate.** The CLI sets tags with a separate `PATCH` because InvenTree's stock create ignores `tags` unless the optional field is enabled. Sending them in the create would make the create's confirmation depend on an optional-field echo BI-042 task 1 records but this plan can't yet rely on.
+
+**Confirmation.** Only a read with `?tags=true` showing exactly the planned set; the `PATCH` response alone never confirms.
+
+**Recovery.**
+- No planned tag present: offer `resend` of the tags update. `/5` marks it resendable under BI-042's recovery rule, because a late commit of the first update sets the same tags as the resend. A further read confirms it.
+- All present: confirmed.
+- Anything else: `tags_conflict`, terminal for the step.
+
+**Rejected.** Tags in the create body. It would save one request, but the create's confirmation would then depend on an optional-field echo, and a lost create already has the hardest recovery. Keeping tags out of it keeps that recovery unchanged from BI-042.
+
+### D4. Catalogue drafts and their creates
+
+**Choice.** Drafts follow the location and supplier draft pattern: a draft table per kind with a draft identity, revision checks and immutable versions.
+
+- **Categories** name a parent by InvenTree PK or draft identity, with cycles refused.
+- **Templates** carry name, units, choices and checkbox.
+- **Links** pair a template and a category, each by PK or draft identity.
+- **Manufacturers** carry a name.
+
+**Preparation.** Preparation includes a draft only when a selected lot uses it, directly or through a parent chain. It orders the creates as a dependency graph: parent → child, category/template → link, all → Part. It re-reads each parent and checks name uniqueness under it (`catalogue_record_exists`).
+
+**Executor.** Creates use the ordinary record-create rules:
+- the PK from the reply;
+- unknown on a lost reply, blocking dependants;
+- never adopted by name.
+
+Template units go to InvenTree as entered. InvenTree validates units, and a refusal names the field (spec "Template units refused").
+
+**Rejected.** Writing `categories.yaml`, which Mitch decided against on 2026-12-11.
+
+### D5. Existing-Part changes re-read their expectation before writing
+
+**Choice.** Each change on an existing Part carries the state it expects:
+- a parameter value change: the value Review showed;
+- a new manufacturer part or supplier part: absence for that company, proved by a complete list;
+
+Preparation reads the expectation, and the executor re-reads it immediately before the write. A mismatch at either point settles without a send. This reuses the `/3` fill pattern (`stage-effects-*`), where a fill expects emptiness. Here the expected value may be non-empty.
+
+**Rejected.** Comparing only at preparation, which leaves the approval-to-run window open; `/3` already closed that window for fills.
+
+### D6. Datasheet placement, page extracts and fetched copies
+
+**Placement.** For a Part with a confirmed datasheet, the plan attaches it to:
+- the Part, commented `Datasheet`;
+- the lot's manufacturer part, when there is one, also commented `Datasheet`.
+
+With a confirmed page range, the extract takes `Datasheet` and the whole document takes `Datasheet (full document)` (CLI `datasheets.py`). An existing Part still gets a datasheet only through BI-022's gaps fill ("Datasheet fills are attachments"), unchanged: one file, only when it has no `Datasheet` attachment, and the file may be an extract. A URL-only datasheet blocks, as BI-022 says, and the record offers Fetch PDF. `/5` adds the new-Part pair, the manufacturer part copy and extracts.
+
+**Extracts.** The media decoder gains a `pdf-page-extract` operation using `pdf-lib`:
+- copy the requested pages into a new document, with no rendering, scripts, forms or annotations;
+- reopen the result with the existing `pdfjs-dist` and check the page count.
+
+The extract is retained as a derived version of the original (the same derivation table as crops, migration 0005), naming the range and the source digest.
+
+Task 6 confirms `pdf-lib`'s license (MIT), release activity and encrypted-PDF behaviour. An encrypted PDF fails with `pdf_encrypted` and keeps the whole document. `qpdf` in the decoder image is the fallback if `pdf-lib` fails those checks.
+
+**Fetched copies.** Fetch PDF is an operator command:
+- it runs the research source fetch with its policy (`source-policy.ts`: canonical URL, public pinned DNS, protected origins refused, bounded redirects and size);
+- it retains the body only if it starts with `%PDF-` and the decoder opens it;
+- the retained media records the URL and fetch time as its source.
+
+It never runs without the operator's action, and only from a Research datasheet URL on the record.
+
+**Rejected.** Fetching during preparation or apply. That makes approval depend on a third-party server's response and puts external reads inside the executor's window.
+
+### D7. Provenance: sealed basis, generated bytes
+
+**Choice.**
+- **Preparation** seals, per created or changed record, a provenance basis: the values written with their sources, operator edit revisions, evidence versions, web pages with read time, and the lots. It is retained as an artifact and referenced in the plan by digest, so it adds a fixed amount to plan bytes.
+- **At run time,** after the record is confirmed, the executor builds the final document from the basis plus the run's confirmed PKs (the record's own and those it names), as canonical JSON. It commits the digest in the upload intent, then uploads.
+- **Recovery** regenerates from the same basis and journal, and refuses with `generated_bytes_changed` if the digest differs.
+
+File name: `provenance-<batch>-<kind>-<pk>-<digest8>.json`. Comment: `Import provenance`.
+
+Attachments can't be made on locations or categories. Their provenance goes into the provenance of the Parts and stock that use them, under "created with".
+
+**Rejected.**
+- **Building the full document at preparation.** It needs the PKs, which exist only after the creates.
+- **Inline provenance in the plan.** It would exceed `MAX_PLAN_BYTES` on a modest batch.
+
+### D8. The import archive
+
+**Choice.**
+- **Built at preparation** as a store-only zip with fixed timestamps (1980-01-01), sorted paths and no extra fields. It holds:
+  - present originals and crops;
+  - notes;
+  - observations and proposals as JSON;
+  - the approval bytes.
+- **Planned** as one attachment on the batch's supplier company, commented `Import archive`.
+- **Not planned** when there is no supplier company or the archive is over 20 MiB, with the reason shown in the preview.
+- **Written by a small module** (`execution/effects/archive-zip.ts`) with a golden-bytes test.
+
+**Rejected.** `yazl`: deterministic only with care over options. A store-only writer is short and fully pinned by its test. Revisit if the module grows past a short file.
+
+### D9. Plan size
+
+**Choice.**
+- **Per-version effect limit.** `/5` sets it to 300, because a lot can now carry up to a dozen effects: create, link, tags, image, two datasheets times two records, and provenance per record.
+- **Plan bytes.** Stay at 262144, since bases and the archive are referenced by digest.
+- **Earlier versions.** Keep 100.
+- **Selection guard.** The existing guard in `prepare-selection.ts` still refuses an oversized selection, so the operator approves fewer lots.
+
+Task 5 measures a realistic 20-lot batch from a fixture and records the effect count in `notes.md`.
+
+**Rejected.** Splitting one approval into several plans. That breaks "one approval, one plan".
+
+### D10. Fake behaviour for `/5`
+
+The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-042, the API yaml, or upstream source):
+- category and template create, category-parameter link create and manufacturer create, with uniqueness errors as InvenTree words them;
+- `PATCH` stock with `?tags=true`;
+- read with `?tags=true`;
+- notes `PATCH`;
+- parameter update;
+- manufacturer part and supplier part attachments.
+
+## State, authority and failure behavior
+
+### State table
+
+| Field or record | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| Lot stock detail selections (batch, tags, packaging, seal, condition, notes, unit price, currency, approximate) | The operator's choice per detail | Capture edit or Confirm in Review | Never; a later selection supersedes | Records read, review facts, preparation | Immutable history; only `set` values are planned |
+| Batch default stock details (tags, packaging, batch) | Fallback for inheriting lots | Batch settings edit | Never; superseded | Effective-value read | A default can't `inherit` |
+| Catalogue draft (category, template, link, manufacturer) | A record to create | Capture or Review "create as draft" | Never; superseded or left unused | Records read, preparation | Parent chain acyclic; unused drafts left out of plans |
+| Datasheet extract (derived media) | Pages cut from a retained PDF | Extract derivation after a confirmed range | Never; a new range makes a new version | Records, preparation | Names its source digest and range |
+| Fetched datasheet (retained media) | A PDF fetched from a Research URL | Fetch PDF command | Removal, as other evidence | Records, preparation | Bytes are a PDF the decoder opens |
+| Provenance basis artifact | Inputs for one record's provenance | Preparation | Never; immutable with the approval | Executor provenance step | Plan references it by digest |
+| Archive artifact | The batch's evidence zip | Preparation | Never | Executor archive step | Deterministic for the same evidence |
+| `deployment_designation` row for an `inventree-effects/2` deployment | The same designation, carried to the next build | `pnpm apply:designate --next-build`, in the same transaction as the next-build deployment, after re-checking version, roles and writer | Never (append-only) | As BI-042: runner identity check, readiness, header, Settings | Same target, origin and writer user as the target's first designation row; a changed writer creates nothing |
+| `/5` operation kinds: `stock_tags`, `catalogue_create`, `existing_part_change`, `provenance_attachment`, `archive_attachment` | Journalled steps | Executor | Never | Recovery, Added view | Intent before send; generated bytes match committed digest |
+
+Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's designation tables.
+
+### Authority and failures
+
+- Every new send goes through the manifest gate: `inventory-target-protection` "Target effect capability gating".
+- Every new confirmation read is a named semantic read in "Target semantic read allowlist": tagged stock, Part parameters, manufacturer and supplier parts, and attachments on those records and companies.
+- Unknown outcomes block dependants.
+- Conflicts on expected-state changes are terminal for the step, with no send and no recovery offered. They don't fail the run.
+- Archive and provenance failures never hide confirmed records (`apply-execution` "Apply attachment confirmation").
+
+### Compatibility
+
+- `/1`–`/4` are unchanged.
+- Review shows the new kinds as "Not supported yet" with the reason on deployments without `/5` (spec "New category on an earlier capability").
+- Cutover from `/4` to `/5` uses BI-042's generalised cutover.
+
+### Security
+
+- A fetched datasheet comes only from a URL already on the record, under the research policy.
+- PDF extraction runs in the existing decoder sandbox, with no rendering for extraction.
+- Provenance contains no secrets and no token, only names and values the operator saw.
+
+## Verification strategy
+
+| Outcome or risk | Check | Boundary |
+| --- | --- | --- |
+| Stock details captured with history and defaults | PG tests on capture edits | Repository |
+| Proposed values appear and are confirmed with their source; unconfirmed context is never planned | Records read tests; frontend tests | Records read, UI |
+| NOS gate, catalogue order, existing-value expectation, plan size | Preparation PG tests over fixture batches | Preparation |
+| Each new executor step: confirmation, lost reply, conflict | PG tests against the `/5` fake per step | Executor and fake |
+| Ordering and recovery across steps | Seeded sequence test injecting crash, cancel, fake faults and Review edits between create, link, tags, attachments and provenance, checking: no duplicate create, no tag or attachment on an unconfirmed record, generated bytes stable across recovery | Executor |
+| Deterministic archive and provenance bytes | Golden-bytes unit tests | Builders |
+| Page extract correctness and safety | Decoder tests with a multi-page, an encrypted and a malformed PDF | Media decoder |
+| Fetch policy | Tests reusing research policy cases (protected origin, redirect, HTML reply) | Fetch command |
+| Real server behaviour | BI-042's local qualification script extended with the `/5` kinds | Local InvenTree 1.5.0 |
+
+The fake proves only behaviour it models. Real-server claims rest on the local qualification.
+
+## Migration, rollout and recovery
+
+- **Migrations** (from the next free number after BI-042's):
+  - stock detail selection columns or tables, and batch default columns;
+  - catalogue draft tables;
+  - the derivation kind for extracts and the media source kind for fetched copies;
+  - `/5` operation kinds and result codes;
+  - manifest rows.
+  
+  All are additive.
+- **Rollout:** behaviour PRs merge with `/5` unprovisioned. The cutover PR moves the `pnpm dev` mock and designated targets to `/5`. A designated target reaches `/5` through `pnpm apply:designate --next-build` (added by this change, task 8), which provisions an `inventree-effects/2` deployment under the existing designation and cuts over. An external server needs Mitch's go-ahead.
+- **Rollback:** before cutover, nothing uses `/5`. After cutover, the generalised cutover's rules apply: earlier runs stay verify-only, and moving back needs a new deployment.
+- **Retained effects** in InvenTree are not removed by rollback.
+
+## Risks and open decisions
+
+- **IPN numbering (deferred limit).** The app sets an IPN only when given. Automatic numbering needs category prefixes the app doesn't hold. Owned by a follow-up backlog item to be captured when this change's plan PR merges; listed in the plan PR body.
+- **Cross-tool duplicates (inherited from BI-042).** A Part or stock item imported by the CLI is not found by the app's own-key scan. Unchanged by this change.
+- **Purchase orders (BI-005).** The archive attaches to the supplier company until orders exist. BI-005 moves it to the order.
+- **Descriptions (BI-015).** Manufacturer part, supplier part, new category and new template descriptions stay "Not supported yet" until BI-015.
+- **`pdf-lib` fitness.** Confirmed in task 6; `qpdf` is the fallback.
+- **Plan size.** The 300 limit is an estimate until task 5 measures a real batch.
+- **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.

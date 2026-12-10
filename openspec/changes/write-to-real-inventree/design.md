@@ -1,0 +1,296 @@
+# Design assessment
+
+## Context and grounding
+
+This change widens a deliberately narrow boundary, so it is a substantial design.
+
+The app's supervised executor already has the guarantees a real write needs:
+
+- an immutable approval;
+- a host claim and advisory writer connection;
+- an external activation gate with witnesses;
+- intent before every request;
+- single sends with no retry or redirect;
+- unknown outcomes kept unknown;
+- recovery under the original run.
+
+See `intake-server/src/execution/ARCHITECTURE.md` and spec `apply-execution`. None of that is fake-specific.
+
+What is fake-specific is:
+
+- **the gates**: transport, runner config, database checks, launcher and provisioning (proposal, "Current behavior and evidence");
+- **three response assumptions**: the barcode echo, the stock attachment protocol, and one-object stock replies.
+
+The design therefore keeps the executor's structure and changes four things:
+
+- who may be written to;
+- how a deployment for such a target is made;
+- how stock is attributed;
+- how replies are read.
+
+The proposal's reuse assessment stands. The work extends the existing TypeScript transport and executor and adds no dependency. The Python CLI's barcode flow (`backend/src/invimport/inventree/stock.py`, `execution/stock_handlers.py`) is the model for attribution.
+
+## Goals and constraints
+
+- Write approved `/4` plans to the local development InvenTree and to an explicitly designated HTTPS server ([proposal](proposal.md); `inventory-target-protection` "Target writes only to owned or designated targets", "Designating a writable InvenTree").
+- Keep every executor guarantee, and keep the web process read-only for every target.
+- Leave retained `/1`–`/3` bytes, builds and runs untouched.
+- Attribute real stock so that a lost link acknowledgement can be verified and a second round can't double stock (`apply-execution` "Apply real stock attribution").
+- Never adopt a lost create, and never search by payload or name.
+- Make the writer credential separate from the read credential, and keep it out of the database, logs and the browser.
+- Make no live write to an external server without Mitch's go-ahead at the time.
+
+## Decisions and alternatives
+
+### D1. A designated target class beside the owned fake
+
+**Decision:**
+
+- Add the target profile `designated-inventree` and the transport profile kind of the same name.
+- A designated profile may write only to the exact origin bound at designation:
+  - `http://127.0.0.1:4320` for the local stack;
+  - otherwise an HTTPS origin.
+- A designated destination must equal the designated origin exactly (scheme, canonical host and port). Any other spelling, such as `localhost`, `[::1]` or `127.0.0.2`, is refused.
+- For a designated profile, the protected set is compared by exact origin, not by the loopback grouping in `host()` (`transport.ts`), which maps every loopback address on any port to `127.0.0.1`. Under that grouping, any loopback entry (the app, the fake) would make `127.0.0.1:4320` protected and refuse every write.
+- The protected set must be nonempty and must not contain the designated origin. The runner fills it with the app's and the fake's exact origins. When there are none, as on an external server's host, it uses a fixed non-loopback sentinel origin, as `tests/support/manual.ts` does.
+- `owned-disposable` keeps its loopback rule unchanged.
+
+**Rationale:**
+- A separate kind keeps the owned-fake rules, tests and spec scenarios intact.
+- It makes "may this profile write?" a single named decision in `requireOwnedMutationTarget`. That function gains a designated branch and a new name, `requireWritableTarget`.
+
+**Rejected:**
+- *Relax `owned-disposable` to allow any origin.* This erases the distinction that protects development and tests from reaching a real server.
+- *Allow HTTP to non-loopback hosts.* The writer token would cross the network in clear.
+
+**Accepted trade-offs:**
+- A designated origin is trusted through the system's TLS roots, not pinned.
+- The local stack's `127.0.0.1:4320` is a loopback address, so it now writes as a designated target rather than as an owned fake. Owned profiles keep the loopback grouping. Designated profiles use exact-origin comparison, so the two rules never mix.
+
+### D2. Designation is an operator command that provisions the deployment
+
+**Decision:**
+- Add `pnpm apply:designate` (intake-server `src/operations/designate-main.ts`). It takes the target, origin, writer-token file and label.
+- **Reads:** it makes only identity reads: `GET /api/` for the API version, and `GET /api/user/me/` and `GET /api/user/me/roles/` for the writer.
+- **Checks:**
+  - the version is in the capability manifest;
+  - the writer differs from the read token's user;
+  - the roles grant add and change on the InvenTree rulesets that cover parts and parameters (`part`), stock items (`stock`), stock locations (`stock_location`), and companies with their manufacturer and supplier parts (`purchase_order`), plus view on `part_category`. Attachments follow their parent's ruleset. Task 1 confirms these names and the reply shape on the local stack.
+- **Writes:** then, in one database transaction plus filesystem steps ordered like the test fixture `tests/support/manual.ts`, it:
+  1. inserts the `executor_deployment` row and a `deployment_designation` row;
+  2. writes the private gate directory and `witnesses/`;
+  3. writes `activation.json` last.
+- **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation detects it and finishes or reports it.
+- **Launcher:** `pnpm dev` with the local stack writable calls the same module for `127.0.0.1:4320`.
+- **External origins:** require `--confirm-origin` with the origin retyped.
+
+**Rationale:**
+- Provisioning exists only in test support today (`execution/ARCHITECTURE.md`, "Runtime never creates/enables deployment activation").
+- A real target needs a reviewed operator path that checks the server before granting authority.
+
+**Rejected:**
+- *Reuse the test fixture from production code.* It skips server checks and lives under `tests/`.
+- *Let the API create deployments on request.* The web process must never gain write authority.
+
+### D3. `bench-effects-plan/4` with two capabilities on one build
+
+**Decision:**
+- Add plan `bench-effects-plan/4` and build `bench-effects/4`, with two capabilities and a manifest for each:
+  - `owned-fake-effects/4` for the owned fake;
+  - `inventree-effects/1` for designated servers.
+- The `/4` scope is `/3`'s, plus three things:
+  - stock creates send no `barcode`, and a `link_stock_barcode` operation follows each create (D4);
+  - stock attachments are a `stock_attachment` effect through `/api/attachment/` (D6);
+  - every create is decoded with the real reply rules (D5).
+- `owned-fake-stock/1` and `owned-fake-media/1` are not extended. `remove-unused-legacy-code` may retire them.
+
+**Rationale:**
+- `decodeEffectsPlan` checks stock keys exactly (`effects-plan.ts`), so removing `barcode` from the create body and adding a step needs a new version.
+- One build for both capabilities means the fake runs the same executor code a real server does. The manifest's `qualification` (`owned_fake_only` or `designated_server`) and the profile kind are what differ.
+
+**Rejected:**
+- *A separate `/4` per target class.* That means two codepaths, and fake tests would prove nothing about the real one.
+- *Edit `/3` in place.* Retained `/3` approvals must keep their bytes.
+
+### D4. Barcode attribution by scan, create, link and read-back
+
+**Decision.** For each `/4` stock line, the executor runs these steps, each with its own committed intent and the existing witness for mutations:
+
+| Step | Request | Confirmed when | Otherwise |
+| --- | --- | --- | --- |
+| 1. Pre-scan | `POST /api/barcode/ {barcode: key}` (classed as a read: it changes no inventory record, though the server may store a scan-history row; task 1 records whether it does) | HTTP 400 "No match found for barcode data", with no `plugin` and no owner keys | Exactly one owner → `attribution_key_taken` (no create). Anything else → `attribution_unreadable`, wait for recovery. |
+| 2. Create | `POST /api/stock/` without `barcode` | One-element list whose sent fields match (D5) | Unknown, keeping trustworthy PKs. Blocks as today. |
+| 3. Link | `POST /api/barcode/link/ {barcode: key, stockitem: pk}` | Never by its reply | Lost or error → go to step 4 anyway |
+| 4. Read-back | Scan as step 1 | Names exactly `stockitem` = pk | No owner → link has no effect yet; offer `resend_link` (below). Another owner → `attribution_conflict`, no further write. Unreadable → link unknown, offer `verify_effect`. |
+
+The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributionBarcode`). It is unique per contribution, so a later round's line has its own key. Retrying the same operation after a proven-not-sent create finds its key still unowned.
+
+**Rationale.** This is the CLI's proven flow. The scan is limited to the run's own exact key, so it can't become a payload search, and the `apply-execution` exception says so. Link responses are ignored because upstream returns 200 where the yaml says 201, and a plugin match can turn a link into a 400.
+
+**Rejected:**
+- *Put the key in `notes` or `batch`.* These aren't unique or indexed, and confirming would need a search. BI-043 also needs `batch` for the date code.
+- *No attribution.* A lost link or second run then has no proof; Mitch chose the barcode link.
+- *Delete our own stock on a key conflict, as legacy `add_stock` does.* The executor has no delete effect, and adding one is out of scope. A conflict is reported for the operator instead.
+
+**Accepted trade-off:**
+- A crash between steps 2 and 3 leaves real stock with no key, but with a retained PK. Recovery resumes the link for that PK; it is never a new create.
+- **Resending a sent link.** The base rule allows resume only for requests proven not sent. A link whose reply was lost was sent, and the first request could still commit after the scan. `resend_link` is a narrow exception, added to "Apply original-run recovery". It is offered only when a fresh own-key scan shows no owner, and only for a request whose late commit is harmless:
+  - If the first link commits before the resend, InvenTree refuses the resend as "Barcode matches existing item". The step then scans again and confirms when the key names this item.
+  - If it commits after, it is refused the same way.
+  
+  Either way one key names one item. The recovery rule is written generally: a plan version may mark a request resendable only when a late commit of the first send leaves the same state as the resend. `/4` marks only the link; creates are never resendable.
+- A lost step-2 response with no PK stays unknown. The stock may exist unattributed, and the Added view tells the operator what to inspect (`changes-commit` "Added").
+
+### D5. Real reply decoding
+
+**Decision.** Under `/4`:
+
+- **Shape:** a stock create reply must be a one-element array (`POST /api/stock/` returns a list; `docs/InvenTree API.yaml` and the CLI's `api.py` comment).
+- **Quantity:** compared as a decimal after canonicalising both sides, since the server returns a number.
+- **Fields:** only fields the plan sent are compared; fields the server adds are ignored.
+- **Verification:** the confirmation and `verify_effect` share one decoder per kind, so a create and its verification can't disagree.
+- **Retained decoders:** `/1`–`/3` keep theirs.
+
+**Rejected:**
+- *Loosen the existing decoders for every version.* Retained fake runs would change meaning.
+
+### D6. Stock attachments through the shared attachment endpoint
+
+**Decision:**
+- `/4` sends stock images as multipart `POST /api/attachment/` with `model_type=stockitem`, `model_id`, `comment` and the file. Confirmation reuses the Part attachment path: retained PK, metadata, and downloaded bytes against the approved digest (`attachments/part-attachment-*`).
+- A lost upload with no PK stays unknown and is shown for inspection. The fake's `artifact/<key>` lookup has no real counterpart, so no lookup is offered.
+
+**Rejected:**
+- *Keep `owned-fake-media/1` for `/4`.* Its endpoint doesn't exist in API 530.
+
+### D7. Manifest-driven capability gating
+
+**Decision:**
+- `effectsAllowed` in `transport.ts` and the preparation checks in `review/selection.ts` and `stage-plan.ts` read the kinds a capability admits from its manifest, rather than listing capability names in each rule.
+- A capability also records the profile kind allowed to hold it.
+- Spec "Target effect capability gating" states the resulting table.
+
+**Rationale:**
+- BI-043 adds kinds. With this, it adds manifest rows and fake behaviour, not a third rewrite of every gate.
+
+### D8. Cutover generalised from `/3` to "the target's next build"
+
+**Decision:**
+- `cutover-policy.ts` and migration `0065`'s partial unique indexes are keyed on `bench-effects/3`. Generalise them to an ordered build list, so a target holds one earlier deployment and one cutover deployment of the next build.
+- **Fake targets:** `/3`→`/4` follows the same fence, switch and verify-only rules.
+- **Designated targets:** these start on `/4`, and this change gives them no later build. The generalised cutover takes an ordered build list, so a later change can add one. BI-043 does this for `/5`, with a next-build designation step it owns and tests.
+- **Origin checks:** the origin trigger keeps its loopback canonicalisation for owned deployments and adds an HTTPS canonical form for designated ones. One origin serves one target, as today.
+
+### D9. Writer credential and identity
+
+**Decision:**
+- The writer token stays in the runner's private configuration file (mode 0600, `review/runner-config.ts`), as the fake's token does today.
+- Designation records the writer's username and user ID in `deployment_designation`, never the token.
+- Before its first mutation in a run, the runner reads `GET /api/user/me/` and refuses with `writer_identity_changed` on a mismatch.
+- The local stack's existing `intake-writer` token (`tooling/inventree-dev/scripts/bootstrap.py`) is exported to the runner's config by the launcher, not to the API.
+
+**Rejected:**
+- *Store the writer token in the database credential store.* That store holds the web's read token, and keeping write authority out of the web process's reach is the point.
+
+### D10. The fake follows InvenTree 1.5.0 for `/4`
+
+**Decision:**
+- `tests/fixtures/inventory-fake.ts` and its helpers gain a `/4` behaviour set, enabled when the fake is provisioned for `owned-fake-effects/4`:
+  - stock create returns a one-element list and ignores `barcode`;
+  - `POST /api/barcode/`, `/link/` and `/unlink/` follow upstream (`plugin/base/barcodes/api.py`: 200 on link, 400 "No match found for barcode data" on a miss, 400 "Barcode matches existing item" on a taken key);
+  - `/api/attachment/` accepts `stockitem`;
+  - the API root reports 530;
+  - `Authorization: Token` is required;
+  - `GET /api/user/me/` and `/roles/` are served.
+- Each behaviour carries a comment citing the yaml line or upstream file, per `AGENTS.md` testing rules.
+- The `/1`–`/3` behaviour stays for retained-run tests.
+- Fault injection (`fake_control`) gains link-lost, scan-unreadable and key-taken faults.
+
+## State, authority and failure behavior
+
+### Persisted state
+
+| Field | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| `target.profile = 'designated-inventree'` | The target may gain a designated deployment | Designation (new value admitted by migration) | Never; a target's profile is immutable once a deployment exists | `checkDeployment`, source readers, readiness, header | The web transport stays `protected-read-only` whatever this says |
+| `executor_deployment` row with build `bench-effects/4` and capability `owned-fake-effects/4` or `inventree-effects/1` | One writer authority for a target | Dev setup (fake) or designation | Never (immutable); disabling is by activation | Runner, reservation, cutover | One deployment per (target, build); one origin per target |
+| `deployment_designation` (deployment, kind local or external, label, writer username and user ID, API version, designated_at) | Who and what was designated | Designation, same transaction as the deployment | Never (append-only) | Runner identity check, readiness `apply_target`, header sentence, Settings row | Exists exactly for designated deployments; holds no secret |
+| `activation.json` with existing fields plus `target_class` | External gate for the deployment | Designation, written last | Operator disables (`enabled: false`) | `ExternalGate.check` | Must match the deployment row and designation exactly |
+| `executor_supported_operation.kind` gains `link_stock_barcode` and `stock_attachment`; journal results gain `attribution_key_taken`, `attribution_conflict` and `attribution_unreadable` | Per-step authority and outcome | Reservation and apply | Never | Apply, recovery, Added view | A link step exists only after its create, depending on it; a key-taken outcome blocks the create |
+
+### Authority
+
+- Only the runner holds a writable transport. The web, designation (identity reads only) and verify-only entry points hold read closures.
+- Reservation refuses a plan whose capability the deployment doesn't hold, and refuses pre-`/4` plans for a designated deployment.
+
+### Failure behavior
+
+- **Unknown create:** no PK means unknown, and it blocks siblings and later rounds. A key scan is never offered to adopt it.
+- **Link uncertain:** verified by scan. No owner means the link may be resent once under the original run (`resend_link`); a refusal of the resend is followed by a confirming scan.
+- **Key taken before create:** no create; the line settles with the owner's PK named.
+- **Writer identity changed:** refused before any mutation; the run stays queued.
+- **Activation missing or disabled:** `apply_disabled`, as today.
+- **Designated server unreachable mid-run:** the request in flight is unknown and the run stops, as today.
+
+### Compatibility
+
+- Retained plans and runs are unchanged.
+- Readiness changes its `apply` literal to `separately-supervised` and adds `apply_target`. This is a contract change, so the frontend and the readiness contract change in the same PR.
+
+## Verification strategy
+
+| Outcome or risk | Check | Boundary established |
+| --- | --- | --- |
+| Gates refuse undesignated destinations; designated origin exact | Transport unit tests with protected controlled endpoints (zero forbidden sends), runner-config tests | Transport and runner policy |
+| Designation checks and atomic provisioning | PG tests against the fake's identity endpoints: missing role, wrong version, same user, unconfirmed origin, crash before activation | Command and database |
+| `/4` plan encode/decode, manifest gating | Contract and decoder tests; `/1`–`/3` byte-stability tests unchanged | Plan bytes |
+| Attribution steps, each failure branch | PG tests against the `/4` fake with faults (lost create, lost link, key taken, unreadable scan), plus a seeded sequence test injecting cancel, crash and recovery between the four steps | Executor ordering and recovery |
+| Real reply decoding | Decoder tests from recorded 1.5.0 reply shapes, captured in task 1 and committed as fixtures | Decoder |
+| Fake matches InvenTree 1.5.0 | Task 1 records each endpoint's behaviour on the local stack; each fake behaviour cites it | Fake fidelity, for the endpoints listed only |
+| Cutover `/3`→`/4` | Existing cutover tests parameterised over the build list | Cutover policy |
+| Local qualification | A scripted end-to-end run (task 8) on a freshly seeded local stack: create, link, attach, Part image and gaps fill, then a crash between create and link and its recovery. Evidence on the PR. | Real server 1.5.0 behaviour on the paths exercised |
+| External first run | Outside this change's tasks. Only with Mitch's go-ahead: one small batch to the designated server, recorded in `notes.md` | That server and token |
+| UI labels | Frontend tests on the header menu, Settings row, Ready to add button and Added notes | Rendering |
+
+The fake proves only the behaviours it models. The local run is the evidence for real-server claims, and only for the endpoints and version it exercised.
+
+## Migration, rollout and recovery
+
+**Migrations.** Three forward migrations, each taking the next free number (0069 or later) when its PR lands: task 3 (designation and widened checks), task 5 (`/4` operation kinds and result codes) and task 6 (generalised cutover indexes). The first covers:
+
+- widens `target.profile` and the capability CHECK;
+- adds `deployment_designation`;
+- widens the `0065` origin trigger for designated HTTPS origins.
+
+None needs a data rewrite.
+
+Until task 6 generalises them, the `0065` partial indexes treat every build other than `bench-effects/3` as "earlier". A `/4` test deployment on a target that already holds a `/1` or `/2` deployment would collide, so task 5's tests provision `/4` on fresh targets. Grants follow `execution/grants.ts`, or BI-033's matrix if that has merged.
+
+**Rollout:**
+1. Ship `/4` and the conformant fake with `pnpm dev`'s mock still on `/3`.
+2. Cut the mock over to `/4`.
+3. Enable the writable local profile and run local qualification.
+4. Document external designation.
+
+An external designation happens only when Mitch asks for it.
+
+**Rollback:**
+- Disabling a deployment's activation stops its writes.
+- Retained runs keep their journal and verification.
+- A designation is never deleted. Its deployment can be disabled, and a new target designated instead.
+
+**Retained effects:** real records created by a run are never deleted by the app. Recovery only verifies, resumes a proven-not-sent step, resends a link whose scan shows no owner, or reports a conflict.
+
+## Risks and open decisions
+
+- **Unverified real-server details.** These are risky until task 1 confirms them on the local stack:
+  - the exact 1.5.0 barcode scan reply shape (the CLI accepts a dict or a PK);
+  - the role names for designation;
+  - whether stock `tags` need `?tags=true` (BI-043's concern).
+  
+  The plan stays valid; only fixtures and constants change.
+- **Cross-tool duplicates.** The CLI (`invimport:` keys) and the app (`bi1:` keys) can both import the same physical stock. Mitigation: Match already shows existing stock for a Part before approval. A shared claim store is out of scope. The limit is listed here and in the plan PR body as a deferred limit, with no follow-up item yet.
+- **Unattributed stock after a lost create.** Accepted (D4). The Added view names what to inspect.
+- **Upload deadline.** Five seconds may be short for large attachments on a real server. Task 1 measures it; the plan changes only with that evidence.
+- **CLI defects found in passing.** The investigation found two (dotted attachment `model_type` in durable evidence uploads, and the read-only `received` on order lines). They are not this change's scope. Task 1 checks each against the code and files a `known-issue` if confirmed.
+- **External write authority.** Mitch decides when, and to which server.
