@@ -679,3 +679,14 @@ Two blocking findings, both fixed:
 2. **A library sourced by both bash and `sh` scripts was parsed only as bash.** Fixed: a file with no shebang is parsed with every distinct shell among the scripts that source it, and with `sh` when nothing sources it. A failure names the shell. A mixed-caller regression was added, and the README says each caller's shell.
 
 Impact check: the placement check and the collection check still pass on the repository, so no dot directory holds a test today. The smoke check still parses all 11 scripts.
+
+
+### PR-A round 25 (2026-12-11, GPT-6.2 Sol, reviewed `3078f587`)
+
+Two blocking findings and one non-blocking, all fixed. All three were in round 24's fixes.
+
+1. **A hidden test inside a CI glob counted as collected.** Round 24 made the inventory find tests in dot directories. The glob reader still let a wildcard match a dot-named segment, which Node's glob and the shell do not. `tests/integration/pg/.draft/hidden.test.ts` was therefore taken as collected by `test:pg`. Fixed: a wildcard at the start of a segment, `*` or `**`, does not match a name that starts with a dot. The regression failed against `3078f587`.
+2. **A library sourced through another library got `sh`.** Shell detection stopped at the immediate caller. Fixed: shells are passed down the sourcing graph until nothing changes, which also handles cycles and several callers. A library that no script with a shebang reaches gets `sh`. The nested-cycle regression failed against `3078f587`.
+3. **Non-blocking: the smoke summary counted shell failures as scripts.** It now counts distinct failing scripts, and still prints each shell's diagnostic.
+
+Impact check: `globPattern` is used for both quoted and unquoted globs, and both follow the dot rule. The placement check still passes on the repository, and the smoke check parses all 11 scripts.

@@ -53,3 +53,25 @@ test('a library sourced from bash and sh scripts is parsed with both', (t) => {
   const scripts = ['library.sh', 'a.sh', 'b.sh'].map((name) => join(directory, name))
   assert.deepEqual(shellsFor(scripts[0], scripts), ['bash', 'sh'])
 })
+
+test("a library sourced through another library gets its entry point's shell", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'smoke-check-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'inner.sh'), 'source "$root/middle.sh"\n')
+  writeFileSync(join(directory, 'middle.sh'), 'source "$root/inner.sh"\n')
+  writeFileSync(join(directory, 'main.sh'), '#!/bin/bash\nsource "$root/middle.sh"\n')
+  const scripts = ['inner.sh', 'middle.sh', 'main.sh'].map((name) => join(directory, name))
+  assert.deepEqual(shellsFor(scripts[0], scripts), ['bash'])
+  assert.deepEqual(shellsFor(scripts[1], scripts), ['bash'])
+})
+
+test('a library failing in two shells counts as one failing script', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'smoke-check-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'library.sh'), 'if true; then\n')
+  writeFileSync(join(directory, 'a.sh'), '#!/bin/bash\nsource "$root/library.sh"\n')
+  writeFileSync(join(directory, 'b.sh'), '#!/bin/sh\n. "$root/library.sh"\n')
+  const { failures, failing } = checkScripts(directory)
+  assert.equal(failures.length, 2)
+  assert.deepEqual([...failing], ['library.sh'])
+})

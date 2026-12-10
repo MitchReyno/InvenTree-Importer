@@ -33,21 +33,46 @@ function shebangShell(script) {
   return firstLine.includes('bash') ? 'bash' : 'sh'
 }
 
-/**
- * The shells a script runs in: the one its shebang names. A file with no shebang is a library
- * that other scripts source, so it runs in each of theirs; `sh` when none of `scripts` sources it.
- */
-function shellsFor(script, scripts = []) {
-  const own = shebangShell(script)
-  if (own) {
-    return [own]
-  }
+function sourcedBy(script, scripts) {
   const name = basename(script).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const sources = new RegExp(`^\\s*(?:source|\\.)\\s+\\S*${name}\\b`, 'm')
-  const callers = scripts
-    .filter((other) => other !== script && sources.test(readFileSync(other, 'utf8')))
-    .map((other) => shebangShell(other) ?? 'sh')
-  return callers.length === 0 ? ['sh'] : [...new Set(callers)].sort()
+  return scripts.filter((other) => other !== script && sources.test(readFileSync(other, 'utf8')))
+}
+
+/**
+ * The shells a script runs in: the one its shebang names. A file with no shebang is a library
+ * that other scripts source, so it runs in each shell that reaches it through the chain of
+ * sourcing scripts; `sh` when no script with a shebang reaches it.
+ */
+function shellsFor(script, scripts = []) {
+  const shells = new Map(scripts.map((file) => [file, new Set()]))
+  shells.set(script, shells.get(script) ?? new Set())
+  const callers = new Map([...shells.keys()].map((file) => [file, sourcedBy(file, scripts)]))
+  for (const file of shells.keys()) {
+    const own = shebangShell(file)
+    if (own) {
+      shells.get(file).add(own)
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const [file, reached] of shells) {
+      if (shebangShell(file)) {
+        continue
+      }
+      for (const caller of callers.get(file)) {
+        for (const shell of shells.get(caller) ?? []) {
+          if (!reached.has(shell)) {
+            reached.add(shell)
+            changed = true
+          }
+        }
+      }
+    }
+  }
+  const found = [...shells.get(script)].sort()
+  return found.length === 0 ? ['sh'] : found
 }
 
 function checkScripts(directory) {
@@ -61,7 +86,7 @@ function checkScripts(directory) {
       }
     }
   }
-  return { scripts, failures }
+  return { scripts, failures, failing: new Set(failures.map((failure) => failure.split(' (')[0])) }
 }
 
 module.exports = { checkScripts, shellsFor, smokeScripts }
@@ -72,12 +97,12 @@ if (require.main === module) {
     console.error(`no such directory: ${directory}`)
     process.exitCode = 2
   } else {
-    const { scripts, failures } = checkScripts(directory)
+    const { scripts, failures, failing } = checkScripts(directory)
     for (const failure of failures) {
       console.error(failure)
     }
     console.log(
-      `${scripts.length - failures.length} of ${scripts.length} smoke scripts parse. They are manual qualification: see tooling/deployment/README.md, "Manual smoke scripts".`,
+      `${scripts.length - failing.size} of ${scripts.length} smoke scripts parse. They are manual qualification: see tooling/deployment/README.md, "Manual smoke scripts".`,
     )
     if (failures.length > 0) {
       process.exitCode = 1

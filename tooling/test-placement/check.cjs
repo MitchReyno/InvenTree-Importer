@@ -425,16 +425,20 @@ function isNodeTestFile(file) {
 // A file named like a test, whatever its runner.
 const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 
-/** A package script's file glob as a regular expression over package-relative paths. */
+/**
+ * A package script's file glob as a regular expression over package-relative paths. As in Node's
+ * glob and the shell, a wildcard does not match a name that starts with a dot.
+ */
 function globPattern(glob) {
   let pattern = ''
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index]
+    const segmentStart = index === 0 || glob[index - 1] === '/'
     if (glob.startsWith('**/', index)) {
-      pattern += '(?:.*/)?'
+      pattern += '(?:(?!\\.)[^/]*/)*'
       index += 2
     } else if (char === '*') {
-      pattern += '[^/]*'
+      pattern += segmentStart ? '(?!\\.)[^/]*' : '[^/]*'
     } else {
       pattern += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
     }

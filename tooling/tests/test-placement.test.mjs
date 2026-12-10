@@ -941,6 +941,8 @@ test('a package test file no test script collects is reported', () => {
     'pkg/tests/support/database.test.ts': 'export {}\n',
     'pkg/dist/built.test.js': 'export {}\n',
     'pkg/.tests/moved.test.ts': 'export {}\n',
+    'pkg/tests/integration/pg/.draft/hidden.test.ts':
+      "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
@@ -951,6 +953,7 @@ test('a package test file no test script collects is reported', () => {
   assert.deepEqual(rules(result).sort(), [
     'uncollected-test .tests/moved.test.ts',
     'uncollected-test src/colocated.test.ts',
+    'uncollected-test tests/integration/pg/.draft/hidden.test.ts',
     'uncollected-test tests/policy/local/only-local.test.ts',
     'uncollected-test tests/support/database.test.ts',
     'uncollected-test tests/unit/local/nested/deeper.test.ts',
