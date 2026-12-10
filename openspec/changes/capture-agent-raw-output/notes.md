@@ -356,3 +356,7 @@ Round 9 (GPT-6.2 Sol, on `aef8a37d`): no finding blocks PR-B.
 - Fixed (Minor): the sweep-shutdown test polled `pg_stat_activity` inside the locking transaction, whose activity view is fixed at its first read; it now polls from another connection and asserts the delete was seen waiting before the abort.
 
 Round 10 (narrow, on `70263a0e`): the sweep-shutdown test could still pass on the delete's own 5-second lock wait if the poll came back late. It now times from before the sweep starts and requires the delete gone within `SWEEP_LOCK_WAIT_MS` less a second; with the server-side cancel removed it fails. Fixed the "two"/"neither" wording for the four PR-D limits.
+
+Round 11 (narrow, on `42b48f12`): no findings. Review loop clean.
+
+Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) and #537 (Low, no process test of retention off). The four retention-on limits stay with task 6.4.1 (design.md "Risks and open decisions").

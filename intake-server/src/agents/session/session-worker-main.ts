@@ -278,6 +278,7 @@ async function main() {
       store,
       imageOperations: configuredImageOperations(process.env),
     })
+    // TODO(#537): no process test shows retention off runs no raw output work.
     // With retention off no raw output work runs, so it opens no connection. On, it runs only if
     // the role has room for its connection beside a full turns' pool, read before any dispatch,
     // within its own deadline, on a connection that goes back to the turns.

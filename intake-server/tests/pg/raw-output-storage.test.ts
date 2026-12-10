@@ -897,6 +897,7 @@ test('events between the store statements leave the turn that ran with one recor
                 [ids.attempt],
               )
               .then((updated) => ({ moved: updated.rowCount === 1, at: performance.now() }))
+            // TODO(#536): models the claim as a bare turn_count update, not the real claim.
             // The claim, simplified to its turn-count update, commits at once.
             await claim
           } else if (event === 'cancel') {
