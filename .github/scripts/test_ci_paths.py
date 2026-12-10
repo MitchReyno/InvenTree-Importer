@@ -227,6 +227,23 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(["tooling/unrelated.txt"])
         self.assert_checks(["tooling/eslint/README.md"], "markdown")
 
+    def test_test_placement_and_budget_tooling_select_both_test_jobs(self):
+        # The guard runs inside both apps' test runs and the report reads both apps' reports,
+        # so a guard-only or budget-only change must run both test jobs.
+        for path in (
+            "tooling/test-placement/guard.mjs",
+            "tooling/test-placement/vitest-guard.mjs",
+            "tooling/tests/test-placement.test.mjs",
+            "tooling/test-budgets/report.cjs",
+            "tooling/tests/test-budgets.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        for path in ("tooling/test-budgets/budgets.json", "tooling/test-budgets/allow.json"):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        self.assert_checks(["tooling/test-placement/README.md"], "markdown")
+
     def test_tooling_scripts_select_the_lint_that_checks_them(self):
         for path in ("tooling/deployment/bridge/relay.mjs", "tooling/unrelated.cjs"):
             with self.subTest(path=path):

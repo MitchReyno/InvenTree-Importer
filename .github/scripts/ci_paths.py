@@ -136,7 +136,7 @@ def path_checks(path: str) -> set[str]:
         or path in WORKSPACE_INPUTS
     ):
         selected["frontend"] = True
-    # Shared readability and unused-code tooling run in the TypeScript job for both apps.
+    # Shared readability, unused-code and test placement tooling serve both apps' jobs.
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
         or path.startswith(
@@ -145,6 +145,11 @@ def path_checks(path: str) -> set[str]:
                 "tooling/tests/readability",
                 "tooling/unused-code/",
                 "tooling/tests/unused-code",
+                # Both test runners load the placement guard and feed the budget report.
+                "tooling/test-placement/",
+                "tooling/test-budgets/",
+                "tooling/tests/test-placement",
+                "tooling/tests/test-budgets",
             )
         )
     ):
