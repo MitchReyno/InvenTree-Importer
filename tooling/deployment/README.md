@@ -302,6 +302,16 @@ Include `host-apply.compose.yaml` only for an installation with the existing own
 
 To upgrade an installed Apply service to a build with migration `0065`, stop `apply` and confirm its runner and any writer child have exited. Let `provision` apply the migration, then run the trusted upgrade step once with `INTAKE_EARLIER_WRITER_EXITED=1` and the `apply-upgrade` profile, for example `docker compose --profile apply-upgrade run --rm apply-upgrade`. It refreshes the runner and apply roles' grants and names the runner's own gate as its target's claim location. It prints `retained_apply_bound`, or `retained_apply_not_retained` for a deployment provisioned after the migration. Without the confirmation it refuses (`earlier_writer_exit_unconfirmed`), as it does while the gate still holds a writer claim (`earlier_writer_still_claimed`). Until it has run, Apply refuses to write (`claim_location_unbound`). Then start `apply` from the new image and keep its runner configuration, since nothing stops the earlier build from writing from another gate. The claim location is bound by path, so `apply`, `apply-upgrade` and whatever later runs the effects switch must mount the same `apply-gates` volume at `/var/lib/intake/apply`; never mount another volume or a copy of it there.
 
+### Manual smoke scripts
+
+The shell scripts in `tests/` and `tests/dispatch/` are manual qualification. They need a paired VM, a disposable Linux engine or Docker Compose, so no CI job runs them. The sections above give the arguments of most of them. Three are described only here:
+
+- `tests/fixture-smoke.sh` starts the release fixture from `tests/fixture.compose.yaml` under its own Compose project and checks it, independently of a developer's Compose project. It needs Docker Compose.
+- `tests/journal-recovery.sh <runner image>` runs inside a qualification VM, with disposable containers and one fresh named volume.
+- `tests/tool-worker-smoke.sh [host]` runs inside a network-disabled worker and checks that the egress proxy refuses public hosts when no turn policy is set. The host defaults to `inventory.invalid`.
+
+`pnpm test:deployment:smoke` checks that every one of them parses, with the shell its first line names. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
+
 ### Qualification, restart and troubleshooting
 
 On the Pi, finish image import and digest verification before starting agent sessions. Drain the dedicated VM before running the restart fixture. From this directory run `tests/guest-restart.sh` with the dedicated VM name, candidate runner image and compatible previous runner image. It changes the VM boot ID, reads the persisted terminal journal with both images and refuses repeated execution. The host Compose project continues running during a guest reboot.

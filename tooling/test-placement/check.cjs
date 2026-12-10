@@ -369,7 +369,11 @@ function checkPackages(packages = PACKAGES, { frontend = packages === PACKAGES }
  * `--import` paths made absolute, so a fixture can run exactly as the script does.
  */
 function scriptRunnerArguments(script, packageDirectory, files) {
-  const tokens = script.trim().split(/\s+/)
+  // Optional `${VAR:+...}` arguments (CI reporters) are left out, as an unset variable would.
+  const tokens = script
+    .replace(/\$\{[A-Z_]+:\+[^}]*\}/g, ' ')
+    .trim()
+    .split(/\s+/)
   if (tokens[0] === 'tsx' || tokens[0] === 'node') {
     tokens.shift()
   }

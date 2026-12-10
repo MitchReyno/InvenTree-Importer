@@ -1,0 +1,26 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const test = require('node:test')
+
+const { checkScripts, shellFor } = require('../deployment/smoke-check.cjs')
+
+test('every deployment smoke script parses', () => {
+  const { scripts, failures } = checkScripts(join(__dirname, '../deployment/tests'))
+  assert.ok(scripts.length >= 10, `found ${scripts.length} scripts`)
+  assert.deepEqual(failures, [])
+})
+
+test('a script that does not parse is reported, with the shell its shebang names', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'smoke-check-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'broken.sh'), '#!/bin/sh\nif true; then\n')
+  writeFileSync(join(directory, 'arrays.sh'), '#!/bin/bash\nvalues=(a b)\necho "${values[0]}"\n')
+  assert.equal(shellFor(join(directory, 'arrays.sh')), 'bash')
+  const { failures } = checkScripts(directory)
+  assert.equal(failures.length, 1)
+  assert.match(failures[0], /^broken\.sh: /)
+})

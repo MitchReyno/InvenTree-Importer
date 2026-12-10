@@ -2,9 +2,11 @@
 
 // Checks that the frontend's Vitest projects collect every test file exactly once, and nothing
 // else. See frontend/TESTING.md, "Projects".
+//
+// Usage: node tooling/test-placement/vitest-collection.cjs [--write <list.json>]
 
 const { execFileSync } = require('node:child_process')
-const { existsSync, readdirSync } = require('node:fs')
+const { existsSync, readdirSync, writeFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
 
 const FRONTEND = join(__dirname, '../../frontend')
@@ -93,8 +95,13 @@ function collectedFiles(frontend = FRONTEND) {
   }))
 }
 
-function main() {
-  const { problems, counts } = compareCollection(inventory(), collectedFiles())
+function main(argv) {
+  const collected = collectedFiles()
+  const writeIndex = argv.indexOf('--write')
+  if (writeIndex >= 0) {
+    writeFileSync(argv[writeIndex + 1], JSON.stringify(collected))
+  }
+  const { problems, counts } = compareCollection(inventory(), collected)
   console.log(`vitest collection: ${JSON.stringify(counts)}`)
   for (const problem of problems) {
     console.error(problem)
@@ -104,8 +111,8 @@ function main() {
   }
 }
 
-module.exports = { compareCollection, inventory }
+module.exports = { DECLARED_EMPTY, PROJECTS, compareCollection, inventory }
 
 if (require.main === module) {
-  main()
+  main(process.argv.slice(2))
 }

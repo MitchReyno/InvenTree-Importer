@@ -651,11 +651,17 @@ class CommentOnlySelectionTests(unittest.TestCase):
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 ROOT = Path(__file__).resolve().parents[2]
-CONDITION_TOKEN = re.compile(r"\s*(\(|\)|&&|\|\||!|true\b|false\b|inputs\.[a-z][\w-]*)")
+CONDITION_TOKEN = re.compile(
+    r"\s*(\(|\)|&&|\|\||!|true\b|false\b|cancelled\(\)|inputs\.[a-z][\w-]*)"
+)
 
 
 def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
-    """`inputs.x`, `!`, `&&`, `||`, parentheses and boolean literals; anything else fails."""
+    """`inputs.x`, `!`, `&&`, `||`, parentheses, boolean literals and `cancelled()`.
+
+    The routes modelled here are runs nobody cancelled, so `cancelled()` is false. Anything else
+    fails.
+    """
     tokens = []
     position = 0
     expression = expression.strip()
@@ -692,6 +698,8 @@ def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
             return value, index + 1
         if token in ("true", "false"):
             return token == "true", index + 1
+        if token == "cancelled()":
+            return False, index + 1
         if token.startswith("inputs."):
             return inputs[token.removeprefix("inputs.")], index + 1
         raise ValueError(f"unsupported condition: {expression!r}")
@@ -830,9 +838,10 @@ def audit_inventory(script, package=ROOT / "intake-server"):
 def missing_audits(script, package=ROOT / "intake-server"):
     return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
+FRONTEND_TESTS = 'node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"'
 TEST_COMMANDS = (
     "uv run pytest",
-    "pnpm --filter @invimport/frontend test",
+    FRONTEND_TESTS,
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
 )
@@ -888,7 +897,7 @@ class WorkflowRouteTests(unittest.TestCase):
                 )
         self.assert_runs(
             ci_commands(["frontend/src/main.ts"]),
-            [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
+            [FRONTEND_TYPECHECK, FRONTEND_TESTS],
         )
 
     def test_python_comments_run_the_same_checks_as_code(self):

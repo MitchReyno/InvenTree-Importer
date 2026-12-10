@@ -187,3 +187,43 @@ test('the command prints Markdown and fails only on an enforced violation', () =
 test('a Vitest report without its project list is refused', () => {
   assert.throws(() => run(['--vitest', 'report.json']), /--vitest needs --vitest-projects/)
 })
+
+const { mergeReports, projectArguments } = require('../test-budgets/vitest-projects.cjs')
+
+test('per-project Vitest reports merge into one', () => {
+  const merged = mergeReports([
+    {
+      numTotalTests: 2,
+      numPassedTests: 2,
+      numFailedTests: 0,
+      numPendingTests: 0,
+      success: true,
+      testResults: [{ name: 'a' }],
+    },
+    {
+      numTotalTests: 1,
+      numPassedTests: 0,
+      numFailedTests: 1,
+      numPendingTests: 0,
+      success: false,
+      testResults: [{ name: 'b' }],
+    },
+  ])
+  assert.equal(merged.numTotalTests, 3)
+  assert.equal(merged.success, false)
+  assert.deepEqual(
+    merged.testResults.map((result) => result.name),
+    ['a', 'b'],
+  )
+})
+
+test('only a declared-empty project may pass without tests', () => {
+  assert.ok(projectArguments('policy', 'r.json').includes('--passWithNoTests'))
+  assert.ok(!projectArguments('unit', 'r.json').includes('--passWithNoTests'))
+})
+
+test('a missing report is noted, not fatal', () => {
+  const result = run(['--junit', 'contracts=/nonexistent/contracts.xml'])
+  assert.equal(result.failed, false)
+  assert.match(result.text, /Missing report: `\/nonexistent\/contracts\.xml`/)
+})

@@ -64,8 +64,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm --filter @invimport/frontend typecheck
+      # Each Vitest project runs on its own, so its elapsed time can be gated.
       - name: Test
-        run: pnpm --filter @invimport/frontend test
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"
+      - name: Each test file in exactly one Vitest project
+        run: node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: >-
+          node tooling/test-budgets/report.cjs
+          --vitest "$RUNNER_TEMP/test-reports/vitest.json"
+          --vitest-projects "$RUNNER_TEMP/test-reports/vitest-projects.json"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+          >> "$GITHUB_STEP_SUMMARY"
       - name: Build
         run: pnpm --filter @invimport/frontend build
       - name: Request targets in the browser
@@ -91,8 +102,12 @@ jobs:
         run: pnpm --filter @invimport/media-decoder typecheck
       - name: Typecheck server
         run: pnpm --filter @invimport/intake-server typecheck
+      - name: Test report directory
+        run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Test contracts
         run: pnpm --filter @invimport/contracts test
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts.xml
       - name: Test tooling and development supervisor policies
         run: pnpm test:tooling
       - name: Install the qualified OpenSpec CLI
@@ -103,5 +118,17 @@ jobs:
         run: pnpm test:deployment
       - name: Test media decoder
         run: pnpm --filter @invimport/media-decoder test
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/media-decoder.xml
       - name: Test public HTTP and protected-target boundaries
         run: pnpm --filter @invimport/intake-server test
+        env:
+          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-server.xml
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: >-
+          node tooling/test-budgets/report.cjs
+          --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
+          --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
+          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
+          >> "$GITHUB_STEP_SUMMARY"

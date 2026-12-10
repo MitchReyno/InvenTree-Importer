@@ -9,12 +9,13 @@
 //     [--vitest <report.json> --vitest-projects <list.json>]
 //                                               Vitest JSON report and `vitest list --filesOnly --json`
 //     [--elapsed <gate>=<seconds>]...           a whole run, start to finish (import and setup included)
+//     [--elapsed-file <elapsed.json>]           the same, as a { gate: seconds } file
 //     [--budgets <budgets.json>] [--allow <allow.json>]
 //
 // Prints Markdown for the job summary. Fails only for an enforced budget a file or gate exceeds
 // without an allow entry.
 
-const { readFileSync } = require('node:fs')
+const { existsSync, readFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
 
 const ROOT = join(__dirname, '../..')
@@ -255,6 +256,8 @@ function parseArguments(argv) {
     } else if (flag === '--elapsed') {
       const [gate, seconds] = value.split(/=(?=[^=]*$)/)
       options.elapsed[gate] = Number(seconds)
+    } else if (flag === '--elapsed-file') {
+      Object.assign(options.elapsed, JSON.parse(readFileSync(value, 'utf8')))
     } else if (flag === '--budgets') {
       options.budgets = value
     } else if (flag === '--allow') {
@@ -276,17 +279,25 @@ function readJson(path) {
 function run(argv) {
   const options = parseArguments(argv)
   const files = []
+  // A test step that failed before writing its report leaves nothing to read; say so.
+  const missing = [...options.junit.map(({ path }) => path), options.vitest, options.vitestProjects]
+    .filter(Boolean)
+    .filter((path) => !existsSync(path))
   for (const { packageName, path } of options.junit) {
-    files.push(...readJunit(readFileSync(path, 'utf8'), packageName))
+    if (existsSync(path)) {
+      files.push(...readJunit(readFileSync(path, 'utf8'), packageName))
+    }
   }
-  if (options.vitest) {
+  if (options.vitest && existsSync(options.vitest) && existsSync(options.vitestProjects)) {
     files.push(...readVitest(readJson(options.vitest), readJson(options.vitestProjects)))
   }
   const budgets = readJson(options.budgets)
   const allow = readJson(options.allow)
   const result = evaluate(files, options.elapsed, budgets, allow)
+  const notes = missing.map((path) => `- Missing report: \`${path}\``)
+  const text = markdown(files, options.elapsed, budgets, result)
   return {
-    text: markdown(files, options.elapsed, budgets, result),
+    text: notes.length > 0 ? `${text}\n${notes.join('\n')}\n` : text,
     failed: result.violations.length > 0,
   }
 }
