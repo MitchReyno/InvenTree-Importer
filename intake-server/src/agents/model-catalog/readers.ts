@@ -305,6 +305,49 @@ function requireKey(keySource: ApiKeySource) {
   return key
 }
 
+/** The `anthropic-version` every models-endpoint request sends; no beta header is sent. */
+export const ANTHROPIC_VERSION = '2023-06-01'
+
+/** The one credential header of a models-endpoint request: an API key, or a subscription token. */
+export type AnthropicCredential = { apiKey: string } | { oauthToken: string }
+
+function anthropicHeaders(credential: AnthropicCredential): Record<string, string> {
+  if ('apiKey' in credential) {
+    return { 'x-api-key': credential.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
+  }
+  return {
+    authorization: `Bearer ${credential.oauthToken}`,
+    'anthropic-version': ANTHROPIC_VERSION,
+  }
+}
+
+/**
+ * Every page of Anthropic's `GET /v1/models` with one credential: the request shape the host key
+ * reader, the guest's token check and the guest's list reads share. A 401 or 403 is `signed_out`.
+ */
+export async function anthropicModelPages(
+  credential: AnthropicCredential,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+): Promise<unknown[]> {
+  const headers = anthropicHeaders(credential)
+  const pages: unknown[] = []
+  let after: string | undefined
+  for (;;) {
+    const query = new URLSearchParams({ limit: '1000', ...(after ? { after_id: after } : {}) })
+    const page = await fetchJson(fetcher, `${ANTHROPIC_MODELS}?${query}`, headers, signal)
+    pages.push(page)
+    const body = page as Record<string, unknown> | null
+    if (body?.has_more !== true) {
+      return pages
+    }
+    if (typeof body.last_id !== 'string' || pages.length >= MAX_ANTHROPIC_PAGES) {
+      throw new CatalogReadError('malformed')
+    }
+    after = body.last_id
+  }
+}
+
 /** Anthropic's `GET /v1/models` with the key, every page. Never called with a subscription token. */
 export function hostClaudeApiReader(
   secret: string,
@@ -317,26 +360,7 @@ export function hostClaudeApiReader(
     fenced: true,
     async read(signal) {
       const key = requireKey(keySource)
-      const pages: unknown[] = []
-      let after: string | undefined
-      for (;;) {
-        const query = new URLSearchParams({ limit: '1000', ...(after ? { after_id: after } : {}) })
-        const page = await fetchJson(
-          fetcher,
-          `${ANTHROPIC_MODELS}?${query}`,
-          { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          signal,
-        )
-        pages.push(page)
-        const body = page as Record<string, unknown> | null
-        if (body?.has_more !== true) {
-          break
-        }
-        if (typeof body.last_id !== 'string' || pages.length >= MAX_ANTHROPIC_PAGES) {
-          throw new CatalogReadError('malformed')
-        }
-        after = body.last_id
-      }
+      const pages = await anthropicModelPages({ apiKey: key }, fetcher, signal)
       return {
         generation: apiKeyGeneration(secret, 'claude', key),
         cliVersion: null,
