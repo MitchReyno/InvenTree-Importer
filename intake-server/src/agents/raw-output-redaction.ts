@@ -43,6 +43,7 @@ const BEARER_LABEL = 'authorization'
  * follows; that takes only the backslash, never a token character, so a cut-short sequence is
  * still formatting.
  */
+// TODO(#599): a `\`-final sequence can read a `u0031…` token as its parameters, taking the next word.
 const BEARER_SEPARATOR = /[\s\u0008]|\u001b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]?)?/y
 
 /** What each JSON string escape other than `\uXXXX` stands for. */
