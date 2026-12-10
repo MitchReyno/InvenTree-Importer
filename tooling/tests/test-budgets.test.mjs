@@ -188,7 +188,8 @@ test('a Vitest report without its project list is refused', () => {
   assert.throws(() => run(['--vitest', 'report.json']), /--vitest needs --vitest-projects/)
 })
 
-const { mergeReports, projectArguments } = require('../test-budgets/vitest-projects.cjs')
+const { RUNS, mergeReports, projectArguments } = require('../test-budgets/vitest-projects.cjs')
+const { PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
 test('per-project Vitest reports merge into one', () => {
   const merged = mergeReports([
@@ -217,9 +218,20 @@ test('per-project Vitest reports merge into one', () => {
   )
 })
 
-test('only a declared-empty project may pass without tests', () => {
-  assert.ok(projectArguments('policy', 'r.json').includes('--passWithNoTests'))
-  assert.ok(!projectArguments('unit', 'r.json').includes('--passWithNoTests'))
+test('only a run of declared-empty projects may pass without tests', () => {
+  assert.ok(projectArguments(['policy'], 'r.json').includes('--passWithNoTests'))
+  assert.ok(!projectArguments(['unit'], 'r.json').includes('--passWithNoTests'))
+  assert.deepEqual(projectArguments(['component', 'feature'], 'r.json').slice(0, 5), [
+    'run',
+    '--project',
+    'component',
+    '--project',
+    'feature',
+  ])
+})
+
+test('every Vitest project is in exactly one CI run', () => {
+  assert.deepEqual(RUNS.flat().sort(), [...PROJECTS].sort())
 })
 
 test('a missing report is noted, not fatal', () => {

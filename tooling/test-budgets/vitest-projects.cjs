@@ -1,8 +1,9 @@
 'use strict'
 
-// CI's frontend test run: each Vitest project on its own, so its elapsed time (import and setup
-// included) can be gated. Writes one merged JSON report and the elapsed times, and fails when any
-// project fails. See TESTING.md, "Speed budgets".
+// CI's frontend test run: the fast projects each on their own, so their elapsed time (import and
+// setup included) can be gated. Component and feature share one run: apart, they lose the overlap
+// that keeps the job near its old length. Writes one merged JSON report and the elapsed times, and
+// fails when any run fails. See TESTING.md, "Speed budgets".
 //
 // Usage: node tooling/test-budgets/vitest-projects.cjs <output directory>
 
@@ -12,19 +13,19 @@ const { join, resolve } = require('node:path')
 
 const { DECLARED_EMPTY, PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
+// Each run's projects; every project in PROJECTS is in exactly one.
+const RUNS = [['unit'], ['unit-dom'], ['policy'], ['scripts'], ['component', 'feature']]
+
 const FRONTEND = join(__dirname, '../../frontend')
 
-/** The Vitest arguments for one project's run. */
-function projectArguments(project, reportFile) {
-  const args = [
-    'run',
-    '--project',
-    project,
-    '--reporter=dot',
-    '--reporter=json',
-    `--outputFile.json=${reportFile}`,
-  ]
-  if (DECLARED_EMPTY.has(project)) {
+/** The Vitest arguments for one run of one or more projects. */
+function projectArguments(projects, reportFile) {
+  const args = ['run']
+  for (const project of projects) {
+    args.push('--project', project)
+  }
+  args.push('--reporter=dot', '--reporter=json', `--outputFile.json=${reportFile}`)
+  if (projects.every((project) => DECLARED_EMPTY.has(project))) {
     args.push('--passWithNoTests')
   }
   return args
@@ -48,16 +49,17 @@ function main(outputDirectory) {
   const elapsed = {}
   const reports = []
   let failed = false
-  for (const project of PROJECTS) {
-    const reportFile = join(outputDirectory, `vitest-${project}.json`)
+  for (const projects of RUNS) {
+    const name = projects.join(' and ')
+    const reportFile = join(outputDirectory, `vitest-${projects.join('-')}.json`)
     const started = process.hrtime.bigint()
-    const run = spawnSync(vitest, projectArguments(project, reportFile), {
+    const run = spawnSync(vitest, projectArguments(projects, reportFile), {
       cwd: FRONTEND,
       stdio: 'inherit',
     })
-    elapsed[`frontend ${project}`] = Number(process.hrtime.bigint() - started) / 1e9
+    elapsed[`frontend ${name}`] = Number(process.hrtime.bigint() - started) / 1e9
     if (run.status !== 0) {
-      console.error(`frontend project ${project} failed (exit ${run.status})`)
+      console.error(`frontend ${name} failed (exit ${run.status})`)
       failed = true
     }
     try {
@@ -73,7 +75,7 @@ function main(outputDirectory) {
   }
 }
 
-module.exports = { mergeReports, projectArguments }
+module.exports = { RUNS, mergeReports, projectArguments }
 
 if (require.main === module) {
   const outputDirectory = process.argv[2]
