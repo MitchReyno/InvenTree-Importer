@@ -99,15 +99,14 @@ test(
     assert.equal(await before(world.run(session), deadline(TURN_MS), 'the turn'), 'finished')
     const rows = await world.rawOutputRows(session)
     assert.equal(rows.length, 1)
-    const record = JSON.parse(rows[0].capture) as {
+    const capture = JSON.parse(rows[0].capture) as { stdout: string; stderr: string }
+    const meta = JSON.parse(rows[0].meta) as {
       withheld?: string
-      stdout: { text: string; bytes_read: number }
-      stderr: { text: string }
+      stdout: { bytes_read: number }
     }
-    assert.equal(record.withheld, 'credentials_unestablished')
-    assert.equal(record.stdout.text, '')
-    assert.equal(record.stderr.text, '')
-    assert.ok(record.stdout.bytes_read > 0, 'the CLI printed output, counted only')
+    assert.equal(meta.withheld, 'credentials_unestablished')
+    assert.deepEqual(capture, { stdout: '', stderr: '' })
+    assert.ok(meta.stdout.bytes_read > 0, 'the CLI printed output, counted only')
     assert.ok(!rows[0].capture.includes(CODEX_ACCOUNT_CANARY))
     await world.noGuestLeft()
     assertionPassed(t.name)

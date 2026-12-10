@@ -345,10 +345,13 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   /** The attempt's stored raw output records, once the writer has none in hand. */
   const rawOutputRows = async (session: SmokeSession) => {
     await deps.rawOutputWriter!.idle()
-    const rows = await fixture.db.pool.query<{ capture: string; settled_state: string }>(
-      'SELECT capture, settled_state FROM agent_session_raw_output WHERE attempt_id=$1',
-      [session.attempt],
-    )
+    const rows = await fixture.db.pool.query<{
+      capture: string
+      meta: string
+      settled_state: string
+    }>('SELECT capture, meta, settled_state FROM agent_session_raw_output WHERE attempt_id=$1', [
+      session.attempt,
+    ])
     return rows.rows
   }
   const stop = new AbortController()

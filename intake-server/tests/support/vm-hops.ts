@@ -260,7 +260,9 @@ export async function pairedGuestSocket(t: TestContext, root: string) {
   }
   const coordinator = wire(accepted[0])
   t.after(() => accepted[0].destroy())
-  return { socket, coordinator }
+  /** Closes the coordinator's end, as a coordinator that shuts down does. */
+  const close = () => accepted[0].destroy()
+  return { socket, coordinator, close }
 }
 
 export async function guestRoot(t: TestContext) {

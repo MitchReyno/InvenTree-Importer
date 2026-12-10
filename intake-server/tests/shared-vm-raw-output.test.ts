@@ -523,3 +523,48 @@ test('text from a Codex subscription turn is dropped at both receivers, the outc
     [{ hop: 'final', reason: 'withheld_route' }],
   )
 })
+
+test('the guest sends its final frame before finalizing, and a coordinator that shuts down drops the record', async (t) => {
+  const root = await guestRoot(t)
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    // Finalization takes longer than the whole test may.
+    runNative: leaves(capture(), new NativeSessionError('agent_turn_failed'), 30_000),
+  })
+  await turn.coordinator.frame()
+  turn.coordinator.send(directCommand({ cutoff_ms: 60_000 }))
+  const started = performance.now()
+  assert.deepEqual(await turn.coordinator.frame(), { failure: 'agent_turn_failed' })
+  assert.ok(performance.now() - started < 1_000, 'the final frame waits for no finalization')
+  turn.close()
+  await serving
+  assert.ok(performance.now() - started < 2_000, 'the guest ends without its record')
+})
+
+test("a worker shutting down during the coordinator's wait keeps the failure and drops the record", async (t) => {
+  const fixture = await bridgeFixture(t)
+  const peer = await fixture.guest(false, 'claude', { raw_output: true })
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const shutdown = new AbortController()
+  const running = fixture.bridge
+    .driver(coordinatorTurn, {
+      ...coordinatorContext('claude'),
+      signal: shutdown.signal,
+      rawOutput: sink,
+    })
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+  await peer.frames.read()
+  await peer.frames.send({ failure: 'agent_turn_failed' })
+  const error = await running
+  // The worker's shutdown aborts the turn and cancels the capture (session-runner.ts).
+  shutdown.abort()
+  sink.discard()
+  assert.ok(error instanceof NativeSessionError)
+  assert.equal(error.code, 'agent_turn_failed')
+  await peer.frames.send({ raw_output: capture() })
+  assert.equal(await sink.take(), undefined)
+})
