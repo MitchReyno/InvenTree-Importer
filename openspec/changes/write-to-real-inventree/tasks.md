@@ -96,11 +96,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: `pnpm --filter intake-server test` for transport and runner-config files; `pnpm lint:readability`; typecheck.
 - Risks and decisions: keep the protected-loopback grouping rules unchanged for owned profiles.
 
-- [ ] 2.1 Baseline: run the transport and runner-config tests and record them green.
-- [ ] 2.2 RED: add the designated-profile acceptance and refusal cases, and the manifest-gating table cases; confirm they fail for the intended reason.
-- [ ] 2.3 GREEN: implement the designated branch, the manifest-driven gating and the runner-config acceptance.
-- [ ] 2.4 Refactor the preparation checks to read capabilities from manifests; rerun the review and preparation tests.
-- [ ] 2.5 Verify zero sends to protected controlled endpoints in every refusal case.
+- [x] 2.1 Baseline: run the transport and runner-config tests and record them green.
+- [x] 2.2 RED: add the designated-profile acceptance and refusal cases, and the manifest-gating table cases; confirm they fail for the intended reason.
+- [x] 2.3 GREEN: implement the designated branch, the manifest-driven gating and the runner-config acceptance.
+- [x] 2.4 Refactor the preparation checks to read capabilities from manifests; rerun the review and preparation tests.
+- [x] 2.5 Verify zero sends to protected controlled endpoints in every refusal case.
 
 ## 3. Designation, migration and writer identity
 

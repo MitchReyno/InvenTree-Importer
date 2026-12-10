@@ -5,9 +5,9 @@ import {
   MAX_PLAN_EFFECTS,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
-  STAGE_EFFECTS_CAPABILITY,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
+import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { mediaEvidence } from '#/media/schema.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
@@ -409,7 +409,7 @@ export async function prepareSelection(
               selected.capture.source,
               selected.material,
               parts,
-              binding.capability === STAGE_EFFECTS_CAPABILITY,
+              stageEffectsAdmitted(binding.capability),
             )
           : { transfers: [], issue: null }
         if (selectedTransfers.issue) {
@@ -538,7 +538,7 @@ export async function prepareSelection(
               validation.stage ? [[validation.standing.lotId, validation.stage] as const] : [],
             ),
           ),
-          binding.capability === STAGE_EFFECTS_CAPABILITY,
+          stageEffectsAdmitted(binding.capability),
           match.confirmedFills,
         )
       : EMPTY_STAGE_SCOPE

@@ -4,6 +4,12 @@ import { Digest, Id, PositivePk } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
+import {
+  capabilityAdmits,
+  capabilityHeldBy,
+  type CapabilityKind,
+  type GatedCapability,
+} from '#/execution/effects/effects-capability.ts'
 
 export class InventoryTransportError extends Error {
   readonly code = 'target_redirect_refused'
@@ -18,13 +24,37 @@ export interface TargetBinding {
   contextId: string
 }
 export interface TargetProfile extends TargetBinding {
-  kind: 'protected-read-only' | 'owned-disposable'
+  kind: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
   origin: string
+  /**
+   * A designated profile's origin as its deployment's designation records it. Only the runner sets
+   * it, after checking the designation; without it a designated profile cannot write.
+   */
+  designatedOrigin?: string
   protectedOrigins: readonly string[]
   credential: string
   attachmentCapability?: 'owned-fake-media/1'
-  effectsCapability?: 'owned-fake-effects/1' | 'owned-fake-effects/2' | 'owned-fake-effects/3'
+  effectsCapability?: Exclude<GatedCapability, 'owned-fake-media/1'>
 }
+
+/** The local development InvenTree, the one plain-HTTP origin a designation may name. */
+export const LOCAL_DESIGNATED_ORIGIN = 'http://127.0.0.1:4320'
+
+/** A designated origin is the local development InvenTree or an HTTPS origin, spelled canonically. */
+export function isDesignatedOrigin(value: unknown): value is string {
+  if (typeof value !== 'string') {
+    return false
+  }
+  if (value === LOCAL_DESIGNATED_ORIGIN) {
+    return true
+  }
+  if (!URL.canParse(value)) {
+    return false
+  }
+  const url = new URL(value)
+  return url.protocol === 'https:' && url.origin === value && !url.hostname.endsWith('.')
+}
+
 export type ReadOperation = {
   kind:
     | 'get_part'
@@ -475,6 +505,7 @@ export function inventoryTransport(
   const currentCredential = options.credential ?? (() => profile.credential)
   const destination = origin(profile.origin)
   const protectedHosts = profile.protectedOrigins.map((value) => host(origin(value)))
+  const protectedExactOrigins = profile.protectedOrigins.map((value) => origin(value).origin)
 
   const assertBinding = (binding: TargetBinding) => {
     if (binding.targetId !== profile.targetId || binding.contextId !== profile.contextId) {
@@ -511,26 +542,50 @@ export function inventoryTransport(
     return options.refuseEcho ? withoutEcho(response, token) : response
   }
 
-  function requireOwnedMutationTarget() {
+  function ownedTargetWritable() {
     // A new deployment's origin is always 127.0.0.1; a retained one may be [::1]. Apply only ever
     // sends to its deployment row's exact origin, whose listener the 0065 trigger binds to one target.
     const literalLoopback =
       destination.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(destination.hostname)
-    const protectedDestination = protectedHosts.includes(host(destination))
-    if (
-      profile.kind !== 'owned-disposable' ||
-      !profile.protectedOrigins.length ||
-      !literalLoopback ||
-      protectedDestination
-    ) {
+    return literalLoopback && !protectedHosts.includes(host(destination))
+  }
+
+  function designatedTargetWritable() {
+    // Exact origins, not loopback grouping: the app and the fake share the local stack's loopback.
+    const designatedHere =
+      isDesignatedOrigin(profile.designatedOrigin) &&
+      destination.origin === profile.designatedOrigin
+    return designatedHere && !protectedExactOrigins.includes(destination.origin)
+  }
+
+  function targetWritable() {
+    if (profile.kind === 'owned-disposable') {
+      return ownedTargetWritable()
+    }
+    if (profile.kind === 'designated-inventree') {
+      return designatedTargetWritable()
+    }
+    return false
+  }
+
+  function requireWritableTarget() {
+    if (!profile.protectedOrigins.length || !targetWritable()) {
+      throw new Error('mutation_target_refused')
+    }
+  }
+
+  /** The stock and media plans predate capability gating and write only to the owned fake. */
+  function requireOwnedTarget() {
+    requireWritableTarget()
+    if (profile.kind !== 'owned-disposable') {
       throw new Error('mutation_target_refused')
     }
   }
 
   function requireOwnedMedia(binding: TargetBinding) {
     assertBinding(binding)
-    requireOwnedMutationTarget()
-    if (profile.attachmentCapability !== 'owned-fake-media/1') {
+    requireOwnedTarget()
+    if (!effectsAllowed(profile, profile.attachmentCapability, 'stock_attachment')) {
       throw new Error('attachment_capability_refused')
     }
   }
@@ -595,7 +650,7 @@ export function inventoryTransport(
     },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireOwnedTarget()
       return request('/api/stock/', 'POST', retainedRequestBytes)
     },
 
@@ -629,9 +684,9 @@ export function inventoryTransport(
     },
     async sendPartAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, 'part_attachment') ||
+        !effectsAllowed(profile, profile.effectsCapability, 'part_attachment') ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -643,9 +698,9 @@ export function inventoryTransport(
     },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, 'create_company') ||
+        !effectsAllowed(profile, profile.effectsCapability, 'create_company') ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -658,8 +713,8 @@ export function inventoryTransport(
     /** Sets an existing or just-created Part's image: one multipart PATCH of its `image` field. */
     async sendPartImage(binding: TargetBinding, partPk: string, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'part_image')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'part_image')) {
         throw new Error('effects_capability_refused')
       }
       if (
@@ -676,8 +731,8 @@ export function inventoryTransport(
     /** A datasheet fill's one multipart Part attachment create. */
     async sendDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'datasheet_fill')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'datasheet_fill')) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -694,8 +749,8 @@ export function inventoryTransport(
       retainedRequestBytes: string,
     ) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'parameter_fill')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'parameter_fill')) {
         throw new Error('effects_capability_refused')
       }
       if (target.mode === 'create') {
@@ -712,9 +767,9 @@ export function inventoryTransport(
       retainedRequestBytes: string,
     ) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, kind) ||
         kind === 'part_attachment' ||
         STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
@@ -733,9 +788,9 @@ export function inventoryTransport(
     },
     async readSupported(binding: TargetBinding, kind: SupportedMutationKind, pk: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, kind) ||
         kind === 'part_attachment' ||
         kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
@@ -837,7 +892,6 @@ export type SupportedMutationKind =
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
-const RECORD_KINDS: readonly SupportedMutationKind[] = ['create_location', 'create_company']
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',
@@ -845,25 +899,13 @@ const STAGE_KINDS: readonly SupportedMutationKind[] = [
 ]
 const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
-/**
- * Part image and gaps fills need `/3`; record creation `/2` or `/3`; every other effect runs
- * under any effects version.
- */
+/** A send needs a capability its manifest admits it under, held by this profile's kind. */
 function effectsAllowed(
-  capability: TargetProfile['effectsCapability'],
-  kind: SupportedMutationKind,
+  profile: Pick<TargetProfile, 'kind'>,
+  capability: string | undefined,
+  kind: CapabilityKind,
 ) {
-  if (STAGE_KINDS.includes(kind)) {
-    return capability === 'owned-fake-effects/3'
-  }
-  if (RECORD_KINDS.includes(kind)) {
-    return capability === 'owned-fake-effects/2' || capability === 'owned-fake-effects/3'
-  }
-  return (
-    capability === 'owned-fake-effects/1' ||
-    capability === 'owned-fake-effects/2' ||
-    capability === 'owned-fake-effects/3'
-  )
+  return capabilityHeldBy(capability, profile.kind) && capabilityAdmits(capability, kind)
 }
 
 const SUPPORTED_PATHS = {

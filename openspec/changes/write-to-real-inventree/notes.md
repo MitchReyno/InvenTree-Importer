@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2–9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Task 2 (PR-B) adds the designated profile and capability gates. Tasks 3–9 remain.
 
 ## Changes to the plan
 
@@ -16,6 +16,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's write behaviour on the local stack as f
 
 ## Decisions made during implementation
 
+- **2026-12-11T05:17+11:00, task 2 (PR-B):** The per-kind capability gates (D7) live in a table beside the effects manifests, not inside them, because each manifest's digest is sealed in retained approvals and must stay byte-for-byte.
 - **2026-12-11T04:38+11:00, task 1:** The fixture test reads the API yaml by indentation instead of adding a YAML parser dependency for one test. It checks that each request is a schema operation with a declared success status or a listed deviation. It does not validate reply bodies against the schema; it pins the reply facts later tasks rely on case by case.
 
 ## Open items
