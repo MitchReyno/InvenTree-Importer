@@ -1,0 +1,21 @@
+# Testing the media decoder
+
+The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to `@invimport/media-decoder`.
+
+## Layout and commands
+
+The tests are in `tests/*.test.ts`. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/unit/local/` and `tests/integration/local/`. Until then the placement guard loads with them but acts on nothing.
+
+- `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
+- `pnpm typecheck:intake` type-checks it with the contracts and the intake server.
+
+The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and process tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.
+
+## Parity fixtures
+
+The crop, grid, montage, logo-match and lit-view code ports the Python scripts of the image skills. `tests/fixtures/parity/` holds what those scripts produce, and the TypeScript ports are tested against it:
+
+- `generate.py` draws a synthetic bench photo and runs the skills' own scripts on it. It writes the inputs, the scripts' outputs, ground-truth renders and `expected.json`. Its docstring gives the command, run from the repository root.
+- `tests/support/parity.ts` loads `expected.json` and the fixture images, hashes bytes and turns any image into an 8-bit RGB raster for pixel comparison.
+
+The fixtures come from the Python scripts, never from the code under test. Regenerate them only when a skill script changes, and review the changed images before committing them.

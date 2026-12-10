@@ -1,14 +1,26 @@
 # Implementation notes
 
-Not started: the plan is under review.
+PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 
 ## Changes to the plan
 
-None yet.
+- **Ten DOM unit files, not nine.** Running every `*.test.ts` file in Node without the jsdom setup showed ten need a DOM: `write-gate` reads `location`. `request-targets` passes in Node and is a policy test.
+- **Twelve seeded harnesses, not seven.** The plan's search was case-sensitive and the copies spell the constant `0x6d2b79f5`. Intake has seven mulberry32 copies, including `child-lifecycle` (2,000 seeds × 40 steps), which the plan did not list. The frontend has five LCG harnesses: `write-gate`, `PersonalClaudeCredential`, `ChatGPTSignIn`, `MediaUpload` and `useRetainedCommand`. No count depends on `CI`. Task 4's `ci` table takes all twelve.
+- **Layout example.** The design's example `tests/unit/agents/session/continuation.test.ts` omits the tier; the layout is `tests/unit/local/agents/session/continuation.test.ts`.
+- **`typescript` at the root.** `check.cjs` parses tests with the TypeScript compiler, which the root could not resolve, so `typescript` 6.0.3 is a root development dependency.
+- **Machine-readable budgets.** Budgets live in `tooling/test-budgets/budgets.json`, which the report reads; `TESTING.md` explains them and will state the numbers from 1.7.
+- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may.
+- **Component and feature share a CI run.** Run apart they took 113 s and 71 s, losing the overlap that kept the job near its old length. The fast projects still run alone, so their elapsed time is gated.
+- **Three undocumented smoke scripts.** `fixture-smoke.sh`, `journal-recovery.sh` and `tool-worker-smoke.sh` were in no README section; the new "Manual smoke scripts" section describes them from their headers.
 
 ## Unexpected challenges
 
-None yet.
+- **The toolchain spawns workers.** `tsx` starts an esbuild worker to transform each file, which the guard blocked. Calls whose nearest non-internal frame is toolchain code (esbuild, tsx, get-tsconfig, vitest, vite, tinypool) are exempt.
+- **Nested `node:test` runs.** A child `node --test` inherits `NODE_TEST_CONTEXT` and skips its files, and TAP output does not map tests to files. The guard controls each run in a fixture of their own with that variable removed, and are judged by exit status, the guard's diagnostic and the pass counts.
+- **Vitest probes write into `frontend/src`.** The Vitest guard tests write a probe file there for the duration of the test and delete it. A frontend run at the same moment could collect it.
+- **`formatting.test.mjs` was broken on `main`.** Its fixture links `backend`, so `uv run` resynced the shared environment and rewrote its scripts' shebangs to the fixture's temporary path; it also lacked `typed-rules.mjs`, the placement ESLint module, the package `tsconfig.json` files and a `media-decoder/src` file. It now runs with `UV_NO_SYNC=1` and copies those inputs.
+- **The budget tests came after the report.** `test-budgets.test.mjs` was written once `report.cjs` existed, so it was not seen failing first.
+- **Frontend failures under load.** Two full runs on a busy machine failed 17 and 69 tests, all timeouts or later DOM lookups; every failing file passed alone. A quiet full run passed all 2,796 tests, with the same name multiset as the baseline.
 
 ## Decisions made during implementation
 

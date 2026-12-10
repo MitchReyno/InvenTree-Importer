@@ -1,0 +1,47 @@
+# Testing the frontend
+
+The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to the frontend: its Vitest projects, its helpers and its rules for timers and restoration.
+
+## Vitest projects
+
+`vite.config.ts` splits the tests into projects by file name. Each test file is in exactly one project, which CI checks with `tooling/test-placement/vitest-collection.cjs`.
+
+| Project | Files | Environment | Placement guard |
+| --- | --- | --- | --- |
+| `unit` | `src/**/*.test.ts` | Node | Yes |
+| `unit-dom` | `src/**/*.dom.test.ts` | jsdom, with `src/test-setup.ts` | Yes |
+| `component` | `src/**/*.test.tsx` | jsdom, with `src/test-setup.ts` | No |
+| `feature` | `src/**/*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
+| `policy` | `src/**/*.policy.test.ts` | Node | Yes |
+| `scripts` | `scripts/**/*.test.mjs` | Node | No |
+
+Some files are placed by a list in `vite.config.ts` until a later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) renames them: ten `*.test.ts` files that need a DOM run in `unit-dom`, and `App.test.tsx`, `App.media.test.tsx` and `ProcessingShell.test.tsx` run in `feature`. The `policy` project has no files yet.
+
+A unit file is TypeScript without JSX. A test that renders goes in a `*.test.tsx` file.
+
+## Commands
+
+Run from the repository root:
+
+- `pnpm test:frontend` runs every project.
+- `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
+- `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file.
+
+For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
+
+CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, and puts each file's time on the job summary.
+
+## Helpers
+
+- `src/test/render.tsx` renders a component inside the app's providers with a fixture server scope (`fixtureScope`, `fixtureHistory`).
+- `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
+- `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
+- The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
+
+## Rules
+
+- Exercise visible behaviour through roles, labels and realistic interactions. Mock external boundaries, such as the API client or the live socket, without replacing the feature. Include cancellation and error cases.
+- Await `act` and every other promise: `pnpm lint:frontend` runs the shared type-aware rules on `src`, which flag a floating promise.
+- Use `vi.useFakeTimers()` for time. A real wait slows the run and shows in the speed report.
+- Mocks, stubbed globals and stubbed environment variables are restored after every test (`restoreMocks`, `unstubGlobals` and `unstubEnvs` in `vite.config.ts`). Do not rely on a stub set in another test.
+- Browser and visual checks stay separate from jsdom evidence: a jsdom test is not proof of layout.
