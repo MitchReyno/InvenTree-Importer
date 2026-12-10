@@ -114,6 +114,11 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
   | `test:process:serial` | `*/serial/**` |
 
 - **CI** keeps calling the same script names with the same shard arguments. The verification compares aggregate results per tier, summed across shards, because a file's shard can change when paths change.
+- **Baselines for the database tiers.** A docs-only commit on `main` runs no database shards, and shard reports expire after 14 days. So PR-A adds `tier-baseline.yml`:
+  - a `workflow_dispatch` workflow with a `sha` input;
+  - it checks out that SHA and calls the existing `intake-database.yml` with the same shard matrix;
+  - it uploads all seven JUnit reports (four PG, two parallel process, one serial process).
+  - PR-B dispatches it for its exact base and compares only when all seven reports exist. The full tiers stay off local machines.
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` (`tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/`) and `media-decoder` (`tests/unit/local/`, `tests/integration/local/`). Each has only the `local` tier and no area folders.
@@ -139,7 +144,7 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
-  - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
+  - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes.
   - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
 - **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
@@ -201,9 +206,11 @@ Rejected:
 **Budgets** are set from measurement, not guessed:
 
 - The first PR adds `tooling/test-budgets/report.cjs`. It prints each file's time against its kind's budget on the job summary.
-  - **Vitest:** the report reads each file's elapsed time from the JSON report's per-file `startTime` and `endTime`, which include collection and setup.
+  - **Vitest:** the JSON report's per-file `startTime` and `endTime` span from the first test case's start to the last case's end, in the locked Vitest 5.0.5. They exclude import, collection and setup time. The per-file budget is therefore defined as test execution time, as for `node:test`.
+  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest project (`unit`, `unit-dom`, `component`, `feature`), timing `vitest run --project <name>` from start to finish in CI.
+  - The report's tests include a slow-setup control: a file whose import is slow but whose cases are fast passes its per-file budget but fails its project's elapsed gate.
   - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
-  - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each package. Import or startup cost spread across files shows up there.
+  - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each `node:test` package, and each Vitest project as above. Import or startup cost spread across files shows up there.
 - The first PR records the CI measurements for every tier on one runner image.
 - Budgets are then set at twice the measured 95th percentile per kind. From the move PRs onward, unit and component files over budget fail CI.
 - From task 7 onward, feature tests are also held to a fixed budget in seconds per test. It is set from task 1's measurement and written in `frontend/TESTING.md`, independent of each test's own timeout, because Vitest's JSON report gives durations but not effective timeouts. The report fails a feature test over budget even when Vitest passed it.
@@ -224,7 +231,7 @@ Rejected:
   - An unknown value fails the run.
   - Every CI job that runs tests also sets `TEST_PROFILE=ci` explicitly: `test.yml` intake and frontend, and all `intake-database.yml` shards.
 - **Pinned counts.** The `ci` counts are written as a table in the kit, one row per harness, copied from task 1's baseline. They are not derived from a formula.
-- **Logged counts.** Each harness logs the tuples it actually executed: mode, seed and step count. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
+- **Logged counts.** Each harness logs the tuples it actually executed: a stable variant ID, seed and step count. The variant ID names every input that changes the generated scenario, so the synthetic lead's `[6, false]` and `[6, true]` (`labelOnly`, `synthetic-lead.test.ts:5121–5126`) are different variants. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
 - **The legacy corpus stays in required CI.**
   - A seed only means something with the generator that consumed it. So porting a harness to fast-check reuses no seed numbers.
@@ -232,8 +239,8 @@ Rejected:
   - fast-check runs alongside, additively.
   - The legacy corpus is removed only by a later, separately reviewed change, which shows that the replacement finds the same recorded defects and mutations. A nightly pass alone is never enough.
 - **#484.** The synthetic lead's sequence test today runs every mode and seed inside one test with the fast tier's 60 s timeout.
-  - It becomes one **top-level** test per mode and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
-  - Every mode, seed and step count of the `ci` profile still runs, in the same order. The executed tuples are compared with the baseline's.
+  - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
+  - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout.
 - **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
 
@@ -352,7 +359,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by answering on a fixture-owned readiness URL that Playwright's `webServer.url` waits on.
   - **Startup ownership.**
     - The fixture installs its `SIGTERM` and `SIGINT` handling before it allocates anything.
-    - It registers each disposer through `owned` as soon as that resource exists.
+    - It registers each disposer through `owned` as soon as that resource exists. `manualFixture()` and `manualProcess()` allocate the database, temporary directory, fake listener and children internally before returning a disposer (`tests/support/manual.ts:104–156`, `manual-process.ts:36–45`). They gain an optional `own` parameter and register each allocation through it as they make it, so a failure partway through their setup is still cleaned up. Their existing callers, which pass no `own`, keep today's behaviour.
     - It reaps each child with a deadline shorter than Playwright's shutdown timeout, so an interrupted startup is cleaned up as fully as a finished run. `manualProcess`'s unbounded wait for child exit is bounded for this use.
 - **Starting it.**
   - **CI:** the job's PostgreSQL service is configured as the test tiers' is.
@@ -362,7 +369,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - Playwright's `webServer` uses `gracefulShutdown` with `SIGTERM` and a bounded timeout.
   - The fixture handles `SIGTERM` by stopping the consumer, runner and web child, confirming each has exited, and then disposing the decoder dispatcher and dropping the database, in reverse order, through the kit's `owned`.
   - The `pnpm db:intake e2e` route spawns the fixture asynchronously and forwards signals; it does not use `spawnSync`.
-  - A test in the package covers three cases: a passing run, a deliberately failed journey, and a startup interrupted after the database and the first child exist but before readiness. In each, afterwards no fixture process remains and the database is gone.
+  - A test in the package covers four cases: a passing run, a deliberately failed journey, a setup failure inside `manualFixture()` after the database is allocated, and a startup interrupted after the first child exists but before readiness. In each, afterwards no fixture process remains and the database is gone.
 - **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
 - **Journeys:**
   1. Bootstrap, then create a batch and capture a line.
@@ -404,6 +411,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
 - **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture that copies `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need (`formatting.test.mjs:20–37`). It fails today, which may be why it runs nowhere in CI. PR-A repairs the fixture and proves `pnpm test:formatting` passes before adding its CI step.
 - **Tooling tests:** `test:tooling` runs `tooling/tests/*.test.{cjs,mjs}` by glob, and replaces the hand-kept `test:dev` list in the Intake job's "development supervisor policies" step.
   - Tests that need a tool installed later in that job are excluded from the glob by an explicit list in the script, and keep their own steps. Tests that CI already runs in their own step are excluded the same way, so nothing runs twice. Today the list is:
+    - `formatting`, which needs `uv` and the locked backend environment. It gets its own step in `Lint / Formatting`, after `setup-uv` and `uv sync --locked`, as `Lint / Backend` does;
     - `openspec-overlap` (`test:openspec`, after the CLI install);
     - `readability` and `unused-code` (lint job);
     - `known-issues` (Changed paths).

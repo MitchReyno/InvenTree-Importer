@@ -195,3 +195,27 @@ Impact check of these fixes:
 - **`.cjs` rename.** Every mention in the plan files was rewritten. No code exists yet.
 
 Pattern across rounds: findings moved from structural (tiers, CI wiring) to implementation detail (teardown ordering, export boundaries, base selection). No round after round 2 found a flaw in the overall design.
+
+### Round 6 (2026-12-11, GPT-6.2 Sol, reviewed `694fc429`)
+
+Five blocking findings and one minor. All were fixed in the next commit.
+
+1. **The theme and masthead tests use `renderHook` and `document`, so the Node-only policy project would break them.**
+   - Fixed: they become `*.dom.test.ts`. Only text-only checks split into policy, with case names and outcomes compared.
+2. **Vitest's per-file JSON timestamps exclude import and setup time.**
+   - Fixed: the per-file budget is defined as test execution time, with a per-project elapsed gate and a slow-setup control.
+3. **`manualFixture()` allocates resources before exposing cleanup.**
+   - Fixed: an optional `own` registry is passed into `manualFixture()` and `manualProcess()`, and a regression fails setup after database allocation.
+4. **Seed tuples could not tell the two `/6` synthetic-lead variants apart.**
+   - Fixed: tuples carry a variant ID covering `labelOnly`, with a swap negative control.
+5. **No exact-base database-tier baseline is obtainable for a docs-only base, and reports expire.**
+   - Fixed: a `tier-baseline.yml` dispatch workflow added in PR-A, proved once there, and dispatched by PR-B for its base.
+6. **Minor: the design's exclusion list lacked `formatting`.**
+   - Round 3's replacement had silently missed after round 2 reworded the paragraph. Fixed, and this round's script asserts every replacement matched.
+
+Impact check of these fixes:
+
+- **`own` parameter.** The readers of `manualFixture()` and `manualProcess()` are their existing callers (`grep -rln "manualFixture\|manualProcess" intake-server/tests`). The parameter is optional, so none changes.
+- **Variant IDs.** They change the tuple format in the baseline (task 1.1.4), the comparison in task 4.5.3 and the chunk names in 4.6. All three name the variant ID.
+- **`tier-baseline.yml`.** It is a new dispatch-only workflow and not a required check. It reuses `intake-database.yml` unchanged, so the shard settings cannot drift from PR CI.
+- **Theme tests.** Moving them to `unit-dom` keeps them in jsdom, as today, so the move changes only their project.

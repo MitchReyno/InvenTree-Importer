@@ -132,7 +132,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
   - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling, including a tooling-only change.
   - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
-  - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
+  - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section. `tier-baseline.yml`, dispatched once against the PR-A base to prove it produces all seven reports.
   - [ ] 1.5.6 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
 - [ ] 1.6 Testing documentation.
@@ -192,7 +192,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
 
-- [ ] 2.4 Record per-tier name multisets and counts at the PR's exact base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
+- [ ] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
 
 - [ ] 2.5 Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
@@ -209,7 +209,7 @@ Verification rows are numbered in the order of the design's verification table.
 - Scope and approach:
   - The 9 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
-  - The policy tests renamed `*.policy.test.ts`: the theme tests, `lifecycle/request-targets`, and the policy part of `ProcessingProof`, split out of that file.
+  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary list removed.
 
 - Prerequisites: task 1.
@@ -253,7 +253,7 @@ Verification rows are numbered in the order of the design's verification table.
 - Scope and approach:
   - New workspace package `test-kit/`, as in the design, with the `ci` count table copied from task 1.1.4.
   - `TEST_PROFILE=ci` set in every CI job that runs tests.
-  - Each harness logs the (mode, seed, steps) tuples it executed.
+  - Each harness logs the (variant ID, seed, steps) tuples it executed; the variant ID covers every scenario-changing input, such as `labelOnly`.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
   - The existing `ownedResources` helper and its regressions moved into the kit unchanged; the files listed in #425 moved onto it.
   - The seven harnesses' knobs read the profile; `SEQUENCE_SEED` replays one seed.
@@ -301,7 +301,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 4.5.2 The other harnesses' knobs on the profile, and the `SEQUENCE_SEED` fix.
   - [ ] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
 
-- [ ] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests, compare the executed tuples with the baseline, and record the five loaded runs.
+- [ ] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests, compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
 
 - [ ] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 
@@ -489,7 +489,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. The teardown test covers a passing run, a failed journey and an interrupted startup: no process left, database dropped.
+- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, and an interrupted startup: no process left, database dropped.
 
 - [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
