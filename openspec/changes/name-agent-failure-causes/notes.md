@@ -1008,7 +1008,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 ### Open items
 
-- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/pg/session-continuation-groups.test.ts`.
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the production site, `queuedGroup` in `intake-server/src/agents/session/continuation.ts`, and the generator's exclusion and the peer-turn regression in `tests/pg/session-continuation-groups.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
 - [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
 
@@ -1064,3 +1064,17 @@ Within a probe, the calls are: send, sweep, claim, clear steps, an optional send
 - a peer's send, which the probes don't make on the same copy.
 
 Each copy runs one probe. No new event class was found.
+
+## 2026-12-10T20:05+11:00 — #550 post-merge review (at a563030c)
+
+The post-merge review of [#550](https://github.com/MitchReyno/InvenTree-Importer/pull/550) found four things and no runtime defect in the merged code:
+
+1. **Test weakness (Medium).** The seeded group check accepts any wait in the batch-wide `causes` list, so a viewing lot blocked by `identity` while Match holds its peers can read as waiting for `match`, and after Match clears the check accepts advice that drops the identity wait. Filed as [#551](https://github.com/MitchReyno/InvenTree-Importer/issues/551).
+2. **Test weakness (Medium).** The queued-send probe checks only that the tracked item is taken and eventually delivered, so a paused session that a chat wrongly woke before Resume would still pass. Filed as [#552](https://github.com/MitchReyno/InvenTree-Importer/issues/552).
+3. **Marker (Low).** The `TODO(#542)` markers named only the test exceptions. Fixed: a `TODO(#542)` now sits at `queuedGroup` in `intake-server/src/agents/session/continuation.ts`, where the viewing lot's delivery block is dropped, and the #542 open item above points there.
+4. **Spec wording (Low).** The requirement "The server works out how each session continues" read as if every failure read renders `recovery` from the continuation. Fixed: failure reads keep their shape, render an `interrupted`-category failure's recovery from the continuation when it gives advice, and otherwise keep the stored recovery, as `recoveryFor` (`intake-server/src/agents/failure-model.ts`) does for `resources` and `provider_network`.
+
+### Open items
+
+- [#551](https://github.com/MitchReyno/InvenTree-Importer/issues/551) (Medium): the generated group cases accept a batch-wide gate instead of the probed lot's own wait. `TODO(#551)` marks `assertAgrees`' causes check in `tests/support/continuation.ts`; the issue also covers `tests/pg/session-continuation-groups.test.ts`. These are the helpers the #527 generator extension also touches.
+- [#552](https://github.com/MitchReyno/InvenTree-Importer/issues/552) (Medium): the queued-send probe can pass when a paused session's message is delivered before Resume. `TODO(#552)` marks the queued case's send check in `assertAgrees` (`tests/support/continuation.ts`), in the same helpers.

@@ -206,6 +206,8 @@ function queuedGroup(
   gates: ContinuationGates,
 ): SessionContinuationDto {
   const route = groupRoute(group, gates)
+  // TODO(#542): drops the viewing lot's own delivery block (`route.own.waits`), so a lot a Capture
+  // edit took out of delivery reads as read by the queued turn.
   return route.standing
     ? { ...continuation, lot: { standing: route.standing, via: via(route.peer ?? null) } }
     : continuation

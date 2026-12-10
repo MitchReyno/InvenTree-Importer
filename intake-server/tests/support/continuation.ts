@@ -380,6 +380,7 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
       assert.equal(step.woke, true, say(`${what}: the sweep enqueued it`))
     }
   }
+  // TODO(#551): checks membership in the batch-wide causes, not the probed lot's own wait.
   for (const wait of waits) {
     assert.ok(seen.causes.includes(wait), say(`waits for ${wait}, which nothing arranged closes`))
   }
@@ -410,6 +411,7 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
         expectTurn(alone, false, waits.length === 0, 'the queued turn')
       }
       // The lot reads its own messages, and one goes in with the turn.
+      // TODO(#552): doesn't check that the send neither woke nor started a turn before Resume.
       if (!lot) {
         assertTaken(own, needs.includes('unarchive'), say, "the lot's own send")
         if (waits.length === 0 && !seen.undeliveredViewer) {
