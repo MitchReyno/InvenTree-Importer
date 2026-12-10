@@ -362,7 +362,9 @@ function checkOutcome(label: string, writer: Writer, result: Outcome) {
 
 async function lockWaiters(fixture: Fixture) {
   const waiting = await fixture.db.pool.query<{ waiting: number }>(
-    'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+    // This test's database only, so another test's waiters never count.
+    `SELECT count(*)::int AS waiting FROM pg_stat_activity
+     WHERE datname = current_database() AND wait_event_type = 'Lock'`,
   )
   return waiting.rows[0].waiting
 }

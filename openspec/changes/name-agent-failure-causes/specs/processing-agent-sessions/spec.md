@@ -190,49 +190,37 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 - **WHEN** it reads that session
 - **THEN** its continuation is `fresh`, stopped `failed`, which it can validate
 
-### Requirement: A wake decides under the locks settlement takes
+### Requirement: A wake queues only a session owed a turn
 
-A wake SHALL take the locks a turn's settlement takes, in the same order, before it reads what it decides on, and SHALL read the session again and compare it with what it planned before it queues it, so a turn that settles meanwhile can't add a turn past the crash limit. A claim SHALL take its session's rows in that order before its slot, and SHALL only try the actor's slot lock, never wait for it. A wake that loses a deadlock SHALL change nothing, and the sweep SHALL go on.
+A wake SHALL queue a session only if, when it commits, the lineage's same latest attempt is still idle, below the crash limit and owed a turn. A session whose pending items are all withdrawn before its claim SHALL go back to the idle state the wake found, with no turn. A wake another writer keeps out SHALL change nothing, and the sweep SHALL go on. A message SHALL NOT wait for another batch's claim.
 
 #### Scenario: A turn settles while a wake decides
 
 - **GIVEN** a session that crashed twice, and a wake that has found it owed a turn
-- **WHEN** another worker queues it, its third turn crashes and settles before the first wake writes
-- **THEN** no fourth turn starts: the first wake either decides after that settlement and refuses, decides before the second wake and the turn it queues for, or gives up on its locks after its 1 s lock timeout (`55P03`), changing nothing
+- **WHEN** another worker queues it and its third turn crashes before the first wake commits
+- **THEN** no fourth turn starts, and the session reads `fresh`, stopped `crashed`
 
-#### Scenario: A claim takes its slot while a stale wake waits
-
-- **GIVEN** a wake that planned from an idle session, and another worker that has since queued it and is claiming its slot
-- **WHEN** the wake takes its locks
-- **THEN** it works out the session's committed state and pending work again under them: if the claimed turn is still running it queues nothing; if that turn has already settled below the crash limit with work pending, it queues the session again; if its 1 s lock timeout passes first it rolls back with `55P03` and the sweep defers it. Neither transaction fails with a deadlock
-
-#### Scenario: The state a wake leaves is the one it found under its locks
+#### Scenario: A wake's only item is withdrawn before its claim
 
 - **GIVEN** a wake that planned from `interrupted`, and another worker that has since run a turn that settled `finished`
-- **WHEN** an evidence instruction arrives, the wake queues the session for it, and the instruction is withdrawn before the claim
-- **THEN** the claim puts the session back to `finished`
+- **WHEN** a lot group's instruction arrives, the wake queues the session for it, and an ungroup withdraws the instruction before the claim
+- **THEN** the claim runs no turn and the session is `finished` again
 
-#### Scenario: A claim holds the slot lock
+#### Scenario: Another writer holds a session the sweep would wake
 
-- **GIVEN** one batch's claim holding the actor's slot lock, and another batch's session claiming too
-- **WHEN** the operator messages the second batch's session
-- **THEN** the message is taken at once; the second claim, finding the slot lock held, rolls back, and tries again after the first commits, when it still needs a free slot
-
-#### Scenario: A wake waits too long for a held job
-
-- **GIVEN** two sessions the sweep would wake, the first of whose jobs another writer holds
+- **GIVEN** two sessions the sweep would wake, the first of which another writer holds
 - **WHEN** the sweep runs
-- **THEN** the first wake gives up within its lock timeout, changing nothing, and the same pass queues the second
+- **THEN** it queues the second and leaves the first as it was, and a later sweep queues the first
 
-#### Scenario: A wake loses a deadlock
+#### Scenario: A message while another batch's session is claimed
 
-- **GIVEN** two sessions the sweep would wake, the first of whose wakes is aborted with a deadlock
-- **WHEN** the sweep runs
-- **THEN** it queues the second, leaves the first as it was, and a later sweep queues the first
+- **GIVEN** one batch's session being claimed
+- **WHEN** the operator messages another batch's session
+- **THEN** the message is taken at once
 
-### Requirement: Start fresh restarts a stopped session, one lot at a time for a group
+### Requirement: Start fresh restarts a stopped session, one lot at a time for a lot group
 
-Start fresh SHALL start a new session given the stopped session's unread messages. For a session that works on several lots, it SHALL restart only the lot it is pressed for, with that lot's unread messages; the session's other lots SHALL stay on it, stopped, until each is started fresh. The stopped advice SHALL name other lots only while some are still active in the session.
+Start fresh SHALL start a new session given the stopped session's unread messages. For a lot group's session it SHALL restart only the lot it is pressed for, with that lot's unread messages, and the group's other lots SHALL stay on it, stopped, until each is started fresh; a batch's Examine lead SHALL be replaced whole. The stopped advice SHALL name other lots only while some are still active in the session.
 
 #### Scenario: Start fresh from a group's lot
 

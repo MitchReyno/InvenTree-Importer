@@ -1484,3 +1484,32 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 9 (at 6d1d90b5)
+
+Five Medium findings, all in docs and tests and introduced by this branch; no runtime change. Doc wording has drifted three rounds running and test barriers two, so this round also shrinks the surface: the spec now states only what an operator or caller can observe, and lock order and timing live only in design.md's lock rule and the tests.
+
+### What was trimmed
+
+- The requirement "A wake decides under the locks settlement takes" and its six scenarios (settle-while-deciding, stale wake and claim, the state a wake leaves, the slot lock, the wake lock timeout, a lost deadlock) are replaced by one requirement, "A wake queues only a session owed a turn", with four observable rules, each with one scenario: a wake queues only if the same latest attempt is still idle, below the limit and owed a turn when it commits (no fourth turn after a third crash lands mid-wake); a session whose pending items are withdrawn before its claim goes back to the idle state the wake found, with no turn; a wake another writer keeps out changes nothing and the sweep goes on; a message doesn't wait for another batch's claim. Lock order, try-locks, `55P03`, the 1 s timeout and retries are gone from the spec; design.md's lock rule and the tests keep them.
+- Each remaining sentence of the requirement was checked against `queueSessionResume` (same latest attempt, `RESUMABLE`, `resumeOwed` with the crash limit), the claim's withdrawn path (`stateBeforeWake`), `wakeLineage`'s contended codes and the slot try-lock. Pause isn't part of "owed a turn", so the rule doesn't claim it (#586).
+
+### Findings and decisions
+
+1. **The stale-wake scenario promised a requeue a non-resumable settlement wouldn't get.** Collapsed into the requirement's first rule, which conditions queueing on the same latest attempt still idle, below the limit and owed a turn.
+2. **The `from_state` row.** It now says what the row records (the idle state the session was in when a wake last queued it, read under its locks), that ordinary turn settlement deletes it, that a requeue before that point, a withdrawn claim and a worker-loss interruption leave it and the next wake overwrites it, and that its presence doesn't mean a wake is still queued.
+3. **Start fresh's per-lot rule** is scoped to a lot group's session; a batch's Examine lead is replaced whole. The requirement's title says lot group.
+4. **The withdrawal regression** now asserts the wake stored `from_state = 'finished'` before the ungroup.
+5. **Lock barriers.** The stale-wake test now waits for its landing to finish, takes the PID of the connection waiting at the slot-write pause (an advisory wait on the pause key in this test's database), waits until a connection in this test's database is blocked by that PID (`pg_blocking_pids`), and checks the claim is still paused before releasing it. The cross-batch test finds A's paused claim the same way. Every other barrier in this PR's tests counted lock waiters cluster-wide (`pg_locks WHERE NOT granted`): `finishedOrBlocked` and `lockWaiters` in `session-crash-wakes` and `lockWaiters` in `session-lock-pairs` now count only this test's database (`pg_stat_activity` with `datname = current_database()` and `wait_event_type = 'Lock'`); each test owns its database.
+
+### Mutations (round 9)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| R6 | The wake doesn't write `from_state` | "a wake planned from an earlier idle state restores the state it found once its group instruction is withdrawn" (`[]` against `[{from_state: 'finished'}]`) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

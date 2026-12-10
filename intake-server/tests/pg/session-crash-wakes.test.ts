@@ -377,10 +377,7 @@ async function finishedOrBlocked(fixture: Fixture, work: Promise<unknown>) {
     () => (done = true),
   )
   for (let waited = 0; waited < 30_000; waited += 25) {
-    const waiting = await fixture.db.pool.query<{ waiting: number }>(
-      'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
-    )
-    if (done || waiting.rows[0].waiting > 0) {
+    if (done || (await lockWaiters(fixture)) > 0) {
       return done ? 'finished' : 'blocked'
     }
     await new Promise((resolve) => setTimeout(resolve, 25))
@@ -447,19 +444,52 @@ test("a turn that settles between a wake's decision and its write adds no turn p
   }
 })
 
-/** Not-granted entries in `pg_locks`: how many connections wait for a lock just now. */
+/**
+ * How many of this test database's connections wait for a lock just now. Each test owns its
+ * database, so another test's waiters never count.
+ */
 async function lockWaiters(fixture: Fixture) {
   const rows = await fixture.db.pool.query<{ waiting: number }>(
-    'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+    `SELECT count(*)::int AS waiting FROM pg_stat_activity
+     WHERE datname = current_database() AND wait_event_type = 'Lock'`,
   )
   return rows.rows[0].waiting
 }
 
-async function untilLockWaiters(fixture: Fixture, count: number, what: string) {
-  for (let waited = 0; (await lockWaiters(fixture)) < count; waited += 25) {
+/** Waits, bounded, until `find` returns a value. */
+async function until<T>(find: () => Promise<T | undefined>, what: string): Promise<T> {
+  for (let waited = 0; ; waited += 25) {
+    const found = await find()
+    if (found !== undefined) {
+      return found
+    }
     assert.ok(waited < 30_000, what)
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
+}
+
+/** The advisory key `slotWritePause` holds paused slot writes on. */
+const SLOT_PAUSE_KEY = 527_052_7
+
+/** The connection in this test's database waiting at the slot-write pause, if one is. */
+async function pausedSlotWriter(fixture: Fixture) {
+  const rows = await fixture.db.pool.query<{ pid: number }>(
+    `SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE a.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted
+       AND l.classid = 0 AND l.objid = $1`,
+    [SLOT_PAUSE_KEY],
+  )
+  return rows.rows[0]?.pid
+}
+
+/** A connection in this test's database that `pid` blocks, if one is. */
+async function blockedBy(fixture: Fixture, pid: number) {
+  const rows = await fixture.db.pool.query<{ pid: number }>(
+    `SELECT a.pid FROM pg_stat_activity a
+     WHERE a.datname = current_database() AND $1 = ANY(pg_blocking_pids(a.pid))`,
+    [pid],
+  )
+  return rows.rows[0]?.pid
 }
 
 /**
@@ -467,7 +497,7 @@ async function untilLockWaiters(fixture: Fixture, count: number, what: string) {
  * key check has share-locked the attempt by then.
  */
 async function slotWritePause(fixture: Fixture) {
-  const key = 527_052_7
+  const key = SLOT_PAUSE_KEY
   await fixture.db.pool.query(`
     CREATE OR REPLACE FUNCTION test_pause_slot_write() RETURNS trigger
       LANGUAGE plpgsql SECURITY DEFINER AS $$
@@ -512,6 +542,9 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     // A stale wake plans from `interrupted`. Before it locks anything, another worker's wake
     // queues the session and its claim writes a slot, then pauses there.
     let claim: Promise<string> | undefined
+    let claimPid: number | undefined
+    let paused!: () => void
+    const claimPaused = new Promise<void>((resolve) => (paused = resolve))
     let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
     const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
       const queued = await transaction(fixture.runner.pool, (client) =>
@@ -520,14 +553,27 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
       assert.equal(queued, session.attempt)
       pause = await slotWritePause(fixture)
       claim = runner.claim(session.attempt, finishes)
-      await untilLockWaiters(fixture, 1, 'the claim paused after its slot write')
+      claimPid = await until(
+        () => pausedSlotWriter(fixture),
+        'the claim paused after its slot write',
+      )
+      paused()
     })
     const wake = transaction(stale.pool, (client) => queueSessionResume(client, session.job)).then(
       (woken) => woken ?? 'not queued',
       (error: { code?: string }) => error.code ?? String(error),
     )
-    // The stale wake now waits for a lock the claim holds; then the claim goes on.
-    await untilLockWaiters(fixture, 2, 'the stale wake waits for the claim')
+    // The stale wake now waits for a lock the paused claim holds; then the claim goes on.
+    assert.equal(
+      await within(
+        claimPaused.then(() => 'paused'),
+        30_000,
+      ),
+      'paused',
+    )
+    const claimer = claimPid!
+    await until(() => blockedBy(fixture, claimer), 'the stale wake waits for the claim')
+    assert.equal(await pausedSlotWriter(fixture), claimer, 'the claim is still paused')
     await pause!.release()
     assert.deepEqual(
       { claim: await claim, wake: await wake },
@@ -620,7 +666,7 @@ test("a claim holding the slot lock doesn't hold up a message to another batch's
     try {
       let aSettled = false
       const claimA = runner.claim(a.attempt, finishes).finally(() => (aSettled = true))
-      await untilLockWaiters(fixture, 1, "A's claim paused holding the slot lock")
+      await until(() => pausedSlotWriter(fixture), "A's claim paused holding the slot lock")
       // B's claim finds the slot lock held, and rolls back rather than waiting with B's job held.
       const claimB = runner.claim(b.attempt, finishes)
       assert.equal(

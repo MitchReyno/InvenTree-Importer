@@ -1921,6 +1921,12 @@ test('a wake planned from an earlier idle state restores the state it found once
   const woken = await transaction(stale.pool, (client) => queueSessionResume(client, row.job_id))
   assert.equal(stale.state.landed, true)
   assert.equal(woken, row.attempt_id, 'the instruction wakes it')
+  // The wake kept the state it found under its locks, not the one it planned from.
+  const kept = await fixture.db.pool.query<{ from_state: string }>(
+    'SELECT from_state FROM agent_session_resume WHERE attempt_id=$1',
+    [row.attempt_id],
+  )
+  assert.deepEqual(kept.rows, [{ from_state: 'finished' }])
   const before = await fixture.db.pool.query<{ turn_count: string }>(
     'SELECT turn_count::text FROM agent_session WHERE attempt_id=$1',
     [row.attempt_id],
