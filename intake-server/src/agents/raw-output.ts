@@ -157,6 +157,9 @@ class TurnBudget implements WorkBudget {
   }
 }
 
+/** Entries counted or gathered between slicer checks, so bookkeeping keeps to the unit bound. */
+const BOOKKEEPING_STRIDE = 256
+
 /** Yields when a slice of work has run; false once the capture is lost. */
 type Slicer = () => Promise<boolean>
 
@@ -425,10 +428,13 @@ export class RawOutputRecorder implements ChildOutputTap {
     this.omitLine(dropped)
   }
 
-  /** The ring's entries, oldest first. */
-  private ringEntries() {
-    const entries: StdoutEntry[] = []
+  /** The tail's candidates, oldest first, gathered within the slicer's units. */
+  private async tailCandidates(overflow: StdoutEntry[], slice: Slicer) {
+    const entries = [...overflow]
     for (let index = 0; index < this.ringCount; index += 1) {
+      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
       entries.push(this.ring[(this.ringFirst + index) % RAW_OUTPUT_LIMITS.ringLines]!)
     }
     return entries
@@ -462,9 +468,8 @@ export class RawOutputRecorder implements ChildOutputTap {
 
     const walk = { walked: 0 }
     const head = await this.buildHead(overBackstop, slice, walk)
-    const tail =
-      head &&
-      (await this.buildTail([...head.overflow, ...this.ringEntries()], overBackstop, slice, walk))
+    const candidates = head && (await this.tailCandidates(head.overflow, slice))
+    const tail = candidates && (await this.buildTail(candidates, overBackstop, slice, walk))
     const checkedStdout = head && tail && (await this.checked([...head.lines, ...tail], slice))
     if (!checkedStdout || !(await slice())) {
       return undefined
@@ -625,7 +630,13 @@ export class RawOutputRecorder implements ChildOutputTap {
       keptBytes += size
     }
     for (; index >= 0; index -= 1) {
+      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
       this.omitLine(entries[index]!)
+    }
+    if (!(await slice())) {
+      return undefined
     }
     kept.reverse()
     if (this.stdoutOmittedBytes > 0) {

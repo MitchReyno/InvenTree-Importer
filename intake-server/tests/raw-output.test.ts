@@ -887,8 +887,10 @@ test('a line over the step limit enters the ring as its size alone', async () =>
   const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
   rec.stdoutChunk(big.length + 1)
   rec.stdoutLine(big, undefined)
-  const entries = (rec as unknown as { ringEntries(): { kind: string }[] }).ringEntries()
-  assert.equal(entries.at(-1)!.kind, 'sized')
+  const ring = Reflect.get(rec, 'ring') as { kind: string }[]
+  const first = Reflect.get(rec, 'ringFirst') as number
+  const count = Reflect.get(rec, 'ringCount') as number
+  assert.equal(ring[(first + count - 1) % RAW_OUTPUT_LIMITS.ringLines]!.kind, 'sized')
   const record = await finish(rec)
   assert.match(lines(record).at(-1)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
 })

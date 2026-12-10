@@ -23,36 +23,66 @@ export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'previ
 export const protocol = 'bench-vm-turn/1'
 // TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
-  private readonly chunks: AsyncIterator<Buffer>
-  private remainder: Buffer = Buffer.alloc(0)
+  constructor(private readonly socket: Duplex) {}
 
-  constructor(private readonly socket: Duplex) {
-    this.chunks = socket[Symbol.asyncIterator]()
-  }
-
-  /** `beforeCopy` runs before each chunk is copied, so a caller can pace the copying. */
+  /**
+   * Exactly `size` bytes, taken from the socket's buffer no more than are needed, so bytes past
+   * this frame, such as a trailer's, stay unread there until their own read. `beforeCopy` runs
+   * before each piece is taken, so a caller can pace the copying.
+   */
   private async bytes(size: number, beforeCopy?: () => Promise<void>) {
     const result = Buffer.allocUnsafe(size)
     let offset = 0
     while (offset < size) {
-      if (!this.remainder.length) {
-        const next = await this.chunks.next()
-        if (next.done) {
-          throw new Error('runner_disconnected')
-        }
-        await beforeCopy?.()
-        // A view, not a copy: bytes past this frame, such as a trailer's, are copied only when
-        // their own read takes them.
-        this.remainder = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value)
-      } else {
-        await beforeCopy?.()
+      await beforeCopy?.()
+      const available = this.socket.readableLength
+      const piece =
+        available > 0
+          ? (this.socket.read(Math.min(size - offset, available)) as Buffer | null)
+          : null
+      if (piece) {
+        piece.copy(result, offset)
+        offset += piece.length
+        continue
       }
-      const count = Math.min(size - offset, this.remainder.length)
-      this.remainder.copy(result, offset, 0, count)
-      this.remainder = this.remainder.subarray(count)
-      offset += count
+      await this.readable()
     }
     return result
+  }
+
+  /** Resolves when more bytes may be read; rejects when the socket has ended, closed or failed. */
+  private readable() {
+    if (this.socket.readableEnded || this.socket.destroyed) {
+      return Promise.reject(new Error('runner_disconnected'))
+    }
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        this.socket.off('readable', onReadable)
+        this.socket.off('end', onEnd)
+        this.socket.off('close', onEnd)
+        this.socket.off('error', onError)
+      }
+
+      const onReadable = () => {
+        cleanup()
+        resolve()
+      }
+
+      const onEnd = () => {
+        cleanup()
+        reject(new Error('runner_disconnected'))
+      }
+
+      const onError = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+
+      this.socket.on('readable', onReadable)
+      this.socket.on('end', onEnd)
+      this.socket.on('close', onEnd)
+      this.socket.on('error', onError)
+    })
   }
 
   /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */

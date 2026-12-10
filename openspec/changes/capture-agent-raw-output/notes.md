@@ -730,3 +730,11 @@ PR-E code review round 5 (at `b5111a80`): four findings, all fixed.
 4. **P2:** a turn that rejects with `undefined` was reported as done. Success is now tracked by a flag of its own. Test added; it fails with the old check.
 
 Suites: unit 340, PG and process 60.
+
+PR-E code review round 6 (at `737d8a00`): three findings, all fixed.
+
+1. **P1:** the provider-status listener began its connection checkout before prewarming, so its dial could be in flight while the budget was counted. It now starts only after raw output's connection is settled, and takes one of the pool's open connections.
+2. **P2:** Node's stream async iterator joins buffered chunks into a new buffer before the frame reader sees them, so a terminal read could copy a buffered trailer. `Frames` now takes bytes with length-limited `socket.read(n)`, at most what the frame still needs, and waits for `readable` between reads. A terminal read leaves a buffered trailer in the socket. Test added; it fails with the old reader. The shared-VM suites (192) and the sessions process test pass on the new reader.
+3. **P2:** the tail's bookkeeping (gathering the ring, counting omissions, reversing) ran thousands of entries without a slicer check. It now checks every 256 entries (`BOOKKEEPING_STRIDE`) and before the reverse.
+
+Suites: unit 341; PG and process 106, including `sessions.test.ts`.

@@ -265,15 +265,6 @@ async function main() {
       config,
       bridge?.credentialCommand ?? commandNotConfigured,
     )
-    statusRequests = serveProviderStatusRequests(
-      db.pool,
-      config,
-      bridge?.providerStatus ?? statusNotConfigured,
-      {
-        [MODEL_CATALOG_CHANNEL]: catalogPass,
-        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
-      },
-    )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
@@ -331,6 +322,17 @@ async function main() {
       void rawOutputWriter?.close()
       void rawOutputSweep?.close()
     })
+    // Started only once raw output's connection is settled: its LISTEN connection then comes from
+    // the pool's open connections, never a dial still in flight while the budget is counted.
+    statusRequests = serveProviderStatusRequests(
+      db.pool,
+      config,
+      bridge?.providerStatus ?? statusNotConfigured,
+      {
+        [MODEL_CATALOG_CHANNEL]: catalogPass,
+        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
+      },
+    )
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,

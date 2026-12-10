@@ -883,3 +883,17 @@ test('a tool worker turn that rejects without a reason still reports a failure',
   const frame = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32BE(0)).toString('utf8'))
   assert.notEqual(frame.outcome, 'done')
 })
+
+test('reading the terminal frame leaves an already-buffered trailer unread in the socket', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  const terminal = frameBytes({ done: true })
+  const trailer = frameBytes({ raw_output: capture('x'.repeat(60_000)) })
+  sender.write(terminal)
+  sender.write(trailer)
+  // Both chunks buffered before the first read.
+  while (reader.readableLength < terminal.length + trailer.length) {
+    await sleep(10)
+  }
+  assert.deepEqual(await frames.read(), { done: true })
+  assert.equal(reader.readableLength, trailer.length)
+})
