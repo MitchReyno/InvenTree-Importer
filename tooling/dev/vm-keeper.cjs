@@ -29,7 +29,7 @@ const INSTALLED_CONFIG = '/var/lib/bench-turn-keeper/config.json'
  * the files' own trailing newlines.
  */
 function keeperProbe(marker = INSTALLED_MARKER, config = INSTALLED_CONFIG) {
-  return `printf '%s\\n' "$(cat ${marker} 2>/dev/null)" "$(cat ${config} 2>/dev/null)"; bench-turn status >/dev/null 2>&1 && echo ready; true`
+  return `printf '%s\\n' "$(cat ${marker} 2>/dev/null)" "$(cat ${config} 2>/dev/null)"; timeout 10 bench-turn status >/dev/null 2>&1 && echo ready; true`
 }
 
 /** The probe's fields, as `keeperCurrent` compares them. */
@@ -37,7 +37,10 @@ function parseKeeperProbe(output) {
   const [marker = '', config = '', ready = ''] = output.split('\n')
   return { marker: marker.trim(), config: config.trim(), ready: ready.trim() === 'ready' }
 }
-const FENCE = 'bench-turn close >/dev/null && bench-turn drain 60000 >/dev/null'
+// Each keeper call has its own deadline in the guest, so a keeper that stops answering fails the
+// call rather than the host's whole command; the drain's matches the installer's.
+const FENCE =
+  'timeout 30 bench-turn close >/dev/null && timeout 480 bench-turn drain 60000 >/dev/null'
 // Above every guest deadline under the install lock, the drain's 480 s included.
 const INSTALL_TIMEOUT_MS = 15 * 60_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
@@ -118,7 +121,7 @@ async function openTurns({ exec, plan, env, digest }) {
   try {
     await exec(
       'limactl',
-      ['shell', '--workdir=/', plan.name, 'sudo', 'bench-turn', 'open', digest],
+      ['shell', '--workdir=/', plan.name, 'sudo', 'timeout', '30', 'bench-turn', 'open', digest],
       {
         timeout: GUEST_COMMAND_TIMEOUT_MS,
         env,

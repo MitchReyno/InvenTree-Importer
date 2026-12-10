@@ -803,3 +803,18 @@ Both stale-result regressions now stop every run and wait for each removal to se
 
 - `removeContainers` is the only place an attempt waits on `dockerRecovery`. The recovery never waits on a removal (it fences, sweeps, restarts, then stops runs in the background), so the wait can't deadlock. Overdue escalation calls `recoverDocker` and returns; the next attempt waits for that recovery.
 - `finishRemoval` already awaited the covering restart before `removeContainers`, so uncertain runs are unchanged.
+
+## 2026-12-11T17:00+11:00 — PR-A0 review round 13 (GPT-6.2 Sol, c7109669)
+
+Round 13 confirmed round 12's fix and the handshake port.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The host's keeper probe ran `bench-turn status` with no deadline in the guest, so a keeper that accepts the connection but never answers failed the probe on the host. `pnpm dev` and `vm:setup` then stopped before the installer's fallback for exactly that keeper. | The probe gives `bench-turn status` 10 s in the guest and reads a timeout as not ready, so both reach the installer. The host's fence and open calls have guest deadlines too: close 30 s, drain 480 s (matching the installer), open 30 s. Test: a status call that never answers reads as not ready at the probe's deadline; without the timeout, it fails. |
+| 2 | In the sequence model, the first restart is free, and a restart's own sweep can supply its cause. | **Known issue #593** (Testing, Medium), `TODO(#593)`. |
+| 3 | The sequence model checks admission from a start's eventual outcome, not at its boundary. | **Known issue #594** (Testing, Medium), `TODO(#594)`. |
+
+**Impact check before round 14:**
+
+- `keeperProbe` has one caller, `keeperCurrent`. A timed-out status reads exactly as a keeper that isn't running, which already led to the installer.
+- `FENCE` and `openTurns` are the host's only other keeper calls. The setup test's fake now expects their `timeout` forms, and the probe tests stand in for the guest's `timeout`.

@@ -157,6 +157,7 @@ class Engine {
     // Each restart needs a cause: a create lost since the last one began (one already covered
     // needs none), a stalled engine or a wedged `rm`, or a removal deadline's worth of time since
     // the last restart. A result from before a restart is never a cause.
+    // TODO(#593): the first restart is free, and a restart's own sweep can supply its cause.
     const overdue = this.clock - this.lastRestartAt >= this.deadlineMs
     if (this.lost.size === 0 && !this.stalled && !this.rmWedged && !overdue) {
       this.violations.push('Docker restarted without a cause since the last restart')
@@ -574,6 +575,7 @@ async function scenario(seed) {
     }
     for (const [id, run] of started) {
       if (run.outcome === 'pending') fail(`start ${id} never answered`)
+      // TODO(#594): admission is read from the eventual outcome, not checked at the start's boundary.
       const admitted = !['closed', 'docker_recovering'].includes(run.outcome)
       if (admitted && !(await journal.removed(id))) fail(`${id} has no removal record`)
     }

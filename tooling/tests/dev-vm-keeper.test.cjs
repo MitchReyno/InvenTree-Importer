@@ -95,6 +95,9 @@ test('the keeper probe reads the files exactly as the installer writes them', as
   await writeFile(join(dir, 'config.json'), `${config}\n`)
   await writeFile(join(dir, 'bench-turn'), '#!/bin/sh\nexit 0\n')
   await chmod(join(dir, 'bench-turn'), 0o755)
+  // The guest's `timeout`; macOS has none.
+  await writeFile(join(dir, 'timeout'), '#!/bin/sh\nshift\nexec "$@"\n')
+  await chmod(join(dir, 'timeout'), 0o755)
   const run = (env) =>
     execFileSync('sh', ['-c', keeperProbe(join(dir, 'marker'), join(dir, 'config.json')), 'sh'], {
       encoding: 'utf8',
@@ -136,4 +139,32 @@ test("a Ctrl-C the refresh survives doesn't free its VM lock", async (t) => {
       return false
     }
   })
+})
+
+test("a keeper that accepts the probe's call but never answers reads as not ready, at the probe's deadline", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'probe-hang-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const marker = 'a'.repeat(64)
+  await writeFile(join(dir, 'marker'), `${marker}\n`)
+  await writeFile(join(dir, 'config.json'), '{}\n')
+  // A status call that never answers, and a `timeout` with the guest's meaning (macOS has none).
+  await writeFile(join(dir, 'bench-turn'), '#!/bin/sh\nexec sleep 30\n')
+  await writeFile(
+    join(dir, 'timeout'),
+    '#!/bin/sh\nshift\nexec perl -e \'alarm 1; exec @ARGV or die\' "$@"\n',
+  )
+  await chmod(join(dir, 'bench-turn'), 0o755)
+  await chmod(join(dir, 'timeout'), 0o755)
+  const began = Date.now()
+  const output = execFileSync(
+    'sh',
+    ['-c', keeperProbe(join(dir, 'marker'), join(dir, 'config.json')), 'sh'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      timeout: 20_000,
+    },
+  )
+  assert.ok(Date.now() - began < 10_000, 'the probe answered at its deadline')
+  assert.deepEqual(parseKeeperProbe(output), { marker, config: '{}', ready: false })
 })

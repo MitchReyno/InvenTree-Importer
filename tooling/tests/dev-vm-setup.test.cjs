@@ -169,15 +169,20 @@ async function world(t, initial = {}) {
       const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
       return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`
     }
-    if (first === 'sudo' && second === 'sh' && args[3].startsWith('bench-turn close')) {
+    if (first === 'sudo' && second === 'sh' && args[3].startsWith('timeout 30 bench-turn close')) {
       failIf('fence')
       state.fences += 1
       state.admission = 'closed'
       return ''
     }
-    if (first === 'sudo' && second === 'bench-turn' && args[2] === 'open') {
+    if (
+      first === 'sudo' &&
+      second === 'timeout' &&
+      args[3] === 'bench-turn' &&
+      args[4] === 'open'
+    ) {
       failIf('open turns')
-      assert.equal(args[3], state.keeper.config && JSON.parse(state.keeper.config).digest)
+      assert.equal(args[5], state.keeper.config && JSON.parse(state.keeper.config).digest)
       state.admission = 'open'
       return '{"ok":true,"open":true}\n'
     }
