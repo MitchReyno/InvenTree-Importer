@@ -64,7 +64,13 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 
 - **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, whose lot's next `/7` Research session hasn't been claimed
 - **WHEN** the operator answers it
-- **THEN** the answer is recorded once against the original question and reaches that `/7` session with the session's other carried items; once that session has been claimed, an answer to the original is refused with a pointer to the question reissued there.
+- **THEN** the answer is recorded once against the original question and reaches that `/7` session as an answered question with the session's other carried items, and no question is reissued; a later answer to the original is refused as already answered.
+
+#### Scenario: Answer to a carried question after its next session
+
+- **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, still unanswered when its lot's next `/7` Research session was created and reissued there
+- **WHEN** the operator answers the original question
+- **THEN** the answer is refused with a pointer to the reissued question, which is the one to answer.
 
 #### Scenario: Chat for a held lot
 
