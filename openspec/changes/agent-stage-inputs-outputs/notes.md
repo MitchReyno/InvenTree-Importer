@@ -779,7 +779,7 @@ PR-G2c (task 11) was the last unbuilt part of the change and too large for one P
 | Task | PR | Branch | What it took from task 11 |
 | --- | --- | --- | --- |
 | 16 | PR-G2c1 | `feat/agent-stage-inputs-outputs-effects-activation` | The `/3` effects activation: a trusted operator command over PR-F2's fence and switch, `pnpm dev`'s migration of its owned fake to `owned-fake-effects/3`, the provisioning checks, both refused until switch-on (split review round 1). Independent of agent profiles. |
-| 17 | PR-G2c2 | `feat/agent-stage-inputs-outputs-drain` | `INTAKE_VM_AGENT_DRAIN`, the persisted per-actor fence and its boundary checks, the completion check over `agents/held-capacity.ts`, parking unrunnable `/3` attempts, `pnpm dev`'s `/3` drain phase. Inert unless set. |
+| 17 | PR-G2c2 | `feat/agent-stage-inputs-outputs-drain` | `INTAKE_VM_AGENT_DRAIN`, the persisted per-actor fence and its boundary checks, the completion check over `agents/held-capacity.ts`, parking unrunnable `/3` attempts, `pnpm dev`'s `/3` drain phase. Ships behind `VM_AGENT_DRAIN_ENABLED`, false; only PR-G2c enables it to write a fence. |
 | 18 | PR-G2c3 | `feat/agent-stage-inputs-outputs-upgrade` | The upgrade action (server, contract, route, session drawer), superseding successors with their inbox and questions carried over, the switched-actor refusal of Start and replacement, the resume sweep's sealed-profile check. Tested with `/4` under the test switch. |
 | 19 | PR-G2c4 | `feat/agent-stage-inputs-outputs-lead-less` | The lead-less transition at activation, Start waiting for the `/7` lead, evidence-free batches entering Match directly. Still behind the test switch; shares task 18's helpers. |
 | 11 | PR-G2c | `feat/agent-stage-inputs-outputs-activation` | The route setting replacing `INTAKE_TEST_STAGE_INPUTS`, the default profile changes, `tooling/dev` selecting `/4`, the Compose and README defaults, the effects activation's switch-on calls and README steps, the end-to-end activation test, the activated UI's checks and demo, and the live requalification. |
@@ -866,6 +866,14 @@ From round 4 the split plan is reviewed only for the split itself: nothing from 
 - **Blocking 2, verification profiles:** design "Synthetic drivers on `/7`" now names the three configurations PR-G2c2–PR-G2c4 test under the switch and build gate.
 - **Non-blocking, for task 11:** a direct server start with `INTAKE_PROCESSING_PROFILE` unset tests the fallback independently of `pnpm dev`; added to task 11's TDD list with a check that both build constants are flipped.
 - **Impact check:** searched `EFFECTS_ACTIVATION_ENABLED`, `INTAKE_VM_AGENT_DRAIN` and `PR-G2c2 to PR-G2c4` across the change and the index. The drain setting's other mentions (task 17 outcome and scope, the fence row, "Admission after the drain") describe behaviour with the constant true, which still holds in the PR-G2c build; tasks.md:15 lists PR-G2c2–PR-G2c4 under the test switch, which stays true.
+
+### Split review round 5 (2026-12-11, gpt-6.2-sol on bedf5773)
+
+- **Blocking 1, PR map and notes said the setting alone enabled PR-G2c2:** the task title, PR map row, split table and the fence row now say `VM_AGENT_DRAIN_ENABLED` ships false and only PR-G2c enables it.
+- **Blocking 2, the `/3` drain under the stage-input switch:** design and tasks.md's plan context now run the `/3` drain tests with `INTAKE_TEST_STAGE_INPUTS` unset (`config.ts:182-195` rejects it on `/3`), the drain gate enabled through the harness; the switch stays for the synthetic `/7` and switched `/4` cases.
+- **Blocking 3, design said PR-G2c1 activates the effects cutover:** design "Outputs into records and approval" now says PR-G2c1 builds and tests the gated command and migration, and PR-G2c alone enables and calls them.
+- **Non-blocking, for task 17:** the disabled-build refusal regression named in task 17's outcome.
+- **Impact check:** searched `Inert unless set`, `inert unless`, `PR-G2c2 to PR-G2c4`, `activates the cutover` and `INTAKE_TEST_STAGE_INPUTS` across the change and the index; every match now agrees with the build gates and the switch's profile limits.
 
 ### PR-G2a pre-review impact check (round 1, 2026-12-08)
 
