@@ -683,3 +683,22 @@ New in the sequence model: a launcher attaching is its own event, after the keep
 - `run.fenced` is set in `recoverDocker` and read in `launch` and `start`. A fenced run's stop after the restart joins any removal already under way, because `stop` is idempotent.
 - `endOrphanCalls` runs only in startup recovery with entries journaled; its pattern names the keeper's own `--docker` binary and `--name bench-t`. pgrep exits 1 when nothing matches, which is the success case. BusyBox `pkill`/`pgrep` on Alpine take `-f`; this is to be checked on the VM.
 - The sequence test's `QuickKeeper` now overrides `waitForSocket` and `untilSucceeded`; the real polling and backoff are covered by the process tests.
+
+## 2026-12-11T05:30+11:00 — PR-A0 review round 8 (GPT-6.2 Sol, a639af2f)
+
+Round 8 was meant to confirm round 7's fixes; it found three more blocking cases, each narrow. On a639af2f the real VM passed `vm:setup`, the installed `endOrphanCalls` ended a fake call (BusyBox `pkill`/`pgrep -f` with the extended pattern) and the `controlled` smoke.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A Docker call already running when a shared restart began could reach the new engine and lose its reply, joining the restart under way. Its run could then settle before the new engine registered the container. | `recoverDocker` ends every create or run call still running (`endOrphanCalls`) after fencing and before the restart, as crash recovery does. Model: a restart takes time and returns on its own event, a call alive across it can reach the new engine, and only the keeper's kill ends one. Without the kill, seed 63 leaks a lost create; with it, 300 seeds pass. |
+| 2 | A first install fenced Docker but not a launch call that an old relay, dying mid-launch, left running in the guest. | `hard_fence` ends every `docker create`/`run` for a turn container first, with the same pattern as `endOrphanCalls`, and stops with `turn_launches_remain` if any survives. Test: the call is ended before Docker restarts; one that survives stops the install before the restart and before anything is published. |
+| 3 | `docker info` or a keeper call that never answers held the guest install lock past the host's timeout. | Every Docker, keeper and OpenRC call under the lock has an in-guest `timeout`, and both waits run on clock deadlines. Test: a `docker info` that never answers ends the install unpublished at its deadline, and the next install succeeds; without the timeout, it hangs. |
+| 4 | The model had no worker that starts and never opens its socket. | A `workerExits` event ends a started worker before its socket opens. The check: its peer is never created, and the run is still removed and recorded. |
+
+The final phase keeps a stall only while a lost create is unfenced. A stall that begins after the restart recovers on its own, as no further restart is due.
+
+**Impact check before the PR's review:**
+
+- `endOrphanCalls` now runs before both restarts, in startup recovery and in `recoverDocker`. Its kills land on calls whose runs are already fenced. Each killed call answers code null, so its run is marked uncertain and joins the restart under way.
+- The install test's fakes now include `timeout`, `date`, `pkill` and `pgrep`, so the installer never runs the Mac's own `pkill`.
+- `rc()` wraps every OpenRC call in `timeout 150` while still closing descriptor 9.

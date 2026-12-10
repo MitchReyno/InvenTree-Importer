@@ -102,7 +102,8 @@ async function guestDirectory(path, owned) {
 export class TurnKeeper {
   /**
    * `docker(args, { timeoutMs })` and `restartDocker({ timeoutMs })` resolve `{ code, stdout }`.
-   * `endOrphanCalls({ timeoutMs })` ends Docker calls a crashed keeper left behind.
+   * `endOrphanCalls({ timeoutMs })` ends every create or run call still running, this keeper's or
+   * a crashed one's, before Docker restarts.
    * `ownsGuestFiles` is false only in tests that can't change file ownership.
    */
   constructor({
@@ -395,6 +396,10 @@ export class TurnKeeper {
       for (const run of fenced) {
         run.fenced = true
       }
+      // A call already running would otherwise reach the restarted engine.
+      await this.untilSucceeded('orphan_docker_calls', () =>
+        this.endOrphanCalls({ timeoutMs: LIST_TIMEOUT_MS }),
+      )
       await this.untilSucceeded('docker_restart', () =>
         this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
       )

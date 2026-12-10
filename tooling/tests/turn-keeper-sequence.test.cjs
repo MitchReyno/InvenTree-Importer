@@ -40,8 +40,12 @@ const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
  * - a launcher's `docker start` runs any existing container, even one created before a restart;
  * - while stalled, `rm` and `ps` time out (code null);
  * - `rm -f` removes what exists and `ps` lists what exists;
- * - a restart unstalls it, fails every call in flight and ends every container's process, so every
- *   attached launcher exits; the containers themselves remain.
+ * - a restart takes time: when it begins, the old engine's requests and every container's process
+ *   end, so every attached launcher exits, and the containers remain; it returns on its own event,
+ *   and a request reaching the new engine meanwhile can still register. A CLI call still running across it can reach the new engine, so only
+ *   the keeper's `endOrphanCalls` ends one: it is killed (code null), and a request it already
+ *   sent may still register until the restart;
+ * - a started worker can exit before it opens its socket.
  */
 class Engine {
   constructor({ violations, keeper, onRestart }) {
@@ -55,6 +59,9 @@ class Engine {
     this.workers = []
     this.running = new Set()
     this.socketWaiters = new Map()
+    this.exitedWorkers = new Set()
+    this.restarting = []
+    this.peers = new Set()
     this.stalled = false
     this.restarts = 0
     this.rmFailures = 0
@@ -64,6 +71,9 @@ class Engine {
     switch (args[0]) {
       case 'create':
       case 'run':
+        if (args[args.indexOf('--name') + 1].endsWith('-peer')) {
+          this.peers.add(args[args.indexOf('--name') + 1])
+        }
         return new Promise((answer) =>
           this.pending.push({ name: args[args.indexOf('--name') + 1], args, answer }),
         )
@@ -132,13 +142,25 @@ class Engine {
     this.stalled = false
     this.late = []
     this.running.clear()
-    for (const create of this.pending.splice(0)) {
-      create.answer({ code: 1, stdout: '', stderr: 'engine restarted' })
-    }
     // Every worker's process ended before it opened its socket.
     for (const worker of this.workers.splice(0)) this.socketWaiters.get(worker.socket)?.(false)
     this.socketWaiters.clear()
     this.onRestart()
+    return new Promise((done) => this.restarting.push(() => done(ok())))
+  }
+
+  restartDone() {
+    const done = this.restarting.shift()
+    done?.()
+    return Boolean(done)
+  }
+
+  /** `endOrphanCalls`: every create or run call still running is killed. */
+  endCalls() {
+    for (const create of this.pending.splice(0)) {
+      this.late.push({ name: create.name, runId: create.name.match(/[0-9a-f-]{36}/)[0] })
+      create.answer({ code: null, stdout: '', stderr: 'killed' })
+    }
     return ok()
   }
 
@@ -182,6 +204,9 @@ async function scenario(seed) {
   // A run settled while a create it gave up on could still register would leak that container.
   class CheckedJournal extends Journal {
     async settle(runId) {
+      if (engine.pending.some((call) => call.name.includes(runId))) {
+        violations.push(`${runId} settled with a Docker call still running`)
+      }
       if (engine.late.some((late) => late.runId === runId)) {
         violations.push(`${runId} settled before its late create was fenced by a restart`)
       }
@@ -208,6 +233,7 @@ async function scenario(seed) {
     journal,
     docker: (args) => engine.docker(args),
     restartDocker: () => engine.restart(),
+    endOrphanCalls: async () => engine.endCalls(),
     turnsDir,
     ownsGuestFiles: false,
   })
@@ -300,6 +326,18 @@ async function scenario(seed) {
       await engine.workerReady(worker)
       return worker.name
     },
+    restartDone() {
+      return engine.restartDone() ? 'restart returns' : 'none'
+    },
+    workerExits() {
+      const worker = pick(engine.workers, (w) => w.name)
+      if (!worker) return 'none'
+      engine.workers.splice(engine.workers.indexOf(worker), 1)
+      engine.exitedWorkers.add(worker.name)
+      engine.socketWaiters.get(worker.socket)?.(false)
+      engine.socketWaiters.delete(worker.socket)
+      return worker.name
+    },
     attach() {
       const answered = [...started].filter(([, run]) => run.outcome === 'answered')
       const chosen = pick(answered, ([id]) => id)
@@ -373,6 +411,8 @@ async function scenario(seed) {
     ['start', 5],
     ['answer', 6],
     ['workerReady', 2],
+    ['workerExits', 1],
+    ['restartDone', 2],
     ['attach', 3],
     ['fail', 1],
     ['timeout', 2],
@@ -405,17 +445,20 @@ async function scenario(seed) {
       await quiesce()
       if (violations.length > 0) fail(violations.join('; '))
     }
-    // Docker answers, and keeps any stall only while a restart is due. Every run admitted before
+    // Docker answers, and keeps any stall only while a restart is due: while a lost create could
+    // still register. Every run admitted before
     // a restart must then be ended by it, with no launcher stopping it.
     const answerAll = async () => {
       if (!engine.stalled) {
         while (engine.pending.length > 0) engine.succeed(engine.take(0))
       } else if (engine.pending.length > 0) {
         while (engine.pending.length > 0) timeOut(engine.take(0))
-      } else if (![...keeper.runs.values()].some((run) => run.entry.uncertain)) {
+      } else if (engine.late.length === 0) {
+        // No lost create is left unfenced, so no restart is due: the engine recovers on its own.
         engine.stalled = false
       }
       for (const worker of engine.workers.splice(0)) await engine.workerReady(worker)
+      while (engine.restartDone());
     }
     trace.push('-- runs from before a restart end without their launchers')
     const fenced = () =>
@@ -457,6 +500,10 @@ async function scenario(seed) {
     if (engine.late.length > 0) fail(`late creates never fenced: ${engine.late.map((l) => l.name)}`)
     if (engine.containers.size > 0) fail(`containers left: ${[...engine.containers]}`)
     if (engine.running.size > 0) fail(`containers still running: ${[...engine.running]}`)
+    for (const worker of engine.exitedWorkers) {
+      if (engine.peers.has(`${worker}-peer`))
+        fail(`${worker} exited unready, yet its peer was created`)
+    }
     for (const [id, run] of started) {
       if (run.outcome === 'pending') fail(`start ${id} never answered`)
       const admitted = !['closed', 'docker_recovering'].includes(run.outcome)

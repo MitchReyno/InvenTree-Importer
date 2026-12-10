@@ -11,8 +11,11 @@ const MARKER_1 = '1'.repeat(64)
 const MARKER_2 = '2'.repeat(64)
 
 // Stand-ins for the VM's tools. The keeper service runs only while its installed code is there,
-// and answers only while it runs; Docker lists the names in `containers`, and fails to list while
-// `ps-fails` exists. Every call is logged.
+// and answers only while it runs; Docker lists the names in `containers`, fails to list while
+// `ps-fails` exists, and never answers `info` while `info-hangs` exists. A launch call left by an
+// old relay runs while `launch-call` exists; `pkill` ends it unless `launch-call-survives` exists.
+// `timeout` gives every call one second and the clock moves 30 s each read, so deadlines pass
+// quickly. Every call is logged.
 const FAKES = {
   'rc-service': `#!/bin/sh
 echo "rc-service $*" >> "$FAKE/calls.log"
@@ -29,12 +32,26 @@ case "$1 $2" in
 esac
 `,
   'rc-update': '#!/bin/sh\nexit 0\n',
+  timeout: `#!/bin/sh
+shift
+exec perl -e 'alarm 1; exec @ARGV or die' "$@"
+`,
+  date: `#!/bin/sh
+n=$(cat "$FAKE/clock" 2>/dev/null || echo 0)
+echo $((n + 30)) | tee "$FAKE/clock"
+`,
+  pkill: `#!/bin/sh
+echo "pkill $*" >> "$FAKE/calls.log"
+[ -f "$FAKE/launch-call-survives" ] || rm -f "$FAKE/launch-call"
+exit 0
+`,
+  pgrep: '#!/bin/sh\n[ -f "$FAKE/launch-call" ]\n',
   // macOS has no flock(1); the lock itself is the VM's busybox applet.
   flock: '#!/bin/sh\necho "flock $*" >> "$FAKE/calls.log"\nexit 0\n',
   docker: `#!/bin/sh
 echo "docker $*" >> "$FAKE/calls.log"
 case "$1" in
-  info) exit 0 ;;
+  info) [ -f "$FAKE/info-hangs" ] && sleep 30; exit 0 ;;
   ps) [ -f "$FAKE/ps-fails" ] && exit 1; cat "$FAKE/containers" 2>/dev/null; exit 0 ;;
   rm) shift; [ "$1" = -f ] && shift
     for name in "$@"; do grep -vx "$name" "$FAKE/containers" > "$FAKE/c.tmp" || true; mv "$FAKE/c.tmp" "$FAKE/containers"; done ;;
@@ -180,4 +197,38 @@ test('a failed Docker listing fails the first install instead of reading as no c
   assert.notEqual(code, 0)
   assert.match(stderr, /docker_list_failed/)
   assert.equal(await v.marker(), null)
+})
+
+test("a relay's launch call left running is ended before Docker restarts, or the install stops", async (t) => {
+  const v = await vm(t)
+  await writeFile(join(v.fake, 'launch-call'), '')
+  const { code, stderr, calls } = await v.install(MARKER_1)
+  assert.equal(code, 0, stderr)
+  const lines = calls.split('\n')
+  const killed = lines.findIndex((line) => line.startsWith('pkill -9 -f docker (create|run)'))
+  assert.ok(killed >= 0 && killed < lines.indexOf('rc-service docker restart'), calls)
+
+  const stuck = await vm(t)
+  await writeFile(join(stuck.fake, 'launch-call'), '')
+  await writeFile(join(stuck.fake, 'launch-call-survives'), '')
+  const refused = await stuck.install(MARKER_1)
+  assert.notEqual(refused.code, 0)
+  assert.match(refused.stderr, /turn_launches_remain/)
+  assert.doesNotMatch(refused.calls, /docker restart/)
+  assert.equal(await stuck.marker(), null)
+})
+
+test('a Docker that never answers ends the install unpublished, and the next install succeeds', async (t) => {
+  const v = await vm(t)
+  await writeFile(join(v.fake, 'info-hangs'), '')
+  const began = Date.now()
+  const hung = await v.install(MARKER_1)
+  assert.notEqual(hung.code, 0)
+  assert.match(hung.stderr, /docker_unavailable/)
+  assert.ok(Date.now() - began < 20_000, 'the install gave up at its deadline')
+  assert.equal(await v.marker(), null)
+  await rm(join(v.fake, 'info-hangs'))
+  const next = await v.install(MARKER_1)
+  assert.equal(next.code, 0, next.stderr)
+  assert.equal(await v.marker(), MARKER_1)
 })

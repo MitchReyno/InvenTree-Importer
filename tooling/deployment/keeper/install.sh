@@ -13,42 +13,52 @@ state=$root/var/lib/bench-turn-keeper
 initd=$root/etc/init.d/bench-turn-keeper
 client=$root/usr/local/bin/bench-turn
 
+# Every Docker, keeper and OpenRC call made under the install lock has a deadline in the guest, so
+# a stalled engine can't keep the lock after the host has given up.
+# A keeper-made create or run call for a turn container, as `endOrphanCalls` in docker.mjs matches it.
+launch_calls='docker (create|run) .*--name bench-t'
+
 # Prints the turn containers Docker lists; a failed listing fails the install rather than reading
 # as none.
 turn_containers() {
-  names=$(docker ps -a --format '{{.Names}}') || { echo docker_list_failed >&2; return 1; }
+  names=$(timeout 30 docker ps -a --format '{{.Names}}') || { echo docker_list_failed >&2; return 1; }
   printf '%s\n' "$names" | grep -E '^bench-(turn|tool)-' || true
 }
 
 # OpenRC, without the install lock's descriptor: a service it starts would otherwise hold the lock
 # for its whole life, and the next install would wait on it forever.
 rc() {
-  rc-service "$@" 9>&-
+  timeout 150 rc-service "$@" 9>&-
 }
 
 # Waits up to `$1` seconds for the keeper to answer; it recovers any journaled run before it listens.
 keeper_answers() {
-  i=0
-  until bench-turn status >/dev/null 2>&1; do
-    i=$((i + 1))
-    [ "$i" -lt "$1" ] || return 1
+  end=$(($(date +%s) + $1))
+  until timeout 10 bench-turn status >/dev/null 2>&1; do
+    [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 1
   done
 }
 
-# Without a working keeper to drain: restart Docker, which ends every container and any create in
-# flight, then remove every turn container. No relay runs (the host checked).
+# Without a working keeper to drain: end every launch call still running, such as one a relay that
+# died mid-launch left behind, so none can reach Docker after this; restart Docker, which ends every
+# container and any create in flight; then remove every turn container. No relay runs (the host
+# checked).
 hard_fence() {
+  pkill -9 -f "$launch_calls" 9>&- || true
+  if pgrep -f "$launch_calls" >/dev/null 2>&1; then
+    echo turn_launches_remain >&2
+    exit 1
+  fi
   rc docker restart >/dev/null
-  i=0
-  until docker info >/dev/null 2>&1; do
-    i=$((i + 1))
-    [ "$i" -lt 60 ] || { echo docker_unavailable >&2; exit 1; }
+  end=$(($(date +%s) + 60))
+  until timeout 10 docker info >/dev/null 2>&1; do
+    [ "$(date +%s)" -lt "$end" ] || { echo docker_unavailable >&2; exit 1; }
     sleep 1
   done
   left=$(turn_containers) || exit 1
   if [ -n "$left" ]; then
-    printf '%s\n' "$left" | xargs docker rm -f >/dev/null || true
+    printf '%s\n' "$left" | xargs timeout 60 docker rm -f >/dev/null || true
     left=$(turn_containers) || exit 1
   fi
   if [ -n "$left" ]; then
@@ -70,8 +80,8 @@ if [ -x "$initd" ] && [ -x "$client" ]; then
   # recovers its journal, then fence it.
   rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null 2>&1 || true
   if rc bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
-    bench-turn close >/dev/null
-    bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
+    timeout 30 bench-turn close >/dev/null
+    timeout 120 bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
     fenced=1
   else
     # Its files are incomplete, for one: an install interrupted mid-replacement.
@@ -116,7 +126,7 @@ else
 fi
 rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null
 keeper_answers 120 || { echo turn_keeper_unavailable >&2; exit 1; }
-case $(bench-turn status) in
+case $(timeout 10 bench-turn status) in
   *'"open":false'*) ;;
   *) echo turn_keeper_not_closed >&2; exit 1 ;;
 esac
