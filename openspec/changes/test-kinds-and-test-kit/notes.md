@@ -661,3 +661,11 @@ Three blocking findings: two fixed, and one documented as a limit and recorded a
 3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
 
 The round 22 full local run had one frontend timeout, in `OperatorReview.test.tsx` ("Batch keeps an autosaved instruction draft after a foreign revision…"), at the 5-second limit while the machine was loaded. The file then passed 66 of 66 three times in a row, run alone. This is the same load-timeout class as #419 (full-flow component tests), and is to be added to that issue after merge.
+
+### PR-A round 23 (2026-12-11, GPT-6.2 Sol, reviewed `1b6900ca`)
+
+One blocking finding, fixed:
+
+1. **A change to `frontend/tsconfig.json` alone skipped the Intake job that runs the typed ESLint probes.** The probes lint a temporary file under `frontend/src`, which that config must include. Fixed: the file selects Intake alongside the frontend runner and configs, with a selector case. The asymmetry test's frontend-only example is now `frontend/src/build.ts`. The regression failed against `1b6900ca`.
+
+Impact check: the change only adds the Intake job for one path. Every other file is unchanged from `1b6900ca`, whose full local run is recorded under round 22. The `.github/scripts` tests passed.

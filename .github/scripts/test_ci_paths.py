@@ -152,7 +152,7 @@ class SelectionTests(unittest.TestCase):
         for path in (
             "frontend/src/App.tsx",
             "frontend/index.html",
-            "frontend/tsconfig.json",
+            "frontend/src/build.ts",
             "frontend/src/main.tsx",
         ):
             with self.subTest(path=path):
@@ -287,6 +287,7 @@ class SelectionTests(unittest.TestCase):
             "frontend/vite.config.ts",
             "frontend/eslint.config.js",
             "frontend/src/test-setup.ts",
+            "frontend/tsconfig.json",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake")

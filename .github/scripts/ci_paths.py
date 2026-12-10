@@ -147,6 +147,8 @@ def path_checks(path: str) -> set[str]:
             "frontend/vite.config.ts",
             "frontend/eslint.config.js",
             "frontend/src/test-setup.ts",
+            # The typed ESLint probes lint a file this config must include.
+            "frontend/tsconfig.json",
         )
         or path.startswith(
             (
