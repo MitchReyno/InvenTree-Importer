@@ -116,15 +116,15 @@ export async function serveWorkerTurn(
   let capture: Promise<RawOutputCaptureDto | undefined> | undefined
   try {
     await turn(frames, raw)
-    // Finalized while the terminal frame goes out, which never waits for it.
-    capture = raw.sink?.take()
+    // Finalized only once the terminal frame is sent, so it never runs ahead of the outcome.
     await frames.send(workerFrame({ outcome: 'done' }))
+    capture = raw.sink?.take()
   } catch (error) {
     if (error instanceof ResearchReapPendingError) {
       raw.sink?.discard()
     } else {
-      capture = raw.sink?.take()
       await frames.send(workerFailure(error)).catch(() => {})
+      capture = raw.sink?.take()
     }
   }
   try {

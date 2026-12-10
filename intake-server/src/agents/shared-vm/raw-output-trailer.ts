@@ -150,14 +150,37 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
   }
 }
 
-/** A sink's source for a record another process captured and this hop is reading. */
+/**
+ * A sink's source for a record another process captured and this hop reads. Nothing is read or
+ * parsed until the sink is taken, which happens only after this hop has settled or sent its own
+ * terminal frame. A sink discarded first closes the socket without reading it.
+ */
 export function trailerSource(
   provider: RawOutputProvider,
-  trailer: Promise<RawOutputCaptureDto | undefined>,
+  read: () => Promise<RawOutputCaptureDto | undefined>,
+  socket: { destroy(): void },
+  discarded: AbortSignal,
 ): RawOutputSource {
+  let started = false
+
+  const close = () => {
+    if (!started) {
+      socket.destroy()
+    }
+  }
+
+  if (discarded.aborted) {
+    close()
+  } else {
+    discarded.addEventListener('abort', close, { once: true })
+  }
   return {
     provider,
-    finalize: () => trailer,
+    finalize: () => {
+      started = true
+      discarded.removeEventListener('abort', close)
+      return read()
+    },
   }
 }
 

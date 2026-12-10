@@ -626,3 +626,17 @@ PR-E tasks 7.2 and 7.3 (startup budget, one connection):
   - the server limit isn't lowered in a test, since `max_connections` needs a server restart; its arithmetic is the same query;
   - the worker's startup order is exercised by the process tests once 7.6 switches retention on;
   - found on the way: `t.after` hooks run in registration order, so a test holding a fixture client must release it in `finally`; otherwise `dispose` waits for it forever.
+
+PR-E task 7.4 (VM ordering):
+
+- **`trailerSource` is lazy:** it takes a function that starts the trailer read, which runs only when the sink is taken. A sink discarded first closes the socket unread.
+  - On the host, the coordinator's sink is taken only after the runner's settlement commits, so no trailer is parsed or checked in the worker before the turn has settled.
+  - In the guest, the tool worker's trailer is read only when the guest takes its own record.
+- **Guest and tool worker:** each now sends its terminal frame before taking its record, and the guest discards the record if that send fails. The guest's take therefore comes after its final frame, so the tool worker's trailer is read only after the guest's own terminal send, as round 4 required.
+- **Tests:**
+  - an arrived trailer is unread until the sink is taken (fails with an eager read);
+  - a discarded source closes its socket unread;
+  - the tool worker takes its record only once its terminal write completes (fails with the old order).
+
+  The shared-VM unit suite passes (23 in the raw output file; 185 across `shared-vm-*`), and so does the direct VM process test.
+- **Departure:** the guest's order (send, then take) has no test of its own. It shares the lazy source with the tool worker's test, and the direct VM process test runs it.
