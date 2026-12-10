@@ -542,6 +542,8 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     toolUrl: 'http://127.0.0.1:1/unused',
   })
   let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
+  // Operations the test starts, drained after the pause is released.
+  const outstanding: Promise<unknown>[] = []
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -549,6 +551,8 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     assert.equal(await runner.claim(session.attempt, finishes), 'finished')
     assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
     assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    // Held from here, so cleanup always finds it: every later slot write waits on it.
+    pause = await slotWritePause(fixture)
     // A stale wake plans from `interrupted`. Before it locks anything, another worker's wake
     // queues the session and its claim writes a slot, then pauses there.
     let claim: Promise<string> | undefined
@@ -560,8 +564,8 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
         queueSessionResume(client, session.job),
       )
       assert.equal(queued, session.attempt)
-      pause = await slotWritePause(fixture)
       claim = runner.claim(session.attempt, finishes)
+      outstanding.push(claim)
       claimPid = await until(
         () => pausedSlotWriter(fixture),
         'the claim paused after its slot write',
@@ -572,6 +576,7 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
       (woken) => woken ?? 'not queued',
       (error: { code?: string }) => error.code ?? String(error),
     )
+    outstanding.push(wake)
     // The stale wake now waits for a lock the paused claim holds; then the claim goes on.
     assert.equal(
       await within(
@@ -583,7 +588,7 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     const claimer = claimPid!
     await until(() => blockedBy(fixture, claimer), 'the stale wake waits for the claim')
     assert.equal(await pausedSlotWriter(fixture), claimer, 'the claim is still paused')
-    await pause!.release()
+    await pause.release()
     assert.deepEqual(
       { claim: await claim, wake: await wake },
       { claim: 'finished', wake: 'not queued' },
@@ -591,8 +596,10 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     assert.equal(stale.state.landed, true)
     assert.equal(await sessionState(fixture, session.attempt), 'finished')
   } finally {
-    // Before teardown, which waits for every checked-out client.
+    // Released first, then whatever is still running drains, before teardown, which waits for
+    // every checked-out client.
     await pause?.release()
+    await Promise.allSettled(outstanding)
     await runner.dispose()
     await fixture.dispose()
   }
@@ -997,7 +1004,16 @@ test("a delivery that replays another's item counts no wake, though the session 
       await crashed
       throw new NativeSessionError('agent_process_failed')
     })
-    await started
+    // The driver's entry, raced against the claim ending without a turn and a deadline.
+    const entry = await within(
+      Promise.race([started.then(() => 'running'), turn.then((ended) => `ended ${ended}`)]),
+      30_000,
+    )
+    if (entry !== 'running') {
+      crash()
+      await turn.catch(() => undefined)
+      assert.fail(`the turn didn't start: ${entry}`)
+    }
     await fixture.db.pool.query(
       `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
        VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,

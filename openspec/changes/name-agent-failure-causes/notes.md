@@ -1542,3 +1542,26 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 11 (at b5d98a7d)
+
+Four Medium findings introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The stale-wake test could still leak its lock holder.** The pause is now taken in the test body, before the stale wake starts, so `finally` always finds it. `finally` releases it first, then drains the claim and the wake the test started (`Promise.allSettled`), then disposes the runner and fixture.
+2. **The lock matrix could hang in setup.** Setting up a running session now races the driver's entry against the claim ending without a turn and a 15 s deadline; if the turn doesn't start, it lets the turn go, drains the claim (bounded) and fails the case with the claim's outcome. The other test-side waits on a promise only a driver resolves, searched with `git diff origin/main...HEAD -- intake-server/tests | grep -nE "^\+.*await (started|held\.started|entered|crashed|released|stopped|claimPaused|ready)\b"`: the concurrent-replay test's `await started` is now raced against the turn ending and a 30 s deadline the same way; the stale-wake test's `claimPaused` wait was already bounded (`within`, 30 s); `await stopped`, `await crashed` and `await released` are inside drivers, waiting for the test, which always resolves them.
+3. **The level-1 regression didn't cover a multi-lot group.** The group crash test now reads every lot's history at read level 1 and asserts `{action: 'fresh', needs: [], stopped: 'failed'}` with no `lot_group`, and validates the whole response with `levelOneIssues` (`tests/support/read-level-one.ts`): today's schema without `crashed` and `lot_group`. A unit test checks that derivation equals the continuation schema `origin/main` shipped before level 2, saved as `tests/fixtures/level-1-session-continuation.schema.json`.
+4. **The design's compatibility text.** A level-1 request now gets both changes stated (`crashed` becomes `failed`, and `lot_group` is dropped); a newer tab on a level-1 server gets that server's continuation, and only a server from before continuations sends none. The contract paragraph says the same.
+
+### Mutations (round 11)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| L2 | A level-1 read keeps `lot_group` | the group crash test's level-1 read (`additionalProperty: 'lot_group'`) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

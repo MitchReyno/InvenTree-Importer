@@ -348,7 +348,25 @@ async function sessionIn(
     runner.claim(session.attempt, held.driver),
   )
   session.finish = held.finish
-  await held.started
+  // The driver's entry, raced against the claim ending without a turn and a deadline.
+  const entry = await within(
+    Promise.race([
+      held.started.then(() => 'running' as const),
+      outcome(session.turn).then((ended) => ({ ended })),
+    ]),
+    FINISH_MS,
+    `setup: claiming ${session.attempt} to start its turn`,
+  ).catch((error: unknown) => ({ ended: { ok: false as const, error } }))
+  if (entry !== 'running') {
+    // Nothing is held then, but drain the claim so the case fails cleanly.
+    held.finish()
+    await within(outcome(session.turn), FINISH_MS, 'setup: draining the claim').catch(
+      () => undefined,
+    )
+    assert.fail(
+      `setup: the claim ended without starting its turn: ${JSON.stringify(entry.ended, (_, value: unknown) => (value instanceof Error ? value.message : value))}`,
+    )
+  }
   assert.equal(await sessionState(fixture, session.attempt), 'running')
   return session
 }
