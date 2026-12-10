@@ -18,6 +18,7 @@ const REFERENCES_QUERY = `
   query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
+        title
         closingIssuesReferences(first: 100) {
           pageInfo { hasNextPage }
           nodes { number repository { nameWithOwner } }
@@ -98,7 +99,8 @@ function pullRequestNumber(event) {
   return number
 }
 
-function fetchClosingReferences(repo, number) {
+/** The pull request's live title and GitHub's closing references, so a rerun sees edits. */
+function fetchPullRequest(repo, number) {
   const [owner, name] = repo.split('/')
   const listed = spawnSync(
     'gh',
@@ -123,14 +125,16 @@ function fetchClosingReferences(repo, number) {
   if (payload.errors) {
     throw new Error(`gh api graphql failed: ${JSON.stringify(payload.errors)}`)
   }
-  const connection = payload.data.repository.pullRequest.closingIssuesReferences
+  const pullRequest = payload.data.repository.pullRequest
+  const connection = pullRequest.closingIssuesReferences
   if (connection.pageInfo.hasNextPage) {
     throw new Error('the pull request closes more than 100 issues; raise the limit')
   }
-  return connection.nodes.map((node) => ({
+  const references = connection.nodes.map((node) => ({
     number: node.number,
     repository: node.repository.nameWithOwner,
   }))
+  return { title: String(pullRequest.title || ''), references }
 }
 
 /** The full messages of the pull request's own commits, from its event's base and head SHAs. */
@@ -161,9 +165,10 @@ function main() {
   const repo = repository()
   const root = resolve(__dirname, '../..')
   // GitHub parses the body as Markdown, skipping code blocks, so its links stand for the body.
-  const texts = [String(event.pull_request.title || ''), ...commitMessages(root, event)]
+  const pullRequest = fetchPullRequest(repo, pullRequestNumber(event))
+  const texts = [pullRequest.title, ...commitMessages(root, event)]
   const references = uniqueReferences([
-    ...fetchClosingReferences(repo, pullRequestNumber(event)),
+    ...pullRequest.references,
     ...keywordReferences(texts, repo),
   ])
   const files = readTracked(root, trackedFiles(root))

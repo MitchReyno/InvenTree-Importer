@@ -155,9 +155,9 @@ The check looks at the issues as they are now, not at a copy stored in the commi
 - a `TODO(#n)` names an issue that is missing from that list, or is not open;
 - a `TODO(KI-…)` still uses the old file id.
 
-On a pull request, CI also lists the issues it would close (GitHub's closing references, which cover body keywords and manual links, plus closing keywords it finds in the PR title and commit messages) and fails when:
+On a pull request, CI also lists the issues it would close (GitHub's closing references, which cover body keywords and manual links, plus closing keywords it finds in the PR's current title and its commit messages) and fails when:
 
-- the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`;
+- the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`. A skill's `SKILL.md` counts as code, since it selects the skill mirror check;
 - a `TODO(#n)` for an issue it closes is still in the tree.
 
 The check runs again when the PR title or body is edited, which reruns the whole CI workflow. It does nothing on pushes to `main`. A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun CI after adding one.
