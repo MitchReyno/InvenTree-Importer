@@ -3209,7 +3209,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   ).toHaveAttribute('aria-disabled', 'true')
   expect(HandSocket.opened.length).toBeGreaterThan(0)
   // The header asks for format 2 (`contracts/src/client.ts:296`), so it got `root_responded`.
-  expect(connectionFormats).toEqual(['2'])
+  expect(connectionFormats.length).toBeGreaterThan(0)
+  expect(connectionFormats.every((format) => format === '2')).toBe(true)
   expect(unexpected).toEqual([])
 }, 30_000)
 

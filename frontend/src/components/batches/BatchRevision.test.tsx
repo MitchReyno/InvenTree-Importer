@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderUi, screen, waitFor, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -17,9 +18,17 @@ import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { snapshots } from '#/queries/snapshots'
-import { RetainedPollIntervalContext } from '#/context'
+import {
+  ApiClientsProvider,
+  BatchCommandsProvider,
+  ConfirmationProvider,
+  RetainedPollIntervalContext,
+  type ApiClients,
+} from '#/context'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { fixtureScope, render } from '#/test/render'
+import { fixtureHistory, fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
@@ -569,6 +578,24 @@ const COMMAND_KEY = new RegExp(Id.pattern!)
 
 let cache: QueryClient
 
+/** A configured server names its database history, and the snapshot store keeps to it. */
+const historyScope = { ...fixtureScope, historyId: fixtureHistory }
+
+/** `render`'s providers, in the history-tagged scope, so snapshots stored in it are kept. */
+function renderInHistory(ui: ReactElement, clients: ApiClients) {
+  return renderUi(ui, {
+    wrapper: ({ children }) => (
+      <ServerStateProvider scope={historyScope} client={cache}>
+        <ConfirmationProvider>
+          <ApiClientsProvider value={clients}>
+            <BatchCommandsProvider value={batchCommands()}>{children}</BatchCommandsProvider>
+          </ApiClientsProvider>
+        </ConfirmationProvider>
+      </ServerStateProvider>
+    ),
+  })
+}
+
 /** A test that doesn't answer refuses any answer sent. */
 function processingClient(
   read: ProcessingClient['read'],
@@ -735,8 +762,16 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       return answered.receipt
     },
   )
+  // After the answer the server is at the next revision; its attention read is held.
+  let heldAttentionRead = false
   const attention = {
-    read: vi.fn(() => (answered ? nextAttention.promise : Promise.resolve(attentionBefore))),
+    read: vi.fn(() => {
+      if (!answered) {
+        return Promise.resolve(attentionBefore)
+      }
+      heldAttentionRead = true
+      return nextAttention.promise
+    }),
   }
 
   const manual = unusedManual()
@@ -775,23 +810,15 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       expect.stringMatching(COMMAND_KEY),
     ),
   )
-  await waitFor(() =>
-    expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(
-      answeredBatch,
-    ),
-  )
-  await waitFor(() =>
-    expect(
-      cache.getQueryState(
-        serverQueryKey(fixtureScope, 'attention', batchId, answeredBatch.revision),
-      )?.fetchStatus,
-    ).toBe('fetching'),
-  )
+  await waitFor(() => expect(heldAttentionRead).toBe(true))
 
+  // Once the new revision is on screen, its items wait for their own read.
   view.rerender(ui(`${batchId}/processing/overview`))
-  const pending = await screen.findByRole('region', { name: 'Needs you' })
-  expect(within(pending).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
-  expect(within(pending).getByText('Updating…')).toBeInTheDocument()
+  await waitFor(() => {
+    const pending = screen.getByRole('region', { name: 'Needs you' })
+    expect(within(pending).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
+    expect(within(pending).getByText('Updating…')).toBeInTheDocument()
+  })
 
   await act(async () => nextAttention.resolve(attentionAfter))
   const landed = screen.getByRole('region', { name: 'Needs you' })
@@ -803,13 +830,13 @@ test('the Overview doesn’t list the previous revision’s attention items whil
 
 test('a step address naming a lot focuses it from the restored snapshot and keeps it once a newer Capture revision lands', async () => {
   const scroll = stubScroll()
-  snapshots.write('batch', fixtureScope, batchId, twoReels)
-  snapshots.write('processing', fixtureScope, batchId, researched)
+  snapshots.write('batch', historyScope, batchId, twoReels)
+  snapshots.write('processing', historyScope, batchId, researched)
   const capture = deferred<CaptureSnapshotDto>()
   const processingRead = deferred<ProcessingSnapshotDto>()
   const captureClient = { read: vi.fn(() => capture.promise) }
   const processing = processingClient(() => processingRead.promise)
-  render(
+  renderInHistory(
     <Batch
       id={batchId}
       client={captureClient as unknown as Client}
@@ -817,7 +844,7 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
       route={`${batchId}/processing/research?lot=${reelBId}`}
       onDirtyChange={vi.fn()}
     />,
-    { cache, clients: { processing } },
+    { processing },
   )
   await waitFor(() => expect(captureClient.read).toHaveBeenCalled())
 
