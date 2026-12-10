@@ -220,12 +220,14 @@ function scanModule(file) {
         clause.elements.every((element) => element.isTypeOnly)
       if (!node.isTypeOnly && !onlyTypeSpecifiers) {
         // `export *` and `export * as x` pass on every export, the writing ones included.
-        const names =
+        const exported =
           clause && ts.isNamedExports(clause)
             ? clause.elements
                 .filter((element) => !element.isTypeOnly)
                 .map((element) => (element.propertyName ?? element.name).text)
             : [...FS_WRITE_NAMES]
+        // Re-exporting `fs`'s `promises` namespace passes every write in it on.
+        const names = exported.includes('promises') ? [...FS_WRITE_NAMES] : exported
         addRuntimeImport(node.moduleSpecifier.text, names)
       }
     } else if (
@@ -252,7 +254,7 @@ function scanModule(file) {
         for (const element of declaration.elements) {
           const property = element.propertyName ?? element.name
           if (
-            ts.isIdentifier(property) &&
+            (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
             property.text === 'promises' &&
             ts.isIdentifier(element.name)
           ) {

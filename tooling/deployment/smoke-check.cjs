@@ -25,23 +25,39 @@ function smokeScripts(directory) {
   return scripts.sort()
 }
 
-const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)/m
+const SHELLS = new Set(['bash', 'sh'])
+const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)\s*$/
+
+/** The interpreter a shebang runs: `#!/bin/bash`, `#!/usr/bin/env bash`. */
+function shebangInterpreter(line) {
+  const [program, ...rest] = line.slice(2).trim().split(/\s+/)
+  const name = program.split('/').at(-1)
+  return name === 'env' ? rest.find((word) => !word.startsWith('-')) : name
+}
 
 /**
- * The shell a script declares: the one its shebang names, or for a sourced library the one its
- * `# shellcheck shell=<name>` directive names. `null` when it declares none.
+ * The shell a script declares: the one its shebang names, or for a sourced library the one a
+ * `# shellcheck shell=<name>` directive in its leading comment block names. `{ shell }` when it
+ * declares `bash` or `sh`, `{ problem }` when it declares none or another.
  */
 function declaredShell(script) {
-  const source = readFileSync(script, 'utf8')
-  const firstLine = source.split('\n', 1)[0]
-  if (firstLine.startsWith('#!')) {
-    return firstLine.includes('bash') ? 'bash' : 'sh'
+  const lines = readFileSync(script, 'utf8').split('\n')
+  if (lines[0].startsWith('#!')) {
+    const name = shebangInterpreter(lines[0])
+    return SHELLS.has(name) ? { shell: name } : { problem: `its shebang runs \`${name}\`` }
   }
-  const directive = DIRECTIVE.exec(source)
-  if (!directive) {
-    return null
+  for (const line of lines) {
+    if (!line.startsWith('#')) {
+      break
+    }
+    const directive = DIRECTIVE.exec(line)
+    if (directive) {
+      return SHELLS.has(directive[1])
+        ? { shell: directive[1] }
+        : { problem: `it declares \`${directive[1]}\`` }
+    }
   }
-  return directive[1] === 'bash' ? 'bash' : 'sh'
+  return { problem: 'it declares no shell' }
 }
 
 function checkScripts(directory) {
@@ -49,10 +65,10 @@ function checkScripts(directory) {
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
     const name = relative(directory, script)
-    const shell = declaredShell(script)
-    if (!shell) {
+    const { shell, problem } = declaredShell(script)
+    if (problem) {
       failures.push(
-        `${name}: declares no shell; add a shebang, or for a sourced library a \`# shellcheck shell=<name>\` line`,
+        `${name}: ${problem}; use a bash or sh shebang, or for a sourced library a leading \`# shellcheck shell=bash\` (or \`sh\`) line`,
       )
       continue
     }

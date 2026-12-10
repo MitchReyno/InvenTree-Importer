@@ -763,6 +763,7 @@ test('a support module that re-exports a file write passes it on', () => {
     'pkg/tests/support/all-fs.ts': "export * from 'node:fs/promises'\n",
     'pkg/tests/support/read.ts': "export { readFile as load } from 'node:fs/promises'\n",
     'pkg/tests/support/mode.ts': "export { chmod as setMode } from 'node:fs/promises'\n",
+    'pkg/tests/support/promises.ts': "export { promises as io } from 'node:fs'\n",
     'pkg/tests/support/chain.ts':
       "import fs from 'node:fs'\nexport const save = (path: string) => fs.promises.writeFile(path, '')\n",
     'pkg/tests/support/binding.ts':
@@ -776,12 +777,14 @@ test('a support module that re-exports a file write passes it on', () => {
     'pkg/tests/unit/local/all.test.ts':
       "import { writeFile } from '../../support/all-fs.ts'\nwriteFile\n",
     'pkg/tests/unit/local/load.test.ts': "import { load } from '../../support/read.ts'\nload\n",
+    'pkg/tests/unit/local/promises.test.ts': "import { io } from '../../support/promises.ts'\nio\n",
   })
   assert.deepEqual(rules(result).sort(), [
     'unit-imports-effectful-support tests/unit/local/all.test.ts',
     'unit-imports-effectful-support tests/unit/local/binding.test.ts',
     'unit-imports-effectful-support tests/unit/local/chain.test.ts',
     'unit-imports-effectful-support tests/unit/local/mode.test.ts',
+    'unit-imports-effectful-support tests/unit/local/promises.test.ts',
     'unit-imports-effectful-support tests/unit/local/save.test.ts',
   ])
 })
@@ -799,6 +802,14 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
       "import { save } from '../../support/destructured.ts'\nsave\n",
     'pkg/tests/support/required-promises.cjs':
       "const { promises } = require('node:fs')\nconst { writeFile } = promises\nmodule.exports = { writeFile }\n",
+    'pkg/tests/support/quoted-promises.cjs':
+      "const { 'promises': io } = require('node:fs')\nconst { writeFile } = io\nmodule.exports = { writeFile }\n",
+    'pkg/tests/support/quoted-promises-read.cjs':
+      "const { 'promises': io } = require('node:fs')\nconst { readFile } = io\nmodule.exports = { readFile }\n",
+    'pkg/tests/unit/local/quoted-promises.test.ts':
+      "import support from '../../support/quoted-promises.cjs'\nsupport\n",
+    'pkg/tests/unit/local/quoted-promises-read.test.ts':
+      "import support from '../../support/quoted-promises-read.cjs'\nsupport\n",
     'pkg/tests/support/both-bindings.ts':
       "import fs, * as files from 'node:fs'\nvoid fs\nexport const save = (path: string) => files.writeFileSync(path, '')\n",
     'pkg/tests/unit/local/required-promises.test.ts':
@@ -819,6 +830,7 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
     'unit-imports-effectful-support tests/unit/local/both-bindings.test.ts',
     'unit-imports-effectful-support tests/unit/local/database.test.ts',
     'unit-imports-effectful-support tests/unit/local/destructured.test.ts',
+    'unit-imports-effectful-support tests/unit/local/quoted-promises.test.ts',
     'unit-imports-effectful-support tests/unit/local/remove.test.ts',
     'unit-imports-effectful-support tests/unit/local/required-promises.test.ts',
   ])

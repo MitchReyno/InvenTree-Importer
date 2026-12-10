@@ -700,3 +700,13 @@ Three blocking findings. Two were in the smoke check's shell inference, and are 
 2. **and 3. Shell inference over the sourcing graph had more gaps:** a shebang stopped propagation, and libraries with the same basename shared callers. This was the third round in a row with smoke-check shell inference cases (rounds 24, 25 and 26), so patching was not converging. Changed the design so the class cannot occur. The checker no longer infers a shell from callers: every `.sh` file declares its own, in a shebang or, for a sourced library, in ShellCheck's standard `# shellcheck shell=<name>` directive. A file that declares neither fails the check. `dispatch/witness.sh` declares `bash`. The sourcing-graph code and its tests are removed, and the README describes the rule.
 
 Impact check: the smoke check parses all 11 scripts. The placement and collection checks pass on the repository, so no nested `dist` or `coverage` directory holds a test today.
+
+
+### PR-A round 27 (2026-12-11, GPT-6.2 Sol, reviewed `f08b47c0`)
+
+Two blocking findings, both fixed:
+
+1. **The declared-shell rule read shells loosely.** `# shellcheck shell=bashh` was taken as `sh`, and a directive inside a heredoc counted as the file's declaration. Fixed: the shebang's interpreter is read exactly, including `#!/usr/bin/env bash`. A directive counts only in the file's leading comment block, and only `bash` or `sh` is accepted; any other name fails the check and says why. The regression covers an `env` shebang, a typo, an unsupported shebang and a heredoc directive. It failed against `f08b47c0`.
+2. **The static check missed two forms of `fs.promises`.** One was a helper re-exporting `promises` from `fs`. The other was a string-keyed `const { 'promises': io } = require('node:fs')`. Fixed: re-exporting `promises` passes every write on, because the helper's own code shows nothing about how the namespace is used. A string-keyed `promises` binds the namespace as the bare key does. A plain import of `promises` that only reads still stays clean, and a string-keyed read control confirms it. Both regressions failed against `f08b47c0`.
+
+Impact check: all 11 smoke scripts still declare a supported shell and parse. The placement check passes on the repository.

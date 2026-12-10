@@ -24,7 +24,7 @@ test('a script that does not parse is reported, with the shell its shebang names
   const directory = scratch(t)
   writeFileSync(join(directory, 'broken.sh'), '#!/bin/sh\nif true; then\n')
   writeFileSync(join(directory, 'arrays.sh'), '#!/bin/bash\nvalues=(a b)\necho "${values[0]}"\n')
-  assert.equal(declaredShell(join(directory, 'arrays.sh')), 'bash')
+  assert.deepEqual(declaredShell(join(directory, 'arrays.sh')), { shell: 'bash' })
   const { failures } = checkScripts(directory)
   assert.equal(failures.length, 1)
   assert.match(failures[0], /^broken\.sh \(sh\): /)
@@ -39,7 +39,7 @@ test('a sourced library is parsed with the shell its directive names', (t) => {
     library,
     '# A shared helper.\n# shellcheck shell=bash\nfor ((i = 0; i < 2; i++)); do :; done\n',
   )
-  assert.equal(declaredShell(library), 'bash')
+  assert.deepEqual(declaredShell(library), { shell: 'bash' })
   assert.deepEqual(checkScripts(directory).failures, [])
 })
 
@@ -48,5 +48,22 @@ test('a library that declares no shell fails the check', (t) => {
   writeFileSync(join(directory, 'library.sh'), 'echo shared\n')
   const { failures } = checkScripts(directory)
   assert.equal(failures.length, 1)
-  assert.match(failures[0], /^library\.sh: declares no shell/)
+  assert.match(failures[0], /^library\.sh: it declares no shell/)
+})
+
+test('a shell is read exactly: env shebangs pass, unknown names and late directives fail', (t) => {
+  const directory = scratch(t)
+  const write = (name, source) => {
+    writeFileSync(join(directory, name), source)
+    return join(directory, name)
+  }
+  assert.deepEqual(declaredShell(write('env.sh', '#!/usr/bin/env bash\n')), { shell: 'bash' })
+  assert.deepEqual(declaredShell(write('typo.sh', '# shellcheck shell=bashh\necho\n')), {
+    problem: 'it declares `bashh`',
+  })
+  assert.deepEqual(declaredShell(write('zsh.sh', '#!/bin/zsh\n')), {
+    problem: 'its shebang runs `zsh`',
+  })
+  const heredoc = write('heredoc.sh', 'cat <<EOF\n# shellcheck shell=bash\nEOF\n')
+  assert.deepEqual(declaredShell(heredoc), { problem: 'it declares no shell' })
 })
