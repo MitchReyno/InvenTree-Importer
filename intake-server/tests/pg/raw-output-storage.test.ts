@@ -1129,6 +1129,32 @@ test('a full writer drops a record, and a closed one takes none', async (t) => {
   shutdown.abort()
 })
 
+test('the connection-limit check counts the login role, not one the connection sets', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const login = `intake_${randomUUID().replaceAll('-', '')}`
+  const unlimited = `intake_${randomUUID().replaceAll('-', '')}`
+  const password = randomUUID()
+  await fixture.db.pool.query(`CREATE ROLE ${unlimited} NOLOGIN CONNECTION LIMIT -1`)
+  await fixture.db.pool.query(
+    `CREATE ROLE ${login} LOGIN PASSWORD '${password}' CONNECTION LIMIT ${PROCESSING_CONNECTION_LIMIT - 1} IN ROLE ${unlimited}`,
+  )
+  const url = new URL(fixture.runner.url)
+  url.username = login
+  url.password = password
+  const pool = new pg.Pool({ connectionString: url.toString(), max: 1 })
+  pool.on('connect', (client) => {
+    void client.query(`SET ROLE ${unlimited}`)
+  })
+  try {
+    assert.equal(await rawOutputConnectionAvailable(pool), false)
+  } finally {
+    await pool.end()
+    await fixture.db.pool.query(`DROP ROLE ${login}`)
+    await fixture.db.pool.query(`DROP ROLE ${unlimited}`)
+  }
+})
+
 test('raw output work needs room beside a full turns pool in the role connection limit', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())

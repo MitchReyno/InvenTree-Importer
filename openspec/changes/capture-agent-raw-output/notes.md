@@ -332,3 +332,11 @@ Round 6 is the fourth round in a row on the class "raw output work competes with
 Round-6 decision (Mitch, 2026-12-10): gate all raw output work on retention. With `RAW_OUTPUT_RETENTION` off, as it is for all of PR-B, the worker runs no connection-limit check, writer or sweep and never opens the raw output connection, so PR-B adds no runtime load. The two open round-6 cases (database and server connection limits; finalization on the event loop) are limits of retention being on, recorded in design.md's "Risks and open decisions" and in task 6.4.1, which must settle them before PR-D switches retention on.
 
 Round-7 impact check: `rawOutputRoom` now requires `RAW_OUTPUT_RETENTION`; its readers are `storesRawOutput` (already required it) and the sweep start (now off with retention). Search `grep -rn "rawOutputConnectionAvailable\|startRawOutputSweep\|rawOutputDb" intake-server/src`: the worker only; `rawOutputDb` is still created and closed, but a `pg.Pool` connects only on first query, so with retention off it opens nothing. The PG tests call the check, writer and sweep directly, so they still cover them. Docs updated: design.md, ARCHITECTURE.md, deployment guide.
+
+Round 7 (GPT-6.2 Sol, on `fa84f055`): one finding blocking before retention is on, two minor.
+
+- Fixed: the connection-limit check read the effective role (`current_user`); PostgreSQL counts connections against the login role, so a capped login that sets an unlimited role passed. It now reads `session_user`; a PG test with a capped login setting an unlimited role fails on the old query.
+- Fixed (Minor): a full writer refused through `accepts()` dropped the record without the documented `raw_output_queue_full` event; `accepts()` now logs it.
+- Open (Minor, Low known issue at merge): no process test shows that a worker with retention off runs no probe or sweep; the PG tests call those directly.
+
+Round-8 impact check: `rawOutputConnectionAvailable`'s only caller is the worker, behind retention; `accepts()`'s only production caller is the runner, once per settled turn with a capture, so the event fires once per dropped record, as `enqueue`'s does.

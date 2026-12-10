@@ -462,7 +462,8 @@ export async function rawOutputConnectionAvailable(pool: Pool, signal?: AbortSig
     const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
     const role = await boundedClient(pool, until, signal, (client) =>
       client.query<{ limit: number }>(
-        'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = current_user',
+        // The login role's limit counts connections, whatever role a connection then sets.
+        'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = session_user',
       ),
     )
     const limit = role.rows[0]?.limit
@@ -532,7 +533,14 @@ export function startRawOutputWriter(
 
   return {
     accepts() {
-      return !stopped() && queue.length < capacity
+      if (stopped()) {
+        return false
+      }
+      if (queue.length >= capacity) {
+        report('raw_output_queue_full')
+        return false
+      }
+      return true
     },
     enqueue(pending) {
       if (stopped()) {
