@@ -1,9 +1,9 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Made after manufacturer_create, manufacturer_create_duplicate_name and manufacturer_create_duplicate_name_other_case.",
-  "name": "company_list_manufacturer_by_name",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Read after the main recording run (bi043-recording-073aef), which created bi043-recording-073aef-maker and, in another case, bi043-recording-073aef-MAKER, both manufacturers with no email.",
+  "name": "company_list_by_name_same_case",
   "request": {
     "method": "GET",
-    "path": "/api/company/?is_manufacturer=true&name=bi043-recording-073aef-maker&ordering=name&limit=100&offset=0",
+    "path": "/api/company/?name=bi043-recording-073aef-maker&ordering=name&limit=100&offset=0",
     "token": "writer"
   },
   "response": {
@@ -30,7 +30,7 @@
           "is_supplier": false,
           "notes": null,
           "parts_supplied": 0,
-          "parts_manufactured": 0,
+          "parts_manufactured": 2,
           "tax_id": ""
         }
       ]

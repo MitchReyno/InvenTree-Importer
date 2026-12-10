@@ -166,7 +166,7 @@ test('a category-template link is created once', () => {
   })
 })
 
-test('a manufacturer name without an email is unique only in its exact case', () => {
+test('a company name without an email is unique only in its exact case, as the name filter matches', () => {
   const maker = objectBody(caseNamed('manufacturer_create'))
   assert.equal(maker.is_manufacturer, true)
   assert.equal(maker.is_supplier, false)
@@ -176,14 +176,14 @@ test('a manufacturer name without an email is unique only in its exact case', ()
   })
   const otherCase = caseNamed('manufacturer_create_duplicate_name_other_case')
   assert.equal(otherCase.response.status, 201)
+  assert.equal(caseNamed('company_list_by_name_same_case').request.path.includes('is_'), false)
   assert.deepEqual(
-    listBody(caseNamed('company_list_manufacturer_by_name')).results.map((row) => row.pk),
+    listBody(caseNamed('company_list_by_name_same_case')).results.map((row) => row.pk),
     [maker.pk],
   )
+  assert.equal(caseNamed('company_list_by_name_other_case').request.path.includes('is_'), false)
   assert.deepEqual(
-    listBody(caseNamed('company_list_manufacturer_by_name_other_case')).results.map(
-      (row) => row.pk,
-    ),
+    listBody(caseNamed('company_list_by_name_other_case')).results.map((row) => row.pk),
     [objectBody(otherCase).pk],
   )
 })
@@ -199,6 +199,10 @@ test('a supplier-only company blocks a manufacturer of the same name, and only a
   assert.equal(found.results[0]?.email, '')
   assert.equal(found.results[0]?.is_supplier, true)
   assert.equal(found.results[0]?.is_manufacturer, false)
+  const filtered = caseNamed('company_list_manufacturer_by_name_supplier_only')
+  assert.match(filtered.request.path, /[?&]is_manufacturer=true&/)
+  assert.match(filtered.request.path, new RegExp(`[?&]name=${String(requestBody(clash).name)}&`))
+  assert.equal(listBody(filtered).count, 0)
 })
 
 test('a stock create stores every detail but tags, and replies with the price as a number', () => {

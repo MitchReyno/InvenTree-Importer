@@ -20,8 +20,8 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 ## Unexpected challenges
 
 - **2026-12-11T06:02+11:00, task 1:** Task 1 says to extend BI-042's recording script, but BI-042 committed none; its recordings came from throwaway scripts. This task did the same: a script outside the repository read the tokens from `tooling/inventree-dev`, wrote the fixtures and printed only statuses and timings. No script is committed.
-- **2026-12-11T06:02+11:00, task 1:** The shared local stack was running for other work, so it was not reset to a fresh seed as task 1.1 says. Every record was named `bi043-recording-<run>`. A first full run (`6a1c7a`) was replaced by a second (`073aef`) that added the case-variant and location cases; both runs' records remain on the stack. The fixtures come from run `073aef`, and pin the PKs it got. The template search case was read after that run, against its records.
-- **2026-12-11T06:02+11:00, task 1:** The local stack serves no media files. A download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without a token is refused (401). The stack runs InvenTree's server without the proxy that serves `/media/`. Download facts couldn't be recorded, and no download fixture is committed. Attachment confirmation compares downloaded bytes, so task 8's qualification, and BI-042's, can't confirm an attachment on this stack as it stands. This is a limit of unbuilt qualification work, not a known issue: it is owned by `write-to-real-inventree` tasks 7 and 8, where task 7 adds an authenticating media proxy to `tooling/inventree-dev` and task 8 qualifies attachment confirmation through it.
+- **2026-12-11T06:02+11:00, task 1:** The shared local stack was running for other work, so it was not reset to a fresh seed as task 1.1 says. Every record was named `bi043-recording-<run>`. A first full run (`6a1c7a`) was replaced by a second (`073aef`) that added the case-variant and location cases; both runs' records remain on the stack. The fixtures come from run `073aef`, and pin the PKs it got. The template search, prefix, rounded-price and unfiltered company-name reads were made after that run, against its records. Review round 1's clash fixtures (`manufacturer_create_clashes_with_supplier`, `company_list_by_name`) come from run `1566a1`, and round 2's `company_list_manufacturer_by_name_supplier_only` reads that run's supplier.
+- **2026-12-11T06:02+11:00, task 1:** The local stack serves no media files. A download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without a token is refused (401). The stack runs InvenTree's server without the proxy that serves `/media/`. Download facts couldn't be recorded, and no download fixture is committed. Attachment confirmation compares downloaded bytes, so task 8's qualification, and BI-042's, can't confirm an attachment on this stack as it stands. This is a limit of unbuilt qualification work, not a known issue. Its ownership is planned in BI-042 PR-C, not yet merged, where `write-to-real-inventree` task 7 adds an authenticating media proxy to `tooling/inventree-dev` and task 8 qualifies attachment confirmation through it.
 
 ## Decisions made during implementation
 
@@ -33,7 +33,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 ## Open items
 
 - Case-only twins and offered currencies: open decisions for task 5 (design "Risks and open decisions").
-- Media downloads on the local stack: owned by `write-to-real-inventree` tasks 7 and 8 (an authenticating media proxy, then qualification through it); this change's task 8 relies on it.
+- Media downloads on the local stack: open here until BI-042 PR-C merges. PR-C plans its ownership in `write-to-real-inventree` tasks 7 and 8 (an authenticating media proxy, then qualification through it). This change's task 8 now waits for PR-C.
 - Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
 
 ## Review rounds
@@ -63,3 +63,20 @@ Pre-review impact check (searches over `openspec/changes/import-parity-with-cli`
 - `deviation`: notes decisions entry (updated); task 1's TDD line (updated); task 1.2 (still right).
 - `CLI's conditions|one child|freshly seeded`: the test title and fixture note (fixed); task 1 scope (updated); notes 1.3 entry and the proposal's status-code line (still right: the mapping is the CLI's, the labels the server's).
 - Index: BI-043's status line (updated); no other line names PR-A's state.
+
+### Round 2 (PR-A, reviewed head `a57d858c`), 2026-12-11T06:18+11:00
+
+Findings and fixes:
+
+- **1 (blocking): the media limit pointed at an unmerged plan.** The proxy text exists only on BI-042's unmerged PR-C branch. Fix: the design risk and both notes entries say its ownership is planned in BI-042 PR-C, not yet merged; the limit is listed in this change's open items until then; task 8's prerequisites (task map, PR-H row and task 8) and BI-043's index prerequisites add BI-042 PR-C.
+- **2 (blocking): a test title claimed only an unfiltered read finds a supplier-only company.** Fix: `company_list_manufacturer_by_name_supplier_only` reads run `1566a1`'s supplier with `is_manufacturer=true` and returns nothing; the test asserts it.
+- **3:** task 1's prerequisite now names "the fixture folder and recordings test".
+- **4:** the run entry names run `1566a1` for the clash fixtures and lists the reads made after run `073aef`.
+- **5:** `company_list_manufacturer_by_name*` were removed and re-read without a role filter as `company_list_by_name_same_case` and `company_list_by_name_other_case`; the test asserts their paths carry no role filter.
+
+Pre-review impact check (same scope as round 1):
+
+- `company_list_manufacturer_by_name`: only the parity test read the removed fixtures; it now reads the unfiltered ones. No plan text named them.
+- `is_manufacturer|manufacturer company`: remaining matches are round 1's history, task 1's "manufacturer company create" and the capture draft kind, all still right.
+- `tasks 7 and 8|BI-042 PR-C`: design risk, notes entries and open item (updated); round 1's entry 6 kept as history; task map, PR-H row, task 8 and the index (updated); PR-D's existing BI-042 PR-C prerequisite (unchanged).
+- `script and fixture folder`: task 1's prerequisite only (updated).

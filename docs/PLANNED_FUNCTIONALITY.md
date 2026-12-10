@@ -156,7 +156,7 @@ The app's apply writes much less than `invimport import-stock`: a stock item get
 - Change: `import-parity-with-cli`
 - Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) is in progress.
 - Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
-- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) PR-D (`/4` and manifest gating) before PR-E, and PR-E and PR-G (cutover and local qualification) before PR-H. Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) PR-D (`/4` and manifest gating) before PR-E, and PR-C (the local media proxy), PR-E and PR-G (cutover and local qualification) before PR-H. Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
 - OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
 
 ## Fixes
