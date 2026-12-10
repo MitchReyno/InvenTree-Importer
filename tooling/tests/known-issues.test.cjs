@@ -133,8 +133,11 @@ test('a tracked file missing from the working tree is skipped, but an unreadable
 
 const {
   checkClosingReferences,
+  commitMessages,
+  keywordReferences,
   parseChangesCode,
   pullRequestNumber,
+  uniqueReferences,
 } = require('../known-issues/closing-references.cjs')
 
 const REPO = 'owner/repo'
@@ -148,7 +151,7 @@ test('a docs-only pull request that closes an issue fails', () => {
   const problems = checkClosingReferences({
     references: closes(418),
     changesCode: false,
-    files: [{ path: 'docs/plan.md', text: 'Planned fix: #418' }],
+    files: [{ path: 'docs/plan.md', text: 'Planned fix for #418' }],
     repo: REPO,
   })
 
@@ -199,12 +202,75 @@ test('the change classification and pull request number must be present', () => 
   assert.throws(() => pullRequestNumber({}), /no pull request number/)
 })
 
+test('closing keywords in a title or commit message are found in every form GitHub accepts', () => {
+  const texts = [
+    'docs(plan): plan the kit\n\nThe delivery PRs will fix #418, #419 and Resolves owner/repo#425.',
+    'Closed: #7 and closes https://github.com/other/repo/issues/8',
+    'fix(ci): a conventional subject is not a keyword; Planned fix for #9; Related: #10; prefix #11' +
+      '; but Planned fix: #12 closes',
+  ]
+
+  assert.deepEqual(keywordReferences(texts, REPO), [
+    { number: 418, repository: REPO },
+    { number: 425, repository: REPO },
+    { number: 7, repository: REPO },
+    { number: 8, repository: 'other/repo' },
+    { number: 12, repository: REPO },
+  ])
+})
+
+test('references from GitHub and from keywords are counted once', () => {
+  const references = [
+    { number: 1, repository: 'Owner/Repo' },
+    { number: 1, repository: REPO },
+    { number: 2, repository: REPO },
+  ]
+
+  assert.deepEqual(uniqueReferences(references), [
+    { number: 1, repository: 'Owner/Repo' },
+    { number: 2, repository: REPO },
+  ])
+})
+
+function git(root, ...args) {
+  const run = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  return run.stdout.trim()
+}
+
+test('commit messages are read from the pull request base to its head', () => {
+  const root = mkdtempSync(join(tmpdir(), 'closing-commits-'))
+  try {
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, 'config', 'user.email', 'ci-test@example.invalid')
+    git(root, 'config', 'user.name', 'Closing reference tests')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'base, fixes #1')
+    const base = git(root, 'rev-parse', 'HEAD')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'plan\n\nThe fix will close #2.')
+    const head = git(root, 'rev-parse', 'HEAD')
+    const messages = commitMessages(root, {
+      pull_request: { base: { sha: base }, head: { sha: head } },
+    })
+
+    assert.deepEqual(keywordReferences(messages, REPO), [{ number: 2, repository: REPO }])
+    assert.throws(
+      () => commitMessages(root, { pull_request: { base: { sha: 'main' }, head: { sha: head } } }),
+      /full base and head SHAs/,
+    )
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
 /** Runs the check as CI does, with `gh` replaced by a script that records its arguments and prints `reply`. */
-function runClosingCheck({ event, changesCode, reply }) {
+function runClosingCheck({ event, changesCode, reply, title = 'docs: a plan', body = '' }) {
   const root = mkdtempSync(join(tmpdir(), 'closing-references-'))
   try {
     const eventPath = join(root, 'event.json')
-    writeFileSync(eventPath, JSON.stringify({ pull_request: { number: 42 } }))
+    // An empty commit range: this repository's own history is not under test here.
+    const sha = git(__dirname, 'rev-parse', 'HEAD')
+    const pullRequest = { number: 42, title, body, base: { sha }, head: { sha } }
+    writeFileSync(eventPath, JSON.stringify({ pull_request: pullRequest }))
     writeFileSync(join(root, 'reply.json'), JSON.stringify(reply))
     const argsPath = join(root, 'gh-args')
     const gh = join(root, 'gh')
@@ -261,7 +327,7 @@ test('the closing check reads the pull request references and fails a docs-only 
 
   assert.equal(failed.status, 1, failed.stderr)
   assert.match(failed.stderr, /#999999: this pull request changes only docs, plans or comments/)
-  assert.match(failed.stderr, /"Planned fix: #n" or "Related: #n"/)
+  assert.match(failed.stderr, /"Planned fix for #n" or "Related: #n"/)
   for (const argument of ['owner=owner', 'name=repo', 'number=42']) {
     assert.ok(failed.args.includes(argument), `gh was not given ${argument}: ${failed.args}`)
   }
@@ -274,4 +340,18 @@ test('the closing check reads the pull request references and fails a docs-only 
 
   assert.equal(passed.status, 0, passed.stderr)
   assert.match(passed.stdout, /Checked 1 closing reference/)
+})
+
+test('the closing check fails a docs-only change whose closing keywords are not linked yet', () => {
+  const failed = runClosingCheck({
+    event: 'pull_request',
+    changesCode: 'false',
+    reply: referencesReply([]),
+    title: 'docs: plan the work that fixes #999998',
+    body: 'The delivery PRs will resolve #999997.',
+  })
+
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, /#999998: this pull request changes only docs, plans or comments/)
+  assert.match(failed.stderr, /#999997: this pull request changes only docs, plans or comments/)
 })

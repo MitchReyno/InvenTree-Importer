@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main, interactive-app]
-  # `edited` reruns everything when a PR body changes, so its closing references are checked
-  # again; skipping the other jobs would report them as passed.
+  # `edited` reruns everything when a PR title or body changes, so its closing references are
+  # checked again; skipping the other jobs would report them as passed.
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
@@ -58,9 +58,11 @@ jobs:
         id: paths
         run: python3 .github/scripts/ci_paths.py
       - name: Classify the change for closing references
+        if: github.event_name == 'pull_request'
         id: code
         run: python3 .github/scripts/changes_code.py
       # A PR may close an issue only when it changes code and removes the issue's TODOs.
+      # On other events the script does nothing.
       - name: Check closing references
         env:
           GH_TOKEN: ${{ github.token }}

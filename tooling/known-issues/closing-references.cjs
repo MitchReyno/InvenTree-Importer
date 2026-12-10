@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Closing-reference check: a pull request may close an issue only when it delivers the fix.
-// It fails when the PR closes an issue (a closing keyword in its body or commits, or a manual
-// link) while it changes no code, or while a `TODO(#n)` for that issue is still in the tree.
-// On any event other than `pull_request` it does nothing.
+// It fails when the PR closes an issue while it changes no code, or while a `TODO(#n)` for that
+// issue is still in the tree. The issues it closes are GitHub's closing references (body keywords
+// and manual links) plus closing keywords in its title, body and commit messages, which a squash
+// or merge commit carries onto `main`. On any event other than `pull_request` it does nothing.
 //
 // Usage: CHANGES_CODE=true|false node tooling/known-issues/closing-references.cjs
 'use strict'
@@ -25,8 +26,11 @@ const REFERENCES_QUERY = `
     }
   }
 `
+// GitHub's closing keywords, any case, before #n, owner/repo#n or an issue URL.
+const CLOSING_KEYWORD =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)(\d+)/gi
 const ADVICE =
-  'Only the pull request that delivers the fix may close an issue. Write "Planned fix: #n" or "Related: #n" instead of a closing keyword (fix, close, resolve and their forms), in the PR body and in commit messages, and remove any manual link to the issue.'
+  'Only the pull request that delivers the fix may close an issue. Write "Planned fix for #n" or "Related: #n" instead of a closing keyword (fix, close, resolve and their forms, with or without a colon) in the PR title, body and commit messages, and remove any manual link to the issue.'
 
 /**
  * Problems with the issues a pull request would close.
@@ -38,7 +42,7 @@ function checkClosingReferences({ references, changesCode, files, repo }) {
   const todos = todoReferences(files)
   const problems = []
   for (const reference of references) {
-    const local = reference.repository === repo
+    const local = reference.repository.toLowerCase() === repo.toLowerCase()
     const name = local ? `#${reference.number}` : `${reference.repository}#${reference.number}`
     if (!changesCode) {
       problems.push(`${name}: this pull request changes only docs, plans or comments`)
@@ -52,6 +56,29 @@ function checkClosingReferences({ references, changesCode, files, repo }) {
     }
   }
   return problems
+}
+
+/** Issues that closing keywords in `texts` (a title, commit messages) would close in `repo`. */
+function keywordReferences(texts, repo) {
+  const references = []
+  for (const text of texts) {
+    for (const [, urlRepo, slugRepo, raw] of text.matchAll(CLOSING_KEYWORD)) {
+      references.push({ number: Number(raw), repository: urlRepo || slugRepo || repo })
+    }
+  }
+  return references
+}
+
+/** `references` without repeats, compared case-insensitively by repository and number. */
+function uniqueReferences(references) {
+  const seen = new Map()
+  for (const reference of references) {
+    const key = `${reference.repository.toLowerCase()}#${reference.number}`
+    if (!seen.has(key)) {
+      seen.set(key, reference)
+    }
+  }
+  return [...seen.values()]
 }
 
 /** `true` or `false` from the CHANGES_CODE value; anything else is a workflow fault. */
@@ -106,6 +133,24 @@ function fetchClosingReferences(repo, number) {
   }))
 }
 
+/** The full messages of the pull request's own commits, from its event's base and head SHAs. */
+function commitMessages(root, event) {
+  const base = event.pull_request.base && event.pull_request.base.sha
+  const head = event.pull_request.head && event.pull_request.head.sha
+  const sha = /^[0-9a-f]{40}$/
+  if (!sha.test(String(base)) || !sha.test(String(head))) {
+    throw new Error('the pull_request event must carry full base and head SHAs')
+  }
+  const listed = spawnSync('git', ['log', '--format=%B%x00', `${base}..${head}`, '--'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  if (listed.status !== 0) {
+    throw new Error(`git log failed: ${listed.stderr}`)
+  }
+  return listed.stdout.split('\0')
+}
+
 function main() {
   if (process.env.GITHUB_EVENT_NAME !== 'pull_request') {
     console.log('Not a pull request; closing references are not checked.')
@@ -114,8 +159,17 @@ function main() {
   const changesCode = parseChangesCode(process.env.CHANGES_CODE)
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const repo = repository()
-  const references = fetchClosingReferences(repo, pullRequestNumber(event))
   const root = resolve(__dirname, '../..')
+  // The body is read here too, in case GitHub has not yet relinked an edited body.
+  const texts = [
+    String(event.pull_request.title || ''),
+    String(event.pull_request.body || ''),
+    ...commitMessages(root, event),
+  ]
+  const references = uniqueReferences([
+    ...fetchClosingReferences(repo, pullRequestNumber(event)),
+    ...keywordReferences(texts, repo),
+  ])
   const files = readTracked(root, trackedFiles(root))
   const problems = checkClosingReferences({ references, changesCode, files, repo })
   for (const problem of problems) {
@@ -133,4 +187,11 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { checkClosingReferences, parseChangesCode, pullRequestNumber }
+module.exports = {
+  checkClosingReferences,
+  commitMessages,
+  keywordReferences,
+  parseChangesCode,
+  pullRequestNumber,
+  uniqueReferences,
+}

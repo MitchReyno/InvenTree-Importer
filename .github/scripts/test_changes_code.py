@@ -132,7 +132,9 @@ class WorkflowStepTests(unittest.TestCase):
         classify = job.index("run: python3 .github/scripts/changes_code.py")
         check = job.index("run: node tooling/known-issues/closing-references.cjs")
         self.assertLess(classify, check)
-        self.assertIn("        id: code\n", job[:classify])
+        step = job[: classify].rsplit("\n      - ", 1)[1]
+        self.assertIn("        id: code\n", step)
+        self.assertIn("        if: github.event_name == 'pull_request'\n", step)
         self.assertIn(
             "CHANGES_CODE: ${{ steps.code.outputs.code }}", job[classify:check]
         )
