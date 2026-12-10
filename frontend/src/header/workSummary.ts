@@ -242,6 +242,7 @@ function working(work: WorkItem[], sessions: Session[], truncated: boolean): str
  * Outside a batch, the one batch the headline describes: the first waiting for the operator, else
  * the first with work under way, else the first with queued work.
  */
+// TODO(#588): picks only from listed jobs and sessions, so a counted batch with no listed work is skipped.
 function focusBatch(data: HeaderWorkDto) {
   const batchesIn = (state: WorkState) => [
     ...data.work.filter((item) => jobState(item) === state).map((item) => item.batch_id),

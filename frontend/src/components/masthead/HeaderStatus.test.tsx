@@ -1137,6 +1137,7 @@ test('a lot parked for its search after its group’s turn reads as queued, not 
   expect(job).not.toHaveTextContent('Waiting for you')
 })
 
+// TODO(#591): these import rows lack the dispatch and inventory segments the server always sends.
 test('away from any batch, “Import queued” draws the queued run, not an earlier run needing recovery', async () => {
   const api = client()
   const done = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }

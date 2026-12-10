@@ -1198,6 +1198,19 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
   - **Fixed — with an import leading, the batch's paused Processing (counted, not listed) was missing from `+N`.** Away from a batch, that batch's Processing counts from its counted rows whichever work leads. Test: chip (red on `962d2c41`).
 - **Decision (Mitch, 2026-12-11):** fix these two, run one final round, then open the PR; anything that round finds is registered as a known issue rather than fixed in the loop.
 
+### PR-G2b review round 23, final (Codex gpt-6.2-sol, `fdacd6e7`, 2026-12-11)
+
+- Round 22's fixes held. As decided, its findings are registered, not fixed in the loop:
+  - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. `TODO(#588)` at `focusBatch`.
+  - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. `TODO(#589)` at `shownWork`.
+  - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". `TODO(#590)` at the compact word.
+  - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. `TODO(#591)` at the tests.
+
+### PR-G2b open items
+
+- Known issues registered by this PR: #553, #558, #579, #588, #589, #590, #591.
+- Not done: driving the chip and popover components through two reads in sequence; the rules are checked on `openBatchView` by the seeded test.
+
 ### Task 15 (PR-G2b)
 
 - **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.

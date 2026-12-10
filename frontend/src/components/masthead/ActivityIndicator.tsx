@@ -162,6 +162,7 @@ export function ActivityIndicator({
   const compact = !fresh
     ? compactWord(unavailable, !!data)
     : // A counted batch's rows say what it is doing; a held lane is said apart from them.
+      // TODO(#590): only the counted open batch is exempt; away from it a slot holder still relabels.
       compactSummaryWord(summary, !ownCounted && !!preferred && slotHeld(preferred))
   // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
   const held = fresh && compact === 'Slot held'
@@ -282,6 +283,7 @@ function shownWork(
     )
     return own.length && data ? preferredWork({ ...data, work: own }, batchId) : undefined
   }
+  // TODO(#589): an import headline's `importId` isn't honoured here, so another run can draw the bars.
   if (batchId && data && ownCounted) {
     const others = data.work.filter(
       (item) => !(item.batch_id === batchId && item.kind === 'processing'),
