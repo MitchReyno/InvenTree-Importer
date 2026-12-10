@@ -536,3 +536,35 @@ The scope, the bar and the checks already run were given to the reviewer, as the
   - `uncertain` is cleared when the entry leaves the journal.
   - The lock is cleared by the kernel on exit, or by `release()`.
   - A turn directory is removed in `finishRemoval` after the receipt, never before.
+
+## 2026-12-10T21:30+11:00 — PR-A0 review round 2 (GPT-6.2 Sol, d469f7b5): two design decisions
+
+Round 2 found four blocking and three non-blocking findings. Two themes recur from round 1, so Mitch was asked rather than patching case by case.
+
+- **Who reopens admission (findings 4 and 6).** Mitch chose: `vm:setup` reopens when it finishes. The keeper is closed only while a refresh runs. `vm:setup` opens it for the loaded digest as its last step; `pnpm dev`'s refresh still reopens after `confirmChildren`. Unmanaged relays and every smoke mode then work without extra steps, and `smoke.sh` only refuses to start on a closed keeper. Given up: keeping an older release's relay from using the new image after a refresh, which is mixed-version and not supported. Decision 10 step 4, task 13.2.4 and the README now say this.
+- **Serialising refreshes (findings 2 and 3, and round 1 finding 3).**
+  - Mitch chose a guest lock plus a recheck. `install.sh` holds a `flock` in the VM for its whole run, and each install stages in its own `mktemp` directory. Two installs never overlap, even after a force-quit host process.
+  - Relays are checked again inside the keeper install and the fence, just before the VM changes.
+  - An older checkout's relay starting after that check is a mixed-version non-goal, now stated in decision 10.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | An upgrade interrupted between its two moves wedges later refreshes. | A keeper that can't be started or doesn't answer is fenced as on a first install (Docker restart, every turn container removed) and reinstalled. `install.sh` takes a scratch root, and `turn-keeper-install.test.cjs` covers a fresh install, a rerun, this interruption and a failed Docker listing. |
+| 2 | Force-quitting setup frees the host lock while the guest install continues. | The guest install lock (above). Image loads and service steps outside the installer are not covered, as before this change. |
+| 3 | A legacy relay can start after the only check. | Recheck before the VM changes; the remainder is a stated non-goal (above). |
+| 4 | Unmanaged mode can't launch after setup. | `vm:setup` reopens (above). |
+| 5 | A failed Docker listing read as none on first install. | Each listing's status is checked; a failure fails the install. |
+| 6 | Smoke didn't restore admission, and only scenario modes opened it. | Smoke no longer changes admission; every mode checks it is open first. |
+| 7 | Launch records could be lost with a launcher that died mid-start. | The keeper sends each record to the launcher, and writes it to its own log, just before the Docker call. A test sees the record while the create is still in flight. |
+
+**Impact check before round 3:**
+
+- **`openTurns`** is now called by `vm:setup`'s last step and by the managed launcher. Both pass the loaded image's digest.
+- **The fence** now leaves admission closed only until that last step. A failed later step leaves it closed, and the next `vm:setup` or `pnpm dev` reopens it.
+- **The relay check** now has four callers: `serialiseVm`, `installKeeper`, `fenceTurns` and the tests' injected check. `refreshRunner` and `runVmSetup` both pass it through their context.
+- **`install.sh`:**
+  - The lock file sits in the state directory, created before anything else.
+  - Staging directories are per install; ones over an hour old are removed under the lock.
+  - `turn-keeper.sh` checks the `mktemp` path it gets back.
+- **Smoke:** `rg "keeper_opened|open_keeper"` finds nothing left.
+- **`launches` in answers:** no readers are left; `rg "launches" tooling/deployment/keeper` finds only the keeper's log record.

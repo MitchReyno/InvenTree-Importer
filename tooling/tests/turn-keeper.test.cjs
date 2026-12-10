@@ -96,7 +96,7 @@ switch (args[0]) {
 
 // An engine restart: ends every create in flight, leaving the containers that exist.
 const FAKE_RESTART = `#!/bin/sh
-echo restart >> "$FAKE_DOCKER_ROOT/restarts.log"
+echo restart >> "$FAKE_DOCKER_ROOT/restarts.log" || exit 1
 for f in "$FAKE_DOCKER_ROOT"/inflight/*; do [ -e "$f" ] && kill -9 "$(basename "$f")" 2>/dev/null; rm -f "$f"; done
 exit 0
 `
@@ -115,6 +115,9 @@ async function world(t, options = {}) {
   await mkdir(bin)
   await mkdir(join(guestDir, 'sessions'), { recursive: true })
   await mkdir(state)
+  // Made here, so a fake call killed before it starts still leaves the engine's state readable.
+  await mkdir(join(root, 'docker/containers'), { recursive: true })
+  await mkdir(join(root, 'docker/inflight'), { recursive: true })
   await writeFile(join(bin, 'docker'), FAKE_DOCKER)
   await writeFile(join(bin, 'restart-docker'), FAKE_RESTART)
   await chmod(join(bin, 'docker'), 0o755)
@@ -493,7 +496,7 @@ test('the keeper socket is the only way in: a connection sending garbage gets in
 })
 
 test('a create given up on before Docker answered restarts Docker before the run is cleared', async (t) => {
-  const w = await openWorld(t, { createTimeoutMs: 500, env: { FAKE_DOCKER_LATE_MS: '2000' } })
+  const w = await openWorld(t, { createTimeoutMs: 1500, env: { FAKE_DOCKER_LATE_MS: '3000' } })
   const id = runId(30)
   const { code, stderr } = await w.launch(id, { input: '' }).done
   assert.equal(code, EXIT_REFUSED)
@@ -502,7 +505,7 @@ test('a create given up on before Docker answered restarts Docker before the run
   assert.match(stderr, new RegExp(`"name":"bench-turn-${id}"`))
   await w.until(() => w.removed(id), 'removal')
   assert.equal((await readFile(join(w.root, 'docker/restarts.log'), 'utf8')).trim(), 'restart')
-  await delay(2500)
+  await delay(3500)
   assert.deepEqual(await w.containers(), [])
   assert.match(w.keeper.log(), /uncertain_create_docker_restart/)
 })

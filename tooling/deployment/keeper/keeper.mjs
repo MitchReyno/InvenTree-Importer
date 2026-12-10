@@ -34,7 +34,7 @@ const DIGEST = /^[0-9a-f]{64}$/
 const SESSION_RELATIVE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}-[1-9][0-9]{0,18}$/
 
 export class KeeperError extends Error {
-  /** `detail` joins the error answer, such as the launches a failed start made. */
+  /** `detail` joins the error answer. */
   constructor(code, detail = {}) {
     super(code)
     this.code = code

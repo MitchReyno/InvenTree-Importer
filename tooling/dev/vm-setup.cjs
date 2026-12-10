@@ -85,7 +85,11 @@ async function step(name, write, action, signal) {
   try {
     result = await action()
   } catch (error) {
-    if (error instanceof VmSetupError && NAMED_FAILURES.has(error.code)) {
+    // A relay found running is reported as itself, whichever step found it.
+    if (
+      NAMED_FAILURES.has(error?.code) &&
+      (error instanceof VmSetupError || error.code === 'vm_relays_running')
+    ) {
       throw error
     }
     throw new VmSetupError('vm_setup_step_failed', name, { cause: error })
@@ -138,8 +142,8 @@ async function ensureRunnerLoaded(context) {
 
 /**
  * Installs this checkout's turn keeper before the runner image changes. The install closes
- * admission and drains the keeper's runs first, and leaves it closed for `pnpm dev` to reopen. A
- * current keeper is still closed and drained, since later steps may change policy or services.
+ * admission and drains the keeper's runs first; a current keeper is still closed and drained,
+ * since later steps may change policy or services. The last step reopens it.
  */
 async function ensureTurnKeeper(context) {
   const imageCurrent = (await guestImageDigest(context)) === context.digest
@@ -186,6 +190,13 @@ async function provisionGuest(context) {
   await step('Guest services', write, () => ensureGuestServices(context), signal)
   // The services now run the current image, so the one they ran before is unused.
   await reclaimSuperseded(context)
+  await step('Turn admission', write, () => admitTurns(context), signal)
+}
+
+/** Reopens the keeper for the runner image now in the VM: it is closed only while a refresh runs. */
+async function admitTurns(context) {
+  await openTurns({ ...context, digest: context.digest })
+  return 'changed'
 }
 
 function nextSteps(plan) {
@@ -215,8 +226,9 @@ async function runVmSetup({
   settleMs,
   digestOf = sourceDigest,
   serialise = serialiseVm,
+  checkRelays,
 }) {
-  const context = { plan, repository, exec, env, write, signal, settleMs }
+  const context = { plan, repository, exec, env, write, signal, settleMs, checkRelays }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
   const release = await serialise(plan, { env })
@@ -288,6 +300,7 @@ async function refreshRunner({
   freshBoot = false,
   signal,
   digestOf = sourceDigest,
+  checkRelays,
 }) {
   const context = {
     plan,
@@ -297,6 +310,7 @@ async function refreshRunner({
     env,
     write,
     settleMs,
+    checkRelays,
     // Ctrl-C stops a build mid-way; nothing is loaded or reprovisioned after it.
     buildSignal: signal,
   }
@@ -316,7 +330,8 @@ async function refreshRunner({
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
     return false
   }
-  // Before anything changes, admission closes and the keeper's runs drain; it stays closed.
+  // Before anything changes, admission closes and the keeper's runs drain. The managed launcher
+  // reopens it once its relays run.
   try {
     await installKeeper(context)
   } catch (error) {

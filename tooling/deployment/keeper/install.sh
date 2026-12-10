@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs as root in the VM: fences turns, then installs the staged keeper and its config. Admission
-# is left closed; only the managed launcher reopens it, once its relays run. Safe to rerun after
+# is left closed; the refresh reopens it when it finishes. Installs are serialised in the VM by a
+# file lock held for the whole run, whatever happens to the host that started them. Safe to rerun after
 # an interruption at any point: a keeper that doesn't answer is fenced through Docker instead, and
 # the code marker is published last, once the keeper answers.
 set -eu
@@ -50,6 +51,12 @@ hard_fence() {
   fi
 }
 
+install -d -m 0700 "$state"
+exec 9>>"$state/install.lock"
+flock 9
+# Staging directories interrupted installs left behind. One waiting for this lock is newer.
+find "$root/opt" -maxdepth 1 -name 'bench-turn-keeper.new.*' -mmin +60 -exec rm -rf {} +
+
 command -v node >/dev/null 2>&1 || apk add --no-cache nodejs >/dev/null
 fenced=''
 if [ -x "$initd" ] && [ -x "$client" ]; then
@@ -70,7 +77,6 @@ fi
 # First install, or a keeper that couldn't be drained.
 [ -n "$fenced" ] || hard_fence
 
-install -d -m 0700 "$state"
 printf '{"guest_dir":"%s","image":"%s","digest":"%s"}\n' "$guest_dir" "$image" "$digest" > "$state/config.json.tmp"
 mv "$state/config.json.tmp" "$state/config.json"
 if [ "$(cat "$installed/.installed" 2>/dev/null)" = "$marker" ]; then

@@ -27,6 +27,8 @@ case "$1 $2" in
 esac
 `,
   'rc-update': '#!/bin/sh\nexit 0\n',
+  // macOS has no flock(1); the lock itself is the VM's busybox applet.
+  flock: '#!/bin/sh\necho "flock $*" >> "$FAKE/calls.log"\nexit 0\n',
   docker: `#!/bin/sh
 echo "docker $*" >> "$FAKE/calls.log"
 case "$1" in
@@ -105,6 +107,7 @@ test('a first install fences through Docker, removes every turn container, and p
   )
   const { code, stderr, calls } = await v.install(MARKER_1)
   assert.equal(code, 0, stderr)
+  assert.match(calls, /^flock 9\n/)
   assert.match(calls, /rc-service docker restart/)
   assert.equal(await readFile(join(v.fake, 'containers'), 'utf8'), 'bench-claude-egress\n')
   assert.equal(await v.marker(), MARKER_1)

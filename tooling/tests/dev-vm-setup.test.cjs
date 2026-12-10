@@ -118,6 +118,8 @@ async function world(t, initial = {}) {
     keeper: { marker: '', config: '' },
     // Closes and drains of a keeper left as it is.
     fences: 0,
+    // The keeper's admission, as the installer, the fence and `open` leave it.
+    admission: 'none',
     containers: {},
     reader: false,
     fail: new Set(),
@@ -170,7 +172,14 @@ async function world(t, initial = {}) {
     if (first === 'sudo' && second === 'sh' && args[3].startsWith('bench-turn close')) {
       failIf('fence')
       state.fences += 1
+      state.admission = 'closed'
       return ''
+    }
+    if (first === 'sudo' && second === 'bench-turn' && args[2] === 'open') {
+      failIf('open turns')
+      assert.equal(args[3], state.keeper.config && JSON.parse(state.keeper.config).digest)
+      state.admission = 'open'
+      return '{"ok":true,"open":true}\n'
     }
     if (first === 'sh' && args.includes('printf %s "$HOME"')) {
       return '/home/dev'
@@ -487,6 +496,7 @@ async function world(t, initial = {}) {
         )
         assert.equal(marker, await keeperMarker(REPOSITORY))
         state.keeper = { marker, config: keeperConfig({ guestDir, image, digest }) }
+        state.admission = 'closed'
       } else if (script === 'guest-memory.sh') {
         assert.deepEqual(args.slice(1), [plan.name])
         state.memoryHash = memoryScript
@@ -515,6 +525,7 @@ async function world(t, initial = {}) {
       settleMs: 0,
       digestOf,
       serialise: overrides.serialise ?? (() => () => {}),
+      checkRelays: overrides.checkRelays ?? (() => {}),
     })
   const refresh = (overrides = {}) =>
     refreshRunner({
@@ -529,6 +540,7 @@ async function world(t, initial = {}) {
       signal: overrides.signal,
       localBuild: overrides.localBuild,
       digestOf,
+      checkRelays: overrides.checkRelays ?? (() => {}),
     })
   const fake = { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
   return fake
@@ -553,6 +565,9 @@ test('a fresh setup runs every step in order and stops the VM it started', async
   const fake = await world(t)
   await fake.setup()
   assert.deepEqual(fake.actions, FRESH_ORDER)
+  // Installed closed, then reopened for the loaded image once the services run.
+  assert.equal(fake.state.admission, 'open')
+  assert.match(fake.output.join(''), /Turn admission: done/)
   // No operator key is made on either side.
   assert.equal(await keyFileSnapshot(fake.keyFile), null)
   assert.equal(fake.state.guestKey, null)
@@ -568,8 +583,10 @@ test('a rerun on a prepared VM reports every step done and changes nothing', asy
   fake.output.length = 0
   await fake.setup({ plan: { keepRunning: true } })
   assert.deepEqual(fake.actions, [])
-  // The current keeper is still closed and drained before later steps could change anything.
+  // The current keeper is still closed and drained before later steps could change anything, and
+  // reopened at the end.
   assert.equal(fake.state.fences, 1)
+  assert.equal(fake.state.admission, 'open')
   const lines = fake.output.join('').split('\n')
   for (const name of [
     'VM size',
@@ -1145,6 +1162,7 @@ test('a start cancelled while listing leftover turns removes nothing and is not 
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1184,6 +1202,7 @@ test('a refresh cancelled while it installs the browser policy changes no servic
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1213,6 +1232,7 @@ test('a refresh cancelled during its build loads and reprovisions nothing', asyn
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1261,6 +1281,7 @@ test('a failed image reclaim is reported and the refresh goes on', async (t) => 
   const errors = []
   assert.equal(
     await refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1714,6 +1735,25 @@ test('a keeper from another checkout or for another image is reinstalled, closed
   fake.actions.length = 0
   assert.equal(await fake.refresh(), false)
   assert.deepEqual(fake.actions, [])
+})
+
+test('a relay started after the first check stops the setup and the refresh before the VM changes', async (t) => {
+  const { VmKeeperError } = require('../dev/vm-keeper.cjs')
+  const checkRelays = () => {
+    throw new VmKeeperError('vm_relays_running', 'bench-agent-test (pids 42)')
+  }
+  const fake = await prepared(t)
+  fake.state.keeper = { ...fake.state.keeper, marker: 'f'.repeat(64) }
+  await assert.rejects(fake.refresh({ checkRelays }), (error) => {
+    assert.match(String(error.cause ?? error), /vm_relays_running/)
+    return true
+  })
+  await assert.rejects(
+    fake.setup({ checkRelays, plan: { keepRunning: true } }),
+    /vm_relays_running/,
+  )
+  assert.deepEqual(fake.actions, [])
+  assert.equal(fake.state.fences, 0)
 })
 
 test('a keeper that is installed but not answering is reinstalled by the refresh', async (t) => {

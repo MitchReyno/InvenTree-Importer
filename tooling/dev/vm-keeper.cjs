@@ -76,6 +76,8 @@ async function keeperCurrent(context) {
  */
 async function installKeeper(context) {
   const { exec, plan, env, guestDir, repository, digest, write } = context
+  // Again just before the VM changes: a relay may have started while images were prepared.
+  ;(context.checkRelays ?? checkNoRelays)(plan.name)
   await exec(
     'bash',
     [
@@ -91,7 +93,8 @@ async function installKeeper(context) {
 }
 
 /** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
-async function fenceTurns({ exec, plan, env }) {
+async function fenceTurns({ exec, plan, env, checkRelays = checkNoRelays }) {
+  checkRelays(plan.name)
   await exec('limactl', ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', FENCE], {
     timeout: INSTALL_TIMEOUT_MS,
     env,
