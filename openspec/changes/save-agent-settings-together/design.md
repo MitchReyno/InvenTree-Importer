@@ -124,11 +124,11 @@ A check request carries the secret once, sealed through the existing channel, to
 
 **Holds are independent.** A new check never removes another hold, because one may already be in a draft (another dialog, or another tab).
 
-- A hold is removed only by its own release, its expiry, or a commit that names it.
+- A hold is removed only by its own release, its expiry, or the apply of the save that prepared it. A prepared hold doesn't expire until its save is applied or aborted, and releasing it is refused as busy.
 - Each provider and method keeps at most four holds. A fifth check is refused with "Too many unsaved checks"; it never evicts a hold.
 - Closing a dialog releases only that dialog's own unadopted hold. "Use this …" moves a hold into the draft and releases the hold it replaces there.
 
-**Turns never see a hold.** Hold stores, restore points and the save journal sit in directories mounted only into their provider's management container:
+**Turns never see a hold.** Hold stores, prepared records and tombstones sit in directories mounted only into their provider's management container:
 
 - `claude-holds` beside `claude-store`;
 - `codex-holds` beside `codex-state`.
@@ -141,62 +141,70 @@ No turn, tool worker or catalogue container mounts them. Today's turns mount `cl
 - *Server keeps the sealed secret in Postgres until Save.* That puts secrets in the app database and its backups, which the spec forbids.
 - *One hold per kind, newest wins.* Checking a second key would silently drop a hold the draft already uses.
 
-### 4. Ordered save with restore points
+### 4. A save is a two-phase commit, with the settings transaction as the decision
 
-**Ownership.** The existing scope lock is `pg_advisory_xact_lock` (`settings.ts:233-237`), so it ends with its transaction and can't span guest calls. The save intent row is the ownership fence instead:
+A save changes a Postgres row and secrets on another machine, so no single transaction covers both. Mitch chose a two-phase commit on 2026-12-10. The settings transaction is the commit point, and a durable decision record drives the guest afterwards. Missing records are read as abort, so no crash or lost reply leaves the outcome undecidable.
 
-- There is one intent per scope (a unique key).
-- It holds an `owner` token and a `lease_until` set to the request deadline plus 30 seconds.
-- Every intent write takes the advisory lock and checks the owner token in the same transaction. This covers recording a step outcome, choosing a direction and the final settings write.
-- A writer that finds another owner stops without writing.
+**The protocol**
 
 ```text
-txn(lock): replay?        same save_id with a finished receipt          -> answer it
-txn(lock): resume?        same save_id, intent unfinished, lease expired -> take ownership, continue below
-txn(lock): busy?          another intent with a live lease              -> 409 save_in_progress
-txn(lock): check revision expected_revision == current                  else 412 conflict
-txn(lock): validate page  as it would be after the save                 else 422 with every problem
-txn(lock): write intent   save_id, owner, lease, digest, base revision, ordered steps, direction=forward
-for each step:            txn(lock, owner): mark step sent
-                          guest commit(save_id, step_no, hold or removal)
-                          txn(lock, owner): record outcome
-txn(lock, owner):         settings rows + receipt, delete intent
-guest finish(save_id)     best effort; an unfinished finish is retried by the next read
+txn(lock): replay?        same save_id with a receipt                     -> answer it, driving any pending apply
+txn(lock): busy?          another intent with a live lease                -> 409 save_in_progress
+txn(lock): check revision expected_revision == current                    else 412 conflict
+txn(lock): validate page  as it would be after the save                   else 422 with every problem
+txn(lock): write intent   save_id, owner, lease, digest, base revision, steps
+phase 1, for each step:   guest prepare(save_id, step, hold or removal, expected revision)
+                            -> prepared: target identity chosen, current identity recorded, resource locked, nothing live changed
+                            -> refused (expired hold, stale revision, busy, outdated guest): go to abort
+txn(lock, owner):         settings rows + receipt + decision(save_id, commit, steps) + catalogue marks, delete intent
+                            -- the commit point
+phase 2, for each step:   guest apply(save_id, step) -> applied; record it on the decision
+txn:                      delete the decision once every step is applied
 ```
 
-**The guest journal.** Each credential process keeps a per-save journal in its hold directory. For each step it records the hold it consumed, the revision it produced and the restore point.
+**Prepare changes nothing live.** The guest checks the hold and records it in a prepared record in its hold directory, together with:
 
-- Commit and undo are idempotent by save ID and step number.
-- A commit for a save the journal marks undone is refused.
-- Restore points and the journal entry are kept until `finish` or `undo` for that save is confirmed, with no time expiry. There is at most one unfinished save per scope, so this stays bounded.
+- the identity in place now, which apply checks before writing;
+- the identity it will write: a new Claude revision UUID, a key revision, or Codex generation `n`.
 
-**Direction is decided once.** The intent records `direction`: `forward` or `undo`.
+It then locks that credential resource: one of Claude token, Claude key, Codex sign-in or Codex key. While a resource is prepared, every other writer to it is refused as `credential_busy`. That includes another scope's save, the legacy immediate commands and Codex status promotion. This fences the shared guest credential across settings scopes, which the scope's lease can't do. A prepared hold doesn't expire, and it isn't consumed until apply.
 
-- It changes from `forward` to `undo` in its own transaction, before any undo is sent.
-- It never changes back.
+**Apply is forward-only and idempotent.** Apply writes the identity chosen at prepare, then marks the step applied. A crash between the two is reconciled on the next apply: if the live identity equals the prepared target, the step is applied. The resource unlocks after apply, and the hold is consumed. Nothing ever undoes a decided save, so no restore point is kept.
 
-**Failures**
+**Abort is presumed.** Without a decision row, the save is aborted. Abort drops the prepared records and unlocks the resources. The holds return to held with their original expiry, so the draft's references stay valid and Try again can succeed (round 2 finding 5). A hold whose expiry passed while it was prepared is released at abort, and the page shows the expired-hold state.
 
-- **A step is refused** (expired hold, stale revision, outdated guest), or the settings write fails:
-  1. The server sets `direction=undo`.
-  2. It sends undo for that save ID; the guest reverses every journalled step in reverse order.
-  3. It deletes the intent and answers "couldn't save" with the reason.
+**Tombstones fence late commands.** After apply or abort, the guest keeps a tombstone per save ID: its outcome and the step identities. It keeps it for 7 days, longer than any credential command's delivery deadline, like receipts. Against a tombstone:
 
-  The guest restores each restore point under a new revision. Nothing was changed, so the bar says so.
-- **A step's answer is lost, or an undo can't be confirmed:** the intent stays, and the server answers `save_outcome_unknown` with the save ID. Try again resends the same request. A retry reads the guest journal for the save ID, not hold existence:
-  - **`direction=forward`:** steps the journal shows committed count as done. If every remaining step's hold is still valid, the save continues forward; otherwise it sets `direction=undo`.
-  - **`direction=undo`:** it sends undo again until confirmed.
-  - The page never sends a different save while an intent is unfinished.
-- **The browser goes away** with an intent unfinished: once the lease expires, the next settings read or save for that scope takes ownership, sets `direction=undo`, and undoes. If the guest can't be reached, the read reports `unfinished_save`. The page then shows "A save didn't finish" with Try again, and Save stays blocked until it's resolved. The restore points survive however long the guest is down.
-- **Two owners:** a request whose lease expired mid-save loses ownership. Its next intent write fails the owner check, and the guest refuses its late commits once the new owner's undo is journalled.
+- a late prepare for an aborted save is refused;
+- a late apply or abort answers the recorded outcome and changes nothing.
+
+**Who drives phase 2 and recovery.** The request that wrote the decision drives phase 2. If it can't finish, a pending decision or an expired intent is driven by any of:
+
+- the next settings read or save for that scope;
+- the next readiness read (decision 9, every 60 seconds);
+- a retry with the same `save_id`.
+
+Each takes a single-flight claim under the scope lock first.
+
+- A decision row is driven forward with apply until confirmed. It never turns back.
+- An intent with no decision whose lease has expired is aborted: take ownership under the lock, send abort, then delete the intent.
+- While the guest is unreachable, both stay. The page shows "A save didn't finish", and a save touching a locked resource is refused as busy.
+
+**Lost replies**
+
+- **Prepare reply lost:** the step is unknown, so the save aborts. Abort is idempotent and also drops a prepare that did land.
+- **Settings `COMMIT` reply lost:** the request reconciles on a fresh connection under the scope lock. A receipt and decision for its `save_id` mean committed: continue phase 2. An intent still present means aborted: abort. If neither can be read, the outcome is unknown: answer `save_outcome_unknown`, and later recovery settles it from what Postgres holds (round 2 finding 1).
+- **Apply reply lost:** the decision stays and is driven again. The settings answer can already say saved, since the decision is durable. The page shows "Saved. Applying the new sign-in…" until the apply is confirmed.
+
+**Ownership of the request.** The scope lock is `pg_advisory_xact_lock` (`settings.ts:233-237`), so the intent row carries an `owner` token and `lease_until` (the request deadline plus 30 seconds). Every intent and decision write checks the owner under the lock. A request whose lease expired can't write the decision, so a recovery abort and a late commit can't both win.
+
+**Trade-off:** between the decision and the apply, the settings are new and the credential is still the old one. A turn starting in that window, normally under a second, uses the old credential. It was valid until the save, so this is accepted.
 
 **Rejected alternatives**
 
-- *Forward-only completion* (credentials first, settings retried until done): an abandoned save leaves credentials changed under the old settings. For a removal, that leaves a provider on with no credential, and the drawn "Nothing was changed" would be false.
-- *Two-phase prepare and commit on the guest:* a guest-side prepare adds no guarantee over a restore point. Both processes still commit separately, and the database is a third party either way.
-- *A session-level advisory lock held across the guest calls:* the lock dies silently with its connection, and a pooled connection can't be held across awaits safely. A lease on a row survives a crash and can be checked.
-
-**Trade-off:** during an undo, a turn that starts between commit and undo runs with the new credential. That credential was checked and the operator chose it, so this is accepted and stated in the risks.
+- *Apply on the guest first, undo on failure (the first draft of this plan).* Review rounds 1 and 2 found eight crash and lost-reply cases in it: a lost `COMMIT` undoing a saved page, a crash between the live write and the journal, and a lost finish or undo fence. It had no durable decision, so each boundary needed its own patch.
+- *Forward-only completion* (credentials first, settings retried until done): an abandoned save leaves credentials changed under the old settings, and the drawn "Nothing was changed" would be false.
+- *A session-level advisory lock held across the guest calls:* the lock dies silently with its connection. A lease on a row survives a crash and can be checked.
 
 ### 5. How each credential is checked
 
@@ -232,7 +240,7 @@ Timeouts, DNS failures, 429 and 5xx responses answer unavailable, not refused. T
 
 - Each provider keeps its API key in a directory of its own: `claude-key` and `codex-key`, beside the subscription stores. The Claude subscription store is unchanged.
 - The key has a revision, a save time and the last check's time and outcome.
-- Keys are written only by commit, through the hold and journal rules of decisions 3 and 4. The status read reports saved, not saved, or refused at the last check.
+- Keys are written only by a save's apply, through the hold and prepare rules of decisions 3 and 4. The status read reports saved, not saved, or refused at the last check.
 
 **Turns get only their route's credential**
 
@@ -243,6 +251,22 @@ Timeouts, DNS failures, 429 and 5xx responses answer unavailable, not refused. T
   - a Codex subscription turn mounts its active generation only (decision 7);
   - a Codex API-key turn mounts `codex-key` read-only and a fresh `codex-api` home.
 - The worker inside the turn injects `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` from its mount, as it already reads the token.
+
+**The VM API-key route, end to end.** Today a VM API-key attempt can't reach a guest at all:
+
+- the coordinator routes only subscription attempts to a provider lane (`coordinator.ts:1315-1321`);
+- lane offers name only a subscription or `none` (`lane-offers.ts:17-27`);
+- the relay starts the container before the guest reads the manifest (`relay.mjs:282-299`);
+- the tool worker refuses non-subscription manifests (`worker-turn.ts:44-54`).
+
+Task 3 therefore owns the whole route contract:
+
+- `guestRoute` gives a VM API-key attempt its provider's route with the method;
+- lane offers gain the method (`bench-lane/2 <provider> <method> <tools|plain>`), keeping `/1` offers working for subscription lanes;
+- the relay passes the route to `tool-turn.sh` before the container starts, so the mounts are chosen before any guest code runs;
+- the worker accepts an API-key manifest only on an API-key lane and checks that the sealed manifest's route equals the lane's.
+
+Plain and tool profiles are both covered.
 
 **Credential uses outside turns.** Each credential has exactly these uses besides its own route's turns:
 
@@ -256,7 +280,7 @@ The specs name these uses, so "supplied only to …" stays true.
 - Codex's egress allows `api.openai.com` only for:
   - a Codex API-key turn, through the per-turn policy file, which gains the turn's route;
   - the Codex management process's key checks and API-key list reads, through its own egress socket.
-- Codex subscription turns never get it. If the policy file can't carry the route, the spec must change first: stop and ask Mitch, rather than allowing the host for every Codex turn.
+- Codex subscription turns never get it, even with public pages on: the policy names `api.openai.com` as a protected host for them, so the public branch (`guest-egress.py:575-595`) refuses it too. If the policy file can't carry the route, the spec must change first: stop and ask Mitch, rather than allowing the host for every Codex turn.
 - Claude's set already includes `api.anthropic.com`.
 
 **Isolation**
@@ -267,6 +291,7 @@ The specs name these uses, so "supplied only to …" stays true.
 
 - API-key model lists are read in the guest from the models endpoint with the key in place (`model-catalog/readers.ts` already has the request shape).
 - `catalogRoute` gains a guest route for `api_key` on VM profiles.
+- **Catalogue marks move to the save.** Today a dialog's confirmation marks a provider's list as from an earlier sign-in (`AgentsSection.tsx:171-192`). The settings transaction that writes a save's decision now marks every changed sign-in's list in the same transaction. So no view can show a list read under the old credential as current once the bar says saved. The dialog-owned marking is removed in task 9.
 - Codex with an API key lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's `/v1/models` gives for the key, as `hostCodexApiReader` does on the host. Without a key, the read answers `signed_out`. An outdated guest reads as unavailable, and Settings shows the built-in list.
 - Guest models-endpoint answers are cut down before framing to the fields the normaliser reads:
   - Anthropic: `id`, `display_name`, `capabilities.effort`;
@@ -282,10 +307,11 @@ The specs name these uses, so "supplied only to …" stays true.
 
 **The reply's version.** The guest's catalogue request and answer are decoded with exact key sets (`shared-vm/model-catalog.ts:74-110`), so neither side can add a field unannounced.
 
-- A new guest advertises `catalogReply: 2` in the greeting that already sets `catalogCapable` (`coordinator.ts:305-311`).
-- The coordinator sends a version 2 request (`reply: 2`) only to a guest that advertises it.
-- The guest uses the models endpoint and answers with `source: 'api' | 'cli'` only for a version 2 request. For any other request it does today's CLI read in today's shape.
-- An old worker with a new guest, or a new worker with an old guest, therefore keeps today's behaviour; both directions are tested.
+- A new guest advertises `catalogReply: 2` in the greeting on each catalogue connection, which already sets `catalogCapable` (`coordinator.ts:305-311`). Each request goes only to a connection whose own greeting advertises version 2, so versions are negotiated per connection.
+- A version 2 request names the operation, the provider **and the authentication method** (`subscription` or `api_key`), for both `read` and `generation`. Each method has its own generation: the token revision, the key revision or the Codex generation. Today's call names only provider and kind (`coordinator.ts:547-551`).
+- The guest uses the models endpoint and answers with `source: 'api' | 'cli'` only for a version 2 request. A version 1 request gets today's subscription CLI read in today's shape.
+- An API-key operation is never sent as version 1. On a guest without version 2 it reads as unavailable from an outdated guest, never as the subscription list.
+- An old worker with a new guest, or a new worker with an old guest, therefore keeps today's subscription behaviour; both directions are tested.
 - `CatalogRead` gains an optional `source`. The publisher stores `read.source ?? reader.source` instead of overwriting it (`model-catalog/worker.ts:84-95`). The stored row's source is tested.
 
 *Rejected: keep the CLI read for subscription lists.* It lists only aliases for a setup token, the only token kind the guest stores, so the pickers would keep showing the built-in list.
@@ -306,26 +332,25 @@ The specs name these uses, so "supplied only to …" stays true.
 - A device sign-in runs in a staged home under `codex-holds`, not `codex-state`. It is recorded as the Codex hold once `account/read` confirms a ChatGPT account.
 - Starting a sign-in is allowed while an account is in place.
 
-**Commit**
+**Prepare and apply**
 
-- Commit moves the held home into `codex-state` as a new generation directory `account-<n>`, and atomically replaces the `account` symlink. The management container mounts the parent of both directories, so the move is a same-mount rename.
+- Prepare chooses generation `n` and locks the Codex sign-in resource. Apply moves the held home into `codex-state` as `account-<n>`, and atomically replaces the `account` symlink. A crash between the two is reconciled: a link already naming `account-<n>` means applied. The management container mounts the parent of both directories, so the move is a same-mount rename.
 - `tool-turn.sh` resolves `account` when a turn starts and mounts only that generation's real path at `/run/codex-state/account`. A running turn keeps its home, and no turn sees another generation or a held home.
 
 **Sign-out and old generations**
 
-- A held sign-out commits by pointing `account` at nothing.
-- An old generation is logged out with `account/logout` and deleted only after both:
-  - its save's `finish` is confirmed;
-  - no running turn mounts it.
-- Until then it is the save's restore point.
+- A held sign-out applies by pointing `account` at nothing.
+- A replaced generation is logged out with `account/logout` and deleted once no running turn mounts it. Nothing else needs it: a decided save never undoes.
 
 **Rollback to an older image.** The old code renames `account` on promotion and disconnect (`codex-login.ts:575-610`), which would break a symlink layout. Rollback therefore runs a conversion before the old image starts:
 
-1. Pause all agents and wait for Codex turns to drain.
-2. Replace the `account` link with its generation directory, renamed to `account`.
-3. Delete the other generations, logging each out first.
+1. Pause all agents and refuse new saves.
+2. Settle every save: drive each decision to applied and abort each intent with no decision. The conversion refuses to run while any prepared record or decision remains.
+3. Wait for Codex turns to drain.
+4. If `account` names a generation, replace the link with that directory, renamed to `account`. If it names nothing (signed out), remove the link and leave no `account`.
+5. Delete the other generations, logging each out first.
 
-The script ships with this change and is tested against the old image's promotion and disconnect.
+The script ships with this change. It is tested against the old image's promotion and disconnect, after an interrupted save and after a completed sign-out.
 
 **Rejected alternative:** *rename over `account` as today.* A running turn's home would change under it, and a non-empty directory can't be renamed over.
 
@@ -357,9 +382,12 @@ It answers:
 
 **Inputs and polling**
 
-- Only known facts count: missing, signed out, refused at a check, or a session refused sign-in **with the credential in place now**. Unknown statuses don't count.
-- A session's sign-in refusal counts only when that session started after the credential in place was saved: the token's or key's save time, or the Codex generation's commit time. If the save time isn't known, the refusal doesn't count. A saved replacement therefore clears the strip at once, before another turn runs. The card's "Last session couldn't sign in" line stays historical and separate.
-- The app shell reads it every 60 seconds and after a confirmed agent settings save.
+- Only known facts count: missing, signed out, refused at a check, or a turn refused sign-in **with the credential in place now**. Unknown statuses don't count.
+- **A refusal is tied to the credential, not to time.** Each VM turn's start record carries the route it ran on and the credential identity it used: the token revision, key revision or Codex generation. The guest reports these as it starts the turn, and they are stored with the attempt.
+- Readiness keeps its own projection: per provider and method, the latest attempt's route, identity and sign-in outcome. Both subscription and API-key refusals are classified.
+- A refusal counts only when its route and identity equal what is in place now. Attempts without an identity, from before this change, never count. A saved replacement therefore clears the strip at once, and an older valid key is never blamed for a subscription refusal.
+- The card's "Last session couldn't sign in" line keeps its historical read (`sign-in-failures.ts`), unchanged.
+- The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save invalidates the server's 5-second provider-status cache (`provider-status.ts:74-108`) for that scope, so the post-save read is fresh.
 
 **Display**
 
@@ -370,12 +398,26 @@ It answers:
 
 ### 10. Guest support is detected per command
 
-The new guest commands are `check`, `release`, `commit`, `finish`, `undo` and `start_sign_in_hold`.
+The new guest commands are `check`, `release`, `prepare`, `apply`, `abort` and `start_sign_in_hold`.
 
 - A guest without them answers its existing unknown-action refusal. The server maps it to `credential_guest_outdated`, which Settings shows as "Agent VM needs an update".
 - If `catch-version-skew-early` has merged, the credential process also advertises a `held_credentials` capability revision through its map, and the server refuses early.
 
-The old `save`, `remove` and `disconnect` commands are removed from both sides in the same image.
+**Legacy commands and the cutover.** Each guest image keeps the commands the previous app release uses, so an app-only rollback keeps working:
+
+- PR-A to PR-D's images keep `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion, reimplemented over the hold and generation layout and fenced by the resource lock.
+- PR-D removes the intake routes that call them.
+- PR-E's image removes them. From then on, rolling the app back past PR-D also needs the guest image rolled back, with decision 7's conversion.
+
+**Page rules are gated until the page ships.** PR-C's whole-page rules and the `credentials` field apply only to requests marked `page_save: 1`. Unmarked requests keep today's checks, so PR-C can deploy under today's autosave client. PR-D's client sends the marker, and PR-D makes it required, since the app's client and server deploy together.
+
+| App release | Guest image | Settings edits | Credential changes |
+| --- | --- | --- | --- |
+| Before PR-D | Before PR-A | Today's | Today's |
+| Before PR-D | PR-A to PR-D | Today's | Today's, through the fenced legacy commands |
+| PR-D or later | Before PR-A | Page Save, without credential changes | Refused: "Agent VM needs an update" |
+| PR-D or later | PR-A or later | Page Save | Page Save |
+| Before PR-D | PR-E or later | Today's | Refused as outdated: roll the guest back too |
 
 ## State, authority and failure behavior
 
@@ -383,15 +425,18 @@ The old `save`, `remove` and `disconnect` commands are removed from both sides i
 
 | State | Where | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- | --- |
-| Held credential | Guest hold store in `claude-holds` or `codex-holds`, mounted only into the provider's management container | A checked credential not yet in place | `check`, or a Codex sign-in completing in a staged home | Its own `release`, expiry (one hour after check), or a commit naming it | Guest `commit`; never turns, catalogue or status | At most four per provider and method; a check never removes another hold; never used for a turn; secret never leaves the guest |
+| Held credential | Guest hold store in `claude-holds` or `codex-holds`, mounted only into the provider's management container | A checked credential not yet in place | `check`, or a Codex sign-in completing in a staged home | Its own `release`; expiry one hour after check, unless prepared; the apply of its save | Guest `prepare` and `apply`; never turns, catalogue or status | At most four per provider and method; a check never removes another hold; never used for a turn; secret never leaves the guest; not consumed until apply |
 | Hold record | Intake server, `agent_credential_hold` (no secret) | That a hold exists, its ID, provider, method, check time, expiry, model count, and whether it was checked with the provider or by shape only | The check command's confirmed answer | Release, expiry sweep on read, commit | Save validation; the dialogs' replay | Mirrors a guest hold; a hold the guest has lost is refused at commit, not trusted |
-| Save journal and restore points | Guest hold directory, per save ID | Each committed step's consumed hold, produced revision and replaced credential | `commit` for a save ID and step | Confirmed `finish` or confirmed `undo` for that save; no time expiry | `commit` and `undo` replays; retries reading step outcomes | Commit and undo are idempotent by save ID and step; a save journalled undone refuses later commits; a restore point outlives any outage until its save is settled |
-| Save intent | Intake server, `agent_settings_save_intent` | A save whose credential steps have started, with its owner, lease and direction | Save, in its own transaction, before the first guest commit | The settings transaction that writes the receipt; a confirmed undo | Save retries; the next settings read or save | At most one per scope; every write checks the owner under the scope lock; `direction` goes forward → undo once and never back |
-| Step outcome | Inside the save intent | Each step's result: `pending`, `sent`, `committed` with revision, `refused`, `unknown`, `undone` | `sent` before the guest call; then the guest's answer, or its deadline passing | With the intent | Resume and undo, reconciled with the guest journal | `unknown` is never treated as `committed` or `refused` |
-| API key in place | Guest `claude-key` or `codex-key` | The key API-key turns use | `commit` of a key hold | `commit` of a removal; undo | That provider's API-key turns (mounted read-only), its check and list read, status | No subscription turn, other provider or tool worker mounts it |
+| Prepared step | Guest hold directory, per save ID and step | A step ready to apply: the hold or removal, the identity in place, the target identity and the resource lock | `prepare` | `apply` (then a tombstone) or `abort` (holds return to held) | `apply`, `abort` and their replays; every other writer of that resource, which is refused as busy | At most one per credential resource; nothing live changes until apply; apply reconciles by comparing the live identity with the target |
+| Tombstone | Guest hold directory, per save ID | A settled save's outcome and step identities | `apply` of the last step, or `abort` | 7 days after settling, longer than any command's delivery deadline | Late `prepare`, `apply` or `abort` for that save | A late command for a settled save changes nothing; an aborted save never prepares again |
+| Save intent | Intake server, `agent_settings_save_intent` | A save in phase 1, with its owner and lease | Save, in its own transaction, before the first prepare | The decision transaction; abort after the lease expires | Save retries; the next settings, save or readiness read | At most one per scope; every write checks the owner under the scope lock; an intent with no decision is only ever aborted |
+| Save decision | Intake server, `agent_settings_save_decision`, written with the settings and receipt | That a save committed, and which steps are applied | The settings transaction (the commit point) | Deleted once every step is applied | Phase 2 and recovery; the next settings, save or readiness read; a retry of the save | Never turns back: a decision is only driven forward with apply; its existence means the settings saved |
+| Step outcome | Inside the intent, then the decision | Each step's state: `pending`, `prepared`, `refused` or `unknown` in phase 1; `applying` or `applied` in phase 2 | The guest's answers, or a deadline passing | With the intent or decision | The decision transaction, recovery | Any phase 1 step not `prepared` aborts the save; `unknown` is never treated as `prepared` |
+| API key in place | Guest `claude-key` or `codex-key` | The key API-key turns use | `apply` of a key hold | `apply` of a removal | That provider's API-key turns (mounted read-only), its check and list read, status | No subscription turn, other provider or tool worker mounts it |
 | Key check result | Beside the key | Last check's time and outcome for the key in place | Check on commit, on Check again, on each catalogue read | Replaced by the next check; removed with the key | Status read → card pill and readiness | A refused result never turns the provider off |
-| Codex generation | Guest, `codex-state/account-<n>` and the `account` symlink | The sign-in in place, and old ones still used by running turns or kept as a restore point | Commit, sign-out, undo | Logout and delete once its save's finish is confirmed and no turn mounts it | `tool-turn.sh` (resolved and mounted at start), status, catalogue | Running turns keep the generation they started with; a turn mounts only its own generation |
-| Draft hold reference | Browser form state | Which hold the draft will commit | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it |
+| Codex generation | Guest, `codex-state/account-<n>` and the `account` symlink | The sign-in in place, and replaced ones still used by running turns | `apply` of a sign-in or sign-out | Logout and delete once replaced and no turn mounts it | `tool-turn.sh` (resolved and mounted at start), status, catalogue | Running turns keep the generation they started with; a turn mounts only its own generation |
+| Draft hold reference | Browser form state | Which hold the draft will commit | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it; still valid after an aborted save |
+| Turn credential identity | Intake server, with each VM attempt | The route and credential identity a turn ran with, and whether sign-in was refused | The guest's turn start and end | With the attempt | The readiness projection | Attempts without one never count toward readiness |
 | Agent settings and receipt | Postgres (existing) | Saved settings at a revision | The settings transaction | Pruning (receipts only) | Everything, as today | Revision increases by one per save; a save that changed a credential always has a receipt |
 
 ### Authority
@@ -407,10 +452,13 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Save: invalid page | "Can't save: N problems", each marked | Nothing changed |
 | Save: revision conflict | Draft on top of newer settings, both-changed fields marked | Nothing changed |
 | Save: hold expired or lost | "… wasn't saved in time" with Save the rest | Nothing changed; Save the rest drops that change from the draft |
-| Save: commit refused, or settings write failed, undo confirmed | "Couldn't save. Nothing was changed." with Try again | Nothing changed |
-| Save: commit or undo answer lost | "Couldn't confirm this save" with Try again | Intent kept; retry finishes or undoes it |
+| Save: a prepare refused, or the decision write failed | "Couldn't save. Nothing was changed." with Try again | Aborted; holds back to held, so Try again can succeed |
+| Save: a prepare answer lost | "Couldn't save. Nothing was changed." with Try again | Aborted; the abort also drops a prepare that landed |
+| Save: decision `COMMIT` answer lost | "Couldn't confirm this save" with Try again | Reconciled from Postgres: saved and applying, or aborted |
+| Save: decided, apply unconfirmed | "Saved. Applying the new sign-in…" | Settings saved; the apply is driven until confirmed, and a save touching that credential is busy until then |
+| Save: a credential prepared by another scope's save | "Another save is in progress" with Try again | Nothing changed |
 | Save: another save holds the scope | "Another save is in progress" with Try again | Nothing changed by this request |
-| Browser gone mid-save | Next visit: either nothing to see, or "A save didn't finish" with Try again | Intent undone on next read, or kept until the guest answers |
+| Browser gone mid-save | Next visit: either nothing to see, or "A save didn't finish" with Try again | A decision is applied, or an intent past its lease is aborted, on the next read; both are kept until the guest answers |
 
 ### Compatibility
 
@@ -430,14 +478,15 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
 | Page validation rules | Unit tests of one shared `checkAgentSettingsPage` (contracts or server), run by the server and imported by the page | Same rules both sides |
-| Save ordering, undo and resume | Server tests with a scripted guest that follows `credential-command.ts`'s answers (each behaviour cited), plus PG-tier tests for the intent and receipt transactions | Intent/receipt invariants against real Postgres |
-| Event-order safety | A seeded randomized sequence test over the save state machine: check, release, expiry, commit ok/refused/lost, undo ok/lost, settings write fail, another tab's save, worker restart and retry with the same save ID, lease expiry with another request taking ownership, a late commit from the old owner, and a guest outage longer than an hour. Events are injected between each guest call and each intent write within one save. After every step it checks the state-table invariants: one intent per scope; only the owner writes; direction never returns to forward; settings and credentials both old or both new once settled; a restore point exists while its save is unsettled; unknown never reported as success; no secret in any row. | The class of interleavings, not chosen cases |
-| Guest holds, commit, undo, generations | `intake-server/tests/shared-vm-credential.test.ts` extensions, with a fake provider HTTP server for key checks | Guest-side rules, including a running turn keeping its Codex generation |
+| Save phases, abort and recovery | Server tests with a scripted guest that follows the guest command answers (each behaviour cited), plus PG-tier tests for the intent, decision and receipt transactions, including a lost `COMMIT` reply reconciled on a fresh connection | Decision and receipt invariants against real Postgres |
+| Event-order safety | A seeded randomized sequence test over the save state machine. Events: check, release, expiry, prepare ok/refused/busy/lost, decision write ok/failed/reply lost, apply ok/lost, abort ok/lost, a guest crash between apply's live write and its mark, another scope's save, another tab's save, worker restart, a same-save-ID retry, lease expiry with another request taking ownership, a late command from the old owner, and a guest outage longer than an hour. Events are injected between each guest call and each Postgres write within one save. After every step it checks the invariants: one intent per scope; only the owner writes the decision; a decision is never reversed; once settled, settings and credentials are both old or both new; holds of an aborted save are still usable; a settled save's late command changes nothing; unknown is never reported as success; no secret in any row. | The class of interleavings, not chosen cases |
+| Guest holds, prepare, apply, abort, generations | `intake-server/tests/shared-vm-credential.test.ts` extensions, with a fake provider HTTP server for key checks, including a crash between the live write and the applied mark, the resource lock refusing other writers, and tombstones | Guest-side rules, including a running turn keeping its Codex generation |
 | Ownership across guest calls | PG-tier tests: two requests saving the same scope, a recovery read during a live lease, and takeover after lease expiry, with the old owner's late writes refused | The lease fence against real Postgres |
+| VM API-key route | Coordinator, lane-offer, relay and worker tests for API-key attempts on plain and tool profiles, and egress tests that a Codex subscription turn with public pages on can't reach `api.openai.com` | An API-key turn starts with only its key, and subscription turns stay off OpenAI's API |
 | Turn mounts per route | Bridge tests of `tool-turn.sh` for each provider and method, listing what the turn container can read: no hold directory, no other route's key or store, no other Codex generation | Holds and keys never reach a turn |
 | Catalogue reply versions | Tests for an old worker with a new guest and a new worker with an old guest, and a stored row keeping the read's own source | Mixed versions during rollout and rollback |
 | Holds stay independent | Guest and frontend tests: check A and Use, check B and close, then save commits A; the fifth check is refused | A dialog never drops the draft's hold |
-| Codex rollback | The conversion script, then the old image's promotion and disconnect, run against a generation layout | Rollback leaves a working sign-in |
+| Codex rollback | The conversion script, then the old image's promotion and disconnect, run against a generation layout, after an interrupted save and after a completed sign-out; the script refusing while a prepared record or decision remains | Rollback leaves a working sign-in or a clean signed-out state |
 | API keys only on their route | Turn environment tests for each provider and method on the shared-VM profile; egress tests in `tooling/deployment/tests/test_guest_egress.py` | No key reaches the wrong child or host |
 | Page behaviour | Frontend tests by role and label covering:<br>• Save bar and count<br>• Discard<br>• refusal marks<br>• conflict rebase<br>• expired hold<br>• leave prompt<br>• dialogs' check and Use<br>• sign out then sign in<br>• default provider greyed but kept<br>• fixed card height (layout assertion on row structure) | jsdom only; visual height checked in the demo recording |
 | Readiness strip | Server unit tests of the readiness rules, including a refused token replaced by a saved one clearing at once, plus a frontend test of the shell strip on two routes | Known facts only; unknown never warns; old refusals don't outlive the credential |
@@ -451,15 +500,15 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **Database**
 
-- One migration adds `agent_credential_hold` and `agent_settings_save_intent`.
+- One migration adds `agent_credential_hold`, `agent_settings_save_intent`, `agent_settings_save_decision`, and the turn credential identity on VM attempts.
 - It changes no existing table. The existing receipt table is reused unchanged.
 
 **Guest image**
 
 - The image must be rebuilt and the agent VM refreshed (`vm:setup`) before the new Settings can change credentials. The refresh also switches Claude's subscription list to the models endpoint; its next scheduled read replaces a `not_listed` record.
 - Until then, checks answer "Agent VM needs an update", and saves without credential changes still work.
-- Credentials already in place are kept. The Claude store is unchanged; holds, journals and keys go in new directories. The current `account` directory becomes generation 0.
-- **Order:** deploy the app (worker) first, then refresh the guest. Either order still works, because catalogue replies are versioned (decision 6) and old guests refuse hold commands as outdated (decision 10).
+- Credentials already in place are kept. The Claude store is unchanged; holds, prepared records, tombstones and keys go in new directories. The current `account` directory becomes generation 0.
+- **Order:** deploy the app (worker) first, then refresh the guest. Decision 10's table gives what works in every pairing.
 
 **API keys**
 
@@ -468,14 +517,14 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **Rollback**
 
-- Reverting the app restores autosave.
+- Reverting the app restores autosave. Up to PR-D, the guest image keeps the commands it uses; from PR-E, roll the guest back too (decision 10).
 - Keys and holds in the guest sit in directories the old image never mounts, so they are ignored.
 - The Claude store is unchanged, so the old image opens it as today.
 - Restoring the old guest image first runs the Codex conversion in decision 7, which turns generation `n` back into a plain `account` directory.
 
 **Operations**
 
-- Server logs record save IDs, step outcomes and hold IDs, never secrets.
+- Server logs record save IDs, step outcomes, decisions and hold IDs, never secrets.
 
 ## Risks and open decisions
 
@@ -490,9 +539,10 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - This widens what a compromised guest could use. The keys sit in their own directories, which are mounted only into their route's turns and the provider's management and catalogue processes.
 - #447 (Codex tool workers can read kept Claude transcripts) shows the isolation must be tested, not assumed. Task 3 tests it.
 
-**Window between commit and undo**
+**Window between decision and apply**
 
-- A turn may start with a credential a failing save then undoes. Accepted (decision 4).
+- A turn starting after the decision, but before its apply, uses the previous credential under the new settings. Normally this is under a second; while the guest is unreachable it lasts until recovery. Accepted (decision 4).
+- While a decision is unapplied, a save that changes the same credential is refused as busy, and the page shows "A save didn't finish".
 
 **OpenAI egress**
 
@@ -510,5 +560,5 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **#519 (replay after a worker restart)**
 
-- Commit and undo are idempotent by save ID and step, so a replayed commit changes nothing new, and a replayed check only makes a hold that expires. A replayed check can fill a provider's four holds for up to an hour; the fifth check is refused, never evicting.
+- Prepare, apply and abort are idempotent by save ID and step, and tombstones fence settled saves, so a replayed command changes nothing new, and a replayed check only makes a hold that expires. A replayed check can fill a provider's four holds for up to an hour; the fifth check is refused, never evicting.
 - The issue stays open for the remaining commands.

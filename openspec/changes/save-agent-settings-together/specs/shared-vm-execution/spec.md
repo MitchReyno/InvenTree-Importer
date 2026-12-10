@@ -2,7 +2,7 @@
 
 ### Requirement: Held credentials in the guest
 
-The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGPT sign-in without using it, where no turn, tool worker or model-list read can read it. Each hold SHALL have an opaque hold ID, its check time and an expiry one hour later. The guest SHALL keep at most four holds per kind, refuse a check beyond that, remove a hold only on its release, expiry or commit, and never answer with the secret.
+The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGPT sign-in without using it, where no turn, tool worker or model-list read can read it. Each hold SHALL have an opaque hold ID, its check time and an expiry one hour later. The guest SHALL keep at most four holds per kind, refuse a check beyond that, remove a hold only on its release, expiry or its save's apply, and never answer with the secret.
 
 #### Scenario: A hold isn't used
 
@@ -13,14 +13,14 @@ The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGP
 #### Scenario: Hold expires
 
 - **GIVEN** an OpenAI key held 61 minutes ago
-- **WHEN** a commit names its hold ID
+- **WHEN** a save prepares it
 - **THEN** the guest refuses it as expired, the key in place is unchanged, and the held key is removed
 
 #### Scenario: A second check keeps the first hold
 
 - **GIVEN** a held Claude API key named in a draft
 - **WHEN** another Claude API key is checked, and its hold is released when its dialog closes
-- **THEN** the first hold is unchanged, and a save naming it commits it
+- **THEN** the first hold is unchanged, and a save naming it puts it in place
 
 #### Scenario: Too many holds
 
@@ -32,7 +32,7 @@ The guest SHALL hold a checked Claude token, Claude or OpenAI API key, or ChatGP
 
 - **GIVEN** a held Claude token and a held ChatGPT sign-in
 - **WHEN** any Claude or Codex turn runs
-- **THEN** its container mounts neither hold, nor any restore point
+- **THEN** its container mounts neither hold, nor any prepared save
 
 ### Requirement: Credentials are checked before they are held
 
@@ -82,57 +82,69 @@ The guest SHALL check a credential with its provider before holding it, with a r
 
 ### Requirement: Committing held credentials
 
-Only the intake server SHALL commit, undo or release a hold. A commit SHALL put the held credential, removal or sign-out in place under a new revision, and journal it by save ID and step with the replaced credential as restore point until the save's finish or undo is confirmed, however long that takes. Commit and undo SHALL be idempotent by save ID and step, and a save journalled undone SHALL refuse commits. Running turns SHALL keep their credential.
+Only the intake server SHALL prepare, apply, abort or release a hold. Prepare SHALL lock the credential against every other writer and change nothing in place. Apply, sent only after the save's settings are committed, SHALL put the prepared credential, removal or sign-out in place under the identity chosen at prepare. Abort SHALL return holds to held. Each SHALL be idempotent by save ID and step, and a settled save SHALL refuse later prepares. Running turns SHALL keep their credential.
 
 #### Scenario: Commit a held token
 
 - **GIVEN** a Claude token in place at revision 7 and a held token
-- **WHEN** the server commits the hold for save S at revision 7
-- **THEN** the held token is in place at revision 8, the answer names revision 8 and contains no token, and the old token is kept as save S's restore point
+- **WHEN** the server prepares the hold for save S, commits the settings, and applies save S
+- **THEN** the token in place is unchanged until apply, then the held token is in place at the revision chosen at prepare, and no answer contains a token
 
 #### Scenario: Commit repeated
 
-- **GIVEN** a hold already committed for save S
-- **WHEN** the same commit arrives again
+- **GIVEN** a step of save S already applied
+- **WHEN** the same apply arrives again
 - **THEN** the guest answers with the same revision and changes nothing
 
-#### Scenario: Undo a committed save
+#### Scenario: An aborted save keeps its holds
 
-- **GIVEN** a token committed for save S whose settings write then failed
-- **WHEN** the server undoes save S
-- **THEN** the restore point is back in place under a new revision, and turns started after the undo use it
+- **GIVEN** two holds prepared for save S, and the settings write for save S failing
+- **WHEN** the server aborts save S
+- **THEN** nothing in place changed, both credentials are unlocked, both holds are held again with their original expiry, and a new save naming them can succeed
 
 #### Scenario: A running Codex turn during a swap
 
 - **GIVEN** a Codex subscription turn running with the current ChatGPT sign-in
-- **WHEN** a held sign-in for another account is committed
-- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in's files are removed once the save has finished and no turn uses them
+- **WHEN** a held sign-in for another account is applied
+- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in's files are removed once no turn uses them
 
 #### Scenario: Stale revision
 
-- **GIVEN** a Claude token replaced since the commit's revision was read
-- **WHEN** the commit reaches the guest
+- **GIVEN** a Claude token replaced since the prepare's revision was read
+- **WHEN** the prepare reaches the guest
 - **THEN** the guest refuses it, the token in place is unchanged, and the hold is kept until it expires
 
-#### Scenario: Undo after a long outage
+#### Scenario: Another writer while prepared
 
-- **GIVEN** a token committed for save S, and the agent VM unreachable for three hours before its settings write was settled
-- **WHEN** the VM is back and the server undoes save S
-- **THEN** the restore point is still there and goes back in place
+- **GIVEN** the Codex sign-in prepared for save S
+- **WHEN** another scope's save prepares a Codex sign-in, or a legacy command or status poll would change the sign-in
+- **THEN** each is refused as busy, as is a release of save S's hold, and nothing changes until save S is applied or aborted
 
-#### Scenario: A late commit after undo
+#### Scenario: A crash during apply
 
-- **GIVEN** save S journalled undone
-- **WHEN** a commit for save S arrives from a request that lost ownership
+- **GIVEN** the guest wrote save S's token in place and stopped before recording the step as applied
+- **WHEN** save S's apply arrives again after a restart
+- **THEN** the guest sees the prepared revision in place, records the step as applied, and changes nothing more
+
+#### Scenario: Apply after a long outage
+
+- **GIVEN** save S prepared, its settings committed, and the agent VM unreachable for three hours
+- **WHEN** the VM is back and recovery applies save S
+- **THEN** the prepared credential goes in place, though its hold's hour has passed
+
+#### Scenario: A late prepare after abort
+
+- **GIVEN** save S aborted
+- **WHEN** a prepare for save S arrives from a request that lost ownership
 - **THEN** the guest refuses it and nothing changes
 
 ### Requirement: API keys kept in the guest
 
-For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately in the guest, set only by committing a checked hold and never readable back. A key SHALL be used only for its check, its provider's API-key model-list reads and API-key turns, never by a subscription turn, the other provider, tool workers, logs or answers. Codex egress SHALL allow OpenAI's API host only for those uses.
+For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately in the guest, set only by applying a checked hold and never readable back. A key SHALL be used only for its check, its provider's API-key model-list reads and API-key turns, never by a subscription turn, the other provider, tool workers, logs or answers. Codex egress SHALL allow OpenAI's API host only for those uses.
 
 #### Scenario: An API-key turn
 
-- **GIVEN** Claude set to API key, with a key committed in the guest
+- **GIVEN** Claude set to API key, with a key saved in the guest
 - **WHEN** a Claude turn starts in the VM
 - **THEN** it runs with that key and no subscription token, and Codex turns receive neither
 
@@ -140,7 +152,7 @@ For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately 
 
 - **GIVEN** a Claude API key in the guest
 - **WHEN** a Claude subscription turn or a Codex turn runs
-- **THEN** its container mounts no API key, and a Codex subscription turn's egress refuses OpenAI's API host
+- **THEN** its container mounts no API key, and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on
 
 #### Scenario: Key absent
 
@@ -162,8 +174,8 @@ Only a committed hold from an authorized Settings save SHALL be able to set, rep
 
 #### Scenario: Replace or remove a credential
 
-- **WHEN** a revision-checked commit of a held token, or of a held removal, is acknowledged by the paired runner
-- **THEN** future eligible launches use the new state, and stale commits fail without changing the secret
+- **WHEN** a revision-checked prepare and apply of a held token, or of a held removal, is acknowledged by the paired runner
+- **THEN** future eligible launches use the new state, and stale prepares fail without changing the secret
 
 #### Scenario: Guest unavailable
 
@@ -182,7 +194,7 @@ Only a committed hold from an authorized Settings save SHALL be able to set, rep
 
 #### Scenario: Management refusal
 
-- **WHEN** the VM is offline, the command is not an authorized Settings command, or the commit has a stale revision
+- **WHEN** the VM is offline, the command is not an authorized Settings command, or the prepare has a stale revision
 - **THEN** the operation cannot report a successful write, never queues plaintext for later delivery, and reveals no token
 
 #### Scenario: Expired token
@@ -192,12 +204,12 @@ Only a committed hold from an authorized Settings save SHALL be able to set, rep
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in place, until a page save commits it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL first make one final poll through the intake API, which completes a login already approved into a hold, then cancel a login still pending, so none is left for the read-only status to report as signing in indefinitely. Sign out SHALL be a held change committed by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in place, until a page save applies it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL first make one final poll through the intake API, which completes a login already approved into a hold, then cancel a login still pending, so none is left for the read-only status to report as signing in indefinitely. Sign out SHALL be a held change applied by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
 - **WHEN** the operator starts sign-in for the Pi worker, approves the displayed code on a phone and saves the page
-- **THEN** the matching guest confirms its ChatGPT account, holds it, and on commit stores the login privately for subsequent Codex sessions without requiring a phone-to-VM loopback callback
+- **THEN** the matching guest confirms its ChatGPT account, holds it, and on apply stores the login privately for subsequent Codex sessions without requiring a phone-to-VM loopback callback
 
 #### Scenario: Denied, expired or stale attempt
 
@@ -256,6 +268,12 @@ For a shared-VM profile, the session worker SHALL read each sign-in's model list
 - **WHEN** the worker reads Claude's subscription models
 - **THEN** the guest does the CLI read and answers in the earlier shape, the worker stores it as a CLI read, and neither side refuses the other.
 
+#### Scenario: An API-key list from an older guest
+
+- **GIVEN** a guest that doesn't advertise the version 2 catalogue reply
+- **WHEN** the worker reads Claude's or Codex's API-key models
+- **THEN** the read is recorded as unavailable from an outdated guest, never answered with the subscription list, and Settings shows the last stored or built-in list.
+
 #### Scenario: Codex with an API key in the guest
 
 - **GIVEN** Codex set to an API key, with a key in the guest
@@ -276,25 +294,25 @@ For a shared-VM profile, the session worker SHALL read each sign-in's model list
 
 ### Requirement: Credential changes go through the paired worker
 
-The intake server SHALL be the only component that asks a guest to check, hold, commit, undo or release a credential. The credentials are a Claude token, a Claude or OpenAI API key, or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token or key. A guest without that endpoint, or without held credentials, SHALL refuse the change. One dispatch key SHALL reach the guest at most once while the worker process stays up.
+The intake server SHALL be the only component that asks a guest to check, hold, prepare, apply, abort or release a credential. The credentials are a Claude token, a Claude or OpenAI API key, or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token or key. A guest without that endpoint, or without held credentials, SHALL refuse the change. One dispatch key SHALL reach the guest at most once while the worker process stays up.
 
 #### Scenario: Save at the current revision
 
 - **GIVEN** a paired guest with a Claude token at a known revision and a held token
-- **WHEN** an authorized page save commits the hold with that revision
+- **WHEN** an authorized page save prepares the hold with that revision, commits its settings and applies it
 - **THEN** the guest puts the held token in place, later launches use it, and the answer names the new revision and contains no token
 
 #### Scenario: Stale revision
 
-- **GIVEN** a Claude token replaced since the commit's revision was read
-- **WHEN** the commit reaches the guest
+- **GIVEN** a Claude token replaced since the prepare's revision was read
+- **WHEN** the prepare reaches the guest
 - **THEN** the guest refuses it, the stored token is unchanged, and the answer is not success
 
 #### Scenario: Answer lost after the guest saved
 
-- **GIVEN** a commit the guest carried out, whose acknowledgement never reached the server
+- **GIVEN** an apply the guest carried out, whose acknowledgement never reached the server
 - **WHEN** the command's deadline passes
-- **THEN** the server records the save's credential outcome as unknown and does not report success. The guest keeps the committed token and its restore point, and a retry of the same save finishes or undoes it without a second change.
+- **THEN** the save's settings stay saved, its decision stays until the apply is confirmed, and the next apply answers with the same revision without a second change.
 
 #### Scenario: Start cleans up an expired attempt
 

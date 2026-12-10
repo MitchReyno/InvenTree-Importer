@@ -122,8 +122,8 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 | --- | --- | --- |
 | Whole-page save with conflict detection | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id` | Reuse. Extend the body with the held credential changes rather than add a second save route. |
 | Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`) | Reuse: one form for the page replaces the per-subsection wrappers and the save queue. |
-| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add hold, check, commit and release commands, and retire the save, remove and disconnect commands. |
-| Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Reuse and extend: held rows beside the live one, and a held Codex home renamed in only on commit. |
+| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, release, prepare, apply and abort commands for a two-phase commit (design decision 4). The legacy commands stay, fenced, until PR-E. |
+| Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Reuse the patterns, in new hold directories no turn mounts: held and prepared records beside the live store, and a held Codex home renamed in only on apply. |
 | API-key checks | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host | Reuse the request shape in the guest. It needs no new package and starts no model request. |
 | Claude subscription-token check | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens. |
 | Claude subscription model list | The same endpoint and paging as `hostClaudeApiReader`, normalised by `claudeApiModels`; or today's CLI `initialize` read | Read the models endpoint in the guest with the saved token. Keep the CLI read as the fallback. |
@@ -146,7 +146,7 @@ None. The behaviour extends existing capabilities.
   - The default-provider warning and the app-wide agent readiness strip are added.
   - The setup-token built-in list becomes the fallback for when Anthropic's models endpoint refuses subscription tokens.
 - `shared-vm-execution`:
-  - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check, hold and commit.
+  - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check, hold, prepare and apply.
   - API keys may be kept in the guest for API-key turns.
   - Model lists are read in the guest for API-key sign-ins, and Claude's subscription list is read from Anthropic's models endpoint.
 - `provider-runtime`: the authentication route takes a VM profile's API key from the guest store rather than the worker environment.
@@ -161,8 +161,8 @@ None. The behaviour extends existing capabilities.
 
 **Intake server**
 
-- `agents/settings.ts`: whole-page validation and the ordered save.
-- `agents/credential-commands.ts`: the hold, commit and release commands.
+- `agents/settings.ts`: whole-page validation, the two-phase save with its intent, decision and recovery, and the `page_save` marker gate.
+- `agents/credential-commands.ts`: the check, release, prepare, apply and abort commands.
 - `agents/routes.ts`: the readiness route.
 - `agents/environment.ts` and `shared-vm/native-turn.ts`: guest API keys.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
@@ -196,6 +196,10 @@ None. The behaviour extends existing capabilities.
 - No other change must merge first. `catch-version-skew-early` may land first. If it does, hold support is advertised through its capability map; otherwise the credential endpoint's own version answer is used (see design).
 
 ## Open decisions and assumptions
+
+**Saving across the app and the agent VM**
+
+- Decided with Mitch on 2026-12-10: a save is a two-phase commit. The guest prepares each credential change without applying it, the settings transaction records the decision, and the guest applies it afterwards; without a decision, the save is aborted (design decision 4). This replaced an apply-then-undo design after two review rounds kept finding crash and lost-reply cases in it.
 
 **Claude subscription tokens**
 

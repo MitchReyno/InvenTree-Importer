@@ -108,3 +108,29 @@ The shared rule: the save is a distributed transaction with no durable decision 
 | 7 | The versioned catalogue request must name the authentication method; PR-D must own catalogue invalidation on page save. |
 | 8 | Readiness needs a projection keyed by route and credential generation, plus status-cache invalidation on save. |
 | 9 | PR-C changes the live validator before its client exists. PR-D removes guest commands an app-only rollback needs. |
+
+## 2026-12-10T15:40+11:00 — Round 2 fixes: the save becomes a two-phase commit
+
+Mitch approved replacing apply-then-undo with a two-phase commit. Design decision 4 is rewritten: prepare locks the credential resource and changes nothing live; the settings transaction writes the decision row; apply is forward-only and idempotent; abort is presumed when there is no decision; tombstones fence late commands for 7 days. This settles round 2 findings 1–4 and 10 by construction, and finding 5 too, because holds aren't consumed until apply.
+
+**The other findings:**
+
+| # | Fix |
+| --- | --- |
+| 6 | Task 3 owns the VM API-key route end to end: `guestRoute`, `bench-lane/2` offers, the relay passing the route before the container starts, and the worker's manifest check. Codex subscription turns treat `api.openai.com` as a protected host, so the public branch refuses it too. |
+| 7 | Version 2 catalogue requests name the authentication method, with a generation per method and negotiation per connection, and API-key reads never go as version 1. The decision transaction marks changed sign-ins' lists. "Model list states" is modified, and task 9 removes the dialog-owned marking. |
+| 8 | Readiness has its own projection keyed by route and credential identity, which each VM turn now reports. A confirmed save invalidates the status cache. |
+| 9 | Page rules and `credentials` apply only to requests marked `page_save: 1` until PR-D makes the marker required. The guest keeps fenced legacy commands until a new task 12 in PR-E. Decision 10 has a version-pairing table. Sync and archive is now task 13. |
+
+**Impact check of these fixes:**
+
+| Area | Searched for | Matches and result |
+| --- | --- | --- |
+| Save protocol | `undo`, `journal`, `restore point`, `finish`, `direction` | Only rejected alternatives and unrelated phrases remain. The state table replaces journal and restore point with prepared step, tombstone and save decision. The failure table, verification, risks, specs (now "Committing held credentials" with prepare, apply and abort) and tasks 2, 5 and 11 all follow. |
+| Holds | Where a hold's lifetime is read | The guest state row: a prepared hold doesn't expire. Server validation: the hold must be unexpired at prepare. The draft reference stays valid after an abort. The "Held credential expired" app-settings scenario still holds, since expiry is checked at prepare. |
+| Resource lock | Every writer of a guest credential | Prepare from any scope; legacy `save`, `remove` and `disconnect`; Codex status promotion. All are refused as busy while a resource is prepared, in task 2.2.3 and the spec scenario "Another writer while prepared". |
+| Recovery drivers | Who reads the intent or decision | Save, retry, the settings read and the readiness read, each with a single-flight claim under the scope lock. Readiness now writes, through recovery, so task 6 depends on task 5's recovery helper; it already does. |
+| Codex generations | Who deletes a generation | Only after replacement and the last turn's exit. The rollback conversion refuses while a save is unsettled and handles the signed-out case. |
+| Rollout | The PR map against decision 10 | PR-C is gated by the marker. PR-D removes intake routes only. Task 12 in PR-E removes the guest legacy commands, after task 11's qualification. |
+
+**Adversarial pass before round 3:** for each gap between the intent write, each prepare, the decision, each apply and the decision's deletion, I listed what can land there: lease takeover, hold expiry, other-scope prepares, a guest outage, dialog releases, concurrent recovery and a guest restart. Each is handled except one: a release of a prepared hold. That is now refused as busy (design decision 3; the spec scenario "Another writer while prepared").

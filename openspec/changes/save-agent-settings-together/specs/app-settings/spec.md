@@ -128,7 +128,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 ### Requirement: Agent settings saves report their outcome
 
-A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an unknown credential outcome by offering Try again, which finishes or undoes that same save and never sends a second one.
+A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one. A saved page whose credential is still being put in place SHALL say so.
 
 #### Scenario: Changed in another tab
 
@@ -139,14 +139,20 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 #### Scenario: The swap fails
 
 - **GIVEN** a draft with a checked new Claude key
-- **WHEN** the agent VM can't put the key in place during Save
-- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, and every edit is kept
+- **WHEN** the agent VM refuses to prepare the key during Save
+- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and the checked key is still usable for Try again
 
 #### Scenario: Outcome unknown
 
-- **GIVEN** a save whose credential swap was sent but whose answer was lost
+- **GIVEN** a save whose settings commit answer was lost
 - **WHEN** the save's time runs out
-- **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again finishes or undoes that save under the same save ID, and the page then shows what is in place.
+- **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again settles that save under the same save ID, as saved or as nothing changed, and the page then shows which.
+
+#### Scenario: Saved while the credential is applied
+
+- **GIVEN** a save of a new Claude token whose settings committed, and the agent VM slow to confirm the token is in place
+- **WHEN** the save answers
+- **THEN** the bar says the settings are saved and the new token is being applied, and the card says the new token once the agent VM confirms it
 
 #### Scenario: Another save in progress
 
@@ -199,7 +205,7 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 
 ### Requirement: Agent readiness strip on every page
 
-Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a session started since that credential was saved couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
+Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a turn using that same credential couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
 
 #### Scenario: The only provider's key is refused
 
@@ -224,6 +230,12 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** the strip showing that Claude, the only provider on, couldn't sign in at its last session
 - **WHEN** the operator saves a checked replacement token
 - **THEN** the strip clears after the save, before another Claude session runs, and the card may still show the earlier session's sign-in failure
+
+#### Scenario: A refusal on another credential
+
+- **GIVEN** Claude's subscription refused at its last turn, and the operator switching Claude to an API key that was saved before that turn
+- **WHEN** the page saves
+- **THEN** the strip doesn't blame the key for the subscription's refusal
 
 ## MODIFIED Requirements
 
@@ -470,6 +482,52 @@ Closing a sign-in dialog SHALL stop its polling, cancel queued requests that hav
 - **GIVEN** a draft holding Claude key A from an earlier Use
 - **WHEN** the operator opens the dialog again, checks key B and closes without choosing Use
 - **THEN** only B's hold is released, the draft still holds A, and Save commits A
+
+### Requirement: Model list states
+
+Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level.
+
+#### Scenario: First read
+
+- **GIVEN** Codex signed in just now and no list stored
+- **WHEN** a Codex picker opens
+- **THEN** it says "Reading Codex's models…", shows the saved model by its ID, Effort keeps its saved value and waits for the list, and a typed exact ID is still accepted.
+
+#### Scenario: Read failed
+
+- **GIVEN** Claude's list read yesterday at 16:40 and today's read failed
+- **WHEN** a Claude picker opens
+- **THEN** it lists yesterday's models with "Couldn't read Claude's models just now. Showing the list from yesterday 16:40." and Try again, and no page banner shows.
+
+#### Scenario: After a sign-in change
+
+- **GIVEN** Claude's list read under one token, and a new token saved by the page Save
+- **WHEN** a Claude picker or a Processing step page is open, or opens, before a read under the new token lands, or after that read failed
+- **THEN** it marks the earlier list as from an earlier sign-in with its time, shows no "Not offered" or "Not accepted" warning, once the bar has confirmed the save, that view never shows a list read under the old token as current, other visible views stop doing so at their next refresh, within about 60 seconds, a hidden view when it is shown again, and all of them update without a reload once the new list lands.
+
+#### Scenario: The list couldn't be marked
+
+- **GIVEN** a new Claude token in a page save
+- **WHEN** the save's settings transaction commits
+- **THEN** Claude's list is marked as from an earlier sign-in in that same transaction, so no separate request can fail to mark it. A save that commits nothing marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
+
+#### Scenario: Sign-in changed outside the app
+
+- **GIVEN** the Codex sign-in changed in the agent VM without the app's dialog
+- **WHEN** 60 seconds pass
+- **THEN** Codex's list is marked as from an earlier sign-in, and a new read is requested.
+
+#### Scenario: Check again
+
+- **GIVEN** Claude's list read this morning
+- **WHEN** the operator chooses Check again on the Claude card
+- **THEN** Claude's list is read again and the card's read time updates when it lands.
+
+#### Scenario: Never read
+
+- **GIVEN** no list ever stored for Claude and the read failing
+- **WHEN** a Claude picker opens
+- **THEN** it lists the built-in models marked "Built-in list, may be out of date", and Effort offers only Default and a saved level.
 
 ### Requirement: Models listed from each provider
 
