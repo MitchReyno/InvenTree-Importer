@@ -5,10 +5,16 @@
 # only the local limactl leaves it running in the VM, holding one of the VM's SSH sessions.
 
 # TODO(#546): an interrupted start or marker launch can leave a collector or marker in the VM.
-# Stops the collector whose PID file is $1, if that process is still the collector.
+# Stops the collector whose PID file is $1, if that process is still the collector, and fails
+# unless it has exited; the file is removed only then.
 WITNESS_STOP='if [ -s "$1" ]; then
   pid=$(cat "$1")
-  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = docker ]; then kill "$pid"; fi
+  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = docker ]; then
+    kill "$pid" || exit 1
+    i=0
+    while [ -e "/proc/$pid" ] && [ "$i" -lt 20 ]; do sleep 0.25; i=$((i + 1)); done
+    [ ! -e "/proc/$pid" ] || exit 1
+  fi
 fi
 rm -f "$1"'
 
@@ -56,11 +62,23 @@ witness_finish() {
 }
 
 # Stops the collector in the VM, then waits for its local stream to end. Safe to call again.
+# Fails, naming the collector's PID file, when the stop in the VM can't be confirmed.
 witness_stop() {
-  local waited
+  local waited tries status=0
   if [[ -n $witness_pid_file ]]; then
-    guest sh -c "$WITNESS_STOP" witness-stop "$witness_pid_file" || return 1
-    witness_pid_file=''
+    # A VM command can fail once over a busy connection; the stop is safe to repeat.
+    for ((tries = 1; ; tries++)); do
+      if guest sh -c "$WITNESS_STOP" witness-stop "$witness_pid_file"; then
+        witness_pid_file=''
+        break
+      fi
+      if ((tries == 3)); then
+        echo "witness: the collector in the VM was not confirmed stopped; PID file $witness_pid_file" >&2
+        status=1
+        break
+      fi
+      sleep 2
+    done
   fi
   if [[ -n $witness ]]; then
     for ((waited = 0; waited < 20; waited++)); do
@@ -71,4 +89,5 @@ witness_stop() {
     wait "$witness" 2>/dev/null || true
     witness=''
   fi
+  return "$status"
 }

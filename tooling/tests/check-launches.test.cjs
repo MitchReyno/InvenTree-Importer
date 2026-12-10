@@ -109,6 +109,31 @@ test('a worker started through tsx, or with NODE_OPTIONS, fails', () => {
   assert.match(problems[1], /sets NODE_OPTIONS/)
 })
 
+test('a container that replaces its entrypoint fails, even with the right command after the image', () => {
+  for (const option of ['--entrypoint=/bin/true', '--entrypoint']) {
+    const extra = option === '--entrypoint' ? [option, '/bin/true'] : [option]
+    const egress = record(A, 'egress', {
+      options: ['-d', '--name', `bench-tool-${A}-egress`, ...extra],
+    })
+    const log = dispatch(A) + egress + record(A, 'worker') + record(A, 'supervisor')
+    const problems = launchProblems(log, started([A]), MARKER)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    assert.match(problems[0], /replaces the entrypoint/)
+  }
+})
+
+test('an image named like the docker subcommand is found after it', () => {
+  const name = `bench-turn-${A}`
+  const plain = line({
+    run_id: A,
+    role: 'supervisor',
+    name,
+    image: 'run',
+    args: ['run', '--rm', '-i', '--name', name, 'run', ...COMMAND.supervisor],
+  })
+  assert.deepEqual(launchProblems(plain, `${name}\n${MARKER}\n`, MARKER), [])
+})
+
 test("the plain route's supervisor is the relay's own record", () => {
   const name = `bench-turn-${A}`
   const plain = line({

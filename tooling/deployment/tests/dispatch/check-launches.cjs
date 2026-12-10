@@ -58,7 +58,8 @@ function recordProblem(name, record) {
     return `${name} is recorded as ${record.role} of ${record.run_id}`
   }
   const args = record.args ?? []
-  const at = args.indexOf(record.image)
+  // After `docker run`, so an image named like the subcommand is still found.
+  const at = args.indexOf(record.image, 1)
   if (at < 0) {
     return `${name} names no image in ${JSON.stringify(args)}`
   }
@@ -71,6 +72,10 @@ function recordProblem(name, record) {
   }
   if (options.some((arg) => arg.includes('NODE_OPTIONS'))) {
     return `${name} sets NODE_OPTIONS: ${JSON.stringify(options)}`
+  }
+  // No launcher replaces the image's entrypoint, and one that did could run anything.
+  if (options.some((arg) => arg.startsWith('--entrypoint'))) {
+    return `${name} replaces the entrypoint: ${JSON.stringify(options)}`
   }
   const command = args.slice(at + 1)
   if (JSON.stringify(command) !== JSON.stringify(COMMAND[identity.role])) {

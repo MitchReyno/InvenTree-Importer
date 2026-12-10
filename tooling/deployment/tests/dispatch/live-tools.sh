@@ -51,7 +51,9 @@ cleanup() {
   if [[ -n $relay ]] && ! stop_relay; then
     status=1
   fi
-  witness_stop || true
+  if ! witness_stop; then
+    status=1
+  fi
   docker rm -f "$db" >/dev/null 2>&1 || true
   guest rm -rf "$fixture"
   rm -f "$launch_log" "$started_log"

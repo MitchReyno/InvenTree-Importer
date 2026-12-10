@@ -114,6 +114,12 @@ None yet.
 
   - **Cold-validation probe**, five fresh processes on each path in the VM: contracts load 249–327 ms on the tsx path, 16–18 ms on the bundle path. The first `ProcessingInputV6` validation is 483–550 ms before and 487–520 ms after, unchanged as expected.
   - **Departure:** as at the baseline, the timings come from the L1 and L2 harnesses rather than two `pnpm dev` configurations. The after runs taken while sessions were exhausted (7dad3748) are left out: Lima's fallback connections added set-up time to each launch.
+- **2026-12-10T17:05+11:00, PR-1 review round 7 (GPT-6.2 Sol, 59ad3f6d).** Two blocking and two low findings, all fixed:
+  - **The checker passed a container that replaced its entrypoint** while keeping the right arguments after the image. No launcher uses `--entrypoint`, so a record that sets one now fails. Regressions cover both spellings.
+  - **A failed stop in the VM was ignored.** `live-tools.sh` discarded a failed `witness_stop`, and the stop returned before ending the local stream. The VM-side stop now fails unless the collector has exited, and removes the PID file only then. `witness_stop` tries it three times, always ends the local stream, and on failure names the PID file and returns failure. `live-tools.sh` fails the row on that, and `smoke.sh`'s existing leftover check reports the kept PID file. Checked on the VM, where the normal stop leaves nothing, and with a stub `guest` that always fails: it gives up after three tries, reports the PID file and still ends the local stream.
+  - **Low:** an image named `run` was mistaken for the subcommand; the image is now looked for after it.
+  - **Low:** `tasks.md` 1.6 and the design's latency row now say PR-1 measured through the L1 and L2 harnesses.
+  - **Impact check.** Callers of `witness_stop`: `witness_finish` (both harnesses) and `live-tools.sh`'s cleanup. Callers of `WITNESS_STOP`: `witness_stop` and `smoke.sh`'s cleanup, whose leftover check already treats a kept PID file as left behind. Only `launchProblems` reads the checker change. The six kept L1 logs pass the stricter checker. O1 and an L2 case (Codex, web on) passed on the VM on this harness, with nothing left behind.
 
 ## Plan review
 
