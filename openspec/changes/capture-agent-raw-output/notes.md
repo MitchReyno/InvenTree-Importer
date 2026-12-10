@@ -294,3 +294,12 @@ Round-5 impact check:
 - Set and cleared: no stored field changed. The role's connection limit is set at role creation and raised on each dev start; nothing lowers it.
 
 Task 3.5 re-run (2026-12-10, on `1514e3e6`), since `0068` changed after the first run: the same copy-and-drop method, on a template copy of the idle `app-65f93d…` namespace and a fresh database, both dropped afterwards. Same result as before under the new number; the copy kept its session row. The processing role's connection limit was not changed by this check: the copied namespace's real role is raised at its own next dev start.
+
+Round 5 (GPT-6.2 Sol, on `82618308`, the whole PR against `main`): two blocking findings and two minor ones.
+
+- Blocking, waiting on Mitch: a role still at the old limit of four lets the sweep, which starts before the first dispatch, take the connection the turns' pool needs; a refused dispatch stops the worker.
+- Blocking once retention is on, waiting on Mitch: `runSessionTurn` awaits the store, and both DBOS workflows await the turn under the queue's concurrency of eight, so a store behind a sweep batch or a locked table still holds a workflow slot the next claim needs.
+- Minor, open: the seeded store test models the next claim with a direct `turn_count` update rather than the real claim (also noted in round 2).
+- Minor, fixed: `docs/agent-sessions.md` now tells a stale settlement (no record) apart from a settled turn whose store runs after the next claim (keeps its record).
+
+Both blocking findings are the class rounds 3 and 4 found: raw output work making a claim, settlement or dispatch wait. Three rounds in a row, so the loop is not converging case by case.
