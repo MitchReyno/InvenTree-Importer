@@ -115,6 +115,7 @@ async function requireSentWitnesses(client: PoolClient, deploymentId: string, ga
       () => null,
     )
     if (actual !== expected) {
+      // TODO(#626): a pre-0065 writer that stopped between a create's intent and its witness leaves its real gate unbindable for good.
       throw new Error('earlier_gate_witness_missing')
     }
   }

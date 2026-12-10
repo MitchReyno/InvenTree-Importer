@@ -312,7 +312,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **Verification:** intake tiers including the execution and process tests, and the dev setup tests.
 - **Risks and decisions:** a target switched by the command writes `bench-effects-plan/3`, a format earlier builds reject. Because the shipped constant refuses every activation before task 11, only tests switch a target before PR-G2c, and the forward-only boundary stays at PR-G2c (design, "Rollout is forward-only").
 
-- [ ] 16.1 Read the guidelines, the execution architecture and task 12's notes. Decide whether the legacy-gate witness item blocks the switch, and register it as a known issue if it doesn't.
+- [x] 16.1 Read the guidelines, the execution architecture and task 12's notes. Decide whether the legacy-gate witness item blocks the switch, and register it as a known issue if it doesn't.
 - [ ] 16.2 RED: write the refusal, command, provisioning-check and dev migration tests.
 - [ ] 16.3 GREEN: implement the command, the dev migration, the reader's `/3` acceptance and `EFFECTS_ACTIVATION_ENABLED`, shipped `false`.
 - [ ] 16.4 Run the checks.
