@@ -88,20 +88,30 @@ function checkKnownIssues(issues, files) {
       for (const [, id] of line.matchAll(OLD_TODO)) {
         problems.push(`${where}: TODO(${id}) is not an issue number; use TODO(#n)`)
       }
+    })
+  }
+  for (const { where, number } of todoReferences(files)) {
+    const issue = byNumber.get(number)
+    if (!issue) {
+      problems.push(`${where}: TODO(#${number}) names no known-issue`)
+    } else if (String(issue.state).toUpperCase() !== 'OPEN') {
+      problems.push(`${where}: TODO(#${number}) names a ${String(issue.state).toLowerCase()} issue`)
+    }
+  }
+  return problems
+}
+
+/** Every `TODO(#n)` in `files`, each `{ path, text }`, as `{ where, number }` with `where` at path:line. */
+function todoReferences(files) {
+  const references = []
+  for (const { path, text } of files) {
+    text.split('\n').forEach((line, index) => {
       for (const [, raw] of line.matchAll(TODO)) {
-        const number = Number(raw)
-        const issue = byNumber.get(number)
-        if (!issue) {
-          problems.push(`${where}: TODO(#${number}) names no known-issue`)
-        } else if (String(issue.state).toUpperCase() !== 'OPEN') {
-          problems.push(
-            `${where}: TODO(#${number}) names a ${String(issue.state).toLowerCase()} issue`,
-          )
-        }
+        references.push({ where: `${path}:${index + 1}`, number: Number(raw) })
       }
     })
   }
-  return problems
+  return references
 }
 
 function repository() {
@@ -202,4 +212,11 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { checkKnownIssues, issueFromNode, readTracked }
+module.exports = {
+  checkKnownIssues,
+  issueFromNode,
+  readTracked,
+  repository,
+  todoReferences,
+  trackedFiles,
+}
