@@ -69,6 +69,17 @@ None yet.
     - The witness is `limactl shell … docker events`, which `smoke.sh`'s guard allows: it names no personal container and isn't `docker exec`. It runs in `run_body`'s process group, which cleanup's tree kill covers, and `live-tools.sh`'s cleanup kills it.
     - The personal provider services don't start during a harness run, and the witness ignores any name outside `bench-tool-*` and `bench-turn-*`.
     - The shim check reads only the run's own outputs, after the resolution check. The `lifecycle-build` stage's fixture worker is ESM with no `require`; the image rebuild for 1.4 confirms it.
+- **2026-12-10T15:10+11:00, PR-1 baseline measurement (task 1.3.4).**
+  - **Baseline tree.** `main` at 001f5551, the pre-bundle launchers, with this branch's `coordinator.ts` and `turn-timing.ts` copied in. Those are the only branch changes under `intake-server/src`, so the tree differs from `main` only by the timing events. Its runner (`personal` target) was built on host Docker and loaded into the VM under its own tag, leaving the personal services and `personal-dev` alone.
+  - **Turns came from the L1 and L2 harnesses, not `pnpm dev`.** The plan's 1.6 measures through two `pnpm dev` configurations. These harnesses make the same subscription turns on the same routes (plain is `INTAKE_VM_AGENT_TOOLS` off, tools is on) with the same coordinator code, and run identically before and after with the matching launchers, which `pnpm dev` on a pre-bundle checkout could not do from this branch. L1's test buffers its session worker's output, so a temporary copy (`zz-timing-shared-vm.test.ts`, deleted after each run) also forwards it, to keep the events; L2's coordinator runs in the test process. Web off for the tool routes.
+  - **Cold-validation probe.** A fresh process in the runner image times `import('@invimport/contracts')` and the first `ProcessingInputV6` validation separately: `node --import tsx` on the source before, and a bundle built with `build-guest.cjs --entry` and the bundle flags after.
+  - **Results** (every run passed; all admissions `started_by: this_attempt`):
+    - Claude plain, 3 runs: go→greeted 2.3–3.7 s, acquiring→admitted 4.7–6.2 s.
+    - Codex plain, 3 runs: 2.7–3.0 s, 5.2–6.8 s.
+    - Claude tools, 2 runs: 4.4–4.9 s, 7.4–8.4 s.
+    - Codex tools, 2 runs: 3.8–4.4 s, 6.5–7.5 s.
+    - Probe, 5 runs: contracts load 249–327 ms, first validation 483–550 ms.
+    The PR body carries the full table with the after numbers.
 
 ## Plan review
 
