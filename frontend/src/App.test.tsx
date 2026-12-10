@@ -1,6 +1,6 @@
 import { sessionList } from '#/test/agent-sessions'
 import { pickOption } from '#/test/picker'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, render as renderPage } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
@@ -2759,11 +2759,19 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 }, 30_000)
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
+  // What the tab stored one save before the live batch: an older revision, title and cursor.
+  const earlierCursor = { ...fixture.cursor, sequence: '2' }
+  const restored: CaptureSnapshotDto = {
+    ...fixture,
+    title: 'Packets before renaming',
+    revision: '9007199254740992',
+    cursor: earlierCursor,
+  }
   const processing: ProcessingSnapshotDto = {
     batch_id: batchId,
-    capture_revision: fixture.revision,
+    capture_revision: restored.revision,
     runner_status: 'fixture_only',
-    cursor: fixture.cursor,
+    cursor: earlierCursor,
     jobs: [
       {
         id: 'c0000000-0000-4000-8000-00000000000c',
@@ -2780,15 +2788,22 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       },
     ],
   }
+  validate('CaptureSnapshot', restored)
   validate('ProcessingSnapshot', processing)
-  const restored = { ...fixture, title: 'Restored packets' }
+  const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
+  // The warm-up's earlier writes would otherwise hold these back behind the write throttle.
+  snapshots.clear()
+  snapshots.write('batch', scope, batchId, restored)
+  snapshots.write('processing', scope, batchId, processing)
   location.hash = `${batchId}/processing/research`
   const bootstrap = deferred<void>()
   const batchRead = deferred<void>()
+  let bootstrapRequested = false
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = new URL(String(input)).pathname
     // Each request gets its own response body once released.
     if (path.endsWith('bootstrap')) {
+      bootstrapRequested = true
       return bootstrap.promise.then(bootstrapRead)
     }
     if (path.endsWith(`/batches/${batchId}`)) {
@@ -2799,24 +2814,22 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     }
     return headerRead(path) ?? notFound()
   })
-  render(<App />)
-  // Stored after the test wrapper's own scope prunes, as the tab held them before the reload.
-  snapshots.clear()
-  const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
-  snapshots.write('batch', scope, batchId, restored)
-  snapshots.write('processing', scope, batchId, processing)
+  // As main.tsx mounts it: App's own scope, once bootstrap names it, is the only one.
+  renderPage(
+    <ServerStateProvider>
+      <App />
+    </ServerStateProvider>,
+  )
 
-  // Bootstrap hasn't confirmed the scope, so nothing stored is shown yet.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  })
-  expect(screen.queryByText('Restored packets')).toBeNull()
+  // Bootstrap is held, so no scope is confirmed and nothing stored is shown.
+  await waitFor(() => expect(bootstrapRequested).toBe(true))
+  expect(screen.queryByText(restored.title)).toBeNull()
   expect(screen.queryByText('Packet A')).toBeNull()
   expect(document.querySelector('[data-display-only]')).toBeNull()
 
   await act(async () => bootstrap.resolve())
   expect(
-    await screen.findByRole('heading', { name: 'Restored packets' }, { timeout: 8000 }),
+    await screen.findByRole('heading', { name: restored.title }, { timeout: 8000 }),
   ).toBeInTheDocument()
   const fence = document.querySelector('[data-display-only]')
   expect(fence).toHaveAttribute('inert')
