@@ -30,60 +30,154 @@ const jobId = '30000000-0000-4000-8000-000000000003'
 const attemptId = '40000000-0000-4000-8000-000000000004'
 const continuationAttemptId = '41000000-0000-4000-8000-000000000004'
 const questionId = '50000000-0000-4000-8000-000000000005'
-const noteId = '80000000-0000-4000-8000-000000000008'
 const noteText = 'Reel label says 40 pcs.'
 /** SHA-256 of the note's UTF-8 text, as the server checks it (`processing/provenance.ts:45`). */
 const noteDigest = 'c552c7b1a3a5f03a6694b43da4bec51b42adfdf12e74d374086024d12f0c675c'
 const streamId = 'b0000000-0000-4000-8000-000000000002'
 
-/**
- * Creation always writes the batch's note, even empty (`capture/repository.ts:1835`), and it is
- * immutable (0002:111). An attempt needs a nonempty note or media (`processing/model.ts:304-310`).
- */
-const creationNote: CaptureSnapshotDto['notes'][number] = {
-  id: '81000000-0000-4000-8000-000000000008',
-  subject_id: null,
-  text: 'Resistor reels from the bench drawer.',
-  actor_id: fixtureScope.actorId,
-  created_at: '2026-11-01T00:00:00Z',
-  producer: 'human',
-}
+type Lot = CaptureSnapshotDto['lots'][number]
+type Part = CaptureSnapshotDto['parts'][number]
+
+/** A server command or committed event that built a batch, oldest first. */
+type Step =
+  | { kind: 'create'; title: string; note: string }
+  | { kind: 'defaults'; defaults: CaptureSnapshotDto['defaults'] }
+  | { kind: 'add_part'; id: string; label: string }
+  | { kind: 'add_lot'; id: string; label: string; partId: string | null; note: string }
+  | { kind: 'lot'; id: string; label?: string; quantity?: Lot['quantity'] }
+  | { kind: 'part'; id: string; choice: Part['choice'] }
+  | {
+      kind: 'observe'
+      observation: Omit<CaptureSnapshotDto['observations'][number], 'observed_at'>
+    }
+  /** Outside Capture: a review, a queue or claim, a runner message, or an answer's Processing event. */
+  | { kind: 'event'; what: string }
+
+const events = (...what: string[]): Step[] => what.map((name) => ({ kind: 'event', what: name }))
+
+/** The server's clock at step `i`, serialised as `toISOString()` does. */
+const stepAt = (i: number) => new Date(Date.UTC(2026, 10, 2, 0, i)).toISOString()
+
+/** A pinned ID per step, for the IDs the server makes at random. */
+const stepId = (prefix: string, i: number) =>
+  `${prefix}0000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`
 
 /**
- * The cursor is the stream head, which every committed event advances by one
- * (`capture/repository.ts:256,335`, `db/authority.ts:156`); Processing and Review read the same one.
+ * Replays a written history with the server's rules, so every derived field agrees:
+ * - create: revision 1 (0002:16), the batch note even when empty (`capture/repository.ts:1835`),
+ *   defaults unset (`:274-277`);
+ * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`);
+ * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
+ *   (`:726-754`) and its lot inherits quantity and location (`:325-326`);
+ * - lot and part edits: the subject's revision +1 (`:848-855,899-911`);
+ * - observe: an event, not a revision (`:1876-1918`);
+ * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
+ *   `capture/repository.ts:256,335,359,1272`);
+ * - notes are read oldest first (`:247`).
  */
-function cursorAt(sequence: number) {
-  return { stream_id: streamId, sequence: String(sequence) }
+function captureFrom(steps: readonly Step[]): CaptureSnapshotDto {
+  const [create] = steps
+  if (create?.kind !== 'create') {
+    throw new Error('a history starts with create')
+  }
+
+  const note = (i: number, subjectId: string | null, text: string) => ({
+    id: stepId('f', i),
+    subject_id: subjectId,
+    text,
+    actor_id: fixtureScope.actorId,
+    created_at: stepAt(i),
+    producer: 'human' as const,
+  })
+
+  const batch: CaptureSnapshotDto = {
+    id: batchId,
+    source_id: '90000000-0000-4000-8000-000000000009',
+    title: create.title,
+    revision: '1',
+    archived: false,
+    updated_at: stepAt(0),
+    actor_id: fixtureScope.actorId,
+    target_context_id: fixtureScope.targetContextId,
+    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    parts: [],
+    lots: [],
+    notes: [note(0, null, create.note)],
+    observations: [],
+    cursor: { stream_id: streamId, sequence: '1' },
+  }
+
+  const bump = (revision: string) => String(Number(revision) + 1)
+
+  steps.slice(1).forEach((step, index) => {
+    const i = index + 1
+    batch.cursor = { ...batch.cursor, sequence: bump(batch.cursor.sequence) }
+    if (step.kind === 'event') {
+      return
+    }
+    if (step.kind === 'observe') {
+      batch.observations = [...batch.observations, { ...step.observation, observed_at: stepAt(i) }]
+      return
+    }
+    batch.revision = bump(batch.revision)
+    batch.updated_at = stepAt(i)
+    if (step.kind === 'defaults') {
+      batch.defaults = step.defaults
+    } else if (step.kind === 'add_part') {
+      batch.parts = [
+        ...batch.parts,
+        { id: step.id, label: step.label, revision: '1', choice: { mode: 'unset' } },
+      ]
+    } else if (step.kind === 'add_lot') {
+      batch.lots = [
+        ...batch.lots,
+        {
+          id: step.id,
+          label: step.label,
+          revision: '1',
+          contribution_key: stepId('a', i),
+          part_subject_id: step.partId,
+          quantity: { mode: 'inherit' },
+          location: { mode: 'inherit' },
+        },
+      ]
+      batch.notes = [...batch.notes, note(i, step.id, step.note)]
+    } else if (step.kind === 'lot') {
+      batch.lots = batch.lots.map((lot) =>
+        lot.id === step.id
+          ? {
+              ...lot,
+              label: step.label ?? lot.label,
+              revision: bump(lot.revision),
+              quantity: step.quantity ?? lot.quantity,
+            }
+          : lot,
+      )
+    } else if (step.kind === 'part') {
+      batch.parts = batch.parts.map((part) =>
+        part.id === step.id
+          ? { ...part, choice: step.choice, revision: bump(part.revision) }
+          : part,
+      )
+    }
+  })
+  return batch
 }
 
-/** Revision 8: creation and seven edits, each publishing `capture_changed` (`capture/repository.ts:359,1272`). */
-const CAPTURE_EVENTS_AT_8 = 8
-
-const reelA: CaptureSnapshotDto['lots'][number] = {
-  id: lotId,
-  label: 'Reel A',
-  revision: '3',
-  contribution_key: 'a0000000-0000-4000-8000-000000000001',
-  part_subject_id: null,
-  quantity: { mode: 'inherit' },
-  location: { mode: 'inherit' },
+/** The step a history reached when `what` happened, for timestamps taken then. */
+function timeOf(steps: readonly Step[], what: string) {
+  const i = steps.findIndex((step) => step.kind === 'event' && step.what === what)
+  if (i < 0) {
+    throw new Error(`no ${what} in the history`)
+  }
+  return stepAt(i)
 }
 
-const batchBase = {
-  id: batchId,
-  source_id: '90000000-0000-4000-8000-000000000009',
-  title: 'Counted reels',
-  revision: '8',
-  archived: false,
-  updated_at: '2026-11-02T00:00:00Z',
-  actor_id: fixtureScope.actorId,
-  target_context_id: fixtureScope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
-  parts: [],
-  notes: [creationNote],
-  observations: [],
-} satisfies Omit<CaptureSnapshotDto, 'lots' | 'cursor'>
+/** Every batch here: created with its note, then the defaults set. */
+const created: Step[] = [
+  { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
+  { kind: 'defaults', defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } } },
+]
 
 /**
  * Each attempt's sealed input digest. The manifest seals the subject and its facts
@@ -110,28 +204,19 @@ const jobBase = {
 
 // Review acceptance: a Research job queued, run and finished with a candidate for Reel A.
 
-/** Revision 8 with the note the candidate cites; then queue, run, proposal and finish events. */
-const estimatedBatch: CaptureSnapshotDto = {
-  ...batchBase,
-  // Notes are read oldest first (`capture/repository.ts:247`).
-  notes: [
-    creationNote,
-    {
-      id: noteId,
-      subject_id: lotId,
-      text: noteText,
-      actor_id: fixtureScope.actorId,
-      created_at: '2026-11-02T00:00:00Z',
-      producer: 'human',
-    },
-  ],
-  lots: [reelA],
-  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 4),
-}
+// Queue (`processing/commands.ts:149`), claim (`runner.ts:148`) and each runner message
+// (`messages.ts:286`) commit one event each.
+const estimatedBatch = captureFrom([
+  ...created,
+  { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: noteText },
+  ...events('queue', 'claim', 'proposal', 'finish'),
+])
+/** The note the candidate cites: the one Reel A was added with. */
+const noteId = estimatedBatch.notes.find((note) => note.subject_id === lotId)!.id
 
 const estimated: ProcessingSnapshotDto = {
   batch_id: batchId,
-  capture_revision: '8',
+  capture_revision: estimatedBatch.revision,
   runner_status: 'fixture_only',
   cursor: estimatedBatch.cursor,
   jobs: [
@@ -163,10 +248,13 @@ const estimated: ProcessingSnapshotDto = {
   ],
 }
 
-/** No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`). */
+/**
+ * No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`);
+ * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.ts:30-35`).
+ */
 const workspace: ManualWorkspaceDto = {
   batch_id: batchId,
-  revision: '8',
+  revision: estimatedBatch.revision,
   supported: true,
   // The one qualified executor (`execution/plan.ts:6`).
   capability: 'owned-fake-stock/1',
@@ -200,53 +288,52 @@ const workspace: ManualWorkspaceDto = {
 // answered 37.
 
 /**
- * Revision 8, plus the Part observation (`capture/repository.ts:1914`), the review
- * (`review/mark-reviewed.ts:40`), and queue, run and question (`processing/commands.ts:149`,
- * `runner.ts:148`, `messages.ts:286`).
+ * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
+ * reviewed (`review/model.ts:167-186,494-497`, `review/selection.ts:30-54`). Review commits one
+ * event (`review/mark-reviewed.ts:40`).
  */
-const reviewedBatch: CaptureSnapshotDto = {
-  ...batchBase,
-  observations: [
-    {
+const reviewedHistory: Step[] = [
+  ...created,
+  { kind: 'add_part', id: partId, label: '10 kΩ resistors' },
+  { kind: 'add_lot', id: lotId, label: 'Reel A', partId, note: 'Reel A: 10 kΩ 0603, label torn.' },
+  {
+    kind: 'observe',
+    observation: {
       id: observationId,
       model: 'part',
       pk: '29',
       target_context_id: fixtureScope.targetContextId,
       label: '10 kΩ 0603 resistor',
-      observed_at: '2026-11-02T00:00:00Z',
     },
-  ],
-  parts: [
-    {
-      id: partId,
-      label: '10 kΩ resistors',
-      revision: '2',
-      choice: {
-        mode: 'set',
-        value: {
-          observation_id: observationId,
-          target_context_id: fixtureScope.targetContextId,
-          model: 'part',
-          pk: '29',
-        },
+  },
+  {
+    kind: 'part',
+    id: partId,
+    choice: {
+      mode: 'set',
+      value: {
+        observation_id: observationId,
+        target_context_id: fixtureScope.targetContextId,
+        model: 'part',
+        pk: '29',
       },
     },
-  ],
-  lots: [{ ...reelA, part_subject_id: partId, quantity: { mode: 'set', value: '40' } }],
-  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 5),
-}
+  },
+  { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '40' } },
+  ...events('review', 'queue', 'claim', 'question'),
+]
+const reviewedBatch = captureFrom(reviewedHistory)
 
 /**
- * The answer's lot edit bumps the batch and the lot (`processing/answers.ts:181-186`), and
- * publishes `capture_changed` and `processing_changed` (`answers.ts:334-335`).
+ * The answer edits the lot's quantity through Capture (`processing/answers.ts:181-186`), then
+ * publishes `processing_changed` (`answers.ts:334-335`).
  */
-const answeredBatch: CaptureSnapshotDto = {
-  ...reviewedBatch,
-  revision: '9',
-  updated_at: '2026-11-02T00:10:00Z',
-  lots: [{ ...reviewedBatch.lots[0], revision: '4', quantity: { mode: 'set', value: '37' } }],
-  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 7),
-}
+const answeredHistory: Step[] = [
+  ...reviewedHistory,
+  { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '37' } },
+  ...events('processing_changed'),
+]
+const answeredBatch = captureFrom(answeredHistory)
 
 /** A runner question on a lot's Reading job; only the batch's Examine lead has no subject (0018:24). */
 const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
@@ -259,14 +346,14 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   state: 'open',
   subject_id: lotId,
   spec: { kind: 'quantity', prompt: 'How many are on Reel A?', reason: 'Label is torn.' },
-  asked_at: '2026-11-02T00:05:00Z',
+  asked_at: timeOf(reviewedHistory, 'question'),
   // A runner job has no session history (`processing/answered-questions.ts:93`).
   session_history: false,
 }
 
 const asking: ProcessingSnapshotDto = {
   batch_id: batchId,
-  capture_revision: '8',
+  capture_revision: reviewedBatch.revision,
   runner_status: 'fixture_only',
   cursor: reviewedBatch.cursor,
   jobs: [
@@ -293,7 +380,7 @@ const ANSWER_BASIS = 'counted'
  */
 const continuing: ProcessingSnapshotDto = {
   ...asking,
-  capture_revision: '9',
+  capture_revision: answeredBatch.revision,
   cursor: answeredBatch.cursor,
   jobs: [
     {
@@ -311,7 +398,7 @@ const continuing: ProcessingSnapshotDto = {
           revision: '2',
           answer: {
             answer_id: 'c0000000-0000-4000-8000-000000000003',
-            answered_at: '2026-11-02T00:10:00Z',
+            answered_at: answeredBatch.updated_at,
             values: [
               {
                 step_id: null,
@@ -333,7 +420,7 @@ const receipt = {
   answer_id: 'c0000000-0000-4000-8000-000000000003',
   question_id: questionId,
   attempt_id: continuationAttemptId,
-  capture_revision: '9',
+  capture_revision: answeredBatch.revision,
   command_id: 'd0000000-0000-4000-8000-000000000004',
 }
 
@@ -350,10 +437,10 @@ const idleStep = {
 
 // Counted as `attention/projection.ts:185-235` and `processing/steps.ts:39-121` count them: the
 // question item is titled with its prompt (:38-58), a changed lot's with its label (:102-113).
-/** Revision 8: the open question, on a lot reviewed and ready to add. */
+/** Before the answer: the open question, on a lot reviewed and ready to add. */
 const attentionBefore: BatchAttentionDto = {
   batch_id: batchId,
-  revision: '8',
+  revision: reviewedBatch.revision,
   processing: {
     questions: 1,
     failed: 0,
@@ -383,10 +470,10 @@ const attentionBefore: BatchAttentionDto = {
   items_truncated: false,
 }
 
-/** Revision 9: the new quantity left the lot's review behind (`operator-review/review-state.ts:73-95`). */
+/** After it: the new quantity left the lot's review behind (`operator-review/review-state.ts:73-95`). */
 const attentionAfter: BatchAttentionDto = {
   ...attentionBefore,
-  revision: '9',
+  revision: answeredBatch.revision,
   processing: {
     ...attentionBefore.processing,
     questions: 0,
@@ -408,24 +495,18 @@ const attentionAfter: BatchAttentionDto = {
 
 // The `?lot=` focus: two reels, each with a finished Research job.
 
-/** Revision 8; one queue command for both, then each run and finish in the one lane. */
-const twoReels: CaptureSnapshotDto = {
-  ...batchBase,
-  lots: [
-    reelA,
-    {
-      ...reelA,
-      id: reelBId,
-      label: 'Reel B',
-      contribution_key: 'a0000000-0000-4000-8000-000000000002',
-    },
-  ],
-  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 5),
-}
+/** One queue command for both, then each claim and finish in the one lane (`runner.ts:142-147`). */
+const twoReelsHistory: Step[] = [
+  ...created,
+  { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: 'Reel A: 10 kΩ 0603.' },
+  { kind: 'add_lot', id: reelBId, label: 'Reel B', partId: null, note: '' },
+  ...events('queue', 'claim', 'finish', 'claim', 'finish'),
+]
+const twoReels = captureFrom(twoReelsHistory)
 
 const researched: ProcessingSnapshotDto = {
   batch_id: batchId,
-  capture_revision: '8',
+  capture_revision: twoReels.revision,
   runner_status: 'fixture_only',
   cursor: twoReels.cursor,
   jobs: [
@@ -451,26 +532,20 @@ const researched: ProcessingSnapshotDto = {
   ],
 }
 
-/**
- * Revision 9: Reel B renamed. The lot edit bumps the lot and the batch and publishes one event
- * (`capture/repository.ts:848-855,953-959`).
- */
-const renamedReels: CaptureSnapshotDto = {
-  ...twoReels,
-  revision: '9',
-  updated_at: '2026-11-02T00:20:00Z',
-  lots: [twoReels.lots[0], { ...twoReels.lots[1], label: 'Reel B (cut tape)', revision: '4' }],
-  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 6),
-}
+/** Then Reel B renamed, one lot edit later. */
+const renamedReels = captureFrom([
+  ...twoReelsHistory,
+  { kind: 'lot', id: reelBId, label: 'Reel B (cut tape)' },
+])
 
 /**
- * Processing at revision 9: Reel B's sealed input holds its old lot, so its job now reads as
+ * Processing after the rename: Reel B's sealed input holds its old lot, so its job now reads as
  * superseded and can't be cancelled (`processing/job-state.ts:140-142`, `processing/state.ts:25-33`);
  * Reel A's input is unchanged (`processing/authority.ts:178-220`).
  */
 const researchedAfterRename: ProcessingSnapshotDto = {
   ...researched,
-  capture_revision: '9',
+  capture_revision: renamedReels.revision,
   cursor: renamedReels.cursor,
   jobs: [researched.jobs[0], { ...researched.jobs[1], state: 'superseded' }],
 }
@@ -666,7 +741,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       expect.objectContaining({
         value: { kind: 'quantity', value: '37', basis: ANSWER_BASIS },
         attempt_id: attemptId,
-        expected_capture_revision: '8',
+        expected_capture_revision: reviewedBatch.revision,
         expected_question_revision: '1',
         input_sha256: INPUT.asking,
       }),
@@ -680,7 +755,9 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   )
   await waitFor(() =>
     expect(
-      cache.getQueryState(serverQueryKey(fixtureScope, 'attention', batchId, '9'))?.fetchStatus,
+      cache.getQueryState(
+        serverQueryKey(fixtureScope, 'attention', batchId, answeredBatch.revision),
+      )?.fetchStatus,
     ).toBe('fetching'),
   )
 
