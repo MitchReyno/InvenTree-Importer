@@ -291,3 +291,15 @@ test('a JUnit case whose name holds XML punctuation keeps its file and time', ()
   assert.equal(file.seconds, 0.25)
   assert.deepEqual(file.tests, [{ name: `value > limit & "quoted" <tag> it's`, seconds: 0.25 }])
 })
+
+test('a JUnit case whose name holds an invalid numeric reference keeps its time', () => {
+  // As Node 24's JUnit reporter writes a name containing `&#1114112;`.
+  const xml = `<testsuites>
+<testcase name="rejects invalid entity &amp;#1114112; and &#1114112;" time="0.125000" classname="test" file="${ROOT}/intake-server/tests/unit/local/entities.test.ts"/>
+</testsuites>`
+  const [file] = readJunit(xml, 'intake-server')
+  assert.equal(file.seconds, 0.125)
+  assert.deepEqual(file.tests, [
+    { name: 'rejects invalid entity &#1114112; and &#1114112;', seconds: 0.125 },
+  ])
+})

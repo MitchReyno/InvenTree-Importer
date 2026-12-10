@@ -67,7 +67,9 @@ function decodeXml(value) {
       if (name) {
         return ENTITIES[name.toLowerCase()]
       }
-      return String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16))
+      const codePoint = decimal ? Number(decimal) : Number.parseInt(hex, 16)
+      // Node writes a test name's text as it is, so an invalid reference stays as written.
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
     },
   )
 }

@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -420,7 +421,29 @@ test('writes through the stream class called without new', () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/sharp-to-file.test.ts': `
+import test from 'node:test'
+import sharp from 'sharp'
+
+test('writes an image file', async () => {
+  const image = sharp({ create: { width: 1, height: 1, channels: 3, background: '#000' } })
+  await image.png().toFile(${JSON.stringify(join(tmpdir(), `placement-sharp-${process.pid}.png`))}).catch(() => undefined)
+})
+`,
+  'tests/unit/local/sharp-to-buffer.test.ts': `
+import test from 'node:test'
+import sharp from 'sharp'
+
+test('renders an image in memory', async () => {
+  const image = sharp({ create: { width: 1, height: 1, channels: 3, background: '#000' } })
+  await image.png().toBuffer()
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/sharp-to-file.test.ts': 'fs-write',
   'tests/unit/local/callable-write-stream.test.ts': 'fs-write',
   'tests/unit/local/exit-cleanup.test.ts': 'process',
   'tests/unit/local/dns-query.test.ts': 'network',
@@ -458,6 +481,7 @@ test('opens a file to read with the callback overload', async () => {
 })
 
 const MUST_PASS = [
+  'tests/unit/local/sharp-to-buffer.test.ts',
   'tests/unit/local/callable-read-stream.test.ts',
   'tests/unit/local/memory-database.test.ts',
   'tests/unit/local/open-to-read.test.ts',
@@ -477,6 +501,8 @@ function runControl(file) {
     return guardRuns.get(file)
   }
   const directory = fixture({ [file]: GUARD_CONTROLS[file] })
+  // The package's dependencies, such as Sharp, resolve from the fixture as from the package.
+  symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
   const script = JSON.parse(readFileSync(join(intake, 'package.json'), 'utf8')).scripts.test
   const args = scriptRunnerArguments(script, intake, ['--test-reporter=tap', 'tests/**/*.test.ts'])
   const env = { ...process.env }
@@ -518,6 +544,11 @@ for (const file of MUST_PASS) {
     assert.ok(tests > 0 && passed === tests, `${file} did not run and pass:\n${output}`)
   })
 }
+
+test('a refused Sharp write created no file', () => {
+  runControl('tests/unit/local/sharp-to-file.test.ts')
+  assert.equal(existsSync(join(tmpdir(), `placement-sharp-${process.pid}.png`)), false)
+})
 
 test('a refused database open created no file', () => {
   for (const file of [

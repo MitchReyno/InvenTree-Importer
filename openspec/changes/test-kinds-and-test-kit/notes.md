@@ -515,3 +515,15 @@ One blocking finding and one Low:
 2. **Low, below the bar: `dgram.Socket` `bindSync` and `connectSync`** reach the native socket without the wrapped methods. Ordinary callers use `createSocket`, which is blocked. To be filed as a Low known issue after merge.
 
 Impact check: the patches now exist before Vitest's worker code loads, so Vitest internals hold guarded functions. They pass through while no file is active, and toolchain frames (`vitest`, `@vitest/*`, `tinypool`, `vite`) pass through when one is. The full frontend run is the check that no runner call is refused. `component`, `feature` and `scripts` do not preload the guard.
+
+### PR-A round 11 (2026-12-11, GPT-6.2 Sol, reviewed `d1dbc3c5`)
+
+Three blocking findings:
+
+1. **Sharp's `toFile` wrote past the guard.** Sharp writes from native code, and it is a direct dependency of the media decoder and intake server. Fixed: when the guard activates, it resolves Sharp from the guarded file and wraps `Sharp.prototype.toFile`, the only output method that writes a file. The regressions refuse `toFile` and create no file, and let `toBuffer` pass.
+2. **Stubs set in an `aroundEach` that skips before running the test stay installed.** **Decision: not fixed, recorded as a Low known issue after merge.** This is the fourth case in the skipped-test restoration class, and Vitest gives the runner no point after an `aroundEach` hook unwinds. `frontend/TESTING.md` now says that an `aroundEach` hook that can skip, or that sets stubs around the test, restores its own stubs in `finally`. No frontend test uses `aroundEach`.
+3. **An invalid numeric reference in a test name crashed the speed report.** Node writes a name such as `&#1114112;` as it is, and `String.fromCodePoint` threw on it. Fixed: a reference beyond U+10FFFF is kept as written. The regression uses the reporter's form.
+
+Findings 1 and 3 failed against `d1dbc3c5`.
+
+Impact check: Sharp is patched once per process, and only in a guarded file that resolves Sharp. The frontend has no Sharp. `runControl` now links the intake server's `node_modules` into each fixture. The other controls do not import packages, so they behave as before. The report change affects only references beyond U+10FFFF.

@@ -10,7 +10,7 @@ import cluster from 'node:cluster'
 import dgram from 'node:dgram'
 import dns from 'node:dns'
 import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import path from 'node:path'
 import sqlite from 'node:sqlite'
@@ -87,6 +87,7 @@ function createState() {
     violations: [],
     fileViolations: [],
     fileHandlePrototype: null,
+    sharpPatched: false,
     originalReadFileSync: fs.readFileSync,
   }
 }
@@ -311,9 +312,27 @@ export function install() {
   }
 }
 
+// Sharp writes output files from native code, past the `fs` exports. It is a dependency of the
+// packages under test, not of this tool, so it is found from the guarded file when present.
+function patchSharp(file) {
+  const state = guardState()
+  if (state.sharpPatched) {
+    return
+  }
+  let sharp
+  try {
+    sharp = createRequire(file)('sharp')
+  } catch {
+    return
+  }
+  state.sharpPatched = true
+  wrap(sharp.prototype, 'toFile', 'fs-write', 'sharp.toFile')
+}
+
 export function activate(file) {
   const state = guardState()
   install()
+  patchSharp(file)
   const source = state.originalReadFileSync.call(fs, file, 'utf8')
   state.file = path.relative(process.cwd(), file) || file
   state.allowed = allowedCapabilities(source)
