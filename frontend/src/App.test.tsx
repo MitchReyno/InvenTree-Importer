@@ -3102,8 +3102,15 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   // Settled after the test, so no read is left hanging.
   onTestFinished(() => processingRead.resolve())
   let bootstrapRequested = false
+  let batchRequested = false
   let processingRequested = false
   const unexpected: string[] = []
+  // Live updates open a socket once bootstrap gives a CSRF token (`components/operations/LiveUpdates.tsx:213-222`).
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
   const api = '/api/v1'
   const batchPath = `${api}/batches/${batchId}`
   const replies: Record<string, () => unknown> = {
@@ -3126,6 +3133,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       return bootstrap.promise.then(() => response(bootstrapReply))
     }
     if (method === 'GET' && path === batchPath) {
+      batchRequested = true
       return batchRead.promise.then(() => response(live))
     }
     if (method === 'GET' && path === `${batchPath}/processing`) {
@@ -3146,13 +3154,25 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     </ServerStateProvider>,
   )
 
-  // Bootstrap is held, so no scope is confirmed and nothing stored is shown.
+  // Bootstrap is held, so no scope is confirmed and nothing stored is shown. The batch page's
+  // chunk is loaded and React's work flushed first, so a page mounted too early would have
+  // rendered or read Capture by now.
   await waitFor(() => expect(bootstrapRequested).toBe(true))
+  await act(async () => {
+    await import('./components/batches/Batch')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(batchRequested).toBe(false)
+  expect(HandSocket.opened).toEqual([])
+  // Only the app's loading state: no page, and no page that failed for want of a scope.
+  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByText(restored.title)).toBeNull()
   expect(screen.queryByText('Packet A')).toBeNull()
   expect(document.querySelector('[data-display-only]')).toBeNull()
 
   await act(async () => bootstrap.resolve())
+  await waitFor(() => expect(batchRequested).toBe(true), { timeout: 8000 })
   expect(
     await screen.findByRole('heading', { name: restored.title }, { timeout: 8000 }),
   ).toBeInTheDocument()
@@ -3174,6 +3194,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   expect(
     screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
   ).toHaveAttribute('aria-disabled', 'true')
+  expect(HandSocket.opened.length).toBeGreaterThan(0)
   expect(unexpected).toEqual([])
 }, 30_000)
 

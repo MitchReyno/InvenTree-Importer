@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import {
+  Id,
   projectRecords,
   validate,
   type BatchAttentionDto,
@@ -240,8 +241,9 @@ const estimated: ProcessingSnapshotDto = {
         {
           id: '60000000-0000-4000-8000-000000000006',
           message_id: '70000000-0000-4000-8000-000000000007',
-          // A scripted `/4` envelope: the runner protocol accepts it and checks its sources and
-          // estimate against the sealed input (`processing/messages.ts:73-77,86-92`).
+          // A scripted `/4` proposal in the `bench-intake-runner/2` envelope
+          // (`contracts/src/processing.ts:930-945`); the server checks its sources and estimate
+          // against the sealed input (`processing/messages.ts:73-77,86-92`).
           value: {
             schema_version: 'bench-intake-proposal/4',
             subject_id: lotId,
@@ -562,6 +564,9 @@ const researchedAfterRename: ProcessingSnapshotDto = {
   jobs: [researched.jobs[0], { ...researched.jobs[1], state: 'superseded' }],
 }
 
+/** The `Id` pattern every command's idempotency key must match. */
+const COMMAND_KEY = new RegExp(Id.pattern!)
+
 let cache: QueryClient
 
 /** A test that doesn't answer refuses any answer sent. */
@@ -698,7 +703,11 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   } as unknown as Client
   const processing = processingClient(
     async () => answered?.processing ?? asking,
-    async (batch, id, body) => {
+    async (batch, id, body, key) => {
+      // The route refuses a command without an ID-shaped idempotency key (`api/request.ts:15-20`).
+      if (!COMMAND_KEY.test(key)) {
+        throw new Error('idempotency_key_required')
+      }
       // The server checks the answer's shape (`processing/answers.ts:204`), then takes a runner
       // answer only for this batch's open question of the waiting attempt, on its sealed input
       // and Capture revision (`:107-145,165-178,232-234`).
@@ -763,7 +772,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
         expected_question_revision: '1',
         input_sha256: INPUT.asking,
       }),
-      expect.any(String),
+      expect.stringMatching(COMMAND_KEY),
     ),
   )
   await waitFor(() =>
