@@ -333,5 +333,16 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 - **Plan size.** The 300 limit is an estimate until task 5 measures a real batch.
 - **Case-only twins (open decision for task 5).** InvenTree accepts a category or manufacturer whose name differs from an existing one only in case, so D4's exact check lets a draft "memory" sit beside an existing "Memory". Task 5 decides whether preparation also warns on a case-only match.
 - **Offered currencies (open decision for task 5).** InvenTree refuses a currency it doesn't offer, which settles the stock create as a known refusal at apply. On the local stack, `XAU`, absent from the keys of `GET /api/currency/exchange/`, was refused, and `AUD` and `USD`, present, were accepted; task 1 didn't prove that read lists exactly the accepted choices. Task 5 decides whether preparation reads it to block earlier.
+- **Merged stock tags past 32 (open decision for task 5).** A lot's own tags and the batch's default tags are each limited to 32, but the stock item takes both merged, which can exceed the 32 a stock item holds. Task 5 decides whether preparation refuses the lot or reports it.
+- **Undecided stock details (open decision for task 5).** A detail merged lots disagreed on is `unknown`, and preparation reads only set values, so it adds nothing. Review says it is undecided. Task 5 decides whether it holds preparation until the operator chooses.
 - **Media downloads on the local stack.** The local development InvenTree serves no media files: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so it can't be qualified on that stack as it stands. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G). This change's task 8 relies on that proxy and waits for BI-042 PR-F; until PR-C merges, the limit is an open item in `notes.md`.
 - **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.
+
+### Review round 4 (2026-12-11T09:16+11:00)
+
+Round 4 found the change clean against the bar at `5cc46d2c`. Two leftovers were fixed:
+
+- `StockFieldUndecided`'s button is disabled while the editor saves (`disabled={off}`), since a choice made then was lost when the save reset the edits. The test "holds an undecided field's choice while a save is in flight" failed without it.
+- Both task 5 open items (merged default and lot tags past 32; an `unknown` detail adding nothing at preparation) are in design.md's "Risks and open decisions" as well as `tasks.md` and the open items above.
+
+Pre-review impact check: `grep -n "<StockFieldUndecided" frontend/src` finds only `StockDetailsEditor.tsx`, the one caller; `StockFieldChanged` already took `disabled={off}` there.

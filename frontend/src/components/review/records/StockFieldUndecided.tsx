@@ -9,6 +9,8 @@ type Props = {
   mode: 'unknown' | 'clear'
   /** The batch default the field would take, if any. */
   fallback: string | undefined
+  /** A save is in flight; a choice made now would be lost when it resets the edits. */
+  disabled?: boolean
   onInherit: () => void
 }
 
@@ -16,7 +18,7 @@ type Props = {
  * A stock field the lot holds as unknown or cleared, which shows as empty text but doesn't take
  * the batch default. Saying so keeps a value the merged lots disagreed on from looking decided.
  */
-export function StockFieldUndecided({ label, mode, fallback, onInherit }: Props) {
+export function StockFieldUndecided({ label, mode, fallback, disabled = false, onInherit }: Props) {
   // With no default, a cleared field and an inherited one both add nothing.
   if (mode === 'clear' && !fallback) {
     return null
@@ -31,7 +33,7 @@ export function StockFieldUndecided({ label, mode, fallback, onInherit }: Props)
           ? 'The merged lots disagreed on this. Choose a value; until then the stock is added without one.'
           : 'None for this lot, not the batch default.'}
       </span>
-      <Button size="sm" variant="ghost" onClick={onInherit}>
+      <Button size="sm" variant="ghost" disabled={disabled} onClick={onInherit}>
         {fallback ? `Use the batch default: ${fallback}` : 'Leave it unset'}
       </Button>
     </Note>

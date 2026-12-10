@@ -156,6 +156,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           label={label}
           mode={mode}
           fallback={fallbacks[field]}
+          disabled={off}
           onInherit={() => set(emptiedStockField(field))}
         />
       )

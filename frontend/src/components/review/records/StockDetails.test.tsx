@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
@@ -507,5 +507,32 @@ describe('stock record details', () => {
       id: lotId,
       stock: { packaging: INHERIT, base: { packaging: { mode: 'unknown' } } },
     })
+  })
+
+  it('holds an undecided field’s choice while a save is in flight', async () => {
+    let finish!: (saved: boolean) => void
+    const save = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)))
+    const merged = batchWith({
+      defaults: { tags: { mode: 'set', value: ['spares'] } },
+      lots: [{ lot_id: lotId, tags: { mode: 'unknown' }, batch: { mode: 'unknown' } }],
+    })
+    render(
+      <RecordDetail
+        batch={merged}
+        record={stockRecord}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    const tags = within(editor).getByRole('group', { name: 'Tags is undecided' })
+    await userEvent.click(
+      within(tags).getByRole('button', { name: 'Use the batch default: spares' }),
+    )
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    const batchNote = within(editor).getByRole('group', { name: 'Stock batch is undecided' })
+    expect(within(batchNote).getByRole('button', { name: 'Leave it unset' })).toBeDisabled()
+    await act(async () => finish(true))
   })
 })
