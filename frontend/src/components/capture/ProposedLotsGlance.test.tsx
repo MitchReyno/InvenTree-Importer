@@ -31,6 +31,24 @@ describe('ProposedLotsGlance', () => {
     expect(glance).not.toHaveTextContent('A glance only')
   })
 
+  it('fills a lot’s thumbnail with its crop, but shows a thin crop whole', () => {
+    const stages = () => [...document.querySelectorAll('[data-photo-stage]')]
+
+    render(
+      <ProposedLotsGlance
+        batchId="b"
+        lots={[
+          { ...lots[0], crops: [{ src: '/label', width: 1600, height: 1200 }] },
+          { ...lots[1], crops: [{ src: '/tube', width: 300, height: 2100 }] },
+        ]}
+      />,
+    )
+    expect(stages().map((stage) => stage.getAttribute('data-photo-stage'))).toEqual([
+      'cover',
+      'contain',
+    ])
+  })
+
   it('marks the heading as an agent touchpoint, but not the lots', () => {
     render(<ProposedLotsGlance batchId="b" lots={lots} />)
     const heading = screen.getByRole('heading', { name: /^Proposed lots/ })

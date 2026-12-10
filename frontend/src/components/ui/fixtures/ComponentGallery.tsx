@@ -18,6 +18,10 @@ import { Dialog } from '#/components/ui/Dialog'
 import { DisabledFeature } from '#/components/ui/DisabledFeature'
 import { EvidenceGroup } from '#/components/ui/EvidenceGroup'
 import { EvidenceGrid, EvidenceTile } from '#/components/ui/EvidenceTile'
+import { PhotoStage } from '#/components/ui/PhotoStage'
+import { RegionChip } from '#/components/ui/RegionChip'
+import { tileFit } from '#/media/photo-frame'
+import { ITEM_ROW_THUMB } from '#/components/ui/ItemRow'
 import { FilterChips } from '#/components/ui/FilterChips'
 import { HelpButton } from '#/components/ui/HelpButton'
 import { ShortcutsButton } from '#/components/ui/ShortcutsButton'
@@ -57,6 +61,22 @@ import { Input, Label, Select } from '#/forms/inputs'
 // A blank white page, the hardest ground for a focus ring on a preview.
 const WHITE_PREVIEW =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='400' height='300' fill='white'/%3E%3C/svg%3E"
+
+/** A synthetic photo of the given shape: a lit bench with a part in the middle. */
+function standIn(width: number, height: number, hue: number) {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'><defs><linearGradient id='g' x2='1' y2='1'><stop offset='0' stop-color='hsl(${hue} 45% 70%)'/><stop offset='1' stop-color='hsl(${hue + 40} 35% 30%)'/></linearGradient></defs><rect width='100%' height='100%' fill='url(%23g)'/><rect x='30%' y='30%' width='40%' height='40%' rx='6' fill='hsl(${hue + 180} 30% 85%)'/></svg>`
+  return {
+    src: `data:image/svg+xml,${svg.replaceAll('<', '%3C').replaceAll('>', '%3E')}`,
+    width,
+    height,
+  }
+}
+
+const PORTRAIT_PHOTO = standIn(300, 400, 30)
+const LANDSCAPE_PHOTO = standIn(400, 300, 200)
+const TUBE_REGION = standIn(60, 420, 120)
+const LABEL_REGION = standIn(300, 200, 260)
+const SLIP_REGION = standIn(544, 60, 0)
 
 /** Owned browser fixture: every design-system component with synthetic data, no API. */
 const GALLERY_LOCATIONS = [
@@ -438,6 +458,23 @@ export function ComponentGallery() {
             </EvidenceGrid>
           </EvidenceGroup>
           <EvidenceGroup name="Not grouped yet" count={0} ungrouped dropState="over" />
+          <Row aria-label="Photo frames">
+            <FrameBox>
+              <PhotoStage image={PORTRAIT_PHOTO} alt="Portrait photo, whole" fit="contain" />
+            </FrameBox>
+            <FrameBox>
+              <PhotoStage image={LANDSCAPE_PHOTO} alt="Landscape photo, filled" fit="cover" />
+            </FrameBox>
+            <TileBox>
+              <PhotoStage
+                image={TUBE_REGION}
+                alt="Thin region in a tile"
+                fit={tileFit(TUBE_REGION, ITEM_ROW_THUMB)}
+              />
+            </TileBox>
+            <RegionChip image={LABEL_REGION} alt="Label region chip" height={64} />
+            <RegionChip image={SLIP_REGION} alt="Slip line chip" height={64} />
+          </Row>
         </Section>
 
         <Section title="Records and tables">
@@ -807,6 +844,18 @@ const Row = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
+`
+
+const FrameBox = styled.div`
+  /* literal-allowed: a 4:3 sample stage for the gallery */
+  width: 160px;
+  height: 120px;
+`
+
+const TileBox = styled.div`
+  /* literal-allowed: the lot queue's 48px tile */
+  width: 48px;
+  height: 48px;
 `
 
 const Grid = styled.div`

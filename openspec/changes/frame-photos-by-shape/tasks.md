@@ -54,13 +54,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: overlays inside the fitted rectangle need the stage to know the image's ratio; callers pass it.
 
-- [ ] 1.1 Confirm the dimension sources (pages, regions, figures) and the token names for the stage ground.
+- [x] 1.1 Confirm the dimension sources (pages, regions, figures) and the token names for the stage ground.
 
-- [ ] 1.2 RED: add `photo-frame.test.ts` covering shape boundaries, clamps, `tileFit`, `chipFrame`, `fitBox` and `viewerFit`, and a `PhotoStage` test for the foreground, the `aria-hidden` copy and failure; run them and see them fail.
+- [x] 1.2 RED: add `photo-frame.test.ts` covering shape boundaries, clamps, `tileFit`, `chipFrame`, `fitBox` and `viewerFit`, and a `PhotoStage` test for the foreground, the `aria-hidden` copy and failure; run them and see them fail.
 
-- [ ] 1.3 GREEN: implement `photo-frame.ts`, `PhotoStage` and `RegionChip`; run the tests.
+- [x] 1.3 GREEN: implement `photo-frame.ts`, `PhotoStage` and `RegionChip`; run the tests.
 
-- [ ] 1.4 Run the frontend checks and record the results.
+- [x] 1.4 Run the frontend checks and record the results.
 
 ## 2. Tiles keep extreme regions whole
 
@@ -80,11 +80,11 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: `ItemRow` is shared; its thumb prop must accept the stage without changing other callers.
 
-- [ ] 2.1 Baseline: record the screenshot baseline on the base commit.
+- [x] 2.1 Baseline: record the screenshot baseline on the base commit.
 
-- [ ] 2.2 RED: add the thin-region tile regression; see it fail.
+- [x] 2.2 RED: add the thin-region tile regression; see it fail.
 
-- [ ] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`, and have `lotCrops` ask for the tile's width when the tile fits its crop; run the tests.
+- [x] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`, and have `lotCrops` ask for the tile's width when the tile fits its crop; run the tests.
 
 - [ ] 2.4 Inspect the screenshot diff and attach the changed shots to the PR.
 

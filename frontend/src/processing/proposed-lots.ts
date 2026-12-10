@@ -1,6 +1,7 @@
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import { coverSizes, observationImage, type ImageAttributes } from '#/media/images'
+import { tileFit } from '#/media/photo-frame'
 
 export type ProposedLotState = 'approved' | 'ready' | 'to_review' | 'changed' | 'blocked'
 
@@ -43,7 +44,10 @@ function lotState(review: OperatorReviewDto | undefined, lotId: string): Propose
 
 type CaptureLot = CaptureSnapshotDto['lots'][number]
 
-/** The lot's pixel observation crops, sized to cover a thumbnail box. */
+/** The Capture glance's lot thumbnail box. */
+export const GLANCE_THUMB = { width: 44, height: 34 }
+
+/** The lot's pixel observation crops, sized for a thumbnail box: to cover it, or no wider when fitted. */
 export function lotCrops(
   batch: CaptureSnapshotDto,
   lot: CaptureLot,
@@ -57,7 +61,10 @@ export function lotCrops(
             batch.id,
             { ...observation, region: observation.region },
             'thumbnail',
-            coverSizes(box, observation.region),
+            // A fitted region is drawn no wider than its tile.
+            tileFit(observation.region, box) === 'cover'
+              ? coverSizes(box, observation.region)
+              : `${box.width}px`,
           ),
         ]
       : [],
@@ -75,7 +82,7 @@ export function proposedLots(
     .map((lot) => {
       const members = new Set(lot.evidence_observation_ids ?? [])
       const observations = batch.evidence_observations ?? []
-      const crops = lotCrops(batch, lot, { width: 44, height: 34 })
+      const crops = lotCrops(batch, lot, GLANCE_THUMB)
       const suggestions = observations.filter((observation) =>
         observation.suggested_lot_ids.includes(lot.id),
       ).length
