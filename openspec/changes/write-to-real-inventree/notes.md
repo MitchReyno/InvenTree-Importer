@@ -1,0 +1,24 @@
+# Implementation notes
+
+Task 1 (PR-A) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2–9 remain.
+
+## Changes to the plan
+
+- **2026-12-11T04:38+11:00, task 1 (PR-A):** A 1.5.0 barcode link to an item that already has a barcode replaces it and returns 200. Design D4 now reads the item before every link and resend: an empty `barcode_hash` allows the link, the MD5 of the run's own key goes straight to the read-back, and any other hash is a conflict. The `apply-execution` delta adds "Apply links only to unkeyed items".
+- **2026-12-11T05:10+11:00, task 1 (PR-A):** The planned miss criterion ("no `plugin`") was wrong: every recorded miss carries `plugin` "None", and a hit comes from `InvenTreeBarcode`. D4 and the "Scan answer that proves nothing" scenario now state the recorded shapes.
+- **2026-12-11T04:38+11:00, task 1 (PR-A):** 1.5.0 refuses uploads over 10 MiB, while the app bounds attachments at 20 MiB. Design D6 and a new `approval-preparation` requirement, "Attachments within the server's upload limit", block larger files at preparation. BI-043's archive bound moved to 10 MiB to match.
+- **2026-12-11T05:10+11:00, task 1 (PR-A):** A stock create echoes `tags` but never stores them, with or without `?tags=true`; a `PATCH` stores them. An earlier reading of the create reply alone had suggested the opposite. BI-043 design D3 now states the recorded reason for its separate tags step. A Part create does store tags, so `/4`'s new-Part tags are unaffected. The sequence also records BI-043's planned `PATCH /api/stock/<pk>/?tags=true` storing tags on a fresh untagged item.
+
+## Unexpected challenges
+
+- **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
+- **2026-12-11T05:10+11:00, task 1:** Task 1.2's scan "plugin match" case can't be produced locally: the stack has only the built-in barcode plugin, which answers both InvenTree's own barcodes and `bi1:` keys. D4 treats any other plugin as unreadable without a recorded example.
+
+## Decisions made during implementation
+
+- **2026-12-11T04:38+11:00, task 1:** The fixture test reads the API yaml by indentation instead of adding a YAML parser dependency for one test. It checks that each request is a schema operation with a declared success status or a listed deviation. It does not validate reply bodies against the schema; it pins the reply facts later tasks rely on case by case.
+
+## Open items
+
+- #592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
+- Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").

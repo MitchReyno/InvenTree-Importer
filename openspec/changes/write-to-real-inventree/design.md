@@ -118,12 +118,16 @@ The proposal's reuse assessment stands. The work extends the existing TypeScript
 
 | Step | Request | Confirmed when | Otherwise |
 | --- | --- | --- | --- |
-| 1. Pre-scan | `POST /api/barcode/ {barcode: key}` (classed as a read: it changes no inventory record, though the server may store a scan-history row; task 1 records whether it does) | HTTP 400 "No match found for barcode data", with no `plugin` and no owner keys | Exactly one owner → `attribution_key_taken` (no create). Anything else → `attribution_unreadable`, wait for recovery. |
+| 1. Pre-scan | `POST /api/barcode/ {barcode: key}` (a read: it changes no inventory record, and task 1 recorded no scan-history row) | HTTP 400 whose body has exactly `error` "No match found for barcode data", `plugin` "None", `barcode_data` and `barcode_hash`, and no model key | A 200 from `plugin` "InvenTreeBarcode" naming exactly one `stockitem` → `attribution_key_taken` (no create). Anything else, including any other plugin, another model key or a 5xx → `attribution_unreadable`, wait for recovery. |
 | 2. Create | `POST /api/stock/` without `barcode` | One-element list whose sent fields match (D5) | Unknown, keeping trustworthy PKs. Blocks as today. |
-| 3. Link | `POST /api/barcode/link/ {barcode: key, stockitem: pk}` | Never by its reply | Lost or error → go to step 4 anyway |
+| 3. Link | Read `GET /api/stock/<pk>/` and compare its `barcode_hash` with the MD5 of the run's key. Empty → `POST /api/barcode/link/ {barcode: key, stockitem: pk}`. Equal to the key's hash → send nothing, go to step 4 (a lost link committed late). | Never by its reply | Any other hash → `attribution_conflict`, no link sent. Lost or error → go to step 4 anyway |
 | 4. Read-back | Scan as step 1 | Names exactly `stockitem` = pk | No owner → link has no effect yet; offer `resend_link` (below). Another owner → `attribution_conflict`, no further write. Unreadable → link unknown, offer `verify_effect`. |
 
 The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributionBarcode`). It is unique per contribution, so a later round's line has its own key. Retrying the same operation after a proven-not-sent create finds its key still unowned.
+
+**Why the item is read before a link.** Task 1 recorded that linking a new key to an item that already has one replaces its key and returns 200 (`sequence_link_replaces_key.json`). A link sent to the wrong item, or a resend after someone else keyed the item, would silently overwrite a barcode. The read before every link and resend refuses that case. InvenTree stores a barcode as the MD5 of its data, which the miss reply also returns, so the executor recognises its own key without another scan.
+
+**Reply bodies.** A 400 for a taken key returns the item's fields as strings (`"pk": "5"`); only `error` is read from it. Scan history is off on the local stack (`BARCODE_STORE_RESULTS` false), so a scan stores nothing there. A server with history on stores one row per scan, which changes no inventory record.
 
 **Rationale.** This is the CLI's proven flow. The scan is limited to the run's own exact key, so it can't become a payload search, and the `apply-execution` exception says so. Link responses are ignored because upstream returns 200 where the yaml says 201, and a plugin match can turn a link into a 400.
 
@@ -134,7 +138,7 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 
 **Accepted trade-off:**
 - A crash between steps 2 and 3 leaves real stock with no key, but with a retained PK. Recovery resumes the link for that PK; it is never a new create.
-- **Resending a sent link.** The base rule allows resume only for requests proven not sent. A link whose reply was lost was sent, and the first request could still commit after the scan. `resend_link` is a narrow exception, added to "Apply original-run recovery". It is offered only when a fresh own-key scan shows no owner, and only for a request whose late commit is harmless:
+- **Resending a sent link.** The base rule allows resume only for requests proven not sent. A link whose reply was lost was sent, and the first request could still commit after the scan. `resend_link` is a narrow exception, added to "Apply original-run recovery". It is offered only when a fresh own-key scan shows no owner and the item's `barcode_hash` is still empty (its own key's hash means the first link committed, and the step goes to the read-back), and only for a request whose late commit is harmless:
   - If the first link commits before the resend, InvenTree refuses the resend as "Barcode matches existing item". The step then scans again and confirms when the key names this item.
   - If it commits after, it is refused the same way.
   
@@ -159,6 +163,7 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 **Decision:**
 - `/4` sends stock images as multipart `POST /api/attachment/` with `model_type=stockitem`, `model_id`, `comment` and the file. Confirmation reuses the Part attachment path: retained PK, metadata, and downloaded bytes against the approved digest (`attachments/part-attachment-*`).
 - A lost upload with no PK stays unknown and is shown for inspection. The fake's `artifact/<key>` lookup has no real counterpart, so no lookup is offered.
+- **Server upload limit.** InvenTree 1.5.0 refuses any attachment or image over 10 MiB (10,485,760 bytes) with HTTP 400 "File size exceeds maximum upload limit of 10 MB" (task 1, `attachment_over_upload_limit.json`). The app's own attachment bound is 20 MiB. Under `/4`, preparation blocks any stock attachment, Part attachment, Part image or datasheet over 10 MiB with `attachment_exceeds_server_limit`, naming the file, rather than planning a send the server will refuse. A server configured with a larger limit still gets the 10 MiB bound; raising it is a later capability.
 
 **Rejected:**
 - *Keep `owned-fake-media/1` for `/4`.* Its endpoint doesn't exist in API 530.
@@ -196,13 +201,13 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 
 **Decision:**
 - `tests/fixtures/inventory-fake.ts` and its helpers gain a `/4` behaviour set, enabled when the fake is provisioned for `owned-fake-effects/4`:
-  - stock create returns a one-element list and ignores `barcode`;
-  - `POST /api/barcode/`, `/link/` and `/unlink/` follow upstream (`plugin/base/barcodes/api.py`: 200 on link, 400 "No match found for barcode data" on a miss, 400 "Barcode matches existing item" on a taken key);
-  - `/api/attachment/` accepts `stockitem`;
+  - stock create returns a one-element list with a numeric quantity, ignores `barcode`, and echoes `tags` without storing them;
+  - `POST /api/barcode/`, `/link/` and `/unlink/` follow the recorded shapes: 200 on link and unlink; a miss is 400 with `plugin` "None"; a hit is 200 from `InvenTreeBarcode`; a taken key is 400 "Barcode matches existing item" with string-valued item fields; a link to a keyed item replaces its key;
+  - `/api/attachment/` accepts `stockitem`, refuses dotted model names, and refuses files over 10 MiB with the recorded 400;
   - the API root reports 530;
   - `Authorization: Token` is required;
   - `GET /api/user/me/` and `/roles/` are served.
-- Each behaviour carries a comment citing the yaml line or upstream file, per `AGENTS.md` testing rules.
+- Each behaviour carries a comment citing its task 1 fixture in `intake-server/tests/fixtures/inventree-1.5.0/`, or the yaml line or upstream file, per `AGENTS.md` testing rules.
 - The `/1`–`/3` behaviour stays for retained-run tests.
 - Fault injection (`fake_control`) gains link-lost, scan-unreadable and key-taken faults.
 
@@ -283,14 +288,15 @@ An external designation happens only when Mitch asks for it.
 
 ## Risks and open decisions
 
-- **Unverified real-server details.** These are risky until task 1 confirms them on the local stack:
-  - the exact 1.5.0 barcode scan reply shape (the CLI accepts a dict or a PK);
-  - the role names for designation;
-  - whether stock `tags` need `?tags=true` (BI-043's concern).
+- **Real-server details (recorded in task 1).** The local stack confirmed:
+  - the scan reply shapes: a miss is 400 "No match found for barcode data"; a hit is 200 with `stockitem: {pk, api_url, instance}`;
+  - the role names: `part`, `part_category`, `stock`, `stock_location`, `purchase_order`;
+  - that a stock create echoes `tags` but never stores them, with or without `?tags=true`; a PATCH stores them, and only a read with `?tags=true` shows them. A Part create does store its tags;
+  - that link and unlink return 200 where the yaml says 201, and a linked key is refused with 400 "Barcode matches existing item".
   
-  The plan stays valid; only fixtures and constants change.
+  Two findings changed the plan: a link replaces an existing key (D4 now reads the item first), and uploads are capped at 10 MiB (D6). `intake-server/tests/inventree-1.5.0-recordings.test.ts` holds the recorded facts.
 - **Cross-tool duplicates.** The CLI (`invimport:` keys) and the app (`bi1:` keys) can both import the same physical stock. Mitigation: Match already shows existing stock for a Part before approval. A shared claim store is out of scope. The limit is listed here and in the plan PR body as a deferred limit, with no follow-up item yet.
 - **Unattributed stock after a lost create.** Accepted (D4). The Added view names what to inspect.
-- **Upload deadline.** Five seconds may be short for large attachments on a real server. Task 1 measures it; the plan changes only with that evidence.
-- **CLI defects found in passing.** The investigation found two (dotted attachment `model_type` in durable evidence uploads, and the read-only `received` on order lines). They are not this change's scope. Task 1 checks each against the code and files a `known-issue` if confirmed.
+- **Upload deadline.** Five seconds held on the local stack: 1 MiB in 39 ms and 5 MiB in 54 ms, and nothing over 10 MiB is accepted. A remote server over a slow link may still need more. The external qualification measures it before any change.
+- **CLI defects found in passing.** The dotted attachment `model_type` is confirmed and filed as #592. The `received` concern is dismissed: 1.5.0 declares `received` as a read-only number on order lines, which is how the CLI reads it.
 - **External write authority.** Mitch decides when, and to which server.

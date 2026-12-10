@@ -25,7 +25,7 @@
 | 2. Designated profile and manifest gating | Behaviour | None | "Target writes only to owned or designated targets", "Target effect capability gating", "Target web process read-only transport" |
 | 3. Designation, migration and writer identity | Behaviour, migration | Task 2; task 1 for role names | "Designating a writable InvenTree", "Designation creates one bound deployment", "Runner write credential" |
 | 4. The fake follows InvenTree 1.5.0 for `/4` | Test support | Task 1 | D10 |
-| 5. `bench-effects-plan/4` execution | Behaviour | Tasks 2–4 | "Apply supported capability scope", "Apply unknown outcomes block further creates", "Apply real stock attribution", "Apply real response shapes", "Apply real stock attachments", "Apply original-run recovery", "Parameter fills create or update", "Target semantic read allowlist" |
+| 5. `bench-effects-plan/4` execution | Behaviour | Tasks 2–4 | "Apply supported capability scope", "Apply unknown outcomes block further creates", "Apply real stock attribution", "Apply real response shapes", "Apply real stock attachments", "Apply links only to unkeyed items", "Attachments within the server's upload limit", "Apply original-run recovery", "Parameter fills create or update", "Target semantic read allowlist" |
 | 6. Cutover generalised and mock on `/4` | Behaviour | Task 5; BI-022 PR-G2c merged | "Apply supported capability scope" (fourth-version scenario) |
 | 7. Writable local profile, readiness and labels | Behaviour, UI | Tasks 3, 5 | "Target development profiles", "Operations liveness and readiness", "Safe target details and navigation", "InvenTree and appearance sections", "Ready to add", "Added" |
 | 8. Local qualification and documentation | Verification, docs | Tasks 6, 7 | Design verification row "Local qualification" |
@@ -66,13 +66,13 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: `pnpm test:intake` for the fixture test; a reference check of each fixture's source note.
 - Risks and decisions: if a recorded behaviour contradicts the design (for example, the scan reply names no owner kind), update the design and specs before PR-B and note it in `notes.md`.
 
-- [ ] 1.1 Start a freshly seeded local stack and confirm its version is 1.5.0 / API 530 from `GET /api/`.
-- [ ] 1.2 Record every endpoint and case listed above, and commit the trimmed fixtures with a source note each.
-- [ ] 1.3 Add the fixture validation test against the API yaml and list each deviation (barcode link status, `tags`).
-- [ ] 1.4 Record whether a barcode scan stores a scan-history row (`/api/barcode/history/`), and how a resent link to the same item is refused. Update D4 if either differs from the design.
-- [ ] 1.5 Record the writer and reader roles' names and permissions for D2. Update `design.md` if they differ.
-- [ ] 1.6 Measure upload times and record whether the five-second deadline holds; update the design's upload-deadline risk with the result.
-- [ ] 1.7 Check the two suspected CLI defects (dotted attachment `model_type` in `backend/src/invimport/execution/stock_evidence.py`, and `received` on order lines) against the recorded behaviour. File a `known-issue` for each one confirmed, per `docs/KNOWN_ISSUES.md`, and list them in the PR body.
+- [x] 1.1 Start a freshly seeded local stack and confirm its version is 1.5.0 / API 530 from `GET /api/`.
+- [x] 1.2 Record every endpoint and case listed above, and commit the trimmed fixtures with a source note each.
+- [x] 1.3 Add the fixture validation test against the API yaml and list each deviation (barcode link status, `tags`). The test checks operations and success statuses against the yaml, and pins reply facts case by case; see `notes.md`.
+- [x] 1.4 Record whether a barcode scan stores a scan-history row (`/api/barcode/history/`), and how a resent link to the same item is refused. Update D4 if either differs from the design.
+- [x] 1.5 Record the writer and reader roles' names and permissions for D2. Update `design.md` if they differ.
+- [x] 1.6 Measure upload times and record whether the five-second deadline holds; update the design's upload-deadline risk with the result.
+- [x] 1.7 Check the two suspected CLI defects (dotted attachment `model_type` in `backend/src/invimport/execution/stock_evidence.py`, and `received` on order lines) against the recorded behaviour. File a `known-issue` for each one confirmed, per `docs/KNOWN_ISSUES.md`, and list them in the PR body.
 - [ ] 1.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 2. Designated profile and manifest gating

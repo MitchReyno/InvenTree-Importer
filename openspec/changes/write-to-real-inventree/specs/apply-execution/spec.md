@@ -151,9 +151,25 @@ Under `bench-effects-plan/4`, each stock line SHALL run four separately committe
 
 #### Scenario: Scan answer that proves nothing
 
-- **GIVEN** a key scan answering anything other than one owner record or HTTP 400 "No match found for barcode data", such as a 5xx, a plugin match, or a body naming several model kinds
+- **GIVEN** a key scan answering anything other than a 200 from the built-in `InvenTreeBarcode` plugin naming one stock item, or a 400 "No match found for barcode data" with `plugin` "None" and no model key, such as a 5xx, a match by another plugin, or a body naming several model kinds
 - **WHEN** it is classified
 - **THEN** the read fails as `attribution_unreadable`, no create or link is sent, and the line waits for an explicit recovery.
+
+### Requirement: Apply links only to unkeyed items
+
+Every stock barcode link and resend SHALL first read the item. It SHALL send only when the item has no barcode, because InvenTree replaces an item's existing barcode on link. When the item already carries the run's own key, it SHALL send nothing and confirm by the read-back scan.
+
+#### Scenario: Item keyed before the link
+
+- **GIVEN** a confirmed stock create whose item now carries another barcode
+- **WHEN** the link step runs
+- **THEN** no link is sent, and the line settles as `attribution_conflict` naming the item.
+
+#### Scenario: Own key already on the item
+
+- **GIVEN** a lost link that committed after the scan showed no owner, so the item now carries the run's own key
+- **WHEN** the link step runs again
+- **THEN** no link is sent, and the read-back scan confirms the item.
 
 ### Requirement: Apply real response shapes
 
