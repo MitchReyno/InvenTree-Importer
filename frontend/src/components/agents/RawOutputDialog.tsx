@@ -79,7 +79,9 @@ function outputNotes(meta: RawOutputMetaDto) {
   }
   const refused = meta.stdout.bytes_refused + meta.stderr.bytes_refused
   if (refused > 0) {
-    notes.push(`${bytes(refused)} in lines too long to keep were left out.`)
+    notes.push(
+      `${bytes(refused)} of output the recorder refused were left out; markers in the text say where.`,
+    )
   }
   if (meta.redactions > 0) {
     notes.push(
@@ -87,7 +89,7 @@ function outputNotes(meta: RawOutputMetaDto) {
     )
   }
   if (meta.incomplete) {
-    notes.push('Recording stopped before the turn ended, so later output may be missing.')
+    notes.push('This record is marked incomplete, so some of the turn’s output may be missing.')
   }
   notes.push(REDACTION_LIMIT)
   return notes

@@ -13,6 +13,10 @@ import { createServerQueryClient } from '#/queries/client'
 import { RawOutputButton } from './RawOutputButton'
 import type { RawOutputReader } from './RawOutputDialog'
 
+/** An attempt ID as the routes accept it (`Id`). */
+const ATTEMPT = '90000000-0000-4000-8000-000000000001'
+const NEXT_ATTEMPT = '90000000-0000-4000-8000-000000000002'
+
 const META: RawOutputMetaDto = {
   stdout: {
     bytes_read: 20,
@@ -63,7 +67,7 @@ afterEach(() => {
 
 async function open(read: RawOutputReader, cache?: QueryClient) {
   const user = userEvent.setup()
-  render(<RawOutputButton attemptId="attempt" reader={read} />, { cache })
+  render(<RawOutputButton attemptId={ATTEMPT} reader={read} />, { cache })
   await user.click(screen.getByRole('button', { name: 'Raw output' }))
   return { user, dialog: await screen.findByRole('dialog', { name: /Raw output/ }) }
 }
@@ -71,7 +75,7 @@ async function open(read: RawOutputReader, cache?: QueryClient) {
 test('nothing is read until the dialog opens, and the newest turn is shown first', async () => {
   const read = reader({ turn_count: '2', turns: [summary('2'), summary('1')] }, { '2': text('2') })
   const user = userEvent.setup()
-  render(<RawOutputButton attemptId="attempt" reader={read} />)
+  render(<RawOutputButton attemptId={ATTEMPT} reader={read} />)
   expect(read.rawOutput).not.toHaveBeenCalled()
 
   await user.click(screen.getByRole('button', { name: 'Raw output' }))
@@ -82,9 +86,9 @@ test('nothing is read until the dialog opens, and the newest turn is shown first
   const notes = within(dialog).getByRole('list', { name: 'Notes on this output' })
   expect(within(notes).getAllByRole('listitem')).toHaveLength(1)
   expect(within(notes).getByText(/Redaction is best effort/)).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith('attempt', expect.any(AbortSignal))
+  expect(read.rawOutput).toHaveBeenCalledWith(ATTEMPT, expect.any(AbortSignal))
   expect(read.rawOutputTurn).toHaveBeenCalledTimes(1)
-  expect(read.rawOutputTurn).toHaveBeenCalledWith('attempt', '2', expect.any(AbortSignal))
+  expect(read.rawOutputTurn).toHaveBeenCalledWith(ATTEMPT, '2', expect.any(AbortSignal))
 })
 
 test("a current failure's turn, the newest, is selected even when it has no saved output", async () => {
@@ -117,8 +121,8 @@ test('choosing an older turn reads only that turn', async () => {
 
   expect(await within(dialog).findByText('stdout of turn 1')).toBeInTheDocument()
   expect(read.rawOutputTurn.mock.calls.map((call) => call.slice(0, 2))).toEqual([
-    ['attempt', '2'],
-    ['attempt', '1'],
+    [ATTEMPT, '2'],
+    [ATTEMPT, '1'],
   ])
 })
 
@@ -161,8 +165,16 @@ test('more turns than the list holds are named as not shown', async () => {
 
 test('notes name omitted, refused, redacted, withheld and unsaved output', async () => {
   const meta: RawOutputMetaDto = {
-    stdout: { ...META.stdout, bytes_omitted: 2048, lines_omitted: 12, bytes_refused: 10 },
-    stderr: { ...META.stderr, bytes_omitted: 300 },
+    // As the recorder counts them: what was read covers what was kept, omitted and refused.
+    stdout: {
+      bytes_read: 4106,
+      bytes_kept: 2048,
+      bytes_omitted: 2048,
+      bytes_refused: 10,
+      lines_read: 40,
+      lines_omitted: 12,
+    },
+    stderr: { bytes_read: 305, bytes_kept: 5, bytes_omitted: 300, bytes_refused: 0 },
     redactions: 3,
     incomplete: true,
   }
@@ -176,10 +188,10 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
   ).toBeInTheDocument()
   expect(within(notes).getByText(/The first 300 B of stderr were not kept/)).toBeInTheDocument()
   expect(
-    within(notes).getByText(/10 B in lines too long to keep were left out/),
+    within(notes).getByText(/10 B of output the recorder refused were left out/),
   ).toBeInTheDocument()
   expect(within(notes).getByText(/3 credential values were replaced/)).toBeInTheDocument()
-  expect(within(notes).getByText(/Recording stopped before the turn ended/)).toBeInTheDocument()
+  expect(within(notes).getByText(/This record is marked incomplete/)).toBeInTheDocument()
   expect(within(notes).getByText(/Redaction is best effort/)).toBeInTheDocument()
 })
 
@@ -305,14 +317,14 @@ test('a refused copy says so', async () => {
 test('an open dialog stays on the attempt it opened for when the row moves to a new one', async () => {
   const read = reader({ turn_count: '0', turns: [] })
   const user = userEvent.setup()
-  const { rerender } = render(<RawOutputButton attemptId="first" reader={read} />)
+  const { rerender } = render(<RawOutputButton attemptId={ATTEMPT} reader={read} />)
   await user.click(screen.getByRole('button', { name: 'Raw output' }))
   await screen.findByText('This session has no turns yet.')
 
-  rerender(<RawOutputButton attemptId="second" reader={read} />)
+  rerender(<RawOutputButton attemptId={NEXT_ATTEMPT} reader={read} />)
 
   expect(screen.getByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
-  expect(read.rawOutput.mock.calls.map((call) => call[0])).toEqual(['first'])
+  expect(read.rawOutput.mock.calls.map((call) => call[0])).toEqual([ATTEMPT])
 })
 
 test('a chosen turn the refreshed list no longer holds falls back to the newest', async () => {

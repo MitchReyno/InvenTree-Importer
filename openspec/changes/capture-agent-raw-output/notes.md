@@ -513,3 +513,10 @@ PR-D review round 4 (GPT-6.2 Sol, at `ec06e459`): one blocking and two low findi
 A test fixture deadlock found on the way: `t.after` hooks run in registration order, so a test that released a checked-out client in a later hook than the fixture's `dispose` hung the file until the runner cut it. The clock-change test releases its client in `finally`.
 
 Pre-round-5 impact check: the sweep's delete now builds its cutoff through `retainedSince('now()', '$1')`, the same SQL as before; PR-B's storage tests pass (37). The upper bound only removes rows from the reads.
+
+PR-D review round 5 (GPT-6.2 Sol, at `74062482`): no blocking finding. The malformed-row rule held as a whole, in both reads and the sweep. Two low findings, fixed after the round:
+
+1. Two dialog notes named causes the recorder doesn't establish: `bytes_refused` covers invalid, partial and unterminated stdout and refused stderr, not only long lines, and `incomplete` can be set by the final token read after the turn ended. They now report what was left out without a cause; the text's markers say where.
+2. The dialog tests used attempt IDs the routes refuse and a notes fixture the recorder can't produce (12 lines omitted of 2 read). They now use valid IDs and consistent counts.
+
+The review loop ends here: five rounds, the last with nothing blocking. These two low fixes (wording and test fixtures) landed after round 5 and were not reviewed again.
