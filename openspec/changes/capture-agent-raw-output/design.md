@@ -308,38 +308,34 @@ The dialog:
 
 ### Turning retention on safely (PR-E)
 
-Retention is switched on only after the four limits below and #533 are closed. #532 and #534, the redaction gaps, are fixed in their own PRs first. Decisions are Mitch's, 2026-12-11. The connection decision was revised the same day after plan review round 1 showed runtime checks can't reserve a slot.
+Retention is switched on only after #533 and the four limits below are closed, and after #532 and #534, the redaction gaps, are fixed in their own PRs. Decisions are Mitch's, 2026-12-11.
 
-- **No capture work ahead of a turn's settlement (#533).** The live tap only copies and counts bytes:
-  - the head keeps raw lines within its byte budget, as the ring already does, and a line over the per-line limit is counted, not copied;
-  - once the turn's capture cutoff has passed, the tap keeps nothing more, only counts;
-  - every line is parsed and redacted in `finalize`, which starts only after settlement, in yielding slices of at most `SLICE_MS`, with the final token already learned;
+The bar is bounded, not absolute. Capture shares the worker's process, event loop and PostgreSQL server with the turns, so "never affects a turn" can't be shown. Plan review rounds 1 and 2 kept finding narrow windows, and Mitch chose stated, tested bounds instead. Each rule below gives its bound, and "Accepted limits" names what remains.
+
+- **Capture work comes after settlement, in small units (#533).**
+  - The live tap only copies and counts bytes. The head keeps raw lines within its byte budget, chosen by raw size, as the ring's are. A line over the per-line limit is counted, not copied. Once the capture cutoff passes, the tap keeps nothing more.
+  - All parsing and redaction runs in `finalize`, which starts only after settlement, in units of at most one line, which is at most the per-line limit (`STEP_MAX_BYTES`). Stderr is redacted line by line, not as one string. The loop yields between units.
   - `liveWalkBytes` and the head rescan go.
-
-  `AgentChild` still parses each operational frame before settlement, as it must.
-- **The same order at each VM hop.**
-  - The guest and the tool worker send their terminal frame and wait for the write before taking their record.
-  - The guest reads the tool worker's trailer only after sending its own final frame.
-  - The coordinator reads the guest's trailer only after the runner's settlement commits: the hand-off waits on the settlement, within the cutoff.
-
-  So no trailer is parsed or checked before the turn has settled.
-- **A fixed connection budget, opened once.** At startup, before it claims any work, the worker opens every connection it will use:
-  1. its turn pool to its maximum, kept open (no idle timeout);
-  2. the other connections it holds (DBOS and the scheduler client, inventoried in task 7.2);
-  3. last, the one raw output connection, also kept for the process's life.
-
-  The raw output connection opens only if the login role, the database and the server each have room for it, beyond everything the worker already holds. This check runs on one of the worker's own turn connections before any turn runs. Otherwise raw output stays off for the process (`raw_output_connection_unavailable`). After startup, raw output never opens a connection, so it can't take one a dispatch needs, and the server-wide limit becomes a deployment sizing requirement that the startup check enforces.
-- **A cut store ends raw output for the process.** A store cut at its deadline destroys its connection. The raw output pool is then ended, so no queued checkout can dial a replacement. The writer and the sweep stop, logging `raw_output_disabled_after_cut`. Raw output resumes only when the worker restarts. Cuts are rare (a store over its 2-second deadline), and this needs no knowledge of when PostgreSQL frees the old slot.
+  - Bound: capture can delay another turn's event handling by at most one unit. The largest unit's time is measured on the dev machine and recorded in the PR; the test checks the size cap, not a time.
+  - `AgentChild` still parses each operational frame before settlement, as it must.
+- **The coordinator reads a trailer only after settlement.** The coordinator's trailer hand-off waits for the runner's settlement commit, within the cutoff, so no trailer is parsed or checked in the worker before the turn has settled. The guest and the tool worker send their terminal frame before taking their record. Their own trailer reads may run before the host commits; they run in the VM, one process per turn, and can't delay a host turn.
+- **One raw output connection, opened at startup, never replaced.** At startup, before it claims any work, the worker opens its turn pool to its maximum and keeps those connections open. It then opens the one raw output connection, only if the login role, the database and the server each have room for it beyond the worker's whole budget (task 7.2 inventories that budget). Raw output never opens another connection. Losing that connection for any reason (a store cut at its deadline, a sweep error, an idle disconnect) ends raw output for the process, logged as `raw_output_disabled`. The pool's admission closes before the client is released, so a queued checkout fails instead of dialing.
 - **Events written off the event loop.** Raw output events (storage reports, `raw_output_queue_full`, `raw_output_dropped`) go to a sink:
-  - it holds at most 64 events and writes one at a time with asynchronous `fs.write` on fd 2, which runs on libuv's thread pool, so a stalled terminal, file or pipe can't block the event loop;
+  - it holds at most 64 events and writes one at a time with asynchronous `fs.write` on fd 2, on libuv's thread pool;
   - when full, it drops events and later reports how many were dropped;
-  - at shutdown, it flushes within a short deadline and then gives up.
+  - at shutdown, it drops whatever is still queued.
+
+**Accepted limits**, recorded in the PR and not filed as defects:
+
+- At full server capacity, a turn or writer connection that must reconnect may find no slot while raw output holds its one connection. Deployments size `max_connections` for the worker's budget; the startup check refuses raw output when they don't.
+- Capture can delay another turn's event handling by one unit (one line's parse or redaction) at a time.
+- At shutdown, one event write already in flight to a blocked stderr can outlive the sink's deadline.
 
 Rejected:
 
-- Runtime headroom checks before each open (round 1's design). A check can't reserve a slot, a backend leaves `pg_stat_activity` before its slot is freed, and node-postgres has no idle-only checkout.
-- A separate login role for raw output. It needs new credentials per deployment and still doesn't cover the server-wide limit.
-- A worker thread for parsing and redaction. It adds a thread, message passing and a new failure mode.
+- Runtime headroom checks before each open. A check can't reserve a slot, and node-postgres has no idle-only checkout.
+- A separate login role for raw output. It needs new credentials and doesn't cover the server limit.
+- A worker thread or child process for capture. It isolates the event loop fully, but adds IPC and new failure modes for a bench tool.
 
 ## State, authority and failure behavior
 

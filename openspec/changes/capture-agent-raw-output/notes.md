@@ -544,3 +544,12 @@ PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
 - VM capture and trailer reads still ran before settlement: the order is now fixed at each hop, and the coordinator waits on settlement.
 - Writes to stderr on a file or terminal are synchronous in Node: the sink writes with asynchronous `fs.write`.
 - The live tap kept bytes after the cutoff: it now stops at the cutoff.
+
+PR-E plan review round 2 (at `bc1ec74a`): five blockers, in the same two classes as round 1.
+
+- Connections that must reopen at full capacity, and a sweep that dials before the pool ends.
+- Event-loop and ordering windows: one parse delaying another turn, a VM socket write that isn't a settlement barrier, and an uncancellable stderr write at shutdown.
+
+The loop wasn't converging, because the guarantee "raw output never affects a turn" isn't reachable while capture shares the worker's process and database. Mitch chose a bounded bar (2026-12-11): stated, tested bounds (one-line work units, one connection opened at startup and never replaced, a bounded event sink), with the remaining windows recorded as accepted limits in `design.md`.
+
+Round 2's Medium (the head is chosen by raw size while its budget counted redacted text) is now part of the plan: the head is chosen by raw size, with a boundary test in 7.1.

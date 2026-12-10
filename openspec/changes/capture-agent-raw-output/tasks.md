@@ -246,28 +246,23 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Verification: intake unit, PG and process files for the changed code; `pnpm test:intake:pg` and the process tier in CI; real finished and failed Claude and Codex VM turns on the merged build, checked in the dialog.
 - Risks and decisions: none open; Mitch decided both design choices on 2026-12-11.
 
-- [ ] 7.1 #533: nothing in the live tap but bounded copying and counting. RED:
-  - the adapter's real result-and-drain path with a success frame just before the deadline, with capture on and off: both settle the success;
-  - no frame is parsed by the recorder before settlement (a counting stub);
-  - no bytes are kept once the cutoff has passed;
-  - the existing fixtures' record text is unchanged.
+- [ ] 7.1 #533 and the units. RED:
+  - the adapter's real result-and-drain path with a success frame just before the deadline, with capture active at that moment (asserted) and with capture off: both settle the success;
+  - the recorder parses no frame before settlement (a counting stub);
+  - no bytes are kept after the cutoff;
+  - every finalize unit's input is at most `STEP_MAX_BYTES`, stderr included;
+  - a head budget edge case: a large frame that becomes a short marker, followed by small lines;
+  - the existing fixtures' record text is unchanged, or each change is explained.
 
-  GREEN: raw head lines, the cutoff stop and the walk in `finalize`; `liveWalkBytes` and the head rescan removed.
-- [ ] 7.2 The fixed connection budget. First list every pool and client the worker process opens, with its maximum (turn pool, DBOS, scheduler client, raw output). RED, against real PostgreSQL:
-  - startup with the role, database or server limit one short of the budget leaves raw output off and logged, and the worker's turns still run;
-  - with room, every connection opens before work is claimed and stays open;
-  - a dispatch at saturation still gets its connection;
-  - a client that takes a free slot after startup takes nothing raw output holds.
+  GREEN: the raw head, the cutoff stop, line-sized units, and removing `liveWalkBytes` and the head rescan. Measure the largest unit's time on the dev machine and record it.
+- [ ] 7.2 The startup budget. First list every pool and client the worker opens, with its maximum (turn pool, writer pool, DBOS, scheduler client, raw output), and where DBOS recovery runs relative to the check. RED, against real PostgreSQL:
+  - with the role, database or server one short, raw output stays off and is logged, and turns run;
+  - with room, the turn pool and the raw output connection open before work is claimed and stay open.
 
-  GREEN: the startup sequence and check; the turn pool kept open.
-- [ ] 7.3 A cut store ends raw output for the process. RED: a sweep queued before a store is cut never dials a replacement (connection attempts counted); after the cut, nothing raw output does opens a connection, and `raw_output_disabled_after_cut` is logged once. GREEN: end the raw output pool on a cut, and stop the writer and the sweep.
-- [ ] 7.4 VM ordering. RED, on both VM routes:
-  - a terminal send held pending delays the record's take;
-  - a trailer that arrives early is not parsed until the runner's settlement commits (settlement held in the test);
-  - a second turn runs while the first one's finalization slices run.
-
-  GREEN: the guest's and the tool worker's order, and the coordinator's hand-off waiting on settlement.
-- [ ] 7.5 The event sink. RED: a process test with stderr on a pipe nobody reads, where a turn settles and the worker stays responsive, the sink holds at most 64 events, and the dropped count is reported once the pipe drains. Plus unit tests for the order, the bound and the shutdown deadline. GREEN: the sink over asynchronous `fs.write`, used by every raw output event.
+  GREEN: the startup order and the check.
+- [ ] 7.3 Losing the raw output connection ends raw output for the process. RED: for a store cut, a sweep error and an idle disconnect, a sweep already queued never dials (connection attempts counted), nothing later opens a connection, and `raw_output_disabled` is logged once. GREEN: close admission before the release, then end the pool and stop the writer and the sweep.
+- [ ] 7.4 The coordinator waits for settlement. RED: with the settlement commit held, a trailer that has arrived is not parsed until the commit; after a refused or failed settlement, or at shutdown, the socket is closed and the record dropped. GREEN: the hand-off waits on the runner's settlement, within the cutoff. Also, the guest and tool worker take their record only after their terminal send.
+- [ ] 7.5 The event sink. RED: unit tests for the order, the 64-event bound, the dropped count and dropping on shutdown, with an `fs.write` stand-in held in flight. GREEN: the sink, used by every raw output event.
 - [ ] 7.6 Switch `RAW_OUTPUT_RETENTION` to `true`, sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
 - [ ] 7.7 After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog and searched for the guest-local capability. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
