@@ -52,6 +52,7 @@ backups/
 # JavaScript workspace outputs (the root lockfile is tracked).
 node_modules/
 frontend/dist/
+intake-server/dist/
 .pnpm-store/
 *.tsbuildinfo
 pnpm-debug.log*
