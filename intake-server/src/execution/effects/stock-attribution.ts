@@ -2,7 +2,6 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
 import { supportedEffects, supportedIntents, supportedResults } from '#/execution/schema.ts'
 import {
   checkpointSupportedRequest,
@@ -13,9 +12,9 @@ import {
 } from './effects-journal.ts'
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.ts'
-import type { SupportedState } from './effects-state.ts'
-import { linkResendAuthorised } from './link-resend.ts'
-import { classifyScan, keyHash, type ScanSpecification } from './stock-scan.ts'
+import { dependencyReady, type SupportedState } from './effects-state.ts'
+import { linkRecovery } from './link-recovery.ts'
+import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from './stock-scan.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 
@@ -80,6 +79,9 @@ export async function applyStockLink(
   if (current.conflict) {
     return 'continue'
   }
+  if (recovery?.kind === 'settle_without_link') {
+    return settleWithoutLink(context, step, current, states)
+  }
   if (recovery?.kind === 'verify_effect') {
     await readBack(deps, context, transport, step, recovery, current.remotePks[0], barcode)
     return 'continue'
@@ -88,7 +90,7 @@ export async function applyStockLink(
     return 'continue'
   }
   const resend = recovery?.kind === 'resend_link'
-  if (resend && !linkResendAuthorised(current, states)) {
+  if (resend && linkRecovery(current, states) !== 'resend_link') {
     return 'stop'
   }
   const otherUnknown = states.some(
@@ -97,12 +99,7 @@ export async function applyStockLink(
   if (otherUnknown || (current.certainty === 'unknown' && !resend)) {
     return 'stop'
   }
-  if (
-    stock.certainty !== 'confirmed' ||
-    stock.remotePks.length !== 1 ||
-    stock.verification === 'missing_or_changed' ||
-    stock.verification === 'unavailable'
-  ) {
+  if (!dependencyReady(stock)) {
     return 'continue'
   }
   const pk = stock.remotePks[0]
@@ -119,7 +116,7 @@ export async function applyStockLink(
   if (!read) {
     return 'stop'
   }
-  const hash = itemBarcodeHash(read, pk)
+  const hash = itemBarcodeHash(read.status, read.bytes, pk)
   if (hash === null) {
     return 'continue'
   }
@@ -138,7 +135,7 @@ export async function applyStockLink(
       context.runId,
       step.operationKey,
       read.intentId,
-      'attribution_conflict',
+      foreign ? 'attribution_conflict' : 'attribution_key_unlinked',
     )
     return 'continue'
   }
@@ -157,18 +154,29 @@ export async function applyStockLink(
   return 'continue'
 }
 
-function itemBarcodeHash(read: { status: number; bytes: Buffer }, pk: string) {
-  try {
-    const row = responseObject(read.bytes)
-    return read.status === 200 &&
-      responsePk(row.pk) === pk &&
-      typeof row.barcode_hash === 'string' &&
-      /^([0-9a-f]{32})?$/.test(row.barcode_hash)
-      ? row.barcode_hash
-      : null
-  } catch {
-    return null
+/**
+ * The operator's settle of a link that can make no other progress: it sends nothing and records
+ * `link_not_attributed` against the read-back that found no owner, once a fresh read still offers
+ * it. A lost link may still land afterwards (design "Risks and open decisions").
+ */
+async function settleWithoutLink(
+  context: SupportedJournalContext,
+  step: EffectOperation,
+  current: SupportedState,
+  states: SupportedState[],
+): Promise<'continue' | 'stop'> {
+  const receipt = current.linkFacts?.receipt
+  if (linkRecovery(current, states) !== 'settle_without_link' || !receipt) {
+    return 'stop'
   }
+  await recordSupportedConflict(
+    context.pool,
+    context.runId,
+    step.operationKey,
+    receipt.intentId,
+    'link_not_attributed',
+  )
+  return 'continue'
 }
 
 async function readBack(
@@ -245,7 +253,7 @@ async function latestLink(context: SupportedJournalContext, step: EffectOperatio
           eq(supportedIntents.kind, 'create'),
         ),
       )
-      .orderBy(desc(supportedIntents.createdAt), desc(supportedIntents.id))
+      .orderBy(desc(supportedIntents.sequence))
       .limit(1),
   )
   return rows[0]?.id ?? null

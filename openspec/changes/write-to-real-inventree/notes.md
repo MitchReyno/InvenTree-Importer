@@ -65,7 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
-- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions").
+- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow an operator's `settle_without_link`, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 
@@ -185,3 +185,40 @@ Pre-review impact check:
 Seed searches: with the E-B1 fix reverted, the reshaped generator fails at seeds 2, 56 and 104 of 150 ("a link that keyed the line item is never unwritten"). With only the once-only rule reverted, 90 seeds pass: the generator rarely defers two links in one run, so the two E-B2 regressions carry that case (both fail with it reverted). With every fix in place, 150 seeds (1–150, three processes of 50) pass.
 
 Checks after the fixes: the E-B1 and E-B2 regressions failed with their fixes disabled, and the logo test without the logo rule. The ten PG files run before passed 182/182 (the logo test after a fix to its edit revision), the fast suite 1365/1365 and the frontend 2878/2878. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+
+### Round 2 (PR-D, reviewed head `9513fb67`), 2026-12-11T10:27+11:00
+
+The class repeated: round 1 found a link resent without limit, and round 2 found links left with only a verification that could never succeed (R2-B1) or a resend that always stopped (R2-B2). Both are link-recovery liveness bugs, so the design changed instead of another patch.
+
+The rule: every unsettled `/4` link always offers a recovery that makes progress (it sends something new or reaches a settled state), and every settle is safe or carries a recorded residual risk while an earlier link of the run may still land. Design D4's new "Link recovery" paragraph, its offer table, the state table, the spec delta ("Every unsettled link can make progress") and ARCHITECTURE say this.
+
+Decision: one function, `effects/link-recovery.ts`'s `linkRecovery`, decides the one recovery an unknown link offers from `linkFacts` (`effects/link-facts.ts`), derived in journal order from a new insert-ordered `executor_supported_intent.sequence` (0072). Review's offer, recovery selection, the journal's resend check and apply's settle all call it on a fresh read. A new operator recovery, `settle_without_link`, sends nothing and records `link_not_attributed` against the read-back that found no owner: the stock stays confirmed with its PK, its attachments are settled as not sent, and the run settles incomplete. Its late landing is recorded in Risks with its consequence, and the sequence invariant allows a key on the item only after that settle.
+
+Blocking findings and fixes:
+
+- **R2-B1: a lost resend left the link on `verify_effect` forever, also when the resend was proven not sent.** `resent` counts only resend link intents whose certainty is not `none`, so a `proven_not_sent` resend leaves the resend unused. Once the resend is spent and a newer read-back finds no owner, `settle_without_link` is offered. Regressions: "a resent link lost again offers settle_without_link, which keeps the stock unlinked" and "a resend proven not sent leaves the one resend unused".
+- **R2-B2: a label after a lost link made the resend stop forever.** An item read after the latest sent link that shows another barcode (`labelSeen`) withdraws the resend; a newer read-back that finds no owner offers `settle_without_link`. Regression: "a label that stopped the resend offers settle_without_link after a read-back, not another resend".
+
+Also fixed:
+
+- A stock line confirmed but inspected as missing, changed or unreadable offered a link resume that sent nothing, and the cutover counted it as pending. `dependencyUnconfirmed` now covers it, and apply's link and stock attachment gates share the same rule (`dependencyReady`). Before this, the attachment gate would still upload behind a stock line inspected as missing. Regression: "a link behind a stock line whose inspection was unreadable offers no resume".
+- `latestLink`, `latestScans` and the link facts order by `sequence`, not `createdAt`.
+- The run's own key on its item with no link sent records `attribution_key_unlinked`, with its own sentence in the Added view; `link_not_attributed` tells the operator the item was not linked and to check its barcode.
+
+Sequence test: a drain phase clears faults, lands or drops every held-back link, and applies offered recoveries (never a verification of a confirmed step) until the run settles, asserting it does or that only unknowns InvenTree alone can settle remain. The drain stops some chosen resends after their intent commits, which must leave the resend offered. New events: a lost link that never arrives (`fake.dropDeferredLinks()`) and a supervisor stop that proves a committed intent unsent. A new invariant: a link is settled unlinked only once its resend went out or another label was put on the item. `FOURTH_SEQUENCE_PROFILE=lost_links` holds back every link send; `FOURTH_SEQUENCE_TRACE=1` prints what each seed reached.
+
+The first RED runs passed with the fixes reverted, because the drain landed every held-back link, so a link that never lands could not occur. Dropping half the held-back links fixed that for R2-B1 and R2-B2. A reverted `proven_not_sent` rule now settles early instead of sticking on verification, so it needed the settle invariant and the drain's stopped resends.
+
+Pre-review impact check:
+
+- **Readers of the link state.** Searched `supportedStates(` (21 call sites), `.conflict`, `resend_link`, `linkResend`, `link-resend` and `dependencyUnconfirmed` in `src`, `frontend/src` and the docs. `linkResend` and `link-resend` have no matches left. The link conflict rule now also settles on `link_not_attributed`; `authority.ts`'s snapshot then sees no unknown and settles the run incomplete; `stock-attachment-apply.ts` sees the link unconfirmed and sends nothing; `effects-output.ts`, `effects-body.ts`, `effects-index.ts`, `effects-sent-body.ts`, `stage-effects-apply.ts` and the part attachment readers read only non-link kinds.
+- **Offers and selection.** `supported-effect-result.ts` returns `linkRecovery`'s answer before the generic verify; `effects-recovery.ts` refuses `resend_link` or `settle_without_link` unless `linkRecovery` offers it (`link_not_resendable`, `link_not_settleable`); `commands.ts` accepts `settle_without_link` as an `effect_keys` action and `RoundOutcome.tsx` sends it as one. The contract and generated API add the action and both conflict reasons.
+- **Journal guard.** `effects-journal.ts` admits a resend create only while `linkRecovery` offers `resend_link`; the settle sends nothing, so it needs no journal admission.
+- **Cutover.** `cutover.ts` counts a pending write as `none`, no conflict and not `dependencyUnconfirmed`; a settled link has a conflict, and the attachments behind it are `dependencyUnconfirmed`, so neither counts.
+- **Result UI.** `EffectOutcome.tsx` has entries for both conflicts and the action, with three tests.
+- **Set and cleared state.** `sequence` is set by the database on insert and never changes; intents are immutable. Earlier rows are numbered in table order, which nothing reads since no `/4` run predates 0072. `linkFacts` and `dependencyUnconfirmed` are derived on every read. The `link_not_attributed` conflict is written once by apply under the run's claim, after `linkRecovery` is checked again on that apply's fresh read.
+- **Gaps in the settle turn.** Between the selection's check and apply's, a late link may land or a label may be added; apply checks again from the journal but cannot see InvenTree without a read, so a landing after the last read-back is the recorded residual risk.
+
+Seed searches (`FOURTH_SEQUENCE_SEEDS`, three or five processes): 150 seeds pass in each profile, `mixed` and `lost_links`. In `lost_links`, with the fixes reverted: the once-only settle rule (R2-B1) fails at seeds 32 and 64 of 90, the label rule (R2-B2) at seeds 1, 50 and 74 of 90, and counting a `proven_not_sent` resend alone at seed 69, through the settle invariant. Each failure is the drain's "recoveries settle the run" or the settle invariant. The three hand regressions and the dependency regression each fail with their fix reverted.
+
+Checks after the fixes: the twelve PG files (the ten from round 1 plus `foundation` and `executor`, for the migration and intents) passed 205/205, the fast suite 1365/1365 and the frontend 2881/2881. Typecheck, `lint:readability`, `format:check`, `contracts:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.

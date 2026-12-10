@@ -1,6 +1,7 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
   commitDeferredLinks,
+  dropDeferredLinks,
   keyItem,
   initializeInventreeFake,
   inventreeFakeRequest,
@@ -229,6 +230,10 @@ export async function inventoryFake(
     /** Commits the links a `link_deferred` fault held back; returns how many were stored. */
     async commitDeferredLinks() {
       return commitDeferredLinks(pool)
+    },
+    /** Drops the links a `link_deferred` fault held back, so they never land; returns how many. */
+    async dropDeferredLinks() {
+      return dropDeferredLinks(pool)
     },
     /** Puts another writer's barcode on an item. */
     async keyItem(pk: string, data: string) {

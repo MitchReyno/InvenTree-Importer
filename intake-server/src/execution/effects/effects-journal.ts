@@ -19,7 +19,7 @@ import {
 } from '#/execution/schema.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { supportedStates } from './effects-state.ts'
-import { linkResendAuthorised } from './link-resend.ts'
+import { linkRecovery } from './link-recovery.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
 
 export type SupportedRecovery = typeof supportedRecoveries.$inferSelect
@@ -123,7 +123,7 @@ async function refuseUnrecoverableCreate(
     // The one resendable request, checked again from a fresh read just before it is authorised.
     const states = await supportedStates(client, runId, context.plan)
     const own = states.find((state) => state.operationKey === effectStepKey(step))
-    if (!own || !linkResendAuthorised(own, states)) {
+    if (!own || linkRecovery(own, states) !== 'resend_link') {
       throw new Error('unknown_effect_blocks_create')
     }
     return

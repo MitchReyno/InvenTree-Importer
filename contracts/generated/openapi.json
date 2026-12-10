@@ -46767,6 +46767,14 @@
           {
             "const": "attribution_conflict",
             "type": "string"
+          },
+          {
+            "const": "attribution_key_unlinked",
+            "type": "string"
+          },
+          {
+            "const": "link_not_attributed",
+            "type": "string"
           }
         ]
       },
@@ -47116,6 +47124,10 @@
               {
                 "const": "resend_link",
                 "type": "string"
+              },
+              {
+                "const": "settle_without_link",
+                "type": "string"
               }
             ]
           },
@@ -47151,6 +47163,14 @@
               },
               {
                 "const": "attribution_conflict",
+                "type": "string"
+              },
+              {
+                "const": "attribution_key_unlinked",
+                "type": "string"
+              },
+              {
+                "const": "link_not_attributed",
                 "type": "string"
               }
             ]
@@ -50475,6 +50495,10 @@
                     {
                       "const": "resend_link",
                       "type": "string"
+                    },
+                    {
+                      "const": "settle_without_link",
+                      "type": "string"
                     }
                   ]
                 },
@@ -50510,6 +50534,14 @@
                     },
                     {
                       "const": "attribution_conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "attribution_key_unlinked",
+                      "type": "string"
+                    },
+                    {
+                      "const": "link_not_attributed",
                       "type": "string"
                     }
                   ]
@@ -51542,6 +51574,10 @@
                           {
                             "const": "resend_link",
                             "type": "string"
+                          },
+                          {
+                            "const": "settle_without_link",
+                            "type": "string"
                           }
                         ]
                       },
@@ -51577,6 +51613,14 @@
                           },
                           {
                             "const": "attribution_conflict",
+                            "type": "string"
+                          },
+                          {
+                            "const": "attribution_key_unlinked",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_not_attributed",
                             "type": "string"
                           }
                         ]

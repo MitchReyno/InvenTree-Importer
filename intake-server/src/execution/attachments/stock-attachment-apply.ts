@@ -7,7 +7,11 @@ import type {
 } from '#/execution/effects/effects-journal.ts'
 import type { EffectOperation } from '#/execution/effects/effects-plan.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
-import { supportedStates, type SupportedState } from '#/execution/effects/effects-state.ts'
+import {
+  dependencyReady,
+  supportedStates,
+  type SupportedState,
+} from '#/execution/effects/effects-state.ts'
 import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { recordPartAttachmentAssessment, verifyPartAttachment } from './part-attachment-apply.ts'
@@ -86,7 +90,7 @@ export async function applyStockAttachmentEffect(
     return 'stop'
   }
   // Only an attributed item gets a file, so an upload never names stock the run can't identify.
-  if (!stockPk || link?.certainty !== 'confirmed') {
+  if (!stockPk || !dependencyReady(stock) || !dependencyReady(link)) {
     return 'continue'
   }
   const destination = await performSupportedRequest(

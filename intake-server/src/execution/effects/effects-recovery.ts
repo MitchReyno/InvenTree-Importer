@@ -12,7 +12,7 @@ import {
 } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedStates } from './effects-state.ts'
-import { linkResendOffered } from './link-resend.ts'
+import { linkRecovery } from './link-recovery.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.ts'
 
 export async function selectSupportedRecovery(
@@ -37,9 +37,9 @@ export async function selectSupportedRecovery(
   if (state.conflict) {
     throw new Error('effect_conflict_recorded')
   }
-  if (kind === 'resend_link') {
-    if (!linkResendOffered(state, states)) {
-      throw new Error('link_not_resendable')
+  if (kind === 'resend_link' || kind === 'settle_without_link') {
+    if (linkRecovery(state, states) !== kind) {
+      throw new Error(kind === 'resend_link' ? 'link_not_resendable' : 'link_not_settleable')
     }
   } else if (kind === 'verify_effect') {
     if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {

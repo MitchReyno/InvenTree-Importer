@@ -88,8 +88,12 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
   kind: text().$type<SupportedRecoveryKind>().notNull(),
 })
 
-/** Migration 0071 adds `resend_link`, a `/4` link's one selected resend. */
-export type SupportedRecoveryKind = 'resume_effect' | 'verify_effect' | 'resend_link'
+/**
+ * Migration 0071 adds `resend_link`, a `/4` link's one selected resend; 0072 adds
+ * `settle_without_link`, which settles a stuck link without its barcode and sends nothing.
+ */
+export type SupportedRecoveryKind =
+  'resume_effect' | 'verify_effect' | 'resend_link' | 'settle_without_link'
 
 export const supportedIntents = pgTable('executor_supported_intent', {
   id: uuid().primaryKey(),
@@ -101,6 +105,8 @@ export const supportedIntents = pgTable('executor_supported_intent', {
   requestBytes: bytea('request_bytes').notNull(),
   requestDigest: bytea('request_digest').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Insert order across the run's intents of every kind (migration 0072). */
+  sequence: bigint({ mode: 'number' }).generatedAlwaysAsIdentity(),
 })
 
 export const supportedResults = pgTable('executor_supported_result', {
@@ -135,7 +141,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 })
 
 // Migration 0053: one recorded conflict per `/3` existing-Part write, bound to its re-read.
-// Migration 0071 adds a `/4` stock line's key owned before its create, or a link's conflict.
+// Migration 0071 adds a `/4` stock line's key owned before its create, or a link's conflict;
+// 0072 adds the run's own key found on an item it never linked, and a link settled unlinked.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -144,6 +151,8 @@ export type SupportedConflictReason =
   | 'parameter_missing'
   | 'attribution_key_taken'
   | 'attribution_conflict'
+  | 'attribution_key_unlinked'
+  | 'link_not_attributed'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

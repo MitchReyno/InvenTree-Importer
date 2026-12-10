@@ -6,8 +6,8 @@ import { Link, Paragraph, Small, Button } from '#/components/ui'
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 /**
- * Why an effect was not written: a Part field's re-read found it no longer empty, or a stock
- * line's intake barcode belonged to another item.
+ * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
+ * intake barcode belonged to another item, or a link was settled without the barcode.
  */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -21,6 +21,9 @@ const CONFLICTS: Record<Conflict, string> = {
   attribution_key_taken:
     'another stock item already carried this line’s intake barcode, so no stock was created',
   attribution_conflict: 'another stock item carries this line’s intake barcode',
+  attribution_key_unlinked:
+    'this line’s intake barcode was already on the stock item it created, though this run never linked it',
+  link_not_attributed: 'the stock item was kept without this line’s intake barcode',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -63,6 +66,15 @@ const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, 
   verify_effect: 'Inspect known original effect',
   resume_effect: 'Resume selected original effect',
   resend_link: 'Link the intake barcode again',
+  settle_without_link: 'Keep the stock without its intake barcode',
+}
+
+/** What the operator is told about a conflict, and what to check for a link left unlinked. */
+function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
+  if (conflict === 'link_not_attributed') {
+    return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
+  }
+  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }
 
 interface Props {
@@ -90,7 +102,7 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       ? `Created new ${record} #${effect.remote_pks[0]}`
       : 'Historical effect confirmed'
   } else if (effect.conflict) {
-    status = `Not written: ${conflictReason(effect, effect.conflict)}. Nothing was changed, and it isn’t sent again.`
+    status = conflictStatus(effect, effect.conflict)
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'

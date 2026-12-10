@@ -1,6 +1,6 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
-import { linkResendOffered, type ResendState } from '#/execution/effects/link-resend.ts'
+import { linkRecovery, type LinkState } from '#/execution/effects/link-recovery.ts'
 import {
   STAGE_EFFECT_KINDS,
   type StageEffectKind,
@@ -14,8 +14,8 @@ type ResultState = Pick<
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing; a `/3` effect
- * left unknown with no attributed record can only be inspected in InvenTree. A `/4` link whose
- * read-back proved its key unowned offers its one resend.
+ * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
+ * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
  */
 export function supportedEffectResultState(
   state: Pick<
@@ -28,12 +28,12 @@ export function supportedEffectResultState(
     | 'attributionUnreadable'
     | 'verification'
     | 'operationKey'
-    | 'linkResend'
+    | 'linkFacts'
     | 'dependencyUnconfirmed'
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
   /** Every effect of the run: a resend is offered only while nothing else is unknown. */
-  states: readonly ResendState[],
+  states: readonly LinkState[],
 ): ResultState {
   if (state.conflict) {
     return {
@@ -53,8 +53,9 @@ export function supportedEffectResultState(
   if (!run.inactive) {
     return { recovery_action: null, ...inspection, ...unreadable }
   }
-  if (linkResendOffered(state, states)) {
-    return { recovery_action: 'resend_link' }
+  const link = linkRecovery(state, states)
+  if (link) {
+    return { recovery_action: link }
   }
   if (state.certainty !== 'none' && state.remotePks.length === 1) {
     return { recovery_action: 'verify_effect' }

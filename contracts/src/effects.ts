@@ -88,7 +88,8 @@ export const SupportedEffectKind = Type.Union(
 export const MAX_SUPPORTED_EFFECTS = 200
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
- * no longer empty, or a `/4` stock line whose key or item another barcode already holds.
+ * no longer empty, a `/4` stock line whose key or item another barcode already holds, or a `/4`
+ * link the operator settled without the intake barcode.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -100,6 +101,8 @@ export const SupportedEffectConflict = Type.Union(
       'parameter_missing',
       'attribution_key_taken',
       'attribution_conflict',
+      'attribution_key_unlinked',
+      'link_not_attributed',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -144,6 +147,7 @@ export const SupportedEffectResult = object({
     Type.Literal('resume_effect'),
     Type.Literal('verify_effect'),
     Type.Literal('resend_link'),
+    Type.Literal('settle_without_link'),
   ]),
   /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
   rejected: Type.Optional(Type.Literal(true)),

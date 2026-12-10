@@ -207,7 +207,6 @@ export async function runCommand(
   )
 }
 
-/** The write recovery an effect offers, if any: a resume, or a `/4` link's one resend. */
 /** The action a validated `effect_keys` entry selects; the check above already refused others. */
 function requireResumableAction(current: ManualRunDto, key: string) {
   const action = resumableAction(current, key)
@@ -221,5 +220,7 @@ function resumableAction(current: ManualRunDto, key: string) {
   const action = current.supported_effects?.find(
     (effect) => effect.operation_key === key,
   )?.recovery_action
-  return action === 'resume_effect' || action === 'resend_link' ? action : null
+  const selectable =
+    action === 'resume_effect' || action === 'resend_link' || action === 'settle_without_link'
+  return selectable ? action : null
 }

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
@@ -9,11 +9,11 @@ import {
   supportedConflicts,
   supportedEffects,
   supportedIntents,
-  supportedRecoveries,
   supportedResults,
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
-import type { LinkResendFacts } from './link-resend.ts'
+import { linkFactsFor } from './link-facts.ts'
+import type { LinkFacts } from './link-recovery.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 import { stockAttachmentKey } from './fourth-effects-scope.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
@@ -37,9 +37,12 @@ export interface SupportedState {
   keyOwner: string | null
   /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean
-  /** A `/4` link's resend facts; null for every other kind. */
-  linkResend: LinkResendFacts | null
-  /** A `/4` link or stock attachment whose line or link is not confirmed, so resuming it sends nothing. */
+  /** A `/4` link's recovery facts; null for every other kind. */
+  linkFacts: LinkFacts | null
+  /**
+   * A `/4` link or stock attachment whose line or link is not confirmed, or was inspected as
+   * missing, changed or unreadable, so resuming it sends nothing.
+   */
   dependencyUnconfirmed: boolean
 }
 
@@ -135,30 +138,7 @@ export async function supportedStates(
       .leftJoin(supportedIntents, eq(supportedIntents.id, supportedConflicts.intentId))
       .where(eq(supportedConflicts.runId, runId)),
   )
-  const resendRequests = await executeDatabaseQuery(
-    db
-      .select({
-        operationKey: supportedIntents.operationKey,
-        kind: supportedIntents.kind,
-        createdAt: supportedIntents.createdAt,
-      })
-      .from(supportedIntents)
-      .innerJoin(supportedRecoveries, eq(supportedRecoveries.id, supportedIntents.recoveryId))
-      .where(
-        and(
-          eq(supportedIntents.runId, runId),
-          isNotNull(supportedIntents.recoveryId),
-          eq(supportedRecoveries.kind, 'resend_link'),
-        ),
-      ),
-  )
-  const receiptTimes = await executeDatabaseQuery(
-    db
-      .select({ id: supportedIntents.id, createdAt: supportedIntents.createdAt })
-      .from(supportedIntents)
-      .innerJoin(supportedAssessments, eq(supportedAssessments.intentId, supportedIntents.id))
-      .where(eq(supportedIntents.runId, runId)),
-  )
+  const linkFacts = await linkFactsFor(client, runId, plan)
   const scans =
     plan.version === 'bench-effects-plan/4'
       ? await latestScans(client, runId)
@@ -223,11 +203,12 @@ export async function supportedStates(
 
     const recorded = conflicts.find((item) => item.operationKey === operation.operationKey)
     const sentLink = rows.some((row) => row.certainty !== 'none')
-    // A link's conflict settles it only when no link of this run could still have keyed the
-    // item: a read-back found another owner, or no link was ever sent.
-    const settledLink = recorded?.intentKind === 'verify' || !sentLink
+    // A link's conflict settles it when no link of this run could still key the item (a read-back
+    // found another owner, or no link was ever sent), or when the operator settled it unlinked.
+    const settledLink =
+      recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
     const conflict = link && !settledLink ? undefined : recorded
-    const settled = link && conflict?.reason === 'attribution_conflict'
+    const settled = link && conflict !== undefined
     const unresolved =
       !settled &&
       rows.some(
@@ -265,31 +246,17 @@ export async function supportedStates(
       remotePks,
       createIntentId: rows.find((row) => row.certainty !== 'none')?.id ?? null,
       verification: receipts.at(-1)?.outcome ?? null,
-      linkResend: link
-        ? resendFacts(
-            resendRequests.filter((row) => row.operationKey === operation.operationKey),
-            receiptTimes.find((row) => row.id === receipts.at(-1)?.intentId)?.createdAt ?? null,
-          )
-        : null,
+      linkFacts: link ? (linkFacts.get(operation.operationKey) ?? null) : null,
       dependencyUnconfirmed: false,
     }
   })
   return withUnconfirmedDependencies(plan, withLinkedItems(plan, states))
 }
 
-function resendFacts(
-  requests: { kind: string; createdAt: Date }[],
-  receiptAt: Date | null,
-): LinkResendFacts {
-  const resent = requests.some((request) => request.kind === 'create')
-  const receiptCurrent =
-    receiptAt !== null && requests.every((request) => request.createdAt < receiptAt)
-  return { resent, receiptCurrent }
-}
-
 /**
  * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
- * those are confirmed the step is never sent, so resuming it would do nothing.
+ * those are confirmed, and pass any inspection, the step is never sent, so resuming it would do
+ * nothing.
  */
 function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   if (plan.version !== 'bench-effects-plan/4') {
@@ -301,10 +268,23 @@ function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]
     }
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     const unconfirmed = (effect?.dependencies ?? []).some(
-      (key) => states.find((item) => item.operationKey === key)?.certainty !== 'confirmed',
+      (key) => !dependencyReady(states.find((item) => item.operationKey === key)),
     )
     return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
   })
+}
+
+/**
+ * Whether a `/4` link or stock attachment may be sent on this dependency: confirmed with one PK
+ * and not inspected as missing, changed or unreadable. Apply's gates and `dependencyUnconfirmed`
+ * share it, so an offered resume always sends.
+ */
+export function dependencyReady(
+  dependency: Pick<SupportedState, 'certainty' | 'remotePks' | 'verification'> | undefined,
+) {
+  const inspectedBad =
+    dependency?.verification === 'missing_or_changed' || dependency?.verification === 'unavailable'
+  return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1 && !inspectedBad
 }
 
 /**
@@ -338,7 +318,7 @@ async function latestScans(client: Pool | PoolClient, runId: string) {
       .from(supportedIntents)
       .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
       .where(and(eq(supportedIntents.runId, runId), eq(supportedIntents.kind, 'read')))
-      .orderBy(asc(supportedIntents.createdAt), asc(supportedIntents.id)),
+      .orderBy(asc(supportedIntents.sequence)),
   )
   const scans = new Map<string, ScanOutcome>()
   for (const row of rows) {

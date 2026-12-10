@@ -628,3 +628,133 @@ test('a key-taken line offers nothing for its link and stock photo', async () =>
     await f.dispose()
   }
 })
+
+test('a resent link lost again offers settle_without_link, which keeps the stock unlinked', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    await f.fixture.fake.fault('link_deferred')
+    const resend = await f.recover(runId, key, 'resend_link')
+    const lost = await f.apply(runId, { recoveryIds: [resend] })
+    await f.fixture.fake.fault('')
+    assert.equal(lost.state, 'recovery_required', JSON.stringify(lost))
+    const link = await stateOf(f, runId, key)
+    assert.deepEqual([link.certainty, link.verification], ['unknown', 'missing_or_changed'])
+    assert.equal((await offer(f, runId, link)).recovery_action, 'settle_without_link')
+    await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
+    const settle = await f.recover(runId, key, 'settle_without_link')
+    const settled = await f.apply(runId, { recoveryIds: [settle] })
+    assert.equal(settled.state, 'settled_incomplete', JSON.stringify(settled))
+    const [item] = await f.fixture.fake.items()
+    const after = await stateOf(f, runId, key)
+    assert.deepEqual(
+      [after.certainty, after.conflict, after.remotePks],
+      ['none', 'link_not_attributed', [item.pk]],
+    )
+    assert.equal((await stateOf(f, runId, f.capture.a.id)).certainty, 'confirmed')
+    assert.equal((await offer(f, runId, after)).recovery_action, null)
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+    // A lost link landing after the settle is the recorded residual risk: the key reaches the item.
+    assert.ok((await f.fixture.fake.commitDeferredLinks()) >= 1)
+    await oneKeyOnOneItem(f)
+    assert.equal((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a resend proven not sent leaves the one resend unused', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    const resend = await f.recover(runId, key, 'resend_link')
+    let stopping = false
+    await assert.rejects(
+      f.apply(runId, {
+        recoveryIds: [resend],
+        stopped: () => stopping,
+        checkpoint: async (phase, _kind, intentId) => {
+          const link = (await intentKind(f, intentId)) === 'link_stock_barcode'
+          if (phase === 'intent_committed' && link) {
+            stopping = true
+          }
+        },
+      }),
+      /apply_stopping/,
+    )
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never sent')
+    const link = await stateOf(f, runId, key)
+    assert.equal(link.linkFacts?.resent, false)
+    assert.equal((await offer(f, runId, link)).recovery_action, 'resend_link')
+    const again = await f.recover(runId, key, 'resend_link')
+    const final = await f.apply(runId, { recoveryIds: [again] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    assert.equal((await stateOf(f, runId, key)).certainty, 'confirmed')
+    await oneKeyOnOneItem(f)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a label that stopped the resend offers settle_without_link after a read-back, not another resend', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await deferredLink(f)
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.keyItem(item.pk, 'FOREIGN-LABEL-3')
+    const resend = await f.recover(runId, key, 'resend_link')
+    await f.apply(runId, { recoveryIds: [resend] })
+    const stopped = await stateOf(f, runId, key)
+    assert.equal(stopped.certainty, 'unknown')
+    assert.equal((await offer(f, runId, stopped)).recovery_action, 'verify_effect')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    await f.apply(runId, { recoveryIds: [verify] })
+    const checked = await stateOf(f, runId, key)
+    assert.equal((await offer(f, runId, checked)).recovery_action, 'settle_without_link')
+    await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
+    const settle = await f.recover(runId, key, 'settle_without_link')
+    const settled = await f.apply(runId, { recoveryIds: [settle] })
+    assert.equal(settled.state, 'settled_incomplete', JSON.stringify(settled))
+    assert.equal((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
+    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a link behind a stock line whose inspection was unreadable offers no resume', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId } = await f.reserve()
+    let created = false
+    await assert.rejects(
+      f.apply(runId, {
+        checkpoint: async (phase, kind) => {
+          if (phase === 'result_committed' && kind === 'create') {
+            created = true
+          } else if (created && phase === 'before_authorize' && kind === 'read') {
+            throw new Error('crash before the item read')
+          }
+        },
+      }),
+      /crash before the item read/,
+    )
+    const key = linkEffectKey(f.capture.a.id)
+    assert.equal(
+      (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
+      'resume_effect',
+    )
+    await f.fixture.fake.fault('read_unavailable')
+    const verify = await f.recover(runId, f.capture.a.id, 'verify_effect')
+    await f.apply(runId, { recoveryIds: [verify] })
+    await f.fixture.fake.fault('')
+    const stock = await stateOf(f, runId, f.capture.a.id)
+    assert.deepEqual([stock.certainty, stock.verification], ['confirmed', 'unavailable'])
+    const link = await stateOf(f, runId, key)
+    assert.equal(link.dependencyUnconfirmed, true)
+    assert.equal((await offer(f, runId, link)).recovery_action, null)
+    await assert.rejects(f.recover(runId, key, 'resume_effect'), /effect_create_not_recoverable/)
+  } finally {
+    await f.dispose()
+  }
+})

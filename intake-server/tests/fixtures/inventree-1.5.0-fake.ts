@@ -192,6 +192,14 @@ export async function commitDeferredLinks(pool: Pool) {
   })
 }
 
+/**
+ * Drops each held-back `link_deferred` link, as a request lost on the way never reaches InvenTree
+ * and changes nothing. Returns how many were dropped.
+ */
+export async function dropDeferredLinks(pool: Pool) {
+  return (await pool.query('DELETE FROM fake_deferred_link')).rowCount ?? 0
+}
+
 /** Another writer links its own barcode to an item, as a person scanning a label would. */
 export async function keyItem(pool: Pool, item: string, data: string) {
   await pool.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [

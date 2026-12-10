@@ -10,8 +10,9 @@ import { fourthEffectsFixture, keyHash, type FourthEffects } from '../support/fo
 /**
  * What can land between any two calls one `/4` attempt makes (before an intent, after it commits,
  * after its send and before its result is retained, after its result commits): a changed fake
- * fault, a lost link committing late, an operator cancel, another label keying the created item,
- * or a crash of the apply child.
+ * fault, a lost link committing late or never arriving, an operator cancel, another label keying
+ * the created item, the supervisor stopping apply (so a committed intent is proven not sent), or a
+ * crash of the apply child.
  */
 const FAULTS = [
   '',
@@ -28,7 +29,9 @@ const FAULTS = [
 type Event =
   | { kind: 'fault'; value: string }
   | { kind: 'commit_late_link' }
+  | { kind: 'drop_late_link' }
   | { kind: 'cancel' }
+  | { kind: 'stop' }
   | { kind: 'foreign_key' }
   | { kind: 'crash' }
 
@@ -36,6 +39,21 @@ const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? 12)
 // A wide search runs as several processes, each from its own first seed.
 const FIRST_SEED = Number(process.env.FOURTH_SEQUENCE_FIRST_SEED ?? 1)
 const ATTEMPTS = 10
+// A run settles within a few recoveries once faults stop: verify, resume, resend and settle.
+const DRAIN_ROUNDS = 10
+// The drain's stopped resends make no progress, so it gets a round back for each.
+const DRAIN_STOPS = 2
+
+/**
+ * `lost_links` loses every link send until a late commit lands it, so seeds reach a lost resend,
+ * the once-only rule and a label before the resend; `mixed` draws every fault.
+ */
+const PROFILE = process.env.FOURTH_SEQUENCE_PROFILE === 'lost_links' ? 'lost_links' : 'mixed'
+const LOST_LINK_FAULTS = ['link_deferred', 'link_deferred', 'read_unavailable']
+/** How often the supervisor stops apply after an intent commits; lost resends need it most. */
+const STOP_AT_COMMIT = PROFILE === 'lost_links' ? 0.12 : 0.04
+/** The fault left in place between attempts. */
+const RESTING_FAULT = PROFILE === 'lost_links' ? 'link_deferred' : ''
 
 /** mulberry32: a fixed seed gives the same sequence on every run. */
 function random(seed: number) {
@@ -52,23 +70,36 @@ function pick<T>(next: () => number, values: readonly T[]) {
   return values[Math.floor(next() * values.length)]
 }
 
-function event(next: () => number): Event | null {
+function event(next: () => number, phase: string): Event | null {
+  // Only a stop between an intent's commit and its health check proves the request unsent.
+  if (phase === 'intent_committed' && next() < STOP_AT_COMMIT) {
+    return { kind: 'stop' }
+  }
   const roll = next()
   // An attempt passes some 25 checkpoints, so crashes and cancels stay rare enough to get far.
   if (roll < 0.74) {
     return null
   }
   if (roll < 0.9) {
-    return { kind: 'fault', value: pick(next, FAULTS) }
+    return {
+      kind: 'fault',
+      value: pick(next, PROFILE === 'lost_links' ? LOST_LINK_FAULTS : FAULTS),
+    }
+  }
+  if (roll < 0.92) {
+    return { kind: 'commit_late_link' }
   }
   if (roll < 0.93) {
-    return { kind: 'commit_late_link' }
+    return { kind: 'drop_late_link' }
   }
   if (roll < 0.94) {
     return { kind: 'cancel' }
   }
-  if (roll < 0.985) {
+  if (roll < 0.975) {
     return { kind: 'foreign_key' }
+  }
+  if (roll < 0.985) {
+    return { kind: 'stop' }
   }
   return { kind: 'crash' }
 }
@@ -85,14 +116,17 @@ function idleEvent(next: () => number): Event | null {
   if (roll < 0.6) {
     return { kind: 'foreign_key' }
   }
-  if (roll < 0.7) {
+  if (roll < 0.65) {
     return { kind: 'commit_late_link' }
+  }
+  if (roll < 0.7) {
+    return { kind: 'drop_late_link' }
   }
   // A link lost before it commits is what offers a resend; it is otherwise rare in a run.
   if (roll < 0.85) {
     return { kind: 'fault', value: 'link_deferred' }
   }
-  return { kind: 'fault', value: pick(next, FAULTS) }
+  return { kind: 'fault', value: pick(next, PROFILE === 'lost_links' ? LOST_LINK_FAULTS : FAULTS) }
 }
 
 class Crash extends Error {}
@@ -100,11 +134,26 @@ class Crash extends Error {}
 /** Each foreign-keyed item, with how many requests the fake had answered when it was keyed. */
 type Foreign = Map<string, number>
 
-async function land(f: FourthEffects, runId: string, step: Event, foreign: Foreign) {
+/** The supervisor's stop signal for the current attempt. */
+interface Supervisor {
+  stopping: boolean
+}
+
+async function land(
+  f: FourthEffects,
+  runId: string,
+  step: Event,
+  foreign: Foreign,
+  supervisor: Supervisor,
+) {
   if (step.kind === 'fault') {
     await f.fixture.fake.fault(step.value)
   } else if (step.kind === 'commit_late_link') {
     await f.fixture.fake.commitDeferredLinks()
+  } else if (step.kind === 'drop_late_link') {
+    await f.fixture.fake.dropDeferredLinks()
+  } else if (step.kind === 'stop') {
+    supervisor.stopping = true
   } else if (step.kind === 'cancel') {
     await transaction(f.fixture.db.pool, (client) =>
       cancelRun(client, runId, f.fixture.identity.actor),
@@ -127,7 +176,11 @@ async function land(f: FourthEffects, runId: string, step: Event, foreign: Forei
  * - no link is sent to an item whose read before it showed another label. InvenTree has no
  *   conditional link, so a label applied between that read and the link is overwritten (a
  *   recorded limit of design D4); the test allows only that window.
- * - while the run's key names the line's item, its link is unknown or confirmed, never `none`;
+ * - while the run's key names the line's item, its link is unknown or confirmed. The one
+ *   exception is a link the operator settled as `link_not_attributed`, which a lost link may
+ *   still land on (a recorded residual risk of design D4);
+ * - a link is settled unlinked only once its resend went out, or another label was put on the
+ *   item;
  * - an unknown create leaves the run requiring recovery.
  */
 async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
@@ -143,7 +196,11 @@ async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
   const stock = states.find((state) => state.operationKey === f.capture.a.id)!
   const link = states.find((state) => state.operationKey === linkEffectKey(f.capture.a.id))!
   const keyedLineItem = keyed.some((item) => stock.remotePks.includes(item.pk))
-  if (keyedLineItem) {
+  if (link.conflict === 'link_not_attributed') {
+    const labelled = stock.remotePks.some((pk) => foreign.has(pk))
+    assert.ok(links.length === 2 || labelled, 'a link is settled unlinked only after its resend')
+  }
+  if (keyedLineItem && link.conflict !== 'link_not_attributed') {
     assert.notEqual(link.certainty, 'none', 'a link that keyed the line item is never unwritten')
   }
   if (link.certainty === 'confirmed') {
@@ -197,6 +254,66 @@ function onlyManualInspection(states: SupportedState[]) {
     .every((state) => state.remotePks.length !== 1)
 }
 
+/**
+ * Once faults stop and every lost link has landed, been refused or been dropped, applying
+ * offered recoveries settles the run, or leaves only unknowns that InvenTree alone can settle.
+ * Verifying a confirmed step is never progress, so it is not chosen.
+ * It stops each chosen resend before it is sent half the time, at most twice.
+ */
+async function drain(
+  f: FourthEffects,
+  runId: string,
+  foreign: Foreign,
+  next: () => number,
+  log: string[],
+) {
+  let stops = 0
+  for (let round = 0; round < DRAIN_ROUNDS + stops; round += 1) {
+    const snapshot = await f.snapshot(runId)
+    const states = await f.states(runId)
+    if (snapshot.state !== 'recovery_required') {
+      return
+    }
+    const choices = offered(states, true).filter(
+      (choice) =>
+        choice.action !== 'verify_effect' ||
+        states.find((state) => state.operationKey === choice.key)?.certainty !== 'confirmed',
+    )
+    if (!choices.length) {
+      break
+    }
+    const choice = pick(next, choices)
+    log.push(`drain ${round}: select ${choice.action} ${choice.key.slice(0, 8)}`)
+    const recoveryIds = [await f.recover(runId, choice.key, choice.action)]
+    // A resend stopped after its intent commits is proven unsent, so it must stay offered.
+    const stopResend = choice.action === 'resend_link' && stops < DRAIN_STOPS && next() < 0.5
+    const supervisor: Supervisor = { stopping: false }
+    try {
+      await f.apply(runId, {
+        recoveryIds,
+        stopped: () => supervisor.stopping,
+        checkpoint: async (phase, kind) => {
+          supervisor.stopping ||= stopResend && phase === 'intent_committed' && kind === 'create'
+        },
+      })
+    } catch (error) {
+      if (!stopResend) {
+        throw error
+      }
+      stops += 1
+      log.push('  stopped before the resend was sent')
+    }
+    await invariants(f, runId, foreign)
+    log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
+  }
+  const states = await f.states(runId)
+  const settled = (await f.snapshot(runId)).state !== 'recovery_required'
+  assert.ok(
+    settled || onlyManualInspection(states),
+    'recoveries settle the run, or leave only unknowns InvenTree alone can settle',
+  )
+}
+
 /** Each step's state, for a failing seed's log. */
 function describe(states: SupportedState[]) {
   return states
@@ -215,6 +332,7 @@ async function sequence(seed: number) {
       attachments: [f.attachment('a', version)],
     })
     const foreign: Foreign = new Map()
+    await f.fixture.fake.fault(RESTING_FAULT)
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       let recoveryIds: string[] = []
       if (attempt > 0) {
@@ -244,36 +362,51 @@ async function sequence(seed: number) {
       } else {
         log.push('attempt 0: apply')
       }
+      const supervisor: Supervisor = { stopping: false }
       const idle = idleEvent(next)
       if (idle) {
         log.push(`  idle: ${idle.kind}${'value' in idle ? `=${idle.value}` : ''}`)
-        await land(f, runId, idle, foreign)
+        await land(f, runId, idle, foreign, supervisor)
+        supervisor.stopping = false
       }
       try {
         await f.apply(runId, {
           recoveryIds,
+          stopped: () => supervisor.stopping,
           checkpoint: async (phase, kind) => {
-            const step = event(next)
+            const step = event(next, phase)
             if (!step) {
               return
             }
             log.push(`  ${phase}/${kind}: ${step.kind}${'value' in step ? `=${step.value}` : ''}`)
-            await land(f, runId, step, foreign)
+            await land(f, runId, step, foreign, supervisor)
           },
         })
       } catch (error) {
         log.push(`  stopped ${error instanceof Crash ? 'crash' : (error as Error).message}`)
       }
-      await f.fixture.fake.fault('')
+      await f.fixture.fake.fault(RESTING_FAULT)
       await invariants(f, runId, foreign)
       log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
     }
-    // Every lost link has landed or been refused by now, whatever the journal concluded.
-    log.push(`late links committed: ${await f.fixture.fake.commitDeferredLinks()}`)
     const { stock } = await invariants(f, runId, foreign)
     if (stock.certainty === 'unknown') {
       await assert.rejects(f.reserve({ operations: [f.stock('b')] }), 'a later round is refused')
       log.push('later round refused')
+    }
+    // Faults stop, and every lost link lands (or is refused) or never arrives, whatever the
+    // journal concluded.
+    await f.fixture.fake.fault('')
+    if (next() < 0.5) {
+      log.push(`late links committed: ${await f.fixture.fake.commitDeferredLinks()}`)
+    } else {
+      log.push(`late links dropped: ${await f.fixture.fake.dropDeferredLinks()}`)
+    }
+    await invariants(f, runId, foreign)
+    await drain(f, runId, foreign, next, log)
+    if (process.env.FOURTH_SEQUENCE_TRACE) {
+      console.log(`seed ${seed}:
+${log.join('\n')}`)
     }
   } catch (error) {
     assert.fail(`seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
@@ -283,7 +416,7 @@ async function sequence(seed: number) {
 }
 
 test(
-  'seeded /4 attribution sequences keep one create, one key on one item, and block on unknowns',
+  'seeded /4 attribution sequences keep one create and one key on one item, and always settle',
   { timeout: 900000 },
   async () => {
     for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {

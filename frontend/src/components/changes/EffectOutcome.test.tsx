@@ -138,6 +138,65 @@ test('the line’s own item carrying another barcode is told apart from a taken 
   ).toBeVisible()
 })
 
+test('a link with no other progress offers to keep the stock without its barcode', () => {
+  render(
+    <EffectOutcome
+      effect={line({ recovery_action: 'settle_without_link', stock_item: '7101' })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByRole('button', {
+      name: 'Keep the stock without its intake barcode: Link the stock item to its intake barcode',
+    }),
+  ).toBeVisible()
+})
+
+test('a link settled without its barcode says what to check on the item', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        recovery_action: null,
+        conflict: 'link_not_attributed',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not linked: stock item #7101 was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('the run’s own key on an item it never linked has its own sentence', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        conflict: 'attribution_key_unlinked',
+        key_owner: '7101',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not written: this line’s intake barcode was already on the stock item it created, though this run never linked it (stock item #7101). Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
 test('a lost stock photo upload names the stock item to inspect', () => {
   render(
     <EffectOutcome

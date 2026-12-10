@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
-import { responsePk } from '#/execution/response.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
 
 /** What one scan of a run's own `bi1:` key proves (design D4). */
 export type ScanOutcome =
@@ -83,6 +83,44 @@ export function conflictOwner(bytes: Buffer): string | null {
   try {
     const body = object(JSON.parse(bytes.toString('utf8')))
     return responsePk(object(body?.stockitem)?.pk ?? body?.pk)
+  } catch {
+    return null
+  }
+}
+
+/** The journalled specification of a `/4` link step's item read (design D4 step 3). */
+export interface ItemReadSpecification {
+  kind: 'get_stock'
+  step: 'before_link'
+  pk: string
+}
+
+export function itemReadSpecification(value: Buffer): ItemReadSpecification | null {
+  try {
+    const spec = object(strictJson(value.toString('utf8')))
+    return spec?.kind === 'get_stock' && typeof spec.pk === 'string'
+      ? (spec as unknown as ItemReadSpecification)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The barcode hash an item read shows for the item it asked for: empty when it has none, or null
+ * when the reply proves nothing.
+ */
+export function itemBarcodeHash(status: number | null, bytes: Buffer | null, pk: string) {
+  if (status !== 200 || !bytes) {
+    return null
+  }
+  try {
+    const row = responseObject(bytes)
+    return responsePk(row.pk) === pk &&
+      typeof row.barcode_hash === 'string' &&
+      /^([0-9a-f]{32})?$/.test(row.barcode_hash)
+      ? row.barcode_hash
+      : null
   } catch {
     return null
   }

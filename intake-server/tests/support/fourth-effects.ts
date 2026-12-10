@@ -6,6 +6,7 @@ import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
+import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 import { decodeEffectsPlan, type EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import {
@@ -125,7 +126,12 @@ export async function fourthEffectsFixture() {
     /** Applies in process under the apply role, with explicit claims, as the physical child does. */
     async function apply(
       runId: string,
-      options: { recoveryIds?: string[]; checkpoint?: ApplyDependencies['checkpoint'] } = {},
+      options: {
+        recoveryIds?: string[]
+        checkpoint?: ApplyDependencies['checkpoint']
+        /** The supervisor's stop signal, which makes the next health check refuse to send. */
+        stopped?: () => boolean
+      } = {},
     ) {
       const gate = new ExternalGate(fixture.gateRoot)
       const claim = await gate.claim()
@@ -140,7 +146,7 @@ export async function fourthEffectsFixture() {
             gate,
             claimToken: claim.token,
             profile,
-            stopped: () => false,
+            stopped: options.stopped ?? (() => false),
             mediaStore: fixture.store,
             checkpoint: options.checkpoint,
           },
@@ -153,11 +159,7 @@ export async function fourthEffectsFixture() {
       }
     }
 
-    async function recover(
-      runId: string,
-      key: string,
-      kind: 'resume_effect' | 'verify_effect' | 'resend_link',
-    ) {
+    async function recover(runId: string, key: string, kind: SupportedRecoveryKind) {
       return transaction(fixture.db.pool, (client) =>
         selectSupportedRecovery(client, runId, key, fixture.identity.actor, kind),
       )

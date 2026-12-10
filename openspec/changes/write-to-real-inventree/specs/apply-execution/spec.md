@@ -127,9 +127,15 @@ Recovery SHALL be a selected action under the original run and approval: resume 
 
 #### Scenario: Link resent once
 
-- **GIVEN** a link that was resent once and whose read-back after the resend found no owner or was lost
+- **GIVEN** a link that was resent once and whose read-back after the resend was lost
 - **WHEN** the operator next chooses a recovery
-- **THEN** only `verify_effect` is offered for the link, and a further `resend_link` is refused.
+- **THEN** `verify_effect` is offered for the link, and a further `resend_link` is refused.
+
+#### Scenario: Resend that never reached the server
+
+- **GIVEN** a resend whose link request was proven not sent
+- **WHEN** the operator next chooses a recovery
+- **THEN** the one resend is still unused and `resend_link` is offered again.
 
 ## ADDED Requirements
 
@@ -187,7 +193,23 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 - **GIVEN** a confirmed stock create whose item carries the run's own key, though this run sent no link for it
 - **WHEN** the link step runs
-- **THEN** no link is sent, and the line settles as `attribution_conflict`, because something other than this run put the key there.
+- **THEN** no link is sent, and the line settles as `attribution_key_unlinked`, because something other than this run put the key there.
+
+### Requirement: Every unsettled link can make progress
+
+Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it. When its one resend is spent, or another barcode on the item stopped it, and a read-back newer than either found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send nothing, keep the stock confirmed, never send the line's stock attachments, and settle the link as `link_not_attributed`.
+
+#### Scenario: Resent link lost again
+
+- **GIVEN** a link and its one resend both lost, and a read-back after the resend that finds no owner
+- **WHEN** the operator chooses a recovery
+- **THEN** `settle_without_link` is offered, and selecting it settles the run as `settled_incomplete` with the stock confirmed and the item named as not linked.
+
+#### Scenario: Label stops the resend
+
+- **GIVEN** a lost link, a resend stopped because the item now carries another barcode, and a later read-back that finds no owner
+- **WHEN** the operator chooses a recovery
+- **THEN** `settle_without_link` is offered rather than another resend.
 
 ### Requirement: Apply real response shapes
 

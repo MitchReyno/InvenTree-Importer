@@ -14026,7 +14026,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -14059,10 +14059,10 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
-            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link";
+            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
             /** @constant */
             rejected?: true;
-            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict";
+            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed";
             /** @constant */
             manual_inspection?: true;
             /** Format: int64 */
@@ -14545,10 +14545,10 @@ export interface components {
                 certainty: "none" | "unknown" | "confirmed";
                 remote_pks: string[];
                 verification: null | "matches" | "missing_or_changed" | "unavailable";
-                recovery_action: null | "resume_effect" | "verify_effect" | "resend_link";
+                recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                 /** @constant */
                 rejected?: true;
-                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict";
+                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed";
                 /** @constant */
                 manual_inspection?: true;
                 /** Format: int64 */
@@ -14679,10 +14679,10 @@ export interface components {
                     certainty: "none" | "unknown" | "confirmed";
                     remote_pks: string[];
                     verification: null | "matches" | "missing_or_changed" | "unavailable";
-                    recovery_action: null | "resume_effect" | "verify_effect" | "resend_link";
+                    recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                     /** @constant */
                     rejected?: true;
-                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict";
+                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed";
                     /** @constant */
                     manual_inspection?: true;
                     /** Format: int64 */
