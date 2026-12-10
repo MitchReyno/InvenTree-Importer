@@ -3102,6 +3102,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   ).toBeInTheDocument()
   expect(document.querySelector('[data-display-only]')).toBeNull()
   // The live page, still waiting for Processing's own read before its commands open.
+  // TODO(#570): the restored tab's own read can set this flag before the live page exists.
   await waitFor(() => expect(processingRequested).toBe(true))
   expect(screen.getByText('Packet A · research')).toBeInTheDocument()
   expect(
