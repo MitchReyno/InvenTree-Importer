@@ -2784,7 +2784,8 @@ const reloadStepAt = (i: number) => new Date(Date.UTC(2026, 10, 1, 9, i)).toISOS
  *   (`capture/repository.ts:1835`), defaults unset (`:274-277`);
  * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`);
  * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
- *   (`:726-754`) and its lot inherits quantity and location (`:325-326`);
+ *   (`:726-754`), its lot inherits quantity and location (`:325-326`), and the database stamps
+ *   `formed_at` on insert (migration 0027:5-12, `:313`);
  * - a lot edit: the lot's revision +1 (`:848-855`); a batch edit sets the title (`:715-725`);
  * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
  *   `capture/repository.ts:256,335,359,1272`); notes are read oldest first (`:247`).
@@ -2851,6 +2852,7 @@ function reloadCapture(steps: readonly ReloadStep[]): CaptureSnapshotDto {
           part_subject_id: step.partId,
           quantity: { mode: 'inherit' },
           location: { mode: 'inherit' },
+          formed_at: reloadStepAt(i),
         },
       ]
       batch.notes = [...batch.notes, note(i, step.id, step.note)]

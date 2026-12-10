@@ -68,7 +68,8 @@ const stepId = (prefix: string, i: number) =>
  *   defaults unset (`:274-277`);
  * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`);
  * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
- *   (`:726-754`) and its lot inherits quantity and location (`:325-326`);
+ *   (`:726-754`), its lot inherits quantity and location (`:325-326`), and the database stamps
+ *   `formed_at` on insert (migration 0027:5-12, `:313`);
  * - lot and part edits: the subject's revision +1 (`:848-855,899-911`);
  * - observe: an event, not a revision (`:1876-1918`);
  * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
@@ -139,6 +140,7 @@ function captureFrom(steps: readonly Step[]): CaptureSnapshotDto {
           part_subject_id: step.partId,
           quantity: { mode: 'inherit' },
           location: { mode: 'inherit' },
+          formed_at: stepAt(i),
         },
       ]
       batch.notes = [...batch.notes, note(i, step.id, step.note)]
@@ -173,7 +175,12 @@ function timeOf(steps: readonly Step[], what: string) {
   return stepAt(i)
 }
 
-/** Every batch here: created with its note, then the defaults set. */
+/**
+ * Every batch here: created with its note, then the defaults set. The server runs with a
+ * qualified owned-fake deployment: without its binding, review is refused
+ * (`review/selection.ts:53-60`) and the workspace reports `unsupported_capability` with
+ * `supported: false` (`review/repository.ts:254-262,353-354`).
+ */
 const created: Step[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
   { kind: 'defaults', defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } } },
@@ -696,12 +703,15 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       // answer only for this batch's open question of the waiting attempt, on its sealed input
       // and Capture revision (`:107-145,165-178,232-234`).
       validate('ProcessingAnswer', body)
+      // This test submits once; a replay would get the retained receipt (`answers.ts:85-97,210-215`).
+      if (answered) {
+        throw new Error('a second answer is outside this single-submit test')
+      }
       // A runner answer is `/1`, of the kind its question asks.
       if (body.schema_version !== 'bench-intake-answer/1' || body.value.kind !== 'quantity') {
         throw new Error('invalid_answer')
       }
       const accepted =
-        answered === undefined &&
         batch === batchId &&
         id === questionId &&
         question.spec.kind === 'quantity' &&
@@ -779,6 +789,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   const changed = await within(landed).findByRole('region', { name: 'Lots · Review' })
   expect(within(changed).getByText('Reel A')).toBeInTheDocument()
   expect(within(landed).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
+  expect(processing.answer).toHaveBeenCalledTimes(1)
 })
 
 test('a step address naming a lot focuses it from the restored snapshot and keeps it once a newer Capture revision lands', async () => {
