@@ -2,9 +2,9 @@
 
 ## ADDED Requirements
 
-### Requirement: Examine's answers are listed at preparation
+### Requirement: Examine's answers are listed in Review › Ready
 
-Preparing a selection SHALL list each lot whose active Match answer Examine gave provisionally, with Change and Confirm, and a Confirm all for the selection. The list SHALL be a notice and SHALL NOT block preparation.
+Review › Ready SHALL list each selected lot whose current Match answer Examine gave provisionally and the operator hasn't confirmed, read live rather than from the preparation, with Change and Confirm, and a Confirm all for the selection. The list SHALL be a notice and SHALL NOT block preparation.
 
 #### Scenario: Preparation with answers to confirm
 
@@ -26,7 +26,7 @@ Approval SHALL be refused while any selected lot has an unconfirmed provisional 
 
 - **GIVEN** the same selection
 - **WHEN** the operator selects Confirm all and approves
-- **THEN** the answers are recorded as confirmed by the operator, and approval proceeds on the same preparation
+- **THEN** each confirmation is recorded with the operator's identity, the notice clears, and approval proceeds on the same preparation
 
 #### Scenario: Changing an answer from Review
 

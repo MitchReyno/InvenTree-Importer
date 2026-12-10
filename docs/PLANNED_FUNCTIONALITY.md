@@ -134,7 +134,7 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared, and may answer some provisionally when the app's own checks agree; approval waits until the operator confirms each provisional answer. Match settles the manufacturer and supplier Part of an existing target, shows the Part's stock without a batch code, and apply creates a missing manufacturer or supplier Part under the existing Part. Something else on a question Examine owns goes to the Examine lead, which corrects the lot, asks, or replies and reopens the question.
 
 - Change: `match-with-examine`
-- Status: Planned — plan in review; PM-1 to PM-6 await Mitch before delivery.
+- Status: Planned — plan in review; PM-1 to PM-8 await Mitch before delivery.
 - Size: XL — advice tool, a second stage tool profile and inbox items, outcome levels with new apply effects, provisional answers with an approval gate, Something else follow-ups, two sequence tests and a live VM check, in five delivery PRs (PR-A to PR-E).
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
 - OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
