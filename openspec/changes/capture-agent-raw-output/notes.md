@@ -808,3 +808,10 @@ PR-E code review round 15 (at `7efe7a843`): one finding, fixed.
 1. **P1, a regression from round 14:** relaxing the pools when raw output is lost mid-run took a snapshot of the idle clients and then closed each in turn. A turn could check out a later client while an earlier close was held open, and the drain would close it under the turn. `relax` now checks each client is still in the pool's idle list right before closing it, and skips one that has been checked out. Regression test: the first close is held while the second client is checked out, and only the first is removed. It fails without the check.
 
 Suites: unit 350; PG and process 107.
+
+PR-E code review round 16 (at `dc8f46f9b`): one finding, fixed.
+
+1. **P1, a regression from round 14:** draining live pools when raw output was lost mid-run made an idle client unavailable before its backend freed its slot. A settlement could then dial a replacement and be refused at the five-connection role limit. The eager drain (`relaxPools`) now runs only at startup, before any turn uses the pools. A loss later restores each pool's idle timeout only, so clients close once they sit idle and none is taken from a turn that needs it.
+   - Departure: the loss handler is in the worker's entrypoint, which has no unit tests. The behaviour rests on `relax` (tested) running only on the startup path, and on the handler only setting `idleTimeoutMillis`.
+
+Suites: unit 350; PG and process 107.
