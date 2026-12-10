@@ -28,11 +28,18 @@ function smokeScripts(directory) {
 const SHELLS = new Set(['bash', 'sh'])
 const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)\s*$/
 
-/** The interpreter a shebang runs: `#!/bin/bash`, `#!/usr/bin/env bash`. */
-function shebangInterpreter(line) {
+/**
+ * The interpreter a shebang runs and its options: `#!/bin/bash -e`, `#!/usr/bin/env bash`,
+ * `#!/usr/bin/env -S bash -O extglob`.
+ */
+function shebangCommand(line) {
   const [program, ...rest] = line.slice(2).trim().split(/\s+/)
-  const name = program.split('/').at(-1)
-  return name === 'env' ? rest.find((word) => !word.startsWith('-')) : name
+  const words = program.split('/').at(-1) === 'env' ? rest : [program, ...rest]
+  const start = words.findIndex((word) => !word.startsWith('-'))
+  if (start < 0) {
+    return { name: '', options: [] }
+  }
+  return { name: words[start].split('/').at(-1), options: words.slice(start + 1) }
 }
 
 /**
@@ -43,8 +50,8 @@ function shebangInterpreter(line) {
 function declaredShell(script) {
   const lines = readFileSync(script, 'utf8').split('\n')
   if (lines[0].startsWith('#!')) {
-    const name = shebangInterpreter(lines[0])
-    return SHELLS.has(name) ? { shell: name } : { problem: `its shebang runs \`${name}\`` }
+    const { name, options } = shebangCommand(lines[0])
+    return SHELLS.has(name) ? { shell: name, options } : { problem: `its shebang runs \`${name}\`` }
   }
   for (const line of lines) {
     if (!line.startsWith('#')) {
@@ -53,7 +60,7 @@ function declaredShell(script) {
     const directive = DIRECTIVE.exec(line)
     if (directive) {
       return SHELLS.has(directive[1])
-        ? { shell: directive[1] }
+        ? { shell: directive[1], options: [] }
         : { problem: `it declares \`${directive[1]}\`` }
     }
   }
@@ -65,14 +72,15 @@ function checkScripts(directory) {
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
     const name = relative(directory, script)
-    const { shell, problem } = declaredShell(script)
+    const { shell, options, problem } = declaredShell(script)
     if (problem) {
       failures.push(
         `${name}: ${problem}; use a bash or sh shebang, or for a sourced library a leading \`# shellcheck shell=bash\` (or \`sh\`) line`,
       )
       continue
     }
-    const check = spawnSync(shell, ['-n', script], { encoding: 'utf8' })
+    // The shebang's own options, such as `-O extglob`, can change what parses.
+    const check = spawnSync(shell, [...options, '-n', script], { encoding: 'utf8' })
     if (check.status !== 0) {
       failures.push(`${name} (${shell}): ${check.stderr.trim()}`)
     }

@@ -710,3 +710,20 @@ Two blocking findings, both fixed:
 2. **The static check missed two forms of `fs.promises`.** One was a helper re-exporting `promises` from `fs`. The other was a string-keyed `const { 'promises': io } = require('node:fs')`. Fixed: re-exporting `promises` passes every write on, because the helper's own code shows nothing about how the namespace is used. A string-keyed `promises` binds the namespace as the bare key does. A plain import of `promises` that only reads still stays clean, and a string-keyed read control confirms it. Both regressions failed against `f08b47c0`.
 
 Impact check: all 11 smoke scripts still declare a supported shell and parse. The placement check passes on the repository.
+
+
+### PR-A round 28 (2026-12-11, GPT-6.2 Sol, reviewed `7b24a037`)
+
+Three blocking findings, all fixed:
+
+1. **A default re-export of `fs` hid its writes.** `export { default as io } from 'node:fs/promises'` passes on the whole module. Fixed: re-exporting `default` from an `fs` module passes every write on, as `promises` does. The existing read-only re-export control stays clean.
+2. **A destructuring above its `fs` import was missed.** Imports are bound before any statement runs, but the scan registered namespaces in source order. Fixed: a pre-pass collects `fs` namespace bindings from the module's imports before the scan.
+3. **The smoke check dropped shebang options that change Bash syntax.** `#!/usr/bin/env -S bash -O extglob` was parsed with bare `bash -n`. Fixed: the options after the interpreter in the shebang are passed to the parse, and an `extglob` regression parses.
+
+All three regressions failed against `7b24a037`.
+
+Decision: rounds 27 and 28 both found syntax forms the static check missed. This is the class decided on 2026-12-11. The static check is an early warning, and the runtime guard decides. From round 29, a further syntax form the static check misses is out of scope as a Low known issue, unless an ordinary test could reach it with no runtime guard behind it. The review brief says so.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse with their own options.
+
+The round 28 full local run had five frontend timeouts and one intake timeout, all at their time limits. The frontend ones were four in `PersonalClaudeCredential.test.tsx` and one in `BatchRevision.test.tsx`. The intake one was `synthetic-lead.test.ts`'s seeded sequence test, at its 60-second limit. The machine's load average was about 125 at the time, from processes outside this run. Rerun alone, the two frontend files passed 45 of 45 and `synthetic-lead.test.ts` passed 135 of 135. Round 28 changed only the static check and the smoke checker, and neither runs in these tests.

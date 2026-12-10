@@ -226,8 +226,9 @@ function scanModule(file) {
                 .filter((element) => !element.isTypeOnly)
                 .map((element) => (element.propertyName ?? element.name).text)
             : [...FS_WRITE_NAMES]
-        // Re-exporting `fs`'s `promises` namespace passes every write in it on.
-        const names = exported.includes('promises') ? [...FS_WRITE_NAMES] : exported
+        // Re-exporting `fs`'s `promises` namespace, or a module's default, passes every write on.
+        const whole = exported.includes('promises') || exported.includes('default')
+        const names = whole ? [...FS_WRITE_NAMES] : exported
         addRuntimeImport(node.moduleSpecifier.text, names)
       }
     } else if (
@@ -305,6 +306,19 @@ function scanModule(file) {
     ts.forEachChild(node, visit)
   }
 
+  // Imports are bound before any statement runs, so a use above its import still counts.
+  for (const statement of tree.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      FS_MODULES.has(builtinName(statement.moduleSpecifier.text)) &&
+      !statement.importClause?.isTypeOnly
+    ) {
+      for (const name of namespaceNames(statement.importClause)) {
+        fsNamespaces.add(name)
+      }
+    }
+  }
   visit(tree)
   // A `.ts` file with JSX does not parse as TypeScript, so its JSX makes no JSX nodes; read it
   // again as TSX to find it.
