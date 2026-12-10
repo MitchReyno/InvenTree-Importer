@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from every fact the gates that continue it read: the session's and attempt's states, whether the viewing job holds the attempt, group membership and Match holds, pause, archive and Start fresh's eligibility. Every read that shows a session SHALL carry the result as an additive `continuation`.
+The server alone SHALL work out how a session continues, by calling the runner's own gates: inbox acceptance, lot delivery, the wake sweep's filters and the claim's prerequisites, with pause, archive and Start fresh's eligibility. Every read that shows a session SHALL carry the result as `continuation` to a client that declares read level 1, and leave it out for any other.
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -94,7 +94,7 @@ The server alone SHALL work out how a session continues, from every fact the gat
 
 - **GIVEN** an `interrupted` session in a batch whose agents are paused, in an archived batch, or both
 - **WHEN** it is read
-- **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; a stopped session in an archived batch needs only Resume archived batch before Start fresh
+- **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; once the inbox holds a message for it, the continuation is `queued` with the same steps, since the wake sweep continues it when they are cleared; a stopped session in an archived batch needs only Resume archived batch before Start fresh
 
 #### Scenario: A lot back in the queue
 
@@ -106,13 +106,25 @@ The server alone SHALL work out how a session continues, from every fact the gat
 
 - **GIVEN** a lot group's session waiting for a message, one of whose lots Match holds or has left
 - **WHEN** that lot's view of the session is read
-- **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none` until Match clears one
+- **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none`, with any batch step first, until Match clears one
+
+#### Scenario: A message the inbox takes but no turn reads yet
+
+- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **WHEN** it is read
+- **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
+
+#### Scenario: A queued turn the claim parks
+
+- **GIVEN** a queued lot group whose every lot Match holds, or an idle session the wake sweep queues with no new message
+- **WHEN** it is read
+- **THEN** its continuation is `queued`, waiting for Match and naming the lot's standing in the first case
 
 #### Scenario: A fresh session refused for another reason
 
-- **GIVEN** a stopped group session whose Start fresh Match refuses while it holds a lot
-- **WHEN** it is read, also in an archived batch
-- **THEN** its continuation is `fresh` with that refusal, and in an archived batch also with Resume archived batch first
+- **GIVEN** an idle session cancelled in an archived batch before the worker settles its row
+- **WHEN** it is read
+- **THEN** its continuation is `fresh` after Resume archived batch, with the refusal the replacement route gives once the batch is unarchived; the route refuses the archive first
 
 ### Requirement: Every surface renders the session's continuation
 
@@ -122,7 +134,13 @@ Every surface that says how a session continues SHALL render only the continuati
 
 - **GIVEN** a session shown by the Processing read, the Agents list and the history read, pinned or not
 - **WHEN** each is read for the same job and attempt
-- **THEN** each carries the same continuation, and a client that doesn't know the field ignores it
+- **THEN** each carries the same continuation
+
+#### Scenario: A build that doesn't read continuations
+
+- **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
+- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
+- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server shows no advice the read doesn't carry
 
 #### Scenario: A pill kept as history
 
@@ -158,13 +176,19 @@ Every surface that says how a session continues SHALL render only the continuati
 
 - **GIVEN** an answer the asking session hasn't read
 - **WHEN** its job's continuation is `running`, `message` or `queued`, `fresh`, has steps first, names a held or departed lot, or is `replaced` or `history`
-- **THEN** the answer's note says, in turn, that the session is reading it, reads it when it resumes, reads it once a fresh session starts (since Start fresh keeps the inbox), reads it once you take those steps, reads it once Match clears the lot or not while the lot is out, or reads it in the lot's next session
+- **THEN** the answer's note says, in turn, that the session is reading it, reads it when it resumes, reads it once a fresh session starts (since Start fresh keeps the inbox) or which refusal stops one, reads it once you take those steps and once Match clears the lot or the gate it waits for clears, not while the lot is out, or reads it in the lot's next session; without a continuation, only that it hasn't been read
 
 #### Scenario: A group lot's pill
 
 - **GIVEN** a lot group whose lot Match holds
 - **WHEN** the lot's pill is shown from the Processing read and from the session reads
 - **THEN** both read Waiting on Match, and the lot's card says to send the message from a lot still in the session
+
+#### Scenario: Every lot of a group held
+
+- **GIVEN** a lot group whose every lot Match holds
+- **WHEN** a lot's page or drawer is shown
+- **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 

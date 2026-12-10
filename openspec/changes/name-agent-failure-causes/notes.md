@@ -898,3 +898,58 @@ Found by the generator while building it: `waiting_for_capacity` is never writte
 - **What moved.** The server reads continuations after eligibility in the list and Processing reads, in the same transaction, so they agree with the rest of each read. The failure reads now run in a transaction.
 - **Set and cleared.** Nothing is stored: the field is derived on each read.
 - **Adversarial pass.** Events that can land between a page's reads: a pause or Resume (the next read's continuation changes, the confirmation doesn't; tested in both orders), Start fresh (the pinned attempt reads `replaced`; tested), a cancel committed before the sweep (`fresh`, `stopped: cancelled`; named regression), Match holding or releasing a lot (group regressions and cases), a requeue (`history`; named regression and the group's three-quarter event).
+
+## 2026-12-10T14:55+11:00 — #490 review round 3 (at 0b86dabc)
+
+Round 3 found six blockers. Two are more cases of the class the redesign meant to end: the server's projection re-derived the runner's gates from membership and Match flags, so a lot the inbox took could still be parked by delivery or the claim (finding 2), and the frontend's composer reason and answer note still composed their own advice (findings 3 and 4). The shared rule: advice may only restate what the gates the runner calls decide. So the projection now calls those gates, and the frontend renders only the server's field.
+
+### Findings and decisions
+
+1. **Old tabs reject the field.** The four response schemas refuse unknown properties, so `continuation` is negotiated: every current build sends `x-intake-read-level: 1` (`READ_LEVEL`, `contracts/src/client-level.ts`), and the three reads that carry it deep-strip it for a request without it (`forReadLevel`, `intake-server/src/api/read-level.ts`). Tested both ways: a level-0 request's Processing, list and history reads validate against today's schemas minus `continuation` (Ajv 2020, `tests/support/read-level-zero.ts`) and equal the level-1 reads with the field removed; a new page given a read with no `continuation` shows no advice and no send reason, and an unread answer says only that it hasn't been read. The spec's "readers ignore unknown fields" claim is replaced.
+2. **The projection calls the runner's gates** (table below). `waits_for` names a gate past the operator's steps that parks the work (`match`, `identity`, `inventory`); `queued` now carries `lot` when the inbox refuses the viewing lot's sends; a claim that would settle the session without a turn reads `history`; an idle session the sweep wakes with no message reads `queued`.
+3. **The composer's reason is factual.** `sessionSendReason` says only "This session isn’t reading this lot’s messages.", and only when the shown attempt's continuation has `lot`; which lot to send from comes only from `continuation.lot.via`. Page and drawer regressions with every lot held.
+4. **The answer note keeps every gate.** `deliveryNote` composes the operator's steps, Match clearing the lot and `waits_for`, and a fresh session's refusal. The PG answer test pauses, answers, holds the lot on Match, clears Match, and checks the answer is still unread and the claim parks; Resume then delivers it.
+5. **The generator observes the gates itself.** See "The generator" below.
+6. **The proof serves the projected recovery.** `ProcessingProof.tsx` renders the interrupted recovery through `continuationAdvice`; `ProcessingProof.test.ts` asserts the exact recovery on the list, history and details reads for the host crash and the VM crash.
+
+### The gate predicates
+
+| Gate | Predicate | File | Runner caller |
+| --- | --- | --- | --- |
+| The inbox takes a send naming the session | `inboxRefusal` (extracted) | `intake-server/src/agents/tools/inbox.ts` | `appendSessionInbox` |
+| A group lot's items are delivered | `memberBlock` (extracted), `memberRunnable`, `deliveryLineages` | `agents/session/group-turn.ts`, `lot-delivery.ts` | `deliveryLineages` (runner's claim and delivery, `handlers.ts` read cursor), `turnOwed`, `groupPendingInbox`, `groupNeedsWake`, `retainHeldLotWaits`, the runner's `runnableLineages` |
+| An idle session wakes with no message | `resumeOwed` (extracted: `pendingSessionInbox` or `groupNeedsWake`, then `turnOwed`) | `agents/session/lot-delivery.ts` | `queueSessionResume` |
+| A queued resume's claim goes back to idle without a turn | `resumeWithdrawn` (extracted, with `withdrawnOnly` moved beside it) | `agents/session/lot-delivery.ts` | `runSessionTurn`'s claim |
+| The queued scan takes the attempt | `attemptNotHeld` | `processing/match/held.ts` | `session-execution.ts` queued scan, `slots.ts` |
+| A one-lot claim runs | `claimGate` (extracted, with the pin check passed in: `claimPinnedIdentity` for the runner, `lookAtPin` for reads) | `agents/session/claim-gate.ts` | `runSessionTurn`'s claim |
+| A group lot's claim | `memberClaim` (extracted), `lookAtPin` | `agents/session/group-turn.ts` | `claimGroupLots` |
+
+Each extraction moved code without changing it; the runner calls the extracted function where the inline code was, in the same order and the same transaction. Proven by the runner's own PG files run unchanged (results below).
+
+### The generator
+
+`tests/pg/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
+
+- whether the inbox takes a send from each lot (`submitSessionInbox` through the route);
+- whether the wake sweep queues the session (`wakePendingSessions` with a recording scheduler);
+- whether a claim starts a turn (`runSessionTurn` with a probe driver, so a parked claim, a waiting claim and a settled claim are each seen);
+- whether the replacement route takes Start fresh, on an isolated copy of the batch with archive checked first, as `lockCaptureForInputs` does.
+
+It then checks: `message` turns exactly when there are no `needs` and no `waits_for`; `queued` turns on its own claim; `fresh` matches the replacement route's answer; `replaced`, `history` and `none` turn on nothing. It prints the seed and case on failure. Named regressions keep rounds 1–3: the eleven one-lot cases, and the group cases (held via a peer; every lot held; every lot held while paused; a failed group's anchor; a failed held lot in an archived batch; a Capture edit's broken pin, `waits_for: identity`; queued with every lot held).
+
+Found by the generator while building it: a group the runner settles failed reads `fresh` through its anchor lot, not `fresh` with a Match refusal; a held lot of a failed group in an archived batch reads `history`; an idle group with pending notices (`match_hold`, `lot_left`) is woken by the sweep with no message, so the projection now says `queued` (`wakes`); the two copies of a group can name different peers among equals, so the comparison checks only that a peer is named; Match refuses (`match_not_searchable`) to check a failed group's lot whose evidence changed, so that hold is unreachable and the case goes on without it.
+
+The large run (`CONTINUATION_SEED=4900`) found one projection gap: a queued group whose pending items belong only to lots that can no longer run (one Match holds, one whose identity an edit broke) is put back idle by its claim (`resumeWithdrawn`), so no turn starts until a new message. The projection said `queued`. It now reads the same predicate and says `message`; a unit test and a named group regression keep it. The runner's claim calls the extracted predicate unchanged.
+
+### Adversarial pass
+
+The reads, the gates and the projection run in one transaction, so events land only between a read and the operator's next action. For each: a pause or Resume (the steps change at the next read; the answer test covers pause, Match hold and Resume in sequence); a Match hold or release (group cases and regressions, held subsets random); a Capture edit breaking a sealed pin (`waits_for: identity`, regression); a lot leaving (half the group cases); a cancel before the sweep (regression); Start fresh (`replaced`, regression); an inbox item submitted mid-turn (`queued` outcome); a requeue (`history`). New events added to the generator: the Capture edit and the mid-turn submission.
+
+### Pre-review impact check
+
+- **Readers of changed code.** `inboxRefusal`: `appendSessionInbox`, `readGates`. `memberBlock`: `memberRunnable`, `memberClaim`, `readGates`. `memberRunnable`: `deliveryLineages`, `retainHeldLotWaits`, and through `deliveryLineages` the runner's claim and delivery, `turnOwed`, `groupPendingInbox`, `groupNeedsWake`, `runnableLineages` and `handlers.ts`. `memberClaim`: `claimGroupLots`, `readGates`. `claimGate`: `runSessionTurn`, `readGates`. `resumeOwed`: `queueSessionResume`, `readGates`. `resumeWithdrawn`: `runSessionTurn`, `readGates`; `withdrawnOnly` has no other caller. Search: `grep -rn "inboxRefusal\|memberRunnable(\|memberBlock(\|memberClaim(\|claimGroupLots(\|claimGate(\|lookAtPin\|attemptNotHeld(\|deliveryLineages(\|groupNeedsWake(\|turnOwed(\|pendingSessionInbox(\|resumeOwed(\|resumeWithdrawn(\|withdrawnOnly(" intake-server/src`; every match is listed above.
+- **Siblings.** The pin check is the only sibling that writes (`claimPinnedIdentity` releases a broken pin); reads pass `lookAtPin`, which only looks, so a read never repairs or releases. The frontend's other advice (`continuationAdvice`, the card, the pills) already rendered only the field.
+- **What moved.** The runner's inline claim checks now run inside `claimGate`, in the same order; `queueSessionResume`'s pending check inside `resumeOwed`. Nothing runs before or after them that didn't.
+- **Set and cleared.** Nothing new is stored; the field and the read level are derived per request.
+
+The runner's own PG files showed one change of advice, kept: an interrupted session whose inbox already holds a message, in a paused or archived batch, now reads `queued` ("…then the queued session continues") instead of telling the operator to send another message, because `resumeOwed` says the sweep queues it once the steps clear. `session-failures.test.ts` checks the archived case both with and without a message taken, and the spec's pause-and-archive scenario says so.

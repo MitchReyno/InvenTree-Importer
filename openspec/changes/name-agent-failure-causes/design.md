@@ -295,7 +295,7 @@ Why codec first is preferred: BI-029 then adds its trailer once rather than at e
 
 ### The server works out how a session continues
 
-Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490) found advice worked out from part of the facts: the frontend and the failure reads each derived it from the session state and a few batch flags, and each round found a gate they missed (a committed cancel before the sweep, a requeued lot, a held group lot, a refused Start fresh). So the server alone decides. `decideContinuation` (`intake-server/src/agents/session/continuation.ts`) takes every fact the gates read, and `readContinuations` reads those facts in the caller's transaction. Each read that shows a session carries the result as an additive, optional `continuation` field: the Processing job, the Agents list row and its group lots, the history read's attempts and their group lots. `recoveryFor` renders an `interrupted` failure's recovery from it; the frontend renders it with the contracts' `continuationAdvice` and never works it out.
+Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490) found advice worked out from part of the facts: the frontend and the failure reads each derived it from the session state and a few batch flags, and each round found a gate they missed (a committed cancel before the sweep, a requeued lot, a held group lot, a refused Start fresh). So the server alone decides. `decideContinuation` (`intake-server/src/agents/session/continuation.ts`) takes the facts, and `readContinuations` reads them in the caller's transaction. Round 3 found that even the server re-derived the runner's gates from membership and hold flags, so a lot the inbox took could still be parked by delivery or the claim. `readContinuations` now asks the runner's own predicates instead (below). Each read that shows a session carries the result as an optional `continuation` field: the Processing job, the Agents list row and its group lots, the history read's attempts and their group lots. `recoveryFor` renders an `interrupted` failure's recovery from it; the frontend renders it with the contracts' `continuationAdvice` and never works it out.
 
 | Field | Meaning | Values |
 | --- | --- | --- |
@@ -303,7 +303,22 @@ Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/iss
 | `needs` | Steps the operator takes first, in order | `resume_agents`, `unarchive`, `sign_in` |
 | `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login` |
 | `fresh_refusal` | Why Start fresh is refused now, other than an archived batch | a `StartFreshRefusal` |
-| `lot` | A group lot that can't message the session: its standing, and a lot to message instead or null | `held` or `departed`; `{ job_id, lot_id }` or null |
+| `lot` | A group lot whose sends the inbox refuses: its standing, and a lot whose send it takes instead, or null | `held` or `departed`; `{ job_id, lot_id }` or null |
+| `waits_for` | Gates past the operator's steps that park the work: a message is queued but no turn reads it, or a queued turn's claim waits | `match`, `identity`, `inventory` |
+
+The gates `readContinuations` calls, past pause and archive (which are `needs`):
+
+| Gate | Predicate | File |
+| --- | --- | --- |
+| The inbox takes a lot's send naming the session | `inboxRefusal` (`readsLot`, then archive), with the batch read as unarchived | `agents/tools/inbox.ts` |
+| A group lot's items wake a turn | `deliveryLineages` (`memberRunnable`), named by `memberBlock` | `agents/session/lot-delivery.ts`, `group-turn.ts` |
+| The idle session wakes with no new message | `resumeOwed` (`pendingSessionInbox` or `groupNeedsWake`, and `turnOwed`) | `agents/session/lot-delivery.ts`, used by `queueSessionResume` |
+| A queued resume's claim puts the session back without a turn | `resumeWithdrawn` | `agents/session/lot-delivery.ts`, used by `runSessionTurn` |
+| The queued scan takes the attempt | `attemptNotHeld` | `processing/match/held.ts`, used by `session-execution.ts` |
+| A one-lot claim runs | `claimGate` with a pin check that only looks (`lookAtPin`) | `agents/session/claim-gate.ts`, used by `session-runner.ts` |
+| A group claim runs | `memberClaim` for each lot, as `claimGroupLots` | `agents/session/group-turn.ts` |
+
+Of those, `inboxRefusal`, `memberBlock`, `memberClaim`, `claimGate`, `resumeOwed` and `resumeWithdrawn` were inline in the inbox, `memberRunnable`, `claimGroupLots`, the runner's claim and `queueSessionResume`; they were extracted unchanged, and the runner calls them as before.
 
 The rule, in the order `decideContinuation` applies it:
 
@@ -313,14 +328,19 @@ The rule, in the order `decideContinuation` applies it:
 | The viewing job holds a newer attempt | `replaced` |
 | The job is back in the queue, or the attempt is `superseded` | `history` |
 | Attempt committed `cancelled` and the session not running or cancelling | `fresh`, stopped `cancelled` |
-| `waiting_input`, `finished`, `interrupted` | `message`; through a peer lot, or `none`, when the viewing group lot is held or has left |
-| `queued`, `waiting_for_capacity` | `queued` |
+| A claim would settle the session without a turn (a retired lot, a first turn whose identity broke, a group none remains in) | `history` |
+| `waiting_input`, `finished`, `interrupted`, and the sweep wakes it with no message | `queued`, as below |
+| `waiting_input`, `finished`, `interrupted` | `message`, waiting for the sending lot's gate; through a peer lot whose send the inbox takes (one with no gate first), or `none` with `match` when no lot's is taken |
+| `queued`, `waiting_for_capacity`, and the claim would run but finds nothing left to resume | as the idle session the claim leaves: `message` |
+| `queued`, `waiting_for_capacity` | `queued`, waiting for the queued scan's and the claim's gates; naming the viewing lot's standing when the inbox refuses its sends |
 | `running`, `cancelling` | `running` |
 | `failed`, `resume_unavailable`, `cancelled`, `waiting_for_login` | `fresh`, with what stopped it and any Start fresh refusal |
 
 `needs` puts `resume_agents` before `message` or `queued` in a paused batch, `unarchive` before `message`, `queued` or `fresh` in an archived one, and `sign_in` before a signed-out session's `fresh`. Start fresh's eligibility is read as if the batch were not archived, so an archived batch doesn't mask a second refusal such as `match_waiting`.
 
 This is not stored state: the field is derived on each read and never written. Nothing sets or clears it, so it has no lifecycle row.
+
+Older tabs validate every response against schemas that refuse unknown fields, so the field is negotiated, not merely optional. Every request from a current build sends `x-intake-read-level: 1` (`READ_LEVEL`, `contracts/src/client-level.ts`); the three reads that carry continuations take every `continuation` out for a request without it (`forReadLevel`, `intake-server/src/api/read-level.ts`), leaving the response otherwise identical. The write level is unchanged, so an old tab's writes are accepted as before. A newer tab on an older server gets no field and shows no advice it can't back: no next step, no send reason, and an unread answer says only that it hasn't been read.
 
 Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 1 and 2 had. Each surface held only some facts, so each gate the rule missed came back as a new case.
 
