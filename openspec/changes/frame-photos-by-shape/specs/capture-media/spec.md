@@ -4,7 +4,7 @@
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn in a fixed box, such as the batch-list thumbnail, which requests `thumb` directly.
+The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
 
 #### Scenario: Thumbnail surfaces
 
