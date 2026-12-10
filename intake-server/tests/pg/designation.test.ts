@@ -56,7 +56,8 @@ interface ScriptedServer {
 /**
  * A scripted InvenTree identity server behind the transport's send seam. Shapes follow the pinned
  * API schema (`InfoApi`, `MeUser`, `Role` in `docs/InvenTree API.yaml`) and the replies task 1
- * recorded on the local 1.5.0 stack: an invalid token gets 401 on every path, `GET /api/` names
+ * recorded on the local 1.5.0 stack: an unknown token gets 401 "Invalid token." on every path
+ * (`inventree-1.5.0/sequence_invalid_token.json`), `GET /api/` names
  * `apiVersion` 530, `GET /api/user/me/` the token's user and `GET /api/user/me/roles/` its
  * ruleset map. Any other request is a 404.
  */
@@ -538,6 +539,35 @@ test('a claim location belongs to one target', async () => {
       )
     await claim(other.target)
     await assert.rejects(claim(fixture.identity.target), /claim_root_bound_to_another_target/)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('targets that already shared a claim location before 0069 keep re-binding their own rows', async () => {
+  const fixture = await designationFixture()
+  const other = await seedAuthority(fixture.db.pool, { profile: 'owned-disposable' })
+  try {
+    const shared = '/var/lib/intake/apply'
+    await fixture.db.pool.query(
+      'ALTER TABLE executor_target_claim DISABLE TRIGGER executor_target_claim_root_bound',
+    )
+    for (const target of [other.target, fixture.identity.target]) {
+      await fixture.db.pool.query(
+        'INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2)',
+        [target, shared],
+      )
+    }
+    await fixture.db.pool.query(
+      'ALTER TABLE executor_target_claim ENABLE TRIGGER executor_target_claim_root_bound',
+    )
+    // The owned writer's gate check, `requireWriterClaimLocation`, re-inserts on every pass.
+    for (const target of [other.target, fixture.identity.target]) {
+      await fixture.db.pool.query(
+        'INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2) ON CONFLICT (target_id) DO NOTHING',
+        [target, shared],
+      )
+    }
   } finally {
     await fixture.close()
   }

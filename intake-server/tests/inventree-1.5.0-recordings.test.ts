@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 // them fails.
 
 interface RecordedStep {
-  request: { method: string; path: string; token: 'reader' | 'writer'; body?: unknown }
+  request: { method: string; path: string; token: 'reader' | 'writer' | 'invalid'; body?: unknown }
   response: { status: number; body: unknown }
 }
 
@@ -310,6 +310,13 @@ test('stock attachments use model_type stockitem, refuse dotted names, and cap u
   assert.deepEqual(objectBody(caseNamed('attachment_over_upload_limit')), {
     attachment: ['File size exceeds maximum upload limit of 10 MB'],
   })
+})
+
+test('an unknown token is refused with 401 on every identity read', () => {
+  for (const step of sequenceNamed('sequence_invalid_token').steps) {
+    assert.equal(step.response.status, 401)
+    assert.deepEqual(step.response.body, { detail: 'Invalid token.' })
+  }
 })
 
 test('a parameter reply names its model with the dotted label', () => {

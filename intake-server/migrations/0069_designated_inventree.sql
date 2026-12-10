@@ -68,6 +68,10 @@ CREATE CONSTRAINT TRIGGER executor_deployment_designated AFTER INSERT ON executo
 CREATE FUNCTION executor_target_claim_root_bound() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
+  -- The owned writer re-inserts its own row on every gate check; ON CONFLICT then skips it.
+  IF EXISTS (SELECT 1 FROM public.executor_target_claim WHERE target_id=NEW.target_id) THEN
+    RETURN NEW;
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('executor_target_claim:' || NEW.claim_root, 0));
   IF EXISTS (
     SELECT 1 FROM public.executor_target_claim

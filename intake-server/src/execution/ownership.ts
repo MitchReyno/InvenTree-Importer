@@ -21,6 +21,7 @@ async function privatePath(path: string, directory: boolean) {
   }
 }
 
+// TODO(#607): writes in place, so a crash can leave a partial witness or writer claim; use publishExclusive.
 export async function durableExclusive(path: string, bytes: string): Promise<void> {
   const file = await open(path, 'wx', 0o600)
   try {

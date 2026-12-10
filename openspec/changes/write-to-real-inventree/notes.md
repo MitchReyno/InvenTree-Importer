@@ -29,6 +29,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 ## Open items
 
 - #592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
+- #607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
 - A full "run stays queued" scenario test and a designated runner using `mediaBlobRoot` wait for task 5's `/4` plan.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 
@@ -66,3 +67,18 @@ Pre-review impact check:
   - The gate is now created after the commit instead of before. A crash between them leaves the designation with no gate directory. The rerun computes the claim location from the parent's real path, so it still matches and creates the gate.
   - The context, origin and gate checks moved before the transaction. The transaction rechecks the target under `FOR UPDATE`, and the DB triggers recheck origin and claim.
   - Token-echo refusal runs inside each identity read, before its body is parsed.
+
+### Round 2 (PR-B, reviewed head `e21bb431`), 2026-12-11T05:46+11:00
+
+All round 1 findings were confirmed fixed. Findings and fixes:
+
+- **R2-B1 (blocking): the README's Compose step pointed designation at `/var/lib/intake/apply`.** That is the owned Apply service's gate, which designation refuses, or which a later Apply would collide with. Fix: the README names a volume of its own (`designated-gates` at `/var/lib/intake/designated/<target id>`) that the target's runner must mount at the same path, and says never to use the Apply gate.
+- **N1: the claim trigger fired on the owned writer's every gate check.** `requireWriterClaimLocation` re-inserts with `ON CONFLICT (target_id) DO NOTHING`, and a `BEFORE INSERT` trigger runs before the conflict is resolved, so two targets that already shared a path would fail every write. Fix: the trigger returns early when the target already has a row. Regression test: "targets that already shared a claim location before 0069 keep re-binding their own rows" (RED before the fix, GREEN after).
+- **N2: the scripted 401 was credited to recordings that lacked it.** Fix: `inventree-1.5.0/sequence_invalid_token.json` records `401 {"detail":"Invalid token."}` from the local 1.5.0 stack on `GET /api/`, `/api/user/me/` and `/api/user/me/roles/`. The recordings test pins it, and the scripted server's comment cites it.
+- **Known issue:** the in-place `durableExclusive` writes for witnesses and the writer claim are filed as #607 (Low), with `TODO(#607)` at `durableExclusive`.
+
+Pre-review impact check:
+
+- **Readers of changed state.** The trigger change only skips its check for a target that already has a row, which `ON CONFLICT` then leaves untouched. A first insert for a new target still takes the lock and the check. The three writers (`requireWriterClaimLocation`, `cutover-bind.ts`, designation) were rerun in the designation, effects-cutover and dev-retained-grants PG files.
+- **Sibling call sites.** Search `/var/lib/intake/apply` in `tooling/deployment` and `intake-server/src`: the Apply service compose file, the Apply and `apply-upgrade` README steps (unchanged, correct for owned Apply), and the designation step (fixed). No code names the designated path.
+- **Moved steps.** None.
