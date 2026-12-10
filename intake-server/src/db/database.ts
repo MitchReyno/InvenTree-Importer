@@ -1,5 +1,4 @@
-import { once, type EventEmitter } from 'node:events'
-import { setTimeout as delay } from 'node:timers/promises'
+import type { EventEmitter } from 'node:events'
 import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -100,29 +99,52 @@ export async function prewarm(pool: Pool, count: number) {
  */
 export async function relax(pool: Pool, idleTimeoutMillis: number) {
   pool.options.idleTimeoutMillis = idleTimeoutMillis
-  const idle = pool.idleCount
-  for (let index = 0; index < idle; index += 1) {
-    await closeClient(await pool.connect())
+  // Only the clients already idle, taken from the pool's own list: a checkout could dial a new
+  // one just to close it. Each leaves the pool's count as it is closed.
+  const idle = (pool as unknown as { _idle: { client: PoolClient }[] })._idle.map(
+    (item) => item.client,
+  )
+
+  const remove = (client: PoolClient) =>
+    (pool as unknown as { _remove(client: PoolClient): void })._remove(client)
+
+  for (const client of idle) {
+    await closeConnection(client, () => remove(client))
   }
 }
 
 /** How long a closed connection is given to end before its socket is destroyed. */
 const CLOSE_END_WAIT_MS = 10_000
 
+/** Releases a checked-out client as broken, and waits as `closeConnection` does. */
+export function closeClient(client: PoolClient) {
+  return closeConnection(client, () => client.release(true))
+}
+
 /**
- * Releases a client as broken and waits until its connection has ended, so the server has the
- * slot back before the caller opens another. The pool drops the client at once but ends its
- * socket later. Past the wait the socket is destroyed, which ends the server's session when it
- * next reads; resolves false then, as the slot's release is unconfirmed.
+ * Closes a connection with `close` and waits until it has ended, so the server has the slot
+ * back before the caller opens another. An error on the way is ignored: only `end`, or the
+ * deadline, ends the wait. Past the deadline the socket is destroyed, which ends the server's
+ * session when it next reads; resolves false then, as the slot's release is unconfirmed.
  */
-export async function closeClient(client: PoolClient) {
-  const ended = once(client as unknown as EventEmitter, 'end').then(() => true)
-  client.release(true)
-  const confirmed = await Promise.race([ended, delay(CLOSE_END_WAIT_MS).then(() => false)])
+async function closeConnection(client: PoolClient, close: () => void) {
+  const emitter = client as unknown as EventEmitter
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const ignore = () => undefined
+
+  emitter.on('error', ignore)
+  const confirmed = await new Promise<boolean>((resolve) => {
+    emitter.once('end', () => resolve(true))
+    timer = setTimeout(() => resolve(false), CLOSE_END_WAIT_MS)
+    close()
+  })
+  clearTimeout(timer)
   if (!confirmed) {
     const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
     socket.connection?.stream?.destroy()
   }
+  emitter.removeListener('error', ignore)
   return confirmed
 }
 

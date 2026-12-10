@@ -776,3 +776,12 @@ PR-E code review round 11 (at `1c0c4dc4`): one finding, fixed.
    - Tests: the stand-in pools hold `end` until the test sends it. `relax` doesn't go on, or touch the next connection, until each has ended, and a failed warmup doesn't reject until its clients have ended. Both tests fail with the wait removed, unlike round 10's.
 
 Suites: unit 346; PG and process 107.
+
+PR-E code review round 12 (at `d16284ec2`): two findings, both fixed.
+
+1. **P1:** `events.once(client, 'end')` rejected on an `error` first, which skipped the destroy fallback and stopped the drain. `closeConnection` now ignores errors while it waits, and ends its wait only on `end` or the 10 s deadline, then destroys the socket.
+2. **P2:** `relax` checked clients out to close them, so a client that dropped in the meantime could make the checkout dial a new one. `relax` now closes only the clients in pg-pool's own idle list (`_idle`, removed with `_remove`, as `pool.end()` does), without checking any out.
+
+Tests: the stand-in pool holds its `_idle` clients and fails any checkout. `relax` waits for each `end` and never calls `connect`, and an `error` during a close doesn't end the wait.
+
+Suites: unit 347; PG and process 107.

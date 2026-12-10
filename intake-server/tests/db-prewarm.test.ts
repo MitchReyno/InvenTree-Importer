@@ -51,23 +51,27 @@ test('a client that drops while others are still dialing fails the warmup, witho
   assert.ok(clients.every((client) => client.released))
 })
 
-test('relaxing a pool waits for each closed connection to end before going on', async () => {
+/** A pool holding `count` idle clients that end only when the test says, as pg-pool keeps them. */
+function idlePool(count: number) {
   const ends: (() => void)[] = []
-  let idle = 2
+  const clients = Array.from({ length: count }, () => new EventEmitter())
+  let connects = 0
   const pool = {
     options: { idleTimeoutMillis: 0 },
-    get idleCount() {
-      return idle
+    _idle: clients.map((client) => ({ client })),
+    _remove(client: EventEmitter) {
+      ends.push(() => client.emit('end'))
     },
     connect: async () => {
-      idle -= 1
-      const client = Object.assign(new EventEmitter(), {
-        // The socket ends only when the test says.
-        release: () => ends.push(() => client.emit('end')),
-      })
-      return client
+      connects += 1
+      throw new Error('relax must not check a client out')
     },
   }
+  return { pool, ends, clients, connects: () => connects }
+}
+
+test('relaxing a pool waits for each idle connection to end, and never checks one out', async () => {
+  const { pool, ends, connects } = idlePool(2)
   let done = false
   const relaxing = relax(pool as unknown as Pool, 5000).then(() => {
     done = true
@@ -82,4 +86,19 @@ test('relaxing a pool waits for each closed connection to end before going on', 
   ends[1]!()
   await relaxing
   assert.equal(pool.options.idleTimeoutMillis, 5000)
+  assert.equal(connects(), 0)
+})
+
+test('an error while a connection closes does not end the wait for it', async () => {
+  const { pool, ends, clients } = idlePool(1)
+  let done = false
+  const relaxing = relax(pool as unknown as Pool, 5000).then(() => {
+    done = true
+  })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  clients[0]!.emit('error', new Error('terminating connection'))
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(done, false)
+  ends[0]!()
+  await relaxing
 })
