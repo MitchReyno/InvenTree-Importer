@@ -6,7 +6,7 @@ Not planned yet, and nothing here is implemented.
 
 ## The limit
 
-Every checkout on a machine points the VM at the same runner tag. Since BI-038, launchers and the runner must come from the same version: a bundle launcher on an image without bundles fails the guest before it greets. `pnpm dev` refreshes the image before starting its own relays, but nothing stops another checkout, such as a pre-BI-038 worktree, from refreshing the same VM while the first checkout's relays run. The first checkout's next guest then fails. The existing supervisor lock (`tooling/dev/supervisor-lock.cjs`) covers sessions in one checkout, not across checkouts. Until this lands, the deployment README's rule applies: stop the other checkout's relays before refreshing.
+Every checkout on a machine points the VM at the same runner tag. Since BI-038, launchers and the runner must come from the same version: a bundle launcher on an image without bundles fails the guest before it greets. `pnpm dev` refreshes the image before starting its own relays, but nothing stops another checkout, such as a pre-BI-038 worktree, from refreshing the same VM while the first checkout's relays run. If the refreshed image lacks the bundles the first checkout's launchers start, that checkout's next guest then fails. The existing supervisor lock (`tooling/dev/supervisor-lock.cjs`) covers sessions in one checkout, not across checkouts. Until this lands, the deployment README's rule applies: stop the other checkout's relays before refreshing.
 
 ## Draft direction (not reviewed)
 
