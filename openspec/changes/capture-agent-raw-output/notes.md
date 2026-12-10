@@ -580,3 +580,24 @@ PR-E plan review round 4 (at `a8209497`): eight blockers, all wiring and test de
 Mitch chose (2026-12-11) to fold them into tasks.md as requirements and start building, with code review rounds checking each against the code, rather than run a fifth plan round. Also reconciled: the older pool description in the design, section 7's outcome, and the delta spec's settlement wording.
 
 Out of scope: #428's self-overlapping known-secret scan (existing issue).
+
+PR-E task 7.1 (#533):
+
+- **Live tap:** it only copies and counts. The head holds raw entries chosen by raw size, with a first line of any size kept and cut at close. Nothing is kept once the turn's capture cutoff has passed: lines are counted as omitted, stderr as refused. The session recorder gets the cutoff from the turn's sink when the adapter creates it.
+- **`finalize`:** it learns the final token first, then walks the head in order. Head lines whose redacted text doesn't fit go to the tail, ahead of the ring, as already-walked entries. `liveWalkBytes`, the live `frameText` call and the head rescan are gone.
+- **Units:** finalization yields through one worker-wide queue (`nextCaptureUnit`, one `setImmediate` turn at a time), so recorders finalizing at once take turns with each other and with other callbacks. A unit processes whole lines for up to 1 ms (`UNIT_MS`) before yielding, so it is bounded by 1 ms plus one line.
+  - Departure: one line per unit made 4,000 small lines take 343 ms, close to the 500 ms capture wait. Batching within 1 ms brought that to 248 ms, which is mostly the walk itself.
+- **Measured** on the dev machine (M-series, Node 24), as the longest gap between event-loop turns while a recorder finalizes:
+
+  | Input | Longest gap |
+  | --- | --- |
+  | a stdout line near the 1 MiB step limit | 15.0 ms |
+  | stderr at its 128 KiB input cap, Bearer-dense | 12.0 ms |
+  | 4,000 small lines | 2.2 ms |
+
+- **Tests:**
+  - the old "exception partway" test relied on the tap reading the parsed frame; it now checks that the tap never reads the frame;
+  - new: the cutoff stop (fails with the stop disabled), the head edge case (a large frame that becomes a short placeholder, then small lines), units taking turns across recorders, and `Bearer` tokens split across a stderr line and chunks and across the retained-tail cut;
+  - new: the redactor has made no replacements before close, and a session recorder honours its cutoff.
+
+  Departure: the adapter-level near-deadline regression is shown deterministically by these, not by a timing race in a real child.

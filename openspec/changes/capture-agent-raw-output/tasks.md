@@ -246,7 +246,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Verification: intake unit, PG and process files for the changed code; `pnpm test:intake:pg` and the process tier in CI; real finished and failed Claude and Codex VM turns on the merged build, checked in the dialog.
 - Risks and decisions: none open; Mitch decided both design choices on 2026-12-11.
 
-- [ ] 7.1 #533 and the units. RED:
+- [x] 7.1 #533 and the units. RED:
   - the adapter's real result-and-drain path with a success frame just before the deadline, with capture active at that moment (asserted) and with capture off: both settle the success;
   - the recorder parses no frame before settlement (a counting stub);
   - no bytes are kept after the cutoff;
