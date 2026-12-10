@@ -36,6 +36,7 @@ export const RAW_OUTPUT_RETENTION_HOURS = RAW_OUTPUT_RETENTION_DAYS * 24
 export function retainedSince(clock: string, hours: string) {
   return `${clock} - make_interval(hours => ${hours})`
 }
+
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000
 export const META_MAX_BYTES = 4 * 1024
 /** The `provider` and `settled_state` columns hold short fixed names; anything longer isn't one. */
