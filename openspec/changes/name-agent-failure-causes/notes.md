@@ -926,3 +926,11 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 292, 114 and 1275, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900` | 64 of 64 |
+
+### VM runs at be28a6ed
+
+The journal's write order changed, so the smoke and `journal-recovery.sh` ran again on `bench-agent-m1-local`. The runner was the `controlled-provider` image built from `be28a6ed`, with forwarding off, under the shared VM lock. `guest-restart.sh` stays held and did not run in any form.
+
+- `smoke.sh` default mode: exit 0, with no `turn_end_field_dropped` or `journal_detail_unavailable` event. The output goes on the PR.
+- `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass.
+- The personal `bench-*` services had started a few seconds before the lock was taken, so something outside this run had just restarted them. Their start times were the same before and after the run. Both test images were removed from the VM.
