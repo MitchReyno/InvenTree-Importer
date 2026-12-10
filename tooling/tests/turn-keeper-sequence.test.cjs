@@ -463,6 +463,7 @@ async function scenario(seed) {
     },
     async closeAndDrain() {
       await keeper.close()
+      // TODO(#595): the answer is checked only after final cleanup, not when it arrives.
       drains.push(keeper.drain(0).catch((error) => error.code))
       return 'drain'
     },
@@ -826,6 +827,78 @@ test('a teardown begun during a restart waits for it, so its late result starts 
     await keeper.stop(request(3).run_id)
     // Every removal settles before the state directory goes.
     while (keeper.runs.size > 0) await settle()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(turnsDir, { recursive: true, force: true })
+  }
+})
+
+test('a full disk holds up neither a removal nor the restart for a lost create', async () => {
+  const [{ TurnKeeper }, { Journal }] = await Promise.all([
+    import(join(KEEPER_DIR, 'keeper.mjs')),
+    import(join(KEEPER_DIR, 'journal.mjs')),
+  ])
+  const root = await mkdtemp(join(tmpdir(), 'keeper-full-'))
+  const turnsDir = await mkdtemp('/tmp/ks-')
+  try {
+    let full = false
+    let restarts = 0
+    const calls = []
+    class FillingJournal extends Journal {
+      async write(entry) {
+        if (full)
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+        return super.write(entry)
+      }
+    }
+    const lost = new Set()
+    const keeper = new TurnKeeper({
+      journal: new FillingJournal(join(root, 'state')),
+      docker: async (args) => {
+        calls.push(args[0])
+        const name = args[args.indexOf('--name') + 1]
+        if (args[0] === 'create' && lost.has(name)) {
+          full = true
+          return { code: null, stdout: '', stderr: 'timed out' }
+        }
+        return { code: 0, stdout: '', stderr: '' }
+      },
+      restartDocker: async () => {
+        restarts += 1
+        return { code: 0, stdout: '', stderr: '' }
+      },
+      turnsDir,
+      ownsGuestFiles: false,
+    })
+    await keeper.recover()
+    await writeFile(join(root, 'state/config.json'), JSON.stringify({ digest: DIGEST }))
+    await keeper.open(DIGEST)
+    const request = (n) => ({
+      run_id: `00000000-0000-4000-8000-00000000000${n}`,
+      route: 'claude',
+      kind: 'plain',
+      delivery: 'file',
+      guest_dir: join(root, 'guest'),
+      image: 'bench-intake-runner:test',
+    })
+    // B runs; then A's create is lost just as the disk fills.
+    await keeper.start(request(1), { gone: false })
+    lost.add(`bench-turn-${request(2).run_id}`)
+    // Not awaited: on a keeper that retries the journal write, this start never answers.
+    const refused = keeper.start(request(2), { gone: false }).then(
+      () => assert.fail('A started'),
+      () => undefined,
+    )
+    const deadline = Date.now() + 5000
+    while (restarts === 0 || !calls.includes('rm')) {
+      if (Date.now() > deadline) assert.fail(`restarts ${restarts}, calls ${calls}`)
+      await delay(20)
+    }
+    // Space comes back, and both runs settle with their records.
+    full = false
+    await refused
+    while (keeper.runs.size > 0) await delay(20)
+    assert.equal(restarts, 1)
   } finally {
     await rm(root, { recursive: true, force: true })
     await rm(turnsDir, { recursive: true, force: true })

@@ -320,7 +320,7 @@ export class TurnKeeper {
     // TODO(#577): a nonzero exit after the request reached Docker is taken as a definite rejection.
     if (result.code === null) {
       run.entry.uncertain = true
-      await this.untilWritten(() => this.journal.write(run.entry))
+      await this.noteInJournal(run.entry)
     }
     if (result.code !== 0) {
       throw new Error(`docker_${args[0]}_failed`)
@@ -475,7 +475,7 @@ export class TurnKeeper {
 
   async finishRemoval(entry, { dockerRestarted = false } = {}) {
     entry.phase = 'removing'
-    await this.untilWritten(() => this.journal.write(entry))
+    await this.noteInJournal(entry)
     if (entry.uncertain && !dockerRestarted) {
       // Every call of a fenced run ended before its restart, which covers any create it lost even
       // if the loss was only seen after that restart finished.
@@ -497,6 +497,19 @@ export class TurnKeeper {
     }
     await this.untilWritten(() => this.journal.settle(entry.run_id))
     this.log({ event: 'run_removed', run_id: entry.run_id })
+  }
+
+  /**
+   * Records a later phase of an entry already journaled, once and without retrying: startup
+   * recovery removes every entry whatever it says, so a full disk must not hold up a removal or a
+   * restart behind this write.
+   */
+  async noteInJournal(entry) {
+    try {
+      await this.journal.write(entry)
+    } catch (error) {
+      this.log({ event: 'journal_note_skipped', run_id: entry.run_id, error: error.message })
+    }
   }
 
   async untilWritten(write) {

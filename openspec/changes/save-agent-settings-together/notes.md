@@ -818,3 +818,14 @@ Round 13 confirmed round 12's fix and the handshake port.
 
 - `keeperProbe` has one caller, `keeperCurrent`. A timed-out status reads exactly as a keeper that isn't running, which already led to the installer.
 - `FENCE` and `openTurns` are the host's only other keeper calls. The setup test's fake now expects their `timeout` forms, and the probe tests stand in for the guest's `timeout`.
+
+## 2026-12-11T18:30+11:00 — PR-A0 review round 14 (GPT-6.2 Sol, d4d0433c)
+
+On d4d0433c the real VM passed `vm:setup` (upgrade, then a current rerun, so the bounded probe reads a healthy keeper as ready), the `controlled` smoke and the default smoke, each with the launch check.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | With the guest disk full, the `removing` phase write (and the `uncertain` write after a lost create) retried forever before the removal or restart, so cleanup never began. | The later phase writes are now single best-effort notes (`noteInJournal`, logged as `journal_note_skipped` on failure). Startup recovery removes every journaled entry whatever its phase, after a Docker restart, so nothing depends on them. The entry written before Docker is called, and the settle write after absence is confirmed, are still durable and retried. Regression: the disk fills as A's create is lost while B runs. The restart and the removals still go ahead, and both runs settle once space returns. On d4d0433c's keeper neither happens. |
+| 2 | The sequence model checks a drain's answer only after final cleanup. | **Known issue #595** (Testing, Medium), `TODO(#595)`. |
+
+**Impact check before round 15:** `noteInJournal` replaces the two `untilWritten` calls for later phases; `untilWritten` remains only for `settle`. Readers of `phase`: `status()` only. Readers of `uncertain`: `finishRemoval` in this keeper's lifetime, which holds it in memory; recovery passes `dockerRestarted` and ignores it.
