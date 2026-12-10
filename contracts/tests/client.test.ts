@@ -9,7 +9,7 @@ import {
   IntakeRequestError,
 } from '../generated/client.ts'
 import { compatibleTransport } from '../src/client-policy.ts'
-import { CLIENT_LEVEL } from '../src/client-level.ts'
+import { CLIENT_LEVEL, READ_LEVEL } from '../src/client-level.ts'
 import type { CaptureSnapshot } from '../generated/api.d.ts'
 
 const id = '10000000-0000-4000-8000-000000000001'
@@ -54,7 +54,10 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
   assert.equal(calls[0].init.redirect, 'error')
   assert.equal(calls[0].init.body, undefined)
   // Reads name the client level too; only writes are refused for an unsupported one.
-  assert.deepEqual(calls[0].init.headers, { 'x-intake-client-level': String(CLIENT_LEVEL) })
+  assert.deepEqual(calls[0].init.headers, {
+    'x-intake-client-level': String(CLIENT_LEVEL),
+    'x-intake-read-level': String(READ_LEVEL),
+  })
 
   const change = {
     expected_revision: '9007199254740993',
@@ -72,6 +75,7 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
     'content-type': 'application/json',
     'idempotency-key': key,
     'x-intake-client-level': String(CLIENT_LEVEL),
+    'x-intake-read-level': String(READ_LEVEL),
     'x-intake-csrf': 'csrf-fixture',
   })
 })

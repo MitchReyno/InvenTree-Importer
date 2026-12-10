@@ -1,3 +1,4 @@
+import { forReadLevel } from '#/api/read-level.ts'
 import { readSessionFailure } from './failures.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
@@ -156,7 +157,11 @@ export function registerAgents(
     scope.get<{ Querystring: Record<string, unknown> }>(
       '/api/v1/agent-sessions',
       { schema: { response: { 200: schemas.AgentSessionList } } },
-      (request) => listAgentSessions(pool, config, sessionQuery(request.query)),
+      async (request) =>
+        forReadLevel(
+          request.headers,
+          await listAgentSessions(pool, config, sessionQuery(request.query)),
+        ),
     )
   })
 }
