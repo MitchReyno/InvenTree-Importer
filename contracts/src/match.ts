@@ -289,6 +289,31 @@ export const BatchMatch = object({
   questions: Type.Array(MatchQuestion, { maxItems: 200 }),
 })
 
+const workCount = Type.Integer({ minimum: 0, maximum: 100000 })
+
+/** One stage's share of a batch's Match work: the live lots whose Match belongs to it. */
+const MatchStageWork = object({
+  /** Open match questions. */
+  questions: workCount,
+  /** Lots being searched. */
+  searching: workCount,
+  /** Lots whose search couldn't reach InvenTree. */
+  unavailable: workCount,
+  /** Lots whose Match hasn't settled with a clear verdict or a decision, one with no Match yet included. */
+  unsettled: workCount,
+})
+
+/**
+ * A `/7` batch's Match work for the activity popover. A lot's Match belongs to Examine until the
+ * lot's Research has run, then to Research.
+ */
+export const MatchWork = object({
+  examine: MatchStageWork,
+  research: MatchStageWork,
+  /** Live lots whose Research or Images wait on an unsettled Match. */
+  held_lots: workCount,
+})
+
 /** An answer to one match question: its one step's value. */
 export const MatchAnswer = object({
   expected_question_revision: Revision,
@@ -336,6 +361,7 @@ export const matchSchemas = {
   MatchLot,
   MatchQuestion,
   BatchMatch,
+  MatchWork,
   MatchAnswer,
   MatchBatchAnswer,
   MatchAnswerReceipt,
@@ -356,6 +382,7 @@ export type MergedIdentityFieldDto = Static<typeof MergedIdentityField>
 export type MatchStateDto = Static<typeof MatchState>
 export type MatchStageDto = Static<typeof MatchStage>
 export type MatchLotDto = Static<typeof MatchLot>
+export type MatchWorkDto = Static<typeof MatchWork>
 export type MatchQuestionKindDto = Static<typeof MatchQuestionKind>
 export type MatchQuestionNoteDto = Static<typeof MatchQuestionNote>
 export type MatchAnswerRecordDto = Static<typeof MatchAnswerRecord>

@@ -4,7 +4,7 @@
 
 On desktop the workflow details SHALL be wide enough for one row per Processing stage of a batch, and on a phone a full-width sheet. Each row SHALL link to that stage's step page and show its state, a count where the stage has one (lots ready of the batch's lots; Examine shows lots formed and open questions), and a short status line: the newest status line from that stage's current, uncancelled attempts in the header's bounded active-session list, with its time, or else a plain reason.
 
-A batch whose effective pipeline version is `/7` SHALL show Examine, Research and Images, with no Match or Inventory row: a lot's Match belongs to Examine until the lot's Research has run, then to Research. The owning row SHALL show that lot's open match question as waiting for you, a search that couldn't run as waiting for you with Check again, and a search under way as working; Research and Images SHALL show lots held for a match choice as queued, not as waiting for you. Examine SHALL count a lot as ready only once its Match has settled. A batch with an earlier pipeline SHALL keep its Inventory row, and one popover MAY show both kinds of batch.
+A batch whose effective pipeline version is `/7` SHALL show Examine, Research and Images, with no Match or Inventory row: a lot's Match belongs to Examine until the lot's Research has run, then to Research. The owning row SHALL show that lot's open match question as waiting for you, a search that couldn't run as waiting for you, and a search under way as working, and a row whose state comes from Match work SHALL link to Processing › Match; Research and Images SHALL show lots held for a match choice as queued, not as waiting for you. Examine SHALL count a lot as ready only once its Match has settled. A batch with an earlier pipeline SHALL keep its Inventory row, and one popover MAY show both kinds of batch.
 
 #### Scenario: Stage rows for a working batch
 
@@ -28,7 +28,7 @@ A batch whose effective pipeline version is `/7` SHALL show Examine, Research an
 
 - **GIVEN** a `/7` batch whose search for a lot couldn't reach InvenTree before the lot's Research ran
 - **WHEN** the workflow details render
-- **THEN** Examine reads Waiting for you, says InvenTree couldn't be searched for 1 lot, and offers Check again.
+- **THEN** Examine reads Waiting for you, says InvenTree couldn't be searched for 1 lot, and links to Processing › Match, where Check again is.
 
 #### Scenario: Stage with no listed session
 

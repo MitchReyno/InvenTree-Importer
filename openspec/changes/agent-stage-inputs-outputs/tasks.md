@@ -424,10 +424,10 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **Prerequisites:** BI-019 PR-F (merged).
 - **TDD approach:**
   - intake PG tests fail first: both reads carry `match_work` for a Match batch and omit it for an earlier one; a lot's Match counts under Examine until its Research has run and under Research after, an identifying lot under Research; `unsettled` counts a live lot with no Match row or one not clear or decided; `held_lots` counts lots whose Research or Images wait on an unsettled Match; a retired lot counts nowhere;
-  - frontend tests fail first: three rows for a Match batch and four for an earlier one, mixed in one popover and the chip; the owning row Waiting for you with the question reason, Working with the sheen while searching, Waiting for you with Check again for a search that couldn't run; Research and Images Queued for held lots; Examine's share and done counting only settled lots.
+  - frontend tests fail first: three rows for a Match batch and four for an earlier one, mixed in one popover and the chip; the owning row Waiting for you with the question reason, Working with the sheen while searching, Waiting for you for a search that couldn't run, each linking to Processing › Match; Research and Images Queued for held lots; Examine's share and done counting only settled lots.
 - **Verification:** intake `tsc`, the PG files covering both reads, contracts check, frontend checks, and a demo video.
 
-- [ ] 15.1 RED: write the read and popover tests.
+- [x] 15.1 RED: write the read and popover tests.
 - [ ] 15.2 GREEN: implement Match within Examine and Research.
 - [ ] 15.3 Run the checks, and record the demo video.
 

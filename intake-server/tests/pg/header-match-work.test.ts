@@ -1,0 +1,218 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import type {
+  BatchAttentionDto,
+  BatchMatchDto,
+  CaptureObservationDto,
+  HeaderWorkDto,
+  MatchWorkDto,
+} from '@invimport/contracts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { matchSearch } from '#/processing/match/search.ts'
+import { settlePendingSearches } from '#/processing/match/settle.ts'
+import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
+import { manualFixture } from '../support/manual.ts'
+
+type Fixture = Awaited<ReturnType<typeof manualFixture>>
+
+const MPN = 'RC0603FR-0710KL'
+const OTHER_MPN = '1N4148W-7-F'
+const MAKER = '61'
+
+/** RES-0144 under packet A's MPN, so packet A's search asks and packet B's comes back clear. */
+const RES_0144: MatchFakeRecords = {
+  categories: [{ pk: 90, name: 'Passives' }],
+  parts: [{ pk: 144, name: '10k resistor 0603', ipn: 'RES-0144', category: 90, image: '/m/r.png' }],
+  manufacturerParts: [
+    { pk: 501, part: 144, mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
+  ],
+  categoryParameters: [{ pk: 311, category: 90, template: 201 }],
+}
+
+const zero = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+
+function processing(fixture: Fixture) {
+  return fixture.config as unknown as ProcessingConfig
+}
+
+async function observe(
+  fixture: Fixture,
+  batchId: string,
+  model: 'category' | 'company',
+  pk: string,
+) {
+  const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
+  assert.equal(response.status, 201, JSON.stringify(response.value))
+  const observed = response.value as CaptureObservationDto
+  return {
+    observation_id: observed.id,
+    target_context_id: observed.target_context_id,
+    model,
+    pk: observed.pk,
+  }
+}
+
+/** The fixture's two operator lots, each on its own draft Part confirmed with an MPN and maker. */
+async function operatorLots(fixture: Fixture) {
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  const category = await observe(fixture, batchId, 'category', '81')
+  const company = await observe(fixture, batchId, 'company', MAKER)
+  const spec = (mpn: string) => ({
+    mode: 'create' as const,
+    spec: {
+      name: mpn,
+      category,
+      parameters: [],
+      manufacturer: { company, mpn },
+      supplier: null,
+      tags: [],
+    },
+  })
+  await capture.edit({ kind: 'part', id: capture.partId, choice: spec(MPN) })
+  await capture.edit({ kind: 'add_part', label: 'Second draft' })
+  const second = capture.batch.parts.find((part) => part.label === 'Second draft')!
+  await capture.edit({ kind: 'part', id: second.id, choice: spec(OTHER_MPN) })
+  await capture.edit({ kind: 'lot', id: capture.b.id, part_subject_id: second.id })
+  return capture
+}
+
+/** Settles every committed search as the API's sweep would. */
+async function settle(fixture: Fixture) {
+  for (;;) {
+    const settled = await settlePendingSearches(
+      fixture.api.pool,
+      processing(fixture),
+      matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
+    )
+    if (!settled.length) {
+      return
+    }
+  }
+}
+
+async function headerEntry(fixture: Fixture, batchId: string) {
+  const header: HeaderWorkDto = await headerWork(
+    fixture.api.pool,
+    fixture.config as unknown as HeaderReadConfig,
+    batchId,
+  )
+  const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
+  assert.ok(entry, 'the open batch is always counted')
+  return entry
+}
+
+async function attentionOf(fixture: Fixture, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}/attention`)
+  assert.equal(read.status, 200, JSON.stringify(read.value))
+  return read.value as BatchAttentionDto
+}
+
+async function matchOf(fixture: Fixture, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}/match`)
+  assert.equal(read.status, 200, JSON.stringify(read.value))
+  return read.value as BatchMatchDto
+}
+
+/** Both reads count the same Match work, and the expected one. */
+async function assertMatchWork(
+  fixture: Fixture,
+  batchId: string,
+  expected: MatchWorkDto,
+  step: string,
+) {
+  assert.deepEqual((await headerEntry(fixture, batchId)).match_work, expected, `header: ${step}`)
+  assert.deepEqual(
+    (await attentionOf(fixture, batchId)).processing.match_work,
+    expected,
+    `attention: ${step}`,
+  )
+}
+
+async function matchFixture(t: TestContext) {
+  const fixture = await manualFixture({ effects: true, match: true })
+  t.after(() => fixture.dispose())
+  await fixture.fake.seedMatch(RES_0144)
+  return fixture
+}
+
+test('a Match batch’s searches, questions and holds count within Examine until Research has run', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await operatorLots(fixture)
+  const batchId = capture.batch.id
+
+  // Both lots are being searched, and their Research and Images wait on it.
+  await assertMatchWork(
+    fixture,
+    batchId,
+    {
+      examine: { ...zero, searching: 2, unsettled: 2 },
+      research: zero,
+      held_lots: 2,
+    },
+    'searching',
+  )
+
+  // Packet A matched RES-0144 and asks; packet B came back clear and queued its stages.
+  await settle(fixture)
+  const settled = await matchOf(fixture, batchId)
+  assert.deepEqual(
+    settled.lots.map((lot) => [lot.lot_id, lot.state]),
+    [
+      [capture.a.id, 'question'],
+      [capture.b.id, 'clear'],
+    ].sort((left, right) => left[0].localeCompare(right[0])),
+  )
+  await assertMatchWork(
+    fixture,
+    batchId,
+    {
+      examine: { ...zero, questions: 1, unsettled: 1 },
+      research: zero,
+      held_lots: 1,
+    },
+    'packet A asks, packet B is clear',
+  )
+
+  // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
+  // couldn't answer stays Research's.
+  await fixture.api.pool.query(
+    "UPDATE processing_job SET state='ready' WHERE subject_id=$1 AND stage='research'",
+    [capture.b.id],
+  )
+  await fixture.fake.fault('read_unavailable')
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
+    lot_ids: [capture.b.id],
+  })
+  assert.equal(checked.status, 200, JSON.stringify(checked.value))
+  await assertMatchWork(
+    fixture,
+    batchId,
+    {
+      examine: { ...zero, questions: 1, unsettled: 1 },
+      research: { ...zero, searching: 1, unsettled: 1 },
+      held_lots: 2,
+    },
+    'packet B searched again after its Research',
+  )
+  await settle(fixture)
+  await assertMatchWork(
+    fixture,
+    batchId,
+    {
+      examine: { ...zero, questions: 1, unsettled: 1 },
+      research: { ...zero, unavailable: 1, unsettled: 1 },
+      held_lots: 2,
+    },
+    'packet B’s search couldn’t reach InvenTree',
+  )
+})
+
+test('an earlier batch has no Match work in either read', async (t) => {
+  const fixture = await manualFixture({ processing: true })
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  assert.equal((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
+  assert.equal((await attentionOf(fixture, capture.batch.id)).processing.match_work, undefined)
+})

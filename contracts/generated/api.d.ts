@@ -10598,6 +10598,21 @@ export interface components {
                         ready_lots: number;
                     };
                 };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    held_lots: number;
+                };
             }[];
             paused_batches: {
                 batch_id: string;
@@ -10643,6 +10658,21 @@ export interface components {
                 match?: {
                     questions: number;
                     searching: number;
+                };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    held_lots: number;
                 };
                 steps: {
                     examine: {
@@ -66535,6 +66565,21 @@ export interface components {
                 };
             }[];
         };
+        MatchWork: {
+            examine: {
+                questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            research: {
+                questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            held_lots: number;
+        };
         MatchAnswer: {
             /** Format: int64 */
             expected_question_revision: string;
@@ -67175,6 +67220,7 @@ export type MatchCandidate = components['schemas']['MatchCandidate']
 export type MatchLot = components['schemas']['MatchLot']
 export type MatchQuestion = components['schemas']['MatchQuestion']
 export type BatchMatch = components['schemas']['BatchMatch']
+export type MatchWork = components['schemas']['MatchWork']
 export type MatchAnswer = components['schemas']['MatchAnswer']
 export type MatchBatchAnswer = components['schemas']['MatchBatchAnswer']
 export type MatchAnswerReceipt = components['schemas']['MatchAnswerReceipt']

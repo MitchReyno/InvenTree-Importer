@@ -5,6 +5,7 @@ import { ManualRun } from './manual.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
+import { MatchWork } from './match.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -200,6 +201,8 @@ export const HeaderWork = object({
           images: stepJobs,
           inventory: stepJobs,
         }),
+        /** A `/7` batch's Match work, counted within Examine and Research; absent for an earlier batch. */
+        match_work: Type.Optional(MatchWork),
       }),
       { maxItems: MAX_HEADER_BATCH_STEPS },
     ),

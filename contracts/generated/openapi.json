@@ -30306,6 +30306,86 @@
                       }
                     }
                   }
+                },
+                "match_work": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "examine",
+                    "research",
+                    "held_lots"
+                  ],
+                  "properties": {
+                    "examine": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "questions",
+                        "searching",
+                        "unavailable",
+                        "unsettled"
+                      ],
+                      "properties": {
+                        "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "searching": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unavailable": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unsettled": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "research": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "questions",
+                        "searching",
+                        "unavailable",
+                        "unsettled"
+                      ],
+                      "properties": {
+                        "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "searching": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unavailable": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "unsettled": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "held_lots": {
+                      "minimum": 0,
+                      "maximum": 100000,
+                      "type": "integer"
+                    }
+                  }
                 }
               }
             }
@@ -30604,6 +30684,86 @@
                     "type": "integer"
                   },
                   "searching": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  }
+                }
+              },
+              "match_work": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "examine",
+                  "research",
+                  "held_lots"
+                ],
+                "properties": {
+                  "examine": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "questions",
+                      "searching",
+                      "unavailable",
+                      "unsettled"
+                    ],
+                    "properties": {
+                      "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "searching": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unavailable": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unsettled": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "research": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "questions",
+                      "searching",
+                      "unavailable",
+                      "unsettled"
+                    ],
+                    "properties": {
+                      "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "searching": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unavailable": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "unsettled": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "held_lots": {
                     "minimum": 0,
                     "maximum": 100000,
                     "type": "integer"
@@ -348562,6 +348722,86 @@
                 }
               }
             }
+          }
+        }
+      },
+      "MatchWork": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "examine",
+          "research",
+          "held_lots"
+        ],
+        "properties": {
+          "examine": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "questions",
+              "searching",
+              "unavailable",
+              "unsettled"
+            ],
+            "properties": {
+              "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "searching": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unavailable": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unsettled": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              }
+            }
+          },
+          "research": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "questions",
+              "searching",
+              "unavailable",
+              "unsettled"
+            ],
+            "properties": {
+              "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "searching": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unavailable": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "unsettled": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              }
+            }
+          },
+          "held_lots": {
+            "minimum": 0,
+            "maximum": 100000,
+            "type": "integer"
           }
         }
       },

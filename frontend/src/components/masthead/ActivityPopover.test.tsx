@@ -180,6 +180,50 @@ function rows(group: HTMLElement) {
 }
 
 describe('ActivityPopover stage rows', () => {
+  it('shows a Match batch’s Match work within Examine and Research, with no Match or Inventory row', async () => {
+    const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    await popover(
+      workingBatch({
+        work: [job('research', 'running', 1)],
+        active_sessions: [],
+        batch_steps: [
+          {
+            batch_id: batch,
+            paused: false,
+            lots: 12,
+            steps: {
+              examine: { ...none, jobs: 1, ready: 1 },
+              research: { ...none, jobs: 1, running: 1, ready_lots: 3 },
+              images: { ...none, ready_lots: 3 },
+              inventory: none,
+            },
+            match_work: {
+              examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
+              research: { ...quiet, searching: 1, unsettled: 1 },
+              held_lots: 2,
+            },
+          },
+        ],
+      }),
+    )
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    const links = rows(group)
+
+    expect(links.map((link) => link.querySelector('span')?.textContent)).toEqual([
+      'Examine · 12 lots formed · 2 questions · ?Waiting for you',
+      'Research · 3 of 12 lots · ⟳1 working',
+      'Images · 3 of 12 lots · …Queued',
+    ])
+    // Rows whose state comes from Match open Processing › Match; Research's agent keeps its step.
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      ['match', 'research', 'match'].map((step) => `#${batch}/processing/${step}`),
+    )
+    expect(links[0]).toHaveTextContent('2 lots need you to choose a match')
+    expect(links[2]).toHaveTextContent('2 lots held for a match choice')
+    // The heading counts Match's questions with the agents' when only the header read counts.
+    expect(within(group).getByText('Waiting for you · 2')).toBeInTheDocument()
+  })
+
   it('shows one row per stage with its count, state and status line, each opening its step', async () => {
     await popover(workingBatch())
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
