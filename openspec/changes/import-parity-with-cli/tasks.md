@@ -30,7 +30,7 @@
 | 2. Stock details in Capture and Review | Behaviour, migration, UI | None | "Capture lot stock details", "Capture stock tags", "Stock details are proposed until confirmed", "Records by type" (stock scenario), "Supported record edits" |
 | 3. Catalogue drafts in Capture and Review | Behaviour, migration, UI | None | "Capture catalogue drafts", "Records by type" (company scenario), "Unsupported record changes are honest" |
 | 4. The fake follows InvenTree 1.5.0 for `/5` | Test support | Task 1; BI-042 task 4 merged | D10 |
-| 5. `bench-effects-plan/5`: stock details, catalogue and existing-Part changes | Behaviour, migration | Tasks 2–4; BI-042 PR-D merged | "Stock details in the plan", "New old stock needs its packaging", "Catalogue records created before the Parts that use them", "Existing-Part changes expect the value Review showed", "Apply stock tags after create", "Apply catalogue creates", "Apply expected-state changes on existing Parts", "Target effect capability gating", "Apply supported capability scope", "Target semantic read allowlist" (tagged stock, Part parameter, manufacturer and supplier part and category list reads) |
+| 5. `bench-effects-plan/5`: stock details, catalogue and existing-Part changes | Behaviour, migration | Tasks 2–4; BI-042 PR-D merged | "Stock details in the plan", "New old stock needs its packaging", "Catalogue records created before the Parts that use them", "Existing-Part changes expect the value Review showed", "Apply stock tags after create", "Apply catalogue creates", "Apply expected-state changes on existing Parts", "Target effect capability gating", "Apply supported capability scope", "Target semantic read allowlist" (tagged stock, Part parameter, manufacturer and supplier part, category, template search and company name list reads) |
 | 6. Datasheets: extracts, fetched copies and placement | Behaviour, dependency, UI | Task 5 | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads) |
 | 7. Provenance and the import archive | Behaviour | Task 5 | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads) |
 | 8. Cutover to `/5`, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E and PR-G merged | "Next build for a designated target", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row |
@@ -74,9 +74,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - Verification: the fixture test; source-note check.
 - Risks and decisions: if stock create needs `?tags=true` for tags to stick even after `PATCH`, or the status codes differ, update the design and specs before PR-E.
 
-- [ ] 1.1 Record every case above on a freshly seeded stack and commit the trimmed fixtures.
-- [ ] 1.2 Add the fixture validation test and list deviations.
-- [ ] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
+- [x] 1.1 Record every case above on a freshly seeded stack and commit the trimmed fixtures.
+- [x] 1.2 Add the fixture validation test and list deviations.
+- [x] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
 - [ ] 1.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 2. Stock details in Capture and Review
@@ -84,12 +84,12 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - PR delivery: PR-B.
 - Outcome: An operator can set, inherit and confirm each stock detail on a lot. Review shows Examine's and context's proposals with their sources, and Confirm all keeps the operator's own values. Nothing is planned yet.
 - Scope and approach:
-  - **Data:** a migration with selection storage and batch defaults (D2); capture edits and validation in `capture/` (NSN normalisation, currency required, packaging length).
+  - **Data:** a migration with selection storage and batch defaults (D2); capture edits and validation in `capture/` (NSN normalisation, currency required, price precision, packaging length).
   - **Records:** the records read and proposed values in `records/` and `contracts/src/records-proposed.ts`, with the condition keyword table.
   - **Frontend:** the Review stock record fields and Batch settings defaults, following the existing field components.
 - Prerequisites: None.
 - Acceptance: listed in the task map.
-- TDD approach: RED with PG tests for selection history, defaults, tag merge, NSN refusal and currency refusal, records read tests for proposals and Confirm all, and frontend tests for the stock record. They fail because no fields exist. GREEN once implemented.
+- TDD approach: RED with PG tests for selection history, defaults, tag merge, NSN refusal, currency refusal and price precision refusal, records read tests for proposals and Confirm all, and frontend tests for the stock record. They fail because no fields exist. GREEN once implemented.
 - Verification:
   - the individual PG test files;
   - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`;
@@ -116,7 +116,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - **Frontend:** the draft editors in Review.
 - Prerequisites: None.
 - Acceptance: listed in the task map.
-- TDD approach: RED with PG tests for draft creation, parent by draft identity, cycle refusal and revision conflicts, records tests for capability-aware texts, and frontend tests for the draft editor. They fail before implementation. GREEN once implemented.
+- TDD approach: RED with PG tests for draft creation, parent by draft identity, cycle refusal, units on a checkbox template and revision conflicts, records tests for capability-aware texts, and frontend tests for the draft editor. They fail before implementation. GREEN once implemented.
 - Verification: the PG test files; frontend checks as in task 2; `pnpm lint:readability`.
 - Risks and decisions: the BI-022 text for "Unsupported record changes are honest" may change before this merges. Rebase the wording then, and note it in `notes.md`.
 
@@ -184,7 +184,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - [ ] 5.3.3 Catalogue creates with dependency ordering and blocking.
   - [ ] 5.3.4 Expected-state changes on existing Parts, re-read before the write.
   - [ ] 5.3.5 Preparation gates and expectation reads; review fact binding.
-  - [ ] 5.3.6 Transport reads for tagged stock, Part parameters, and manufacturer part, supplier part and category lists, with their allowlist tests. Tasks 6 and 7 add the attachment reads they confirm with.
+  - [ ] 5.3.6 Transport reads for tagged stock, Part parameters, and manufacturer part, supplier part, category, template search and company name lists, with their allowlist tests. Tasks 6 and 7 add the attachment reads they confirm with.
 - [ ] 5.4 Preview and result rows for each new step; contracts regenerated; frontend Changes rows.
 - [ ] 5.5 Measure the fixture batch and record the result in `notes.md`.
 - [ ] 5.6 Refactor; verify `/1`–`/4` unchanged.

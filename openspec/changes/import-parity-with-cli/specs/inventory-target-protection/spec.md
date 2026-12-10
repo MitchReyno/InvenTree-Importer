@@ -58,7 +58,7 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 The transport SHALL accept only named semantic reads with a validated positive primary key no larger than the signed 64-bit maximum. The reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, Part parameter, company, manufacturer part, supplier part, and attachment metadata or file for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
 
 - the `list_locations` and `list_supplier_companies` list reads;
-- the manufacturer part and supplier part list reads for one Part, the attachment list read for one manufacturer part, and the category list read for one parent, each bounded like the other list reads;
+- the manufacturer part and supplier part list reads for one Part, the attachment list read for one manufacturer part, the category list read for one parent or the top level, the parameter template search read, and the manufacturer company list read by name, each bounded like the other list reads;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) used to designate a server;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.

@@ -1,0 +1,44 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create a stock item with a purchase price and no currency; read it back. Reply bodies are trimmed to the fields shown; a create reply stays a one-element list.",
+  "name": "sequence_stock_price_without_currency",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 13,
+          "quantity": "3",
+          "location": 10,
+          "purchase_price": "0.35"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 37,
+            "purchase_price": 0.35,
+            "purchase_price_currency": "USD"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/37/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 37,
+          "purchase_price": 0.35,
+          "purchase_price_currency": "USD"
+        }
+      }
+    }
+  ]
+}

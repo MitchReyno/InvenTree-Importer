@@ -1,0 +1,51 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The parent has one child and, below it, two grandchildren; the reply lists only what the parent filter returns.",
+  "name": "category_list_for_parent",
+  "request": {
+    "method": "GET",
+    "path": "/api/part/category/?parent=121&ordering=name&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 2,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 122,
+          "name": "bi043-recording-073aef-memory",
+          "description": "",
+          "default_location": null,
+          "default_keywords": null,
+          "level": 1,
+          "parent": 121,
+          "part_count": 0,
+          "subcategories": 2,
+          "pathstring": "bi043-recording-073aef/bi043-recording-073aef-memory",
+          "starred": false,
+          "structural": false,
+          "icon": "",
+          "parent_default_location": null
+        },
+        {
+          "pk": 124,
+          "name": "bi043-recording-073aef-MEMORY",
+          "description": "",
+          "default_location": null,
+          "default_keywords": null,
+          "level": 1,
+          "parent": 121,
+          "part_count": 0,
+          "subcategories": 0,
+          "pathstring": "bi043-recording-073aef/bi043-recording-073aef-MEMORY",
+          "starred": false,
+          "structural": false,
+          "icon": "",
+          "parent_default_location": null
+        }
+      ]
+    }
+  }
+}

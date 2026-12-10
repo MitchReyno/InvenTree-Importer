@@ -37,7 +37,7 @@ A lot tagged `NOS` without both a packaging kind and a seal state SHALL be block
 
 ### Requirement: Catalogue records created before the Parts that use them
 
-Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft whose name already exists under the same parent in InvenTree SHALL be blocked with `catalogue_record_exists`, offering the existing record.
+Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record.
 
 #### Scenario: Two-level category for a new Part
 
@@ -50,6 +50,12 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **GIVEN** a draft "Memory" under "Integrated Circuits", which InvenTree now already has
 - **WHEN** preparation reads the target
 - **THEN** it is blocked with `catalogue_record_exists` and offers to use the existing category.
+
+#### Scenario: Template name in another case
+
+- **GIVEN** a template draft "Tolerance", and InvenTree already has a template "tolerance"
+- **WHEN** preparation reads the target
+- **THEN** it is blocked with `catalogue_record_exists`, because InvenTree's template names are unique in any case.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 
