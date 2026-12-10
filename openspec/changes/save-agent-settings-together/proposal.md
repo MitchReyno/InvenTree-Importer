@@ -111,7 +111,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 - Pause all agents stays an immediate command, outside the page save.
 - API keys on the host profile (`native-agent/2`) stay in the worker environment. The dialogs there explain this and store nothing.
 - No automatic fallback between sign-in methods, providers or models. A step whose credential is refused fails, as today.
-- Sessions already queued or running keep their sealed settings and the credentials they started with. Nothing re-seals or restarts them.
+- Sessions already queued keep their sealed provider, method and model; each new dispatch, including a queued session's next turn, uses the credential version in use at that moment. A running turn keeps the version it started with. Nothing re-seals or restarts them.
 - No billing, spend or quota display.
 - A subscription token calls no Anthropic endpoint except the models list. The host profile's Claude subscription list stays on the host CLI, which keeps its own sign-in.
 - No change to how a batch copies new-batch instructions or tag defaults at creation.

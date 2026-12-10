@@ -341,3 +341,23 @@ GPT-6.2 Sol found 1 critical, 7 important and 1 minor issue. All are fixed.
 - **Activation gate:** affects the PR-C and PR-D rows, task 5.2.5 and decision 10.
 
 **Classes:** findings 2 and 3 continue round 7's route-contract and Docker-lifecycle threads, and 4–6 continue its post-commit recovery thread, each narrower than before. The critical finding is new: a credential home also held durable state. I'm not proposing another design change.
+
+## 2026-12-10T23:50+11:00 — Plan review round 9 (f67ea6cd)
+
+GPT-6.2 Sol found no critical issues and 8 important ones.
+
+**Fixed now (one-off contract gaps):**
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 6 | Codex background checks still followed the old sign-in lifecycle. | MODIFIED "Codex checks stop and are forgotten": checks and results are per version, and a read naming another version or a delete stops the old check. Task 2.2.15. |
+| 7 | PR-C's activation criteria contradicted each other. | PR-C's credential writes are built but off, in the task map, the task text and 5.2.5; PR-D turns them on. |
+| 8 | Queue-time settings and dispatch-time credentials weren't distinguished. | The app-settings requirement and the proposal say that settings are sealed at queue time and credentials are resolved at each dispatch. Task 5.2.7 adds a queued-before, dispatched-after test. |
+
+**Held for a design decision (recurring classes):** findings 1–5 are the third round in a row for three classes:
+
+- **Docker lifecycle fencing** (round 7 #4, round 8 #3, round 9 #1). The shared rule: a credential version and the refresh drain must stay protected until Docker has proven every create and remove settled.
+- **Guest preflight versus the authoritative outcome** (round 7 #1, round 8 #6, round 9 #2 and #3). The shared rule: a save's answer comes only from server records, and no guest result may come before or mask it.
+- **Catalogue identity** (round 7 #5, round 9 #4 and #5). The shared rule: every asynchronous list outcome is stored under the identity it observed and is never compared later against a moving pointer.
+
+Per the review-loop rule, I stopped patching case by case and proposed design changes that remove each class. They are listed in the next entry once Mitch decides.

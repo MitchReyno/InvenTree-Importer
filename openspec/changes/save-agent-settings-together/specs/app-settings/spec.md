@@ -241,7 +241,7 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 ### Requirement: Agent settings section
 
-Settings › Agents SHALL hold every setting that shapes agent behaviour, in subsections, edited as one draft and saved with the page Save. Every save SHALL use the existing revision check. Running turns SHALL finish with the settings and credentials they started with. Values saved here SHALL apply only to sessions queued, or batches created, after the save.
+Settings › Agents SHALL hold every setting that shapes agent behaviour, in subsections, edited as one draft and saved with the page Save. Every save SHALL use the existing revision check. Running turns SHALL finish with the settings and credentials they started with. Values saved here SHALL apply only to sessions queued, or batches created, after the save. Credentials differ: each new dispatch SHALL use the credential version in use then, while a started turn keeps its own.
 
 **Providers.** SHALL show one card for Claude and one for Codex, each set up on its own. Each card holds:
 

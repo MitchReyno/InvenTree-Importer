@@ -377,3 +377,19 @@ Each known state SHALL say when it was checked. Held credentials SHALL NOT appea
 - **GIVEN** no Claude API key in place and one held
 - **WHEN** the server reads provider status
 - **THEN** it reports Claude's API key as not saved
+
+### Requirement: Codex checks stop and are forgotten
+
+A background Codex check SHALL run for one sign-in version and stop at its own timeout, its account process killed and reaped. A failed check SHALL keep the previous result for that version with its time, or read as unknown when there is none. A result SHALL count only for the version it ran on. When a status read names another version, or that version is deleted, a running check of the old version SHALL stop rather than be waited for.
+
+#### Scenario: A Codex check times out
+
+- **GIVEN** a Codex account check of the version in use that never answers
+- **WHEN** its timeout passes
+- **THEN** its account process is gone, and Codex reads as that version's previous result with its time, or as unknown because it timed out when there was none.
+
+#### Scenario: Sign-in change during a check
+
+- **GIVEN** a Codex check of version A in progress
+- **WHEN** a save chooses version B or none, and the next status read names it
+- **THEN** the check of A stops without being waited for, its result is never reported for B, and B is checked afresh. Completing a held login creates a version and stops no check.
