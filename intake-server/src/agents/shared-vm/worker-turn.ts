@@ -114,6 +114,8 @@ export async function serveWorkerTurn(
   const frames = new Frames(socket)
   const raw: WorkerRawOutput = {}
   let capture: Promise<RawOutputCaptureDto | undefined> | undefined
+  // Kept apart from the error, which may itself be `undefined`.
+  let failed = false
   let failure: unknown
   try {
     await turn(frames, raw)
@@ -124,12 +126,13 @@ export async function serveWorkerTurn(
       socket.end()
       return
     }
+    failed = true
     failure = error
   }
   // Finalized only once the terminal frame is sent, so it never runs ahead of the outcome; a
   // frame that couldn't be sent means no record.
   const sent = await frames
-    .send(failure === undefined ? workerFrame({ outcome: 'done' }) : workerFailure(failure))
+    .send(failed ? workerFailure(failure) : workerFrame({ outcome: 'done' }))
     .then(
       () => true,
       () => false,

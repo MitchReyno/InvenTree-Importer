@@ -865,3 +865,21 @@ test('a tool worker whose terminal frame fails to send keeps no record', async (
   assert.equal(taken, 0)
   assert.equal(sink.discarded.aborted, true)
 })
+
+test('a tool worker turn that rejects without a reason still reports a failure', async () => {
+  const written: Buffer[] = []
+  const socket = new Duplex({
+    read() {},
+    write(chunk, _encoding, done) {
+      written.push(Buffer.from(chunk))
+      done()
+    },
+    final(done) {
+      done()
+    },
+  })
+  await serveWorkerTurn(socket, () => Promise.reject(undefined))
+  const bytes = Buffer.concat(written)
+  const frame = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32BE(0)).toString('utf8'))
+  assert.notEqual(frame.outcome, 'done')
+})

@@ -721,3 +721,12 @@ PR-E code review round 4 (at `154c8f4a`): four findings, in the same three class
 Also fixed: the connection test's queued checkout could reject before the test attached its check (an unhandled rejection), so it's now handled at creation.
 
 Suites: unit 339, PG and process 60 (the connection file three times).
+
+PR-E code review round 5 (at `b5111a80`): four findings, all fixed.
+
+1. **P1:** the startup check ran after launch, when a pool might have lost a client or have a dial still in flight that it counted as held. Raw output's check and connection now come right after the pools are prewarmed and before `DBOS.launch()`, while nothing else uses the pools. Turns are admitted to capture (`deps.rawOutputWriter`) only after launch, so recovered turns still keep no record.
+2. **P2:** round 4 made the sweep depend on the logging-safety check, so a refusal stopped expiry deletion. The sweep binds no text and runs again whenever the connection is open; only the writer needs the check.
+3. **P2:** the frame reader copied each whole incoming chunk, which could include a trailer's bytes, before hand-off. It now keeps a view of the chunk and copies only the bytes each frame takes.
+4. **P2:** a turn that rejects with `undefined` was reported as done. Success is now tracked by a flag of its own. Test added; it fails with the old check.
+
+Suites: unit 340, PG and process 60.

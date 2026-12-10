@@ -24,7 +24,7 @@ export const protocol = 'bench-vm-turn/1'
 // TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
   private readonly chunks: AsyncIterator<Buffer>
-  private remainder = Buffer.alloc(0)
+  private remainder: Buffer = Buffer.alloc(0)
 
   constructor(private readonly socket: Duplex) {
     this.chunks = socket[Symbol.asyncIterator]()
@@ -41,7 +41,9 @@ export class Frames {
           throw new Error('runner_disconnected')
         }
         await beforeCopy?.()
-        this.remainder = Buffer.from(next.value)
+        // A view, not a copy: bytes past this frame, such as a trailer's, are copied only when
+        // their own read takes them.
+        this.remainder = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value)
       } else {
         await beforeCopy?.()
       }

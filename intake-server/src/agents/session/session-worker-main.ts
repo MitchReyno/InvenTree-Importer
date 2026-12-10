@@ -296,9 +296,9 @@ async function main() {
     })
     // TODO(#537): no process test shows retention off runs no raw output work.
     // With retention off no raw output work runs, so it opens no connection. On, every other
-    // connection is opened and held first, before DBOS recovery can claim a turn, and raw output
-    // opens its one connection only if the role, database and server still have room for it.
-    // Opened in full before DBOS launches; raw output's own connection waits until after.
+    // connection is opened in full and held first, and raw output opens its one connection only
+    // if the role, database and server still have room for it. Both happen before DBOS launches,
+    // while nothing else uses the pools, so what the check counts is what the worker holds.
     const poolsHeld =
       RAW_OUTPUT_RETENTION &&
       (await prewarmPools([
@@ -311,6 +311,26 @@ async function main() {
             ] as const)
           : []),
       ]))
+    if (poolsHeld) {
+      rawOutputConnection = await openRawOutputConnection(
+        agentDatabaseUrl,
+        db.pool,
+        shutdown.signal,
+      )
+    }
+    // Records are stored only while the store's connection can't log a bound value. The sweep
+    // binds no text, so it runs whenever the connection is open.
+    const storesRawOutput =
+      rawOutputConnection !== undefined &&
+      (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
+    if (storesRawOutput) {
+      rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
+    }
+    // Losing the connection ends raw output for the process; nothing reopens it.
+    rawOutputConnection?.onLost(() => {
+      void rawOutputWriter?.close()
+      void rawOutputSweep?.close()
+    })
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,
@@ -404,30 +424,11 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
-    // Only now, after DBOS's recovery has started its turns: a turn already past admission keeps
-    // no record. Raw output opens its connection only if the role, database and server still
-    // have room for it beside everything the worker holds.
-    if (poolsHeld) {
-      rawOutputConnection = await openRawOutputConnection(
-        agentDatabaseUrl,
-        db.pool,
-        shutdown.signal,
-      )
+    // Turns are admitted to capture only now: one DBOS recovered during launch keeps no record.
+    deps.rawOutputWriter = rawOutputWriter
+    if (rawOutputConnection?.available) {
+      rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
-    // Records are stored only while the store's connection can't log a bound value.
-    const storesRawOutput =
-      rawOutputConnection !== undefined &&
-      (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
-    if (storesRawOutput) {
-      rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
-      deps.rawOutputWriter = rawOutputWriter
-      rawOutputSweep = startRawOutputSweep(rawOutputConnection!, shutdown.signal)
-    }
-    // Losing the connection ends raw output for the process; nothing reopens it.
-    rawOutputConnection?.onLost(() => {
-      void rawOutputWriter?.close()
-      void rawOutputSweep?.close()
-    })
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
