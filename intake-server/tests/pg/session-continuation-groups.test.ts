@@ -13,7 +13,7 @@ import {
 } from '@invimport/contracts'
 import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.ts'
 import { clientLevel } from '../support/client-level.ts'
-import { levelOneIssues } from '../support/read-level-one.ts'
+import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { pendingGroups, wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -680,21 +680,27 @@ test('a group whose turns keep crashing on a lot message stops waking, and Start
       `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.`,
     )
   }
-  // A level-1 tab reads the same stop as `failed`, with no `lot_group`, and its schema takes it.
-  const levelOneRead = { ...clientLevel, [READ_LEVEL_HEADER]: '1' }
-  for (const member of members) {
-    const older = await fixture.http(
-      `/batches/${batchId}/processing/${member.job_id}/history?attempt_id=${attemptId}`,
-      undefined,
-      undefined,
-      levelOneRead,
-    )
-    assert.equal(older.status, 200)
-    assert.deepEqual(levelOneIssues('SessionHistory', older.value), [])
-    const shown = (older.value as SessionHistoryDto).session.attempts.find(
-      (attempt) => attempt.id === attemptId,
-    )
-    assert.deepEqual(shown?.continuation, { action: 'fresh', needs: [], stopped: 'failed' })
+  // Tabs at read levels 1 and 2 (as shipped on main) read the same stop as `failed`, with no
+  // `lot_group`, and their schemas take it.
+  for (const level of ['1', '2']) {
+    for (const member of members) {
+      const older = await fixture.http(
+        `/batches/${batchId}/processing/${member.job_id}/history?attempt_id=${attemptId}`,
+        undefined,
+        undefined,
+        { ...clientLevel, [READ_LEVEL_HEADER]: level },
+      )
+      assert.equal(older.status, 200)
+      assert.deepEqual(beforeCrashIssues('SessionHistory', older.value), [], `level ${level}`)
+      const shown = (older.value as SessionHistoryDto).session.attempts.find(
+        (attempt) => attempt.id === attemptId,
+      )
+      assert.deepEqual(
+        shown?.continuation,
+        { action: 'fresh', needs: [], stopped: 'failed' },
+        `level ${level}`,
+      )
+    }
   }
   const further = await sendItem(fixture, batchId, sender, attemptId, 'One more thing')
   assert.equal(further.answer, 'accepted')

@@ -2,6 +2,9 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
 import { DebugDetails, EventTime, Link, StatePill } from '#/components/ui'
+import { FAILED_SESSION_STATES } from '#/components/agents/SessionFailureDetails'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { attemptPill } from '#/header/workSegments'
 import { attemptsOldestFirst } from '#/processing/session-history'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
@@ -34,10 +37,12 @@ export function SessionPageHeader({
   title,
   session,
   lotHref,
+  rawOutput,
 }: {
   title: string
   session: Metadata
   lotHref?: string
+  rawOutput?: RawOutputReader
 }) {
   const headingId = useId()
   const ordered = attemptsOldestFirst(session.attempts)
@@ -47,6 +52,8 @@ export function SessionPageHeader({
     ordered[ordered.length - 1]
   const count = session.attempts.length
   const pill = attemptPill(current)
+  // By the attempt's state alone: a retained diagnostic can sit on a running turn (a pending reap).
+  const failed = FAILED_SESSION_STATES.has(current.session_state ?? '')
   return (
     <Header aria-labelledby={headingId}>
       <TitleRow>
@@ -65,6 +72,11 @@ export function SessionPageHeader({
         · {count} {count === 1 ? 'attempt' : 'attempts'}
       </Facts>
       {lotHref && <Link href={lotHref}>Open lot in Review</Link>}
+      {failed && rawOutput && (
+        <div>
+          <RawOutputButton attemptId={current.id} reader={rawOutput} />
+        </div>
+      )}
       <DebugDetails
         label="Session"
         rows={[
@@ -73,7 +85,14 @@ export function SessionPageHeader({
           { label: 'Profile', value: current.profile_id },
           { label: 'Inbox read to', value: session.inbox_acked_seq },
         ]}
-      />
+      >
+        {/* Any session's output, in debug mode; the button and its dialog close with the block. */}
+        {rawOutput && (
+          <div>
+            <RawOutputButton attemptId={current.id} reader={rawOutput} />
+          </div>
+        )}
+      </DebugDetails>
     </Header>
   )
 }

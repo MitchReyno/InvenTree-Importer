@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
+import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
@@ -172,23 +173,33 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
       await readContinuation(fixture, batchId, session.job, session.attempt, 'crash-looped'),
       { action: 'fresh', needs: [], stopped: 'crashed' },
     )
-    // A tab from read level 1 doesn't list `crashed`; it gets `failed`, and nothing else differs.
-    const levelOne = { ...clientLevel, [READ_LEVEL_HEADER]: '1' }
+    // Tabs below read level 3 don't list `crashed`: a level-2 tab (as shipped on main) gets
+    // `failed` and nothing else differs; a level-1 tab gets `failed` too. Both schemas take them.
     const reads = [
-      `/agent-sessions?batch_id=${batchId}`,
-      `/batches/${batchId}/processing`,
-      `/batches/${batchId}/processing/${session.job}/history?attempt_id=${session.attempt}`,
-    ]
-    for (const path of reads) {
+      ['AgentSessionList', `/agent-sessions?batch_id=${batchId}`],
+      ['ProcessingSnapshot', `/batches/${batchId}/processing`],
+      [
+        'SessionHistory',
+        `/batches/${batchId}/processing/${session.job}/history?attempt_id=${session.attempt}`,
+      ],
+    ] as const
+    for (const [name, path] of reads) {
       const current = JSON.stringify((await fixture.http(path)).value)
-      const older = await fixture.http(path, undefined, undefined, levelOne)
-      assert.equal(older.status, 200, path)
       assert.ok(current.includes('"stopped":"crashed"'), `${path} names the crash limit`)
-      assert.equal(
-        JSON.stringify(older.value),
-        current.replaceAll('"stopped":"crashed"', '"stopped":"failed"'),
-        `${path} at level 1`,
-      )
+      for (const level of ['1', '2']) {
+        const older = await fixture.http(path, undefined, undefined, {
+          ...clientLevel,
+          [READ_LEVEL_HEADER]: level,
+        })
+        assert.equal(older.status, 200, path)
+        assert.deepEqual(beforeCrashIssues(name, older.value), [], `${path} at level ${level}`)
+        const text = JSON.stringify(older.value)
+        assert.ok(!text.includes('"crashed"'), `${path} at level ${level}`)
+        assert.ok(text.includes('"stopped":"failed"'), `${path} at level ${level}`)
+        if (level === '2') {
+          assert.equal(text, current.replaceAll('"stopped":"crashed"', '"stopped":"failed"'), path)
+        }
+      }
     }
     // A further message is kept but wakes nothing, by the sweep or the gate it calls.
     assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')

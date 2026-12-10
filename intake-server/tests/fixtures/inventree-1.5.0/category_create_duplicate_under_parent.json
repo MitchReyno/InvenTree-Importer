@@ -1,0 +1,21 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "category_create_duplicate_under_parent",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/category/",
+    "token": "writer",
+    "body": {
+      "name": "bi043-recording-073aef-memory",
+      "parent": 121
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "non_field_errors": [
+        "Duplicate names cannot exist under the same parent"
+      ]
+    }
+  }
+}

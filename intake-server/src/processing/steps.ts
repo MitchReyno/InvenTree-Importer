@@ -55,10 +55,8 @@ export function countSteps(jobs: readonly { stage: string; state: string }[]) {
 /** Jobs waiting for the operator: an answer, or a sign-in only they can give. */
 const WAITING_FOR_OPERATOR = new Set(['waiting_for_user', 'waiting_for_login'])
 
-/** Jobs waiting for a slot to run in. */
-const QUEUED = new Set(['queued', 'waiting_for_capacity'])
-
-const FAILED = new Set(['failed', 'interrupted'])
+/** Jobs waiting to run: for a group claim, or for a slot. */
+const QUEUED = new Set(['unclaimed', 'queued', 'waiting_for_capacity'])
 
 /**
  * A step's jobs by state, its open questions, and `ready_lots`: the live lots with a ready job at
@@ -76,10 +74,39 @@ type StageJob = {
   subject_id: string | null
   stage: string
   state: string
+  parked?: true
+  session_state?: string
 } & (
   | { questions: readonly { state: string }[]; open_questions?: never }
   | { open_questions: number; questions?: never }
 )
+
+/**
+ * Whether a job waits for the operator: an answer, a sign-in, or a message to resume an
+ * interrupted session. An interrupted session that can't resume has failed; a parked job waits
+ * for Match or its group's continuation, so it is queued.
+ */
+function stageJobState(job: StageJob): 'waiting' | 'queued' | 'failed' | undefined {
+  if (job.parked) {
+    return 'queued'
+  }
+  if (job.state === 'failed') {
+    return 'failed'
+  }
+  if (job.state === 'interrupted') {
+    return job.session_state === 'resume_unavailable' ? 'failed' : 'waiting'
+  }
+  if (WAITING_FOR_OPERATOR.has(job.state)) {
+    return 'waiting'
+  }
+  return QUEUED.has(job.state) ? 'queued' : undefined
+}
+
+function openQuestions(job: StageJob) {
+  return job.open_questions !== undefined
+    ? job.open_questions
+    : job.questions.filter((question) => question.state === 'open').length
+}
 
 /**
  * Each step's work over `activeSubjectJobs`, for the header and attention reads. A retired lot's
@@ -91,7 +118,8 @@ export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySe
   const stage = (step: Step): StageWork => {
     const own = jobs.filter((job) => STEP_BY_STAGE[job.stage] === step)
 
-    const count = (states: ReadonlySet<string>) => own.filter((job) => states.has(job.state)).length
+    const count = (state: ReturnType<typeof stageJobState>) =>
+      own.filter((job) => stageJobState(job) === state).length
 
     const readyLots = new Set(
       own
@@ -102,17 +130,10 @@ export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySe
 
     return {
       ...counted[step],
-      waiting: count(WAITING_FOR_OPERATOR),
-      queued: count(QUEUED),
-      questions: own.reduce(
-        (total, job) =>
-          total +
-          (job.open_questions !== undefined
-            ? job.open_questions
-            : job.questions.filter((question) => question.state === 'open').length),
-        0,
-      ),
-      failed: count(FAILED),
+      waiting: count('waiting'),
+      queued: count('queued'),
+      questions: own.reduce((total, job) => total + openQuestions(job), 0),
+      failed: count('failed'),
       ready_lots: readyLots.size,
     }
   }

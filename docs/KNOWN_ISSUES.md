@@ -143,6 +143,8 @@ Backlog uses the same call with the name Backlog.
 
 A fix removes every `TODO(#n)` for that issue and says `Fixes #n` in the pull request. Merging into `main` closes the issue. Close a won't-fix with a comment that gives the reason (`gh issue close <n> --reason "not planned"`) and remove its TODOs in the same change. CI fails while a `TODO(#n)` names an issue that is closed, missing, or not labelled `known-issue`.
 
+Only the pull request that delivers the fix uses a closing keyword: `fix`, `close` or `resolve` in any form or case (`fixes`, `closed`, `Resolves`), with or without a colon, before `#n`, `owner/repo#n` or an issue URL. GitHub closes the issue on merge when the keyword is in the PR body (outside code blocks) or in a commit message that lands on `main`, even in a sentence about future work. This repository's squash merges use the PR title as the commit title, so the title counts too. A plan, docs or partial PR writes `Planned fix for #n` or `Related: #n` instead. `Planned fix: #n` is itself a closing keyword. CI enforces this on pull requests; see [Checks](#checks).
+
 The check looks at the issues as they are now, not at a copy stored in the commit. A branch that still has a `TODO(#n)` after that issue was closed fails until the TODO is removed.
 
 ## Checks
@@ -153,4 +155,11 @@ The check looks at the issues as they are now, not at a copy stored in the commi
 - a `TODO(#n)` names an issue that is missing from that list, or is not open;
 - a `TODO(KI-…)` still uses the old file id.
 
-`main` is the default branch, so `Fixes #n` on the merge commit closes the issue. The workflow's `issues: read` permission is what lets CI read the list.
+On a pull request, CI also lists the issues it would close (GitHub's closing references, which cover body keywords and manual links, plus closing keywords it finds in the PR's current title and its commit messages) and fails when:
+
+- the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`. A skill's `SKILL.md` counts as code, since it selects the skill mirror check;
+- a `TODO(#n)` for an issue it closes is still in the tree.
+
+The check runs again when the PR title or body is edited, which reruns the whole CI workflow. It does nothing on pushes to `main`. A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun CI after adding one.
+
+`main` is the default branch, so `Fixes #n` on the merge commit closes the issue. The workflow's `issues: read` permission is what lets CI read the list, and the `Changed paths` job's `pull-requests: read` lets it read the closing references.

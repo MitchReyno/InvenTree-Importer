@@ -1,0 +1,448 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "user_me_roles_writer",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/roles/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user": 3,
+      "username": "intake-writer",
+      "roles": {
+        "admin": [
+          "view"
+        ],
+        "part_category": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "part": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "bom": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "stock_location": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "stock": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "build": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "purchase_order": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "sales_order": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "return_order": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ],
+        "transfer_order": [
+          "view",
+          "add",
+          "change",
+          "delete"
+        ]
+      },
+      "permissions": {
+        "emailaddress": [
+          "view"
+        ],
+        "emailconfirmation": [
+          "view"
+        ],
+        "group": [
+          "view"
+        ],
+        "permission": [
+          "view"
+        ],
+        "user": [
+          "view"
+        ],
+        "build": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "builditem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "buildline": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "barcodescanresult": [
+          "view"
+        ],
+        "emailmessage": [
+          "view"
+        ],
+        "emailthread": [
+          "view"
+        ],
+        "newsfeedentry": [
+          "view"
+        ],
+        "address": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "company": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "contact": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "manufacturerpart": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "supplierpart": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "supplierpricebreak": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "mailbox": [
+          "view"
+        ],
+        "message": [
+          "view"
+        ],
+        "messageattachment": [
+          "view"
+        ],
+        "flagstate": [
+          "view"
+        ],
+        "machineconfig": [
+          "view"
+        ],
+        "machinesetting": [
+          "view"
+        ],
+        "authenticator": [
+          "view"
+        ],
+        "accesstoken": [
+          "view"
+        ],
+        "application": [
+          "view"
+        ],
+        "devicegrant": [
+          "view"
+        ],
+        "grant": [
+          "view"
+        ],
+        "idtoken": [
+          "view"
+        ],
+        "refreshtoken": [
+          "view"
+        ],
+        "purchaseorder": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "purchaseorderextraline": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "purchaseorderlineitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "returnorder": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "returnorderextraline": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "returnorderlineitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "salesorder": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "salesorderallocation": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "salesorderextraline": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "salesorderlineitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "salesordershipment": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "transferorder": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "transferorderallocation": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "transferorderlineitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "staticdevice": [
+          "view"
+        ],
+        "statictoken": [
+          "view"
+        ],
+        "totpdevice": [
+          "view"
+        ],
+        "bomitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "bomitemsubstitute": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "part": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partcategory": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partcategoryparametertemplate": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partcategorystar": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partinternalpricebreak": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partpricing": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partrelated": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partsellpricebreak": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partstar": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "partstocktake": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "parttesttemplate": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "pluginconfig": [
+          "view"
+        ],
+        "pluginsetting": [
+          "view"
+        ],
+        "pluginusersetting": [
+          "view"
+        ],
+        "labeltemplate": [
+          "view"
+        ],
+        "reportasset": [
+          "view"
+        ],
+        "reportsnippet": [
+          "view"
+        ],
+        "reporttemplate": [
+          "view"
+        ],
+        "socialaccount": [
+          "view"
+        ],
+        "socialapp": [
+          "view"
+        ],
+        "socialtoken": [
+          "view"
+        ],
+        "stockitem": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "stockitemtestresult": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "stockitemtracking": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "stocklocation": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "stocklocationtype": [
+          "add",
+          "change",
+          "delete",
+          "view"
+        ],
+        "tag": [
+          "view"
+        ],
+        "taggeditem": [
+          "view"
+        ],
+        "apitoken": [
+          "view"
+        ],
+        "ruleset": [
+          "view"
+        ]
+      },
+      "is_staff": true,
+      "is_superuser": false
+    }
+  }
+}

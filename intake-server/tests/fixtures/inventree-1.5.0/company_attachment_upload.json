@@ -1,0 +1,35 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "company_attachment_upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/attachment/",
+    "token": "writer",
+    "body": "<multipart: model_type=company, model_id=9, comment=Import archive, attachment=import-archive-073aef.zip>"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 12,
+      "attachment": "/media/attachments/company/9/import-archive-073aef.zip",
+      "thumbnail": null,
+      "filename": "import-archive-073aef.zip",
+      "link": null,
+      "comment": "Import archive",
+      "is_image": false,
+      "upload_date": "2026-12-10",
+      "upload_user": 3,
+      "user_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      },
+      "file_size": 22,
+      "model_type": "company",
+      "model_id": 9,
+      "tags": []
+    }
+  }
+}

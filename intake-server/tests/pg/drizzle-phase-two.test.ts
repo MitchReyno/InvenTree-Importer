@@ -29,6 +29,7 @@ import { targets, streams } from '#/db/schema.ts'
 import { captureObservations, captureBatches, captureSubjects } from '#/capture/schema.ts'
 import {
   executorDeployments,
+  deploymentDesignations,
   executorSources,
   executorGuards,
   executorApprovals,
@@ -82,6 +83,7 @@ test('domain driver mappings match the migrated PostgreSQL columns, keys and def
       captureBatches,
       captureSubjects,
       executorDeployments,
+      deploymentDesignations,
       executorSources,
       executorGuards,
       executorApprovals,

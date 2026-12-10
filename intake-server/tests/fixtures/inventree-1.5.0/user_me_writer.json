@@ -1,0 +1,42 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "user_me_writer",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "pk": 3,
+      "username": "intake-writer",
+      "first_name": "",
+      "last_name": "",
+      "email": "intake-writer@localhost",
+      "groups": [
+        {
+          "pk": 2,
+          "name": "intake-writers"
+        }
+      ],
+      "is_staff": true,
+      "is_superuser": false,
+      "is_active": true,
+      "profile": {
+        "language": null,
+        "theme": null,
+        "widgets": null,
+        "displayname": null,
+        "position": null,
+        "status": null,
+        "location": null,
+        "active": true,
+        "contact": null,
+        "type": "internal",
+        "organisation": null,
+        "primary_group": null
+      }
+    }
+  }
+}

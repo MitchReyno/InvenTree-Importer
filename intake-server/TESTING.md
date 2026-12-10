@@ -49,6 +49,16 @@ The host decoder tests need a PID 1 that reaps orphaned processes, as a normal h
 
 A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `pg/media.test.ts`, `pg/media-admission.test.ts` and `process/media-decoder.test.ts` do. `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.
 
+### The fake's InvenTree 1.5.0 behaviour
+
+The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours. `owned-fake`, the default, is the one `/1`–`/3` runs and their tests use. `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`. `manualFixture({ fourth: true })` provisions a `/4` deployment on it.
+
+`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `pg/inventree-1.5.0-fake.test.ts` replays the recordings against the fake. Its routes fall into three groups:
+
+- **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer. Attachment downloads are the exception: the local stack serves no `/media/`, so the fake serves the uploaded bytes as a media proxy would until task 7 of `write-to-real-inventree` records a real download.
+- **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs. A Part create stores its tags as recorded.
+- **Every other route** gets 501 `fake_unmodelled`.
+
 ## Cases that discriminate between plausible implementations
 
 - Exercise actual HTTP bytes for parsing and output serialization, not only `validate()` on an already-parsed object. Equal duplicate values, decoded/escaped duplicate keys, invalid UTF-8, oversized and over-deep bodies catch parser mistakes hidden by `JSON.parse` or injection-only tests. Keep nearby valid controls so rejecting everything cannot pass. Output validation must fail closed on extra private fields rather than silently strip them.

@@ -1,0 +1,319 @@
+# Implementation notes
+
+Not started: the plan is under review.
+
+## Changes to the plan
+
+None yet.
+
+## Unexpected challenges
+
+None yet.
+
+## Decisions made during implementation
+
+- **2026-12-11T13:20+11:00, review scope and bar:** agreed before the first plan review round.
+  - **Scope.** The plan must cover:
+    - classifying and moving every TypeScript test without losing, skipping or weakening one;
+    - keeping every required CI check and today's PR seed counts;
+    - enforcing placement and budgets;
+    - the test kit, builders, parity vectors and fake transport;
+    - the outlier splits;
+    - the end-to-end layer;
+    - the root and per-package `TESTING.md` files;
+    - the known issues the proposal lists as fixed (nine since round 1 dropped #414).
+  - **Non-goals:**
+    - the backend Python tests;
+    - product behaviour;
+    - real-VM and real-inventory qualification;
+    - the domain fixes behind the sequence-oracle issues.
+  - **Blocking bar.** A finding blocks if it would:
+    - lose or silently skip a test, or lower CI coverage;
+    - break a required check or a CI tier;
+    - rest on a repository fact that is wrong;
+    - leave a task undeliverable as written;
+    - leave a claimed issue fix that the plan does not deliver.
+
+    Wording and minor consistency findings are fixed when cheap and do not block. The bar is set for test and CI tooling, which needs less than a deployed path.
+
+## Review rounds
+
+### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4a37134b`)
+
+Nine blocking findings and one minor. All were accepted and fixed in the next commit.
+
+1. **Removing typecheck from `test.yml` would leave code changes untyped.**
+   - `lint.yml`'s typecheck runs only for static-only changes, so the two typechecks are complementary, not duplicated.
+   - Fixed: the dedupe is dropped and the proposal's evidence is corrected. Policy tests use `test:policy` in the same static-only step.
+2. **Kind cannot decide CI tier.**
+   - The PG files that spawn `src/main.ts` would have left the PG tier.
+   - Fixed: the path is now `<kind>/<tier>/<area>`, with the tier copied from today's directory. Runner arguments are kept per script, comparisons are made per tier across shards, and `run-media-pg.cjs` discovers files recursively.
+3. **Placement by module name rejected type-only imports and missed fixtures that reach the database through support code.**
+   - Fixed: a transitive capability map over support code, ignoring type-only imports. Tests use cases cut from real files, and ESLint is reduced to fast feedback on direct imports.
+4. **The Vitest projects overlapped.**
+   - Fixed: inline exclusive projects, `*.dom.test.ts` for unit tests that need a DOM, and a check that each file is collected once.
+5. **Deep coverage and seed counts were not wired through.**
+   - Fixed: only the slow contracts case moves, into the required contracts job in the same PR; the `ci` counts are pinned per harness from the baseline; `TEST_PROFILE=ci` is set in every CI job; logged counts are compared; regression seeds are kept after porting.
+6. **#484 was still reachable in CI.**
+   - Fixed: the sequence test is chunked into subtests with every seed and mode kept, verified by five loaded runs. `deep.yml` jobs have time budgets.
+7. **`vite preview` has no API proxy, and deleting `chrome.cjs` broke the required request-target check.**
+   - Fixed: the intake server serves the built UI through `FRONTEND_ASSETS`. `check-request-targets.cjs` stays and is fixed in place with a synthetic bootstrap and mount assertions; `chrome.cjs` stays.
+8. **PR-H needs PR-D, and CI path selection was missing for the new packages.**
+   - Fixed: the PR-H prerequisite is added, with `ci_paths.py` rules and tests for the tooling, `test-kit/` and `e2e/`.
+9. **#414, #419 and #456 had weak acceptance.**
+   - #414 is no longer claimed: a current snapshot is not the before/after comparison it asks for. It was set back to Backlog.
+   - #419 gets an enforced feature budget and loaded runs.
+   - #456 asserts a draft made while the database was online, and a socket opened after adoption.
+10. **Minor: stale task references and wording.** Fixed.
+
+Impact check of these fixes, before round 2:
+
+- **Profile selection.** It changes which counts run in every CI job. The readers are every harness (seven seeded harnesses plus the counted loops), `deep.yml` and local runs. All read `profile`, and CI sets `TEST_PROFILE=ci` explicitly as well as through `CI`.
+  - Search used: `grep -rlE "mulberry32|0x6D2B79F5"` over the test directories found 7 files.
+  - Each match is in task 1.1.4's baseline list and task 4.5's migration.
+- **Tier kept in the path.** It changes every script glob.
+  - Scripts that read test paths: `intake-server/package.json` (4 tier scripts), `run-media-pg.cjs`, the `lint.yml` source-audit step, `knip.json` and `ci_paths.py`. All are listed in task 2.
+  - `global-setup` stays attached to `test:pg` and `test:process:parallel` only.
+- **The capability check** replaces the ESLint import rules. Its only reader is the lint job. `pnpm lint` and the CI lint step both call `lint:tests`.
+- **#414 dropped.** It is removed from the proposal's fixed table, the task map and the plan context, and listed among the related issues. Its status reads Backlog.
+- **The request-target check stays.** `Test / Frontend` still runs it, and the end-to-end job is additive.
+- **Path readers outside the tests.**
+  - Search used: `grep -rlnE "tests/(pg|process|[a-z0-9-]+\.test\.ts)|tests/\*"` over code, configuration and workflows, excluding `node_modules` and archives.
+  - It found readers the first plan missed: `support/processing-process.ts` (which spawns `tests/process/processing-worker.ts`), `qualification/host-decoder-contention.ts`, `.github/scripts/test_ci_paths.py` (which asserts the source-audit command) and a comment in `event-kinds.test.ts`.
+  - Five non-test worker entry points live in `tests/process/`.
+  - The fix: the move relocates the workers to `tests/support/workers/`, rewrites references in code as well as docs from a search, and updates `test_ci_paths.py` with the source-audit step in task 1.
+  - No backend Python file reads the TypeScript test paths.
+
+### Round 2 (2026-12-11, GPT-6.2 Sol, reviewed `9260799f`)
+
+The reviewer confirmed the round 1 fixes and found eight new blocking issues. All were accepted and fixed in the next commit.
+
+1. **#484 subtests would still share the parent test's 60 s deadline.**
+   - Fixed: the chunks are top-level tests, and the executed (mode, seed, steps) tuples are compared with the baseline.
+2. **Deleting `check-screenshots.cjs` breaks its Vitest test in the required frontend suite.**
+   - Fixed: each old assertion is mapped to a replacement or explicitly retired before the scripts, the test, the package scripts and the root alias are removed together.
+3. **The tooling glob would run `openspec-overlap.test.mjs` before the OpenSpec CLI is installed.**
+   - Fixed: an explicit exclusion list keeps that test in `test:openspec`, and a coverage test checks that every tooling test runs exactly once.
+4. **The move would miss location-relative source reads** (`import.meta.dirname`, `../src`).
+   - Fixed: these reads are inventoried and rewritten, source-scanning policy tests assert that they found files, and `test:policy` runs from the package root first.
+5. **The deployment images don't copy the new `test-kit` package, though the UI build typechecks the tests that use it.**
+   - Fixed: the Dockerfile stages and `.dockerignore` are updated in PR-D, and the UI and decoder images are built as qualification.
+6. **"Half its timeout" can't be computed from Vitest's JSON report.**
+   - Fixed: a fixed per-test feature budget, with a regression where Vitest passes and the budget fails.
+7. **`stand-in-dispatcher.ts` is a Docker decoder stand-in, not an agent fixture, and the plan named no media consumer.**
+   - Fixed: the plan uses the host test decoder and a bounded consumer modelled on `media-browser.ts`. No agent runs; agent output is seeded.
+8. **Reusing an existing server doesn't prove the fixture is owned.**
+   - Fixed: the end-to-end server always starts fresh on a reserved port and fails if the port is taken, with a test for that.
+
+Impact check of these fixes, before round 3:
+
+- **Top-level chunks.** They rename the #484 tests. PR-D's name-multiset gate now names that exception and compares those tests by tuples. No other reader depends on the old test name: `grep -rln "random sequences of Review events"` matches only the test file itself.
+- **Tooling exclusion list.**
+  - The test runners of `tooling/tests/` are `test:dev` (22 files), `test:formatting`, `test:readability`, `test:unused`, `test:known-issues` and `test:openspec`.
+  - CI runs `test:readability` and `test:unused` in the lint job, `test:known-issues` in Changed paths, and `test:openspec` in Intake.
+  - The coverage test checks that every file is run exactly once. Files that are also run elsewhere by name (readability, unused, known-issues) stay in their jobs and are excluded from the glob too, so nothing runs twice.
+- **Screenshot removal.** Its readers are the `scripts` Vitest project, the frontend `screenshots` and `check:masthead` scripts, and the root `screenshots:frontend` alias. All are removed together, after mapping.
+- **Image inputs.**
+  - `tooling/deployment/images/app.Dockerfile` (ui and dependencies stages) and its `.dockerignore` are the only image definitions that copy workspace manifests.
+  - Searched `grep -rln "COPY .*package.json" tooling/deployment`. It also matches `guest/Dockerfile`, a standalone npm package outside the workspace, which is unaffected.
+
+### Round 3 (2026-12-11, GPT-6.2 Sol, reviewed `3766fd75`)
+
+Seven blocking findings and one minor. All were accepted and fixed in the next commit.
+
+1. **`formatting.test.mjs` needs `uv` and Python, which the Intake job doesn't provision.**
+   - Fixed: it is excluded from the tooling glob and gets its own step in `Lint / Formatting`, after `uv` and the locked backend environment are provisioned.
+2. **`synthetic-lead.test.ts` writes checkpoints to temporary directories, so it is not a unit test, and the check ignored filesystem writes.**
+   - Fixed: a new `fs-write` capability (reads stay allowed). The file becomes `integration/local`, and serves as a failing unit-placement control.
+3. **`node:test`'s JUnit times cases, not files.**
+   - Fixed: Vitest files use their per-file elapsed time. `node:test` budgets are defined as summed case time, plus an elapsed-time gate on each package's whole `test:unit` run.
+4. **A dispatch-only `deep.yml` can't run before it is merged.**
+   - Fixed: a path-filtered `pull_request` trigger proves it on PR-D; the first manual dispatch is a post-merge check.
+5. **The validating fake would block `App.test.tsx`'s deliberate malformed-reply test.**
+   - Fixed: a scoped `raw(...)` reply for adverse wire cases, which asserts that the malformed body reached the client boundary.
+6. **Screenshot retirement could move coverage out of the required frontend job.**
+   - Fixed by descoping. The screenshot and masthead scripts stay unchanged, recorded as a deferred limit in the design's risks, until `e2e` is required.
+7. **`FRONTEND_ASSETS` is a source-relative constant, not a setting, and `pnpm db:intake` has no route for a fixture.**
+   - Fixed: a new `e2e-server.ts` fixture with a readiness URL, a `pnpm db:intake e2e` route using `ensureTestPg`, and the UI built into `frontend/dist` first.
+8. **Minor: leftover "subtest" wording.** Fixed.
+
+Impact check of these fixes, before round 4:
+
+- **`fs-write` capability.** It can move other fast-tier files from `unit` to `integration/local`. Their tier is unchanged (both are `local`), so CI membership is unaffected and only `test:unit` shrinks. The frontend `unit` project also forbids `fs-write`; frontend unit tests that write files would fail the check and move to a component or `dom` project. A search for `mkdtemp|writeFile` in `frontend/src` is part of task 3.1's RED.
+- **Formatting step.** `Lint / Formatting` is a required job, so the step must pass on PR-A. Its prerequisites are the same `setup-uv` and `uv sync --locked` steps `Lint / Backend` already uses.
+- **Screenshot descope.**
+  - Nothing is removed from CI, so the required frontend job keeps `check-screenshots.test.mjs`.
+  - The proposal's evidence still lists the gitignored baseline as a problem, now as a deferred limit.
+  - Task 8 and the PR-H row no longer mention it.
+- **`deep.yml` PR trigger.** It runs on PRs that touch `test-kit/` or the workflow itself, which adds a CI cost to those PRs only. It is not a required check.
+
+### Round 4 (2026-12-11, GPT-6.2 Sol, reviewed `21c576e9`)
+
+Seven blocking findings and one minor. All were accepted and fixed in the next commit.
+
+1. **`formatting.test.mjs`'s fixture lacks `typed-rules.mjs`, so the test would fail as a required step.**
+   - Fixed: PR-A repairs the fixture and proves it passes before adding the step.
+2. **The kit's `owned` would have reversed the existing retain-on-failure guarantee.**
+   - Fixed: the existing `ownedResources` helper and its regressions move into the kit unchanged.
+3. **Revisions and cursors were tied together.**
+   - Fixed: the builders model events and revisions separately, and the PG parity check covers several revisions with one event, and an event with no revision change.
+4. **Reusing seeds with a different generator does not keep the cases.**
+   - Fixed: the legacy corpora keep running in `ci`, and fast-check is added beside them. Removing a legacy corpus is left to a later reviewed change.
+5. **The permanent collection gate would reject later additions.**
+   - Fixed: a permanent check against the current inventory; the migration comparisons are one-off, through path maps.
+6. **End-to-end teardown was unowned.**
+   - Fixed: graceful `SIGTERM` shutdown with ordered disposal, an asynchronous route, and a teardown test for a passing and a failing run.
+7. **contracts' knip entry glob isn't recursive.**
+   - Fixed in PR-B, with `lint:unused` passing without baseline growth. Knip entries are added for `test-kit` and `e2e`.
+8. **Minor: the screenshot follow-up wasn't in the index.** Added to BI-041.
+
+Impact check of these fixes:
+
+- **`owned` reuse.** The readers of `owned-resources.ts` are its existing users (`grep -rln "ownedResources" intake-server/tests`). They move to the kit import in PR-D, and the old module is removed only once no importer remains.
+- **Legacy corpora kept.** The `ci` count table and the executed-tuple comparison now cover the legacy loops exactly as before, so they are unaffected. fast-check runs add CI time, which the budget report shows.
+- **Knip.** PR-B changes the contracts entry. `test-kit` and `e2e` are new workspaces whose entries are added in their own PRs. intake-server and media-decoder entries are already recursive.
+
+### Round 5 (2026-12-11, GPT-6.2 Sol, reviewed `d36ebf2a`)
+
+Four blocking findings and two minor. All were fixed in the next commit, which has not been reviewed. Per the review-loop stopping rule (about five rounds for a plan), the loop stops here and the remaining risk goes to Mitch.
+
+1. **PR-F required fast-check even if PR-D chose the fallback.**
+   - Fixed: PR-F's addition is conditional on PR-D's decision, and the legacy corpus and its tuples are kept on either path.
+2. **The move gates compared with PR-A's inventory, so tests landing on `main` in between would fail a correct move.**
+   - Fixed: each move PR compares its head with its own exact base, through the path map. PR-A's data only sets budgets.
+3. **The capability map missed the kit and frontend test support, and `unit-dom` had no I/O rules.**
+   - Fixed: the map covers `frontend/src/test/` and the kit's exports, and `unit-dom` gets the unit rules apart from the DOM. The kit separates pure and I/O exports, and tests cover both.
+4. **End-to-end cleanup wasn't owned during startup.**
+   - Fixed: signal handling is installed before allocation, disposers are registered on acquisition, and child reaping is bounded. A regression interrupts startup mid-way.
+5. **Minor: workspace registration had two owners.** Fixed: `test-kit` in PR-D, `e2e` in PR-H, with `lint:unused` in both.
+6. **Minor: new standalone tooling commands must be `.cjs`** (`CODE_GUIDELINES.md`). Renamed; the tests keep their convention.
+
+Impact check of these fixes:
+
+- **Base-relative comparison.** Its readers are tasks 2 and 3 and PR-B and PR-C's gates. Task 1's baseline is still used for budgets and the `ci` count table.
+- **Split kit exports.** The readers are every file migrated in task 4. Pure helpers come from the main export, and `freePort` and `until` from `/io`. Files using `/io` are already `integration` or above, because they listen or poll.
+- **`.cjs` rename.** Every mention in the plan files was rewritten. No code exists yet.
+
+Pattern across rounds: findings moved from structural (tiers, CI wiring) to implementation detail (teardown ordering, export boundaries, base selection). No round after round 2 found a flaw in the overall design.
+
+### Round 6 (2026-12-11, GPT-6.2 Sol, reviewed `694fc429`)
+
+Five blocking findings and one minor. All were fixed in the next commit.
+
+1. **The theme and masthead tests use `renderHook` and `document`, so the Node-only policy project would break them.**
+   - Fixed: they become `*.dom.test.ts`. Only text-only checks split into policy, with case names and outcomes compared.
+2. **Vitest's per-file JSON timestamps exclude import and setup time.**
+   - Fixed: the per-file budget is defined as test execution time, with a per-project elapsed gate and a slow-setup control.
+3. **`manualFixture()` allocates resources before exposing cleanup.**
+   - Fixed: an optional `own` registry is passed into `manualFixture()` and `manualProcess()`, and a regression fails setup after database allocation.
+4. **Seed tuples could not tell the two `/6` synthetic-lead variants apart.**
+   - Fixed: tuples carry a variant ID covering `labelOnly`, with a swap negative control.
+5. **No exact-base database-tier baseline is obtainable for a docs-only base, and reports expire.**
+   - Fixed: a `tier-baseline.yml` dispatch workflow added in PR-A, proved once there, and dispatched by PR-B for its base.
+6. **Minor: the design's exclusion list lacked `formatting`.**
+   - Round 3's replacement had silently missed after round 2 reworded the paragraph. Fixed, and this round's script asserts every replacement matched.
+
+Impact check of these fixes:
+
+- **`own` parameter.** The readers of `manualFixture()` and `manualProcess()` are their existing callers (`grep -rln "manualFixture\|manualProcess" intake-server/tests`). The parameter is optional, so none changes.
+- **Variant IDs.** They change the tuple format in the baseline (task 1.1.4), the comparison in task 4.5.3 and the chunk names in 4.6. All three name the variant ID.
+- **`tier-baseline.yml`.** It is a new dispatch-only workflow and not a required check. It reuses `intake-database.yml` unchanged, so the shard settings cannot drift from PR CI.
+- **Theme tests.** Moving them to `unit-dom` keeps them in jsdom, as today, so the move changes only their project.
+
+### Round 7 (2026-12-11, GPT-6.2 Sol, reviewed `2589dbaf`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **The reusable database workflow checks out the triggering ref, so a dispatcher cannot test another SHA. A dispatch-only workflow also cannot be proved before merge.**
+   - Fixed: an optional `ref` input is threaded through every checkout, each report records its tested SHA, and a path-filtered PR trigger proves the workflow on PR-A.
+2. **A signal during an in-flight acquisition could drain the registry before that acquisition registered its disposer.**
+   - Fixed: one lifecycle owner blocks new acquisitions on a signal and settles the one in flight before draining, with a test for that interruption.
+3. **Placement misses I/O reached through application APIs such as `BlobStore`.**
+   - This is the same class as round 1's support-wrapper finding, at the application boundary. Its shared rule is that a test's capabilities include those of every effectful thing it can call.
+   - Following all of `src` would tag nearly everything `db`, so the fix is declared summaries for effectful `src` exports. A completeness policy test keeps them current, and a `BlobStore` control case checks the rule.
+4. **The contracts move's gates contradicted each other.**
+   - Fixed: the base's full result is compared with the union of the head's normal and deep commands, with the delta pinned to the one named case.
+5. **Minor: `test_ci_paths.py` derives its audit list by slicing the command, so it would go vacuous.**
+   - Fixed: it resolves the inventory from the files, with a negative control.
+
+Impact check of these fixes:
+
+- **`ref` input.** Readers: the three checkouts in `intake-database.yml` (`grep -n "actions/checkout" .github/workflows/intake-database.yml`). Every one takes the input. `ci.yml` passes no `ref`, so PR CI is unchanged.
+- **Effect summaries.** Readers: the capability map, and every test importing a summarised export. Tests already classified `integration` or above are unaffected. A unit test importing one, such as `media-blob.test.ts` if it were unit, would now fail, which is intended.
+- **Class check.** Findings 3 here and 3 in round 1 share a class: capabilities reached indirectly. The rule is now written once, in the design's capability section, and covers support code, kit exports and `src` exports. Any further boundary goes into the same table rather than a new mechanism.
+
+### Round 8 (2026-12-11, GPT-6.2 Sol, reviewed `39f3f559`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **Moving `owned-resources.test.ts` into the kit dropped its real-child regressions from required CI.**
+   - Fixed: it stays in the intake fast tier, as `integration/local`, with its import redirected. The kit's own tests become a step in the required intake job.
+2. **PR-A would time an empty `feature` project.**
+   - Fixed: a temporary explicit `feature` list, as for `unit-dom`. Timing checks collection first and fails on an unexpected empty project.
+3. **Placement still missed effects reached through application wrappers and returned methods** (`configureReadTarget(...).probeWith` defaults to real HTTP).
+   - This is the third round with this class (rounds 1, 7, 8). Per the review standards, the design changed rather than patching another case.
+   - A runtime guard now blocks process, worker, socket and file-write calls inside unit and policy tests, whatever the call path. The static check remains only for tier rules and early feedback, and the declared `src` effect summaries are dropped.
+4. **The #456 rewrite merged two histories.**
+   - Fixed: the dirty handoff and the clean cold boot keep separate tests, each with its own assertions.
+5. **Minor: the notes' issue count.** Fixed.
+
+Impact check of these fixes:
+
+- **Runtime guard.**
+  - Readers: every unit and policy file. Files the static map once let through as unit, yet which perform effects through `src`, now fail at runtime. That is intended, and task 2's classification moves them to `integration/local` in the same tier, so CI membership is unchanged.
+  - The guard is active only for unit and policy paths, so integration files run by the same command are unaffected. A test checks that.
+  - Vitest's `unit-dom` runs in jsdom; jsdom itself does not use the blocked Node APIs for a test that does no I/O, and task 1's RED runs confirm it.
+- **`effects.cjs` dropped.** Its mentions are removed from the design and tasks (`grep -n "effects.cjs"` shows none left).
+- **Temporary feature list.** Its readers are the `feature` and `component` projects and the collection check. Task 3 removes the list with the renames.
+- **Class closure.** Indirect capabilities are now stopped at the effect, so no further boundary needs a mechanism. If a future round finds an effect the guard does not block, the fix is one more API in the guard's list.
+
+### Round 9 (2026-12-11, GPT-6.2 Sol, reviewed `9a4cc361`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **Application code can catch the guard's error and pass.**
+   - Fixed: violations are recorded and fail the file at a runner-owned boundary: the exit code for `node:test`, and `afterEach`/`afterAll` for Vitest. A caught-probe control covers it.
+   - The injected-fake control uses `inventoryTransport`'s seam, since `probeWith` hardcodes its transport.
+2. **The required CI commands did not load the guard.**
+   - Fixed: the preload is on every Node entry point that can collect guarded files, including the mixed `test` scripts, and the controls run through the real commands.
+3. **The contracts layout had no home for its real-HTTP client tests.**
+   - Fixed: `tests/integration/local/` for the four listener-binding files. They stay in the normal command and are excluded only from `test:unit`.
+4. **#484's loaded runs could use the reduced `quick` corpus.**
+   - Fixed: each loaded run sets `TEST_PROFILE=ci` and clears overrides, and its tuples are compared with the baseline.
+5. **Minor: the allow comment is a tool directive that path selection ignored.**
+   - Fixed: it is added to `SCRIPT_PRAGMA`, with tests.
+
+Impact check of these fixes:
+
+- **Exit-code failure.**
+  - Its readers are `node:test`'s file runner, which marks a file failed on a non-zero exit, and the CI JUnit reports.
+  - A guard-failed file therefore shows as failed in the shard reports, so the per-tier comparison sees it.
+  - Integration files are not guarded, so their exit codes are untouched.
+- **Mixed-script preload.**
+  - The preload is a no-op outside guarded paths, so every integration file in the same command is unaffected.
+  - The tooling test proves this with a permitted integration control.
+- **contracts `integration/local`.**
+  - Its readers are the contracts `test` command (unchanged membership), `test:unit` (excludes it), the knip entry (recursive since round 4) and the static check's location rules, which now list that directory.
+
+### Round 10 (2026-12-11, GPT-6.2 Sol, reviewed `f49b8b6c`)
+
+Five blocking findings. All were fixed in the next commit, which has not been reviewed. This was the last of the five extra rounds Mitch approved.
+
+1. **The #456 cold boot does attempt a live socket, which the no-database server refuses.**
+   - Fixed: the fake refuses the upgrade, and the test asserts no successful offline subscription and a distinct post-adoption socket.
+2. **Tier globs ending in `/**` also match directories on Node 24.22.2.**
+   - Fixed: quoted `*.test.ts` globs, with a tooling test of each script's collected files.
+3. **PR-A had no guarded path for a real command to collect.**
+   - Fixed: PR-A qualifies the guard on a disposable fixture in the new layout. PR-B and PR-C rerun the controls through the real commands.
+4. **Guard- or budget-only changes could skip the frontend job.**
+   - Fixed: they select both test jobs, with route assertions.
+5. **PR-A lacked its own exact-base database baseline.**
+   - Fixed: the PR trigger passes the base SHA, and the reports must name it.
+
+Impact check of these fixes:
+
+- **Globs.** Readers: the five intake-server scripts, `run-media-pg.cjs` (which discovers files itself) and the contracts and media-decoder scripts. All use `*.test.ts` endings. Worker entry points sit in `tests/support/workers/`, so no glob collects them.
+- **Path selection.** Selecting the frontend job for tooling changes adds CI time to those PRs only.
+- **The base-SHA trigger.** It reads only `pull_request` events, and dispatch runs keep their `sha` input.
+
+Pattern across rounds 6–10: one class recurred, effects reached indirectly. It was closed by a design change in round 8 (the runtime guard), and rounds 9–10 found only wiring of that guard. Every other finding was a one-off wiring or fixture fidelity detail: workflow refs, globs, routes, fixture histories. Over 10 rounds, the overall design changed twice: tier preservation in round 1 and the runtime guard in round 8.

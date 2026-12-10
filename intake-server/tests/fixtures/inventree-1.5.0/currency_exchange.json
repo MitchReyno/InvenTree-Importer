@@ -1,0 +1,26 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "currency_exchange",
+  "request": {
+    "method": "GET",
+    "path": "/api/currency/exchange/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "base_currency": "USD",
+      "exchange_rates": {
+        "AUD": 1.5187,
+        "CAD": 1.4307,
+        "CNY": 6.6722,
+        "EUR": 0.92123,
+        "GBP": 0.76848,
+        "JPY": 161.2,
+        "NZD": 1.8486,
+        "USD": 1
+      },
+      "updated": "2026-12-10T15:12:55.776797Z"
+    }
+  }
+}

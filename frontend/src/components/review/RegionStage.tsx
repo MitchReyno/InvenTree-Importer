@@ -4,7 +4,7 @@ import styled from 'styled-components'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { previewImage } from '#/media/images'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { Button, HelpButton, Small } from '#/components/ui'
+import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/components/ui'
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import type { CaptureEdit } from '#/capture/types'
@@ -165,104 +165,115 @@ export function RegionStage({
           </Select>
         </Label>
       )}
-      <Surface ref={surface} $ratio={page.width / page.height}>
-        {failedPreview === page.preview_id ? (
-          <Missing>
-            <span aria-hidden="true">▧</span>
-            {label}
-          </Missing>
-        ) : (
-          <img
+      <Band>
+        {failedPreview !== page.preview_id && (
+          <PhotoBackdrop
             {...previewImage(batchId, page, 'viewer')}
-            alt={`${label}, page ${page.page}`}
-            draggable={false}
-            onError={() => setFailedPreview(page.preview_id)}
+            alt=""
+            aria-hidden="true"
+            data-photo-backdrop
+            decoding="async"
           />
         )}
-        {regions.map((item, index) => {
-          if (item.region.kind !== 'pixels' || item.id === draft?.observationId) {
-            return null
-          }
-          const s = scale(item.region.source_width)
-          return (
-            <Outline
-              key={item.id}
+        <Surface ref={surface} style={ratioStyle('--page-ratio', page.width / page.height)}>
+          {failedPreview === page.preview_id ? (
+            <Missing>
+              <span aria-hidden="true">▧</span>
+              {label}
+            </Missing>
+          ) : (
+            <img
+              {...previewImage(batchId, page, 'viewer')}
+              alt={`${label}, page ${page.page}`}
+              draggable={false}
+              onError={() => setFailedPreview(page.preview_id)}
+            />
+          )}
+          {regions.map((item, index) => {
+            if (item.region.kind !== 'pixels' || item.id === draft?.observationId) {
+              return null
+            }
+            const s = scale(item.region.source_width)
+            return (
+              <Outline
+                key={item.id}
+                aria-hidden="true"
+                style={{
+                  left: item.region.x * s,
+                  top: item.region.y * s,
+                  width: item.region.width * s,
+                  height: item.region.height * s,
+                }}
+              >
+                <span>{index + 1}</span>
+              </Outline>
+            )
+          })}
+          {draft && (
+            <Editing
+              ref={target}
               aria-hidden="true"
               style={{
-                left: item.region.x * s,
-                top: item.region.y * s,
-                width: item.region.width * s,
-                height: item.region.height * s,
+                left: draft.x * draftScale,
+                top: draft.y * draftScale,
+                width: draft.width * draftScale,
+                height: draft.height * draftScale,
               }}
-            >
-              <span>{index + 1}</span>
-            </Outline>
-          )
-        })}
-        {draft && (
-          <Editing
-            ref={target}
-            aria-hidden="true"
-            style={{
-              left: draft.x * draftScale,
-              top: draft.y * draftScale,
-              width: draft.width * draftScale,
-              height: draft.height * draftScale,
-            }}
-          />
-        )}
-        {draft && draftScale > 0 && !locked && (
-          <Moveable
-            ref={moveable}
-            target={target}
-            draggable
-            resizable
-            origin={false}
-            renderDirections={['nw', 'ne', 'sw', 'se']}
-            throttleDrag={0}
-            throttleResize={0}
-            onResizeStart={() => {
-              gestureStart.current = {
-                x: draft.x,
-                y: draft.y,
-                width: draft.width,
-                height: draft.height,
+            />
+          )}
+          {draft && draftScale > 0 && !locked && (
+            <Moveable
+              ref={moveable}
+              target={target}
+              draggable
+              resizable
+              origin={false}
+              renderDirections={['nw', 'ne', 'sw', 'se']}
+              throttleDrag={0}
+              throttleResize={0}
+              onResizeStart={() => {
+                gestureStart.current = {
+                  x: draft.x,
+                  y: draft.y,
+                  width: draft.width,
+                  height: draft.height,
+                }
+              }}
+              onDrag={(event) =>
+                changeDraft({
+                  ...draft,
+                  x: clamp(Math.round(event.left / draftScale), draft.sourceWidth - draft.width),
+                  y: clamp(Math.round(event.top / draftScale), draft.sourceHeight - draft.height),
+                })
               }
-            }}
-            onDrag={(event) =>
-              changeDraft({
-                ...draft,
-                x: clamp(Math.round(event.left / draftScale), draft.sourceWidth - draft.width),
-                y: clamp(Math.round(event.top / draftScale), draft.sourceHeight - draft.height),
-              })
-            }
-            onResize={(event) => {
-              const start = gestureStart.current ?? draft
-              const x = clamp(
-                Math.round(start.x + event.drag.beforeTranslate[0] / draftScale),
-                draft.sourceWidth - 1,
-              )
-              const y = clamp(
-                Math.round(start.y + event.drag.beforeTranslate[1] / draftScale),
-                draft.sourceHeight - 1,
-              )
-              changeDraft({
-                ...draft,
-                x,
-                y,
-                width: Math.max(
-                  1,
-                  Math.min(Math.round(event.width / draftScale), draft.sourceWidth - x),
-                ),
-                height: Math.max(
-                  1,
-                  Math.min(Math.round(event.height / draftScale), draft.sourceHeight - y),
-                ),
-              })
-            }}
-          />
-        )}
-      </Surface>
+              onResize={(event) => {
+                const start = gestureStart.current ?? draft
+                const x = clamp(
+                  Math.round(start.x + event.drag.beforeTranslate[0] / draftScale),
+                  draft.sourceWidth - 1,
+                )
+                const y = clamp(
+                  Math.round(start.y + event.drag.beforeTranslate[1] / draftScale),
+                  draft.sourceHeight - 1,
+                )
+                changeDraft({
+                  ...draft,
+                  x,
+                  y,
+                  width: Math.max(
+                    1,
+                    Math.min(Math.round(event.width / draftScale), draft.sourceWidth - x),
+                  ),
+                  height: Math.max(
+                    1,
+                    Math.min(Math.round(event.height / draftScale), draft.sourceHeight - y),
+                  ),
+                })
+              }}
+            />
+          )}
+        </Surface>
+      </Band>
       <Choices>
         {regions.map((item, index) =>
           item.region.kind === 'pixels' ? (
@@ -364,16 +375,25 @@ const StageTitle = styled.h3`
   ${type.label}
   color: ${color.muted};
 `
-/** Capped so a tall photo does not push its controls off the screen. */
-const Surface = styled.div<{ $ratio: number }>`
+/** The editor's band: a narrowed page sits centred, its sides showing a blurred copy. */
+const Band = styled.div`
   position: relative;
-  width: 100%;
-  /* literal-allowed: the stage's reading width; no layout width token */
-  max-width: 720px;
-  aspect-ratio: ${(p) => p.$ratio};
+  display: grid;
+  justify-items: center;
   overflow: hidden;
   border-radius: ${radius.btn};
   background: ${color.photoStage};
+`
+/**
+ * The page at its own shape, so outlines keep their scale, held to a height that leaves its
+ * controls on screen.
+ */
+const Surface = styled.div`
+  position: relative;
+  /* literal-allowed: the editor's reading width and height caps from the photo-framing design */
+  width: min(100%, 720px, calc(min(70vh, 640px) * var(--page-ratio)));
+  aspect-ratio: var(--page-ratio);
+  overflow: hidden;
   img {
     display: block;
     width: 100%;

@@ -279,7 +279,7 @@ A full lane leaves a claimed session `queued` (`session-runner.ts:543-545`); the
 
 Tool schemas themselves aren't pinned.
 
-**The guest container** (`tooling/deployment/bridge/tool-turn.sh:32-50`; `tooling/deployment/guest/Dockerfile:3-5`):
+**The guest container** (`tooling/deployment/keeper/container-specs.mjs`, `toolTurn`; `tooling/deployment/guest/Dockerfile:3-5`):
 
 - `--network=none` except through the egress proxy;
 - a read-only root, a 64 MB `/tmp`, 640 MB of memory;
