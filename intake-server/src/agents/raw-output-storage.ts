@@ -374,6 +374,10 @@ export class RawOutputConnection implements ConnectionSource {
     })
     try {
       await Promise.race([connecting, late])
+      // A dial that completes after its deadline, ahead of an overdue timer, is still late.
+      if (performance.now() >= until || signal?.aborted) {
+        throw new StoreDeadline()
+      }
     } catch (error) {
       // The dial itself is ended, not left to finish after the worker gave up on it.
       const dialing = client as unknown as { connection?: { stream?: { destroy(): void } } }

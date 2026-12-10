@@ -313,7 +313,7 @@ Retention is switched on only after #533 and the four limits below are closed, a
 The bar is bounded, not absolute. Capture shares the worker's process, event loop and PostgreSQL server with the turns, so "never affects a turn" can't be shown. Plan review rounds 1 and 2 kept finding narrow windows, and Mitch chose stated, tested bounds instead. Each rule below gives its bound, and "Accepted limits" names what remains.
 
 - **Capture work comes after settlement, in small units (#533).**
-  - The live tap only copies and counts bytes. The head keeps raw lines within its byte budget, chosen by raw size, as the ring's are. A line over the per-line limit is counted, not copied. Once the capture cutoff passes, the tap keeps nothing more.
+  - The live tap only copies and counts bytes. The head keeps raw lines within its byte budget, chosen by raw size, as the ring's are; a line that doesn't fit, the first included, goes to the ring, whose byte budget counts it, so the tail keeps it whole when it fits there and cuts it when it doesn't. A line over the per-line limit is counted, not copied. Once the capture cutoff passes, the tap keeps nothing more.
   - All parsing and redaction runs in `finalize`, which starts only after settlement. Its units go through one worker-wide capture queue, which runs one unit per event-loop turn (`setImmediate`), so several recorders finalizing at once still take turns with every other callback.
   - A stdout unit is one line, at most `STEP_MAX_BYTES`. Stderr stays one unit, at most its 64 KiB, because redaction must see across line breaks: the `Bearer` matcher spans them.
   - The coordinator's trailer parse (at most the frame limit) and the store's serialization (at most `CAPTURE_MAX_BYTES`) are units too.

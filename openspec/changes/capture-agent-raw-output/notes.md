@@ -829,3 +829,11 @@ PR-E code review round 18 (at `2501b3d5a`): one finding, fixed.
    - The record changes for such a turn: a 40 KiB first line is now kept whole rather than cut to 32 KiB. The old test asserted the cut and was replaced by two that check the live head stays empty and the record's bound; both fail with the old admission.
 
 Suites: unit 352; PG and process 108.
+
+PR-E code review round 19 (at `e4bb8e497`): one finding, fixed.
+
+1. **P2:** `RawOutputConnection.open` returned a connection whose dial completed after its deadline but before the overdue timer ran. It now checks the deadline and the abort signal again once the dial completes; a late dial is destroyed and refused. Test: `pg.Client`'s `connect` is stubbed to stall past the deadline and then resolve, and the open must reject and end the client. It fails without the recheck.
+
+Also: round 18's change to `design.md` hadn't applied (its anchor had moved); the design now says that a line not fitting the head, the first included, goes to the ring.
+
+Suites: unit 353; PG and process 108.
