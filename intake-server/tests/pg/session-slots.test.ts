@@ -178,10 +178,18 @@ test('concurrent claims cannot both take the last slot', async () => {
     const [a, b] = await fourQueuedSessions(fixture)
     await limit(fixture, 1)
     const results = await Promise.all([claim(fixture, a.attempt), claim(fixture, b.attempt)])
-    // The second either finds the slot taken or finds the first holding the slot lock.
-    assert.equal(results[0], true)
-    assert.ok(results[1] === false || results[1] === 'busy', String(results[1]))
-    assert.deepEqual(await occupied(fixture), [a.attempt])
+    // At most one wins. A claim that found the other holding the slot lock rolled back and, as
+    // the claim loop does, tries again; the one that found no free slot or an older session ahead
+    // of it stays queued.
+    assert.ok(results.filter((result) => result === true).length <= 1, JSON.stringify(results))
+    const attempts = [a.attempt, b.attempt]
+    for (const [index, result] of results.entries()) {
+      if (result === 'busy') {
+        results[index] = await claim(fixture, attempts[index])
+      }
+    }
+    assert.equal(results.filter((result) => result === true).length, 1, JSON.stringify(results))
+    assert.deepEqual(await occupied(fixture), [attempts[results.indexOf(true)]])
   } finally {
     await fixture.dispose()
   }

@@ -1340,6 +1340,8 @@ Six findings. Classification: finding 1 is a defect already on main; findings 2â
 
 Found while rerunning checks: round 3 added `lot_group` to the contract without regenerating `contracts/generated` (its drift check ran before that edit). Regenerated here; `generate.cjs --check` passes.
 
+Also found while rerunning: round 3's change to `session-slots`'s concurrent-claims test assumed the first claim wins. Either can, and with the try-lock both can lose one try (one busy, the other behind an older queued session). The test now asserts at most one wins, retries a busy claim once as the claim loop does, and then exactly one holds the slot; it passed four runs in a row.
+
 ### Mutations (round 4)
 
 Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.
