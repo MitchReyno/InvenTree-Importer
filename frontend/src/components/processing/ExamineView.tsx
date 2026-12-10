@@ -7,9 +7,9 @@ import type {
 } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
 import { readingSource } from '#/operator/value-evidence'
-import { coverSizes, observationImage } from '#/media/images'
+import { observationImage } from '#/media/images'
 import { batchHref } from '#/navigation/batch-route'
-import { color, radius, space, type } from '#/theme/generated/tokens'
+import { color, space, type } from '#/theme/generated/tokens'
 import {
   Button,
   Count,
@@ -19,6 +19,8 @@ import {
   SourceChip,
   linkTouchArea,
   Small,
+  RegionChip,
+  REGION_CHIP_HEIGHT,
 } from '#/components/ui'
 import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
@@ -182,16 +184,14 @@ export function ExamineView({
 
   const crop = (observation: Observation) =>
     observation.region.kind === 'pixels' ? (
-      <Crop
-        {...observationImage(
+      <RegionChip
+        image={observationImage(
           batch.id,
           { ...observation, region: observation.region },
           'thumbnail',
-          coverSizes({ width: 56, height: 56 }, observation.region),
         )}
-        loading="lazy"
-        decoding="async"
         alt={`Region: ${readings(observation)}`}
+        height={REGION_CHIP_HEIGHT.examine}
       />
     ) : null
 
@@ -494,20 +494,13 @@ const Reading = styled.span`
   display: grid;
   justify-items: start;
   gap: ${space[2]};
-  flex: 1;
+  /* Wraps below a wide chip rather than squeezing beside it. */
+  flex: 1 1 14rem;
   min-width: 0;
   summary {
     ${type.small}
     color: ${color.muted};
   }
-`
-
-const Crop = styled.img`
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border: 1px solid ${color.line};
-  border-radius: ${radius.card};
 `
 
 const FormedHead = styled.div`

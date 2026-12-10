@@ -1,0 +1,23 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The batch is 101 characters.",
+  "name": "stock_create_batch_too_long",
+  "request": {
+    "method": "POST",
+    "path": "/api/stock/",
+    "token": "writer",
+    "body": {
+      "part": 13,
+      "quantity": "3",
+      "location": 10,
+      "batch": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "batch": [
+        "Ensure this field has no more than 100 characters."
+      ]
+    }
+  }
+}

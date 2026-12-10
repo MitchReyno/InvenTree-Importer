@@ -1,0 +1,17 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "legacy_stock_attachment_route",
+  "request": {
+    "method": "POST",
+    "path": "/api/stock/attachment/",
+    "token": "writer",
+    "body": "<multipart>"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "detail": "API endpoint not found",
+      "url": "http://inventree.test/api/stock/attachment/"
+    }
+  }
+}

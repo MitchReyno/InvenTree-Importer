@@ -1,0 +1,28 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "template_create_checkbox",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/template/",
+    "token": "writer",
+    "body": {
+      "name": "bi043-recording-073aef-rohs",
+      "checkbox": true
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 167,
+      "name": "bi043-recording-073aef-rohs",
+      "units": "",
+      "description": "",
+      "model_type": null,
+      "checkbox": true,
+      "choices": "",
+      "selectionlist": null,
+      "enabled": true,
+      "unique": 0
+    }
+  }
+}

@@ -7,7 +7,7 @@ import type {
   OperatorLotDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
-import { Heading, HelpButton, Panel, Small, Pill, ItemRow } from '#/components/ui'
+import { Heading, HelpButton, Panel, Small, Pill, ItemRow, ITEM_ROW_THUMB } from '#/components/ui'
 import { display } from '#/capture/display'
 import {
   GROUP_LABELS,
@@ -136,7 +136,7 @@ export function ReviewQueue({
                 id={lot.id}
                 title={lot.label}
                 meta={display(lot.quantity, batch, 'quantity')}
-                thumb={lotCrops(batch, lot, { width: 48, height: 48 })[0]}
+                thumb={lotCrops(batch, lot, ITEM_ROW_THUMB)[0]}
                 openLabel={`Show ${lot.label}`}
                 current={current}
                 disabled={busy}

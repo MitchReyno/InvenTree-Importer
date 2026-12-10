@@ -18,6 +18,7 @@ import { loadRun, snapshot } from '#/execution/authority.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
+import { requireDesignatedWriter } from '#/execution/designation.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 
@@ -74,13 +75,17 @@ export async function dispatchManualCommands(
 
 /** A resumed scheduler step is inspection-only once a dispatch was claimed.
  * Only a new explicit original-run recovery selection can authorize further attempts.
+ * `send` is the identity read's transport seam, for controlled tests only.
  */
 export async function executeManualDispatch(
   pool: Pool,
   config: ManualRunnerConfig,
   workflowId: string,
   payload: unknown,
+  send?: typeof fetch,
 ) {
+  // Before the dispatch is claimed, so a changed writer leaves it queued.
+  await requireDesignatedWriter(pool, config.deploymentId, config.profile, send)
   const retained = await transaction(pool, async (client) => {
     const result = await executeDatabaseQuery(
       queryDatabase(client)

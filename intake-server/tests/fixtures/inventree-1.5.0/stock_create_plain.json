@@ -1,0 +1,106 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "stock_create_plain",
+  "request": {
+    "method": "POST",
+    "path": "/api/stock/",
+    "token": "writer",
+    "body": {
+      "part": 5,
+      "quantity": "7",
+      "location": 4
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": [
+      {
+        "pk": 5,
+        "part": 5,
+        "quantity": 7,
+        "serial": null,
+        "batch": "",
+        "location": 4,
+        "belongs_to": null,
+        "build": null,
+        "consumed_by": null,
+        "customer": null,
+        "delete_on_deplete": true,
+        "expiry_date": null,
+        "in_stock": true,
+        "is_building": false,
+        "link": "",
+        "notes": null,
+        "owner": null,
+        "packaging": null,
+        "parent": null,
+        "purchase_order": null,
+        "purchase_order_reference": null,
+        "sales_order": null,
+        "sales_order_reference": null,
+        "status": 10,
+        "status_text": "OK",
+        "status_custom_key": 10,
+        "supplier_part": null,
+        "SKU": null,
+        "MPN": null,
+        "barcode_hash": "",
+        "creation_date": "2026-12-10 17:33",
+        "stocktake_date": null,
+        "updated": "2026-12-10 17:33",
+        "purchase_price": null,
+        "purchase_price_currency": "USD",
+        "allocated": null,
+        "expired": null,
+        "installed_items": null,
+        "child_items": null,
+        "stale": null,
+        "part_detail": {
+          "pk": 5,
+          "IPN": "",
+          "barcode_hash": "",
+          "category_default_location": null,
+          "default_location": null,
+          "default_expiry": 0,
+          "name": "bi042-part-232a2f",
+          "revision": "",
+          "full_name": "bi042-part-232a2f",
+          "description": "",
+          "image": null,
+          "thumbnail": "/static/img/blank_image.thumbnail.png",
+          "active": true,
+          "locked": false,
+          "assembly": false,
+          "component": true,
+          "minimum_stock": "0.000000",
+          "is_template": false,
+          "purchaseable": true,
+          "salable": false,
+          "testable": false,
+          "trackable": false,
+          "virtual": false,
+          "consumable": false,
+          "units": "",
+          "pricing_min": null,
+          "pricing_max": null
+        },
+        "tracking_items": null,
+        "location_path": [
+          {
+            "pk": 4,
+            "name": "bi042-recording-232a2f",
+            "icon": ""
+          }
+        ],
+        "tests": [],
+        "tags": [],
+        "supplier_part_detail": null,
+        "location_detail": {
+          "pk": 4,
+          "name": "bi042-recording-232a2f",
+          "pathstring": "bi042-recording-232a2f"
+        }
+      }
+    ]
+  }
+}

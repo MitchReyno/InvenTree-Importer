@@ -1339,3 +1339,32 @@ test('until its first media read lands, Capture shows the groups’ skeleton, no
   expect(await screen.findByRole('region', { name: /Packet A/ })).toBeVisible()
   expect(screen.queryByText('Loading')).not.toBeInTheDocument()
 })
+
+test('lays each file’s tile at its page’s shape, and a pending file at 4:3', async () => {
+  const client = mediaClient()
+  const portrait = {
+    ...keptVersion(front, 'b5000000-0000-4000-8000-00000000000b'),
+    state: 'ready' as const,
+    pages: [{ page: 1, width: 3024, height: 4032, preview_id: 'preview-front' }],
+  }
+  vi.mocked(client.snapshot).mockResolvedValue({
+    ...initial,
+    evidence: [{ ...initial.evidence[0], versions: [portrait] }, initial.evidence[1]],
+  })
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+
+  const card = (name: string) =>
+    screen.getByRole('button', { name: `Open ${name}` }).closest('[data-evidence-card]')
+
+  expect(await screen.findByRole('button', { name: 'Open Front label' })).toBeVisible()
+  expect(card('Front label')).toHaveStyle({ '--tile-ratio': '0.75' })
+  expect(card('Back marking')).toHaveStyle({ '--tile-ratio': String(4 / 3) })
+})

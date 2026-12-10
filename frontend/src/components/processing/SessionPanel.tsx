@@ -5,6 +5,8 @@ import {
 } from '#/components/agents/SessionFailureDetails'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import { rawOutputReader } from '#/agents/raw-output'
 import { drawerItems, sessionSendReason } from '#/processing/session-history'
 import {
   newestInboxSeq,
@@ -26,7 +28,8 @@ import { SessionConversation } from './SessionConversation'
 interface Props {
   batchId: string
   job: ProcessingJobDto
-  client: Required<Pick<ProcessingClient, 'history' | 'chat'>> & Pick<ProcessingClient, 'failure'>
+  client: Required<Pick<ProcessingClient, 'history' | 'chat'>> &
+    Pick<ProcessingClient, 'failure' | 'rawOutput' | 'rawOutputTurn'>
   freshDisabled?: boolean
   /** Why Start fresh would be refused now, from the batch's Processing read. */
   freshReason?: string
@@ -80,6 +83,7 @@ export function SessionPanel({
   const sessionState = current?.session_state ?? job.session_state ?? 'queued'
   const latest = entries.find((entry) => entry.details.kind === 'status')
   const failed = current && (current.failure || FAILED_SESSION_STATES.has(sessionState))
+  const rawOutput = rawOutputReader(client)
   return (
     <>
       {(history.isRefetchError || history.fetchStatus === 'paused') && (
@@ -93,6 +97,9 @@ export function SessionPanel({
           failure={current.failure}
           load={client.failure}
         />
+      )}
+      {current && FAILED_SESSION_STATES.has(sessionState) && rawOutput && (
+        <RawOutputButton attemptId={current.id} reader={rawOutput} />
       )}
       <section aria-label="Agent session">
         {latest ? (

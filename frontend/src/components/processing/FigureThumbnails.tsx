@@ -1,10 +1,24 @@
-import { useId, useRef, type KeyboardEvent } from 'react'
+import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+import { media, ratioStyle } from '#/components/ui'
+import { clampRatio } from '#/media/photo-frame'
+import { figureAspect } from '#/processing/question-figures'
 import { color, radius, ring, space } from '#/theme/generated/tokens'
 import { FigurePicture } from './FigurePicture'
 
 const ARROW_STEP: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }
+
+/** A thumbnail's width is its height times the figure's ratio, within the strip's clamp. */
+function thumbStyle(figure: ProcessingQuestionFigureDto): CSSProperties {
+  const { width, height } = figureAspect(figure)
+  return ratioStyle('--thumb-ratio', clampRatio(width / height))
+}
+
+function figureRatio(figure: ProcessingQuestionFigureDto): CSSProperties {
+  const { width, height } = figureAspect(figure)
+  return ratioStyle('--figure-ratio', width / height)
+}
 
 type Props = {
   figures: readonly ProcessingQuestionFigureDto[]
@@ -59,6 +73,7 @@ export function FigureThumbnails({
           }}
           type="button"
           $large={large}
+          style={thumbStyle(figure)}
           aria-label={`Picture ${index + 1}: ${figure.caption}`}
           aria-current={index === current ? 'true' : undefined}
           tabIndex={index === current ? 0 : -1}
@@ -66,13 +81,15 @@ export function FigureThumbnails({
           aria-describedby={`${statusId}-${index}`}
           onKeyDown={(event) => handleKeyDown(event, index)}
         >
-          <FigurePicture
-            figure={figure}
-            src={thumbSrc(index)}
-            showMarks={showMarks}
-            statusId={`${statusId}-${index}`}
-            compact
-          />
+          <Fit data-figure-fit style={figureRatio(figure)}>
+            <FigurePicture
+              figure={figure}
+              src={thumbSrc(index)}
+              showMarks={showMarks}
+              statusId={`${statusId}-${index}`}
+              compact
+            />
+          </Fit>
         </Thumb>
       ))}
     </Strip>
@@ -87,20 +104,35 @@ const Strip = styled.div`
 `
 
 const Thumb = styled.button<{ $large: boolean }>`
+  /* literal-allowed: the thumbnail heights from the photo-framing design */
+  --thumb-height: ${({ $large }) => ($large ? '72px' : '56px')};
   flex: none;
-  align-self: flex-start;
-  width: ${({ $large }) => ($large ? '96px' : '68px')};
+  display: grid;
+  place-items: center;
+  height: var(--thumb-height);
+  width: calc(var(--thumb-height) * var(--thumb-ratio));
+  container-type: size;
   padding: 0;
   overflow: hidden;
+  background: ${color.photoStage};
   border: 2px solid transparent;
   border-radius: ${radius.input};
-  background: none;
   cursor: pointer;
   &[aria-current='true'] {
     border-color: ${color.accent};
+  }
+  ${media.compact} {
+    /* literal-allowed: tall enough that a 0.6 thumbnail keeps a 44 px touch width */
+    --thumb-height: 74px;
   }
   &:focus-visible {
     outline: ${ring.width} solid ${color.accent};
     outline-offset: ${ring.offset};
   }
+`
+
+/** The whole figure at its own shape, centred in the thumbnail. */
+const Fit = styled.span`
+  display: block;
+  width: min(100cqw, calc(100cqh * var(--figure-ratio)));
 `

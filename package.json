@@ -17,6 +17,7 @@
     "contracts:generate": "pnpm --filter @invimport/contracts generate",
     "contracts:check": "pnpm --filter @invimport/contracts check:generated",
     "db:intake": "pnpm --filter @invimport/intake-server db:dev",
+    "apply:designate": "pnpm --filter @invimport/intake-server apply:designate",
     "inventree:dev": "node tooling/inventree-dev/cli.cjs",
     "lint": "pnpm run lint:readability && pnpm run lint:tooling && pnpm run lint:tests && pnpm run lint:unused && pnpm run lint:frontend && pnpm run lint:backend && pnpm run lint:markdown",
     "lint:frontend": "pnpm --filter @invimport/frontend lint",
@@ -58,7 +59,7 @@
     "test:deployment": "python3 -I -m unittest discover -s tooling/deployment/tests -p 'test_*.py'",
     "test:deployment:smoke": "node tooling/deployment/smoke-check.cjs",
     "openspec:overlap": "node tooling/openspec/overlap.mjs",
-    "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-docker.test.cjs tooling/tests/dev-log-format.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-profile.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/check-launches.test.cjs tooling/tests/smoke-guard.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs"
+    "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-docker.test.cjs tooling/tests/dev-log-format.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-profile.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/check-launches.test.cjs tooling/tests/smoke-guard.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs tooling/tests/turn-keeper.test.cjs tooling/tests/turn-keeper-specs.test.cjs tooling/tests/turn-keeper-install.test.cjs tooling/tests/turn-keeper-sequence.test.cjs tooling/tests/dev-vm-keeper.test.cjs"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "5.10.0",

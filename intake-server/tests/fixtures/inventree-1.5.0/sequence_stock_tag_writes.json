@@ -1,0 +1,170 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create with tags (no query); read it with ?tags=true; create with tags and ?tags=true; read it; PATCH tags (no query) on an untagged item; read it; PATCH tags with ?tags=true on another untagged item; read it. Reply bodies are trimmed to the fields shown; a create reply stays a one-element list.",
+  "name": "sequence_stock_tag_writes",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 11,
+          "quantity": "1",
+          "location": 8,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 16,
+            "tags": [
+              "NOS",
+              "nsn:5961-00-123-4567"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/16/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 16,
+          "tags": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/?tags=true",
+        "token": "writer",
+        "body": {
+          "part": 11,
+          "quantity": "1",
+          "location": 8,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 17,
+            "tags": [
+              "NOS",
+              "nsn:5961-00-123-4567"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/17/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 17,
+          "tags": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/18/",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 18,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/18/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 18,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/19/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 19,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/19/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 19,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -139,6 +139,26 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 - Prerequisites: BI-016 (`settings-debug-mode`) for the Settings › Agents structure (#226) and agent-setting sealing (#227), both merged. Read BI-010 before changing the Codex tool surface. Requalifying needs Mitch's fresh go-ahead for a live provider run.
 - OpenSpec: [simplify-vm-agent-web-and-setup](../openspec/changes/archive/2026-11-23-simplify-vm-agent-web-and-setup/)
 
+#### BI-042 — Write approved imports to a real InvenTree
+
+Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
+
+- Change: `write-to-real-inventree`
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) is in review.
+- Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+- Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation and the `/3` cutover) before PR-E, and BI-022's archive before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
+- OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
+
+#### BI-043 — Import parity with the CLI
+
+The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
+
+- Change: `import-parity-with-cli`
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) is in progress.
+- Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
+- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) PR-D (`/4` and manifest gating) before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E (cutover), PR-F (local media proxy) and PR-G (local qualification) before this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan. This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
+
 ## Fixes
 
 ### High
@@ -238,6 +258,16 @@ Settings › Agents saves each control as it changes and each credential as its 
 - OpenSpec: [save-agent-settings-together](../openspec/changes/save-agent-settings-together/)
 
 ### Medium
+
+#### BI-044 — Frame photos by shape
+
+Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
+
+- Change: `frame-photos-by-shape`
+- Status: Done — plan merged in #602; PR-A to PR-D merged in #603, #609, #610 and #612, each with its captures on the PR. Open defects are #614 to #617; chip padding and opening at the cited line moved to BI-045 and BI-046.
+- Size: L — shared frame components and geometry applied across about fifteen image surfaces, in four PRs after the plan.
+- Prerequisites: None.
+- OpenSpec: [frame-photos-by-shape](../openspec/changes/archive/2026-12-11-frame-photos-by-shape/)
 
 #### BI-009 — Local development InvenTree
 
@@ -400,6 +430,26 @@ Today the app throws away what the provider CLI prints, so a failed or surprisin
 - Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
 - Prerequisites: None.
 - OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
+
+#### BI-045 — Pad region chips with context
+
+Region chips and crops show exactly the region, so a tight region loses the edges that help an operator recognise it. The approved design pads each chip by about 12 % of the region on every side, clamped to the page. This needs a padding parameter on the observation crop route and chips that keep their width rule with the padding included. Deferred from BI-044.
+
+- Change: `pad-region-chips`
+- Status: Proposed
+- Size: M — a padding parameter on the crop route with its contract and cache key, and the chip's frame.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [pad-region-chips](../openspec/changes/pad-region-chips/)
+
+#### BI-046 — Open a document at the cited observation
+
+The evidence viewer opens a tall document page at its top, so an operator inspecting an observation near the bottom has to scroll to find it. The viewer should be told which observation is being inspected and open the page scrolled to it, with the region in view. Deferred from BI-044.
+
+- Change: `open-evidence-at-cited-observation`
+- Status: Proposed
+- Size: S — passing the inspected observation to the viewer and scrolling its stage.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [open-evidence-at-cited-observation](../openspec/changes/open-evidence-at-cited-observation/)
 
 ## Maintenance
 

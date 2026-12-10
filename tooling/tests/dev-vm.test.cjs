@@ -535,7 +535,7 @@ test(
       join(dir, 'limactl'),
       [
         '#!/usr/bin/env node',
-        "if (process.argv.includes('docker')) process.exit(0)",
+        "if (process.argv.includes('stop')) process.exit(0)",
         "process.stdout.write(JSON.stringify(process.argv.slice(2))+'\\n')",
         "process.stdin.resume().on('end', () => process.exit(0))",
       ].join('\n'),
@@ -566,9 +566,11 @@ test(
     socket.write('go\n')
     const [bytes] = await once(socket, 'data')
     const guestArgs = JSON.parse(bytes.toString())
-    assert.deepEqual(guestArgs.slice(-5, -1), ['/guest', 'runner:test', 'codex', guestArgs.at(-2)])
-    assert.match(guestArgs.at(-2), /^[a-f0-9-]{36}$/)
-    assert.equal(guestArgs.at(-1), 'file')
+    // The keeper's client: bench-turn launch RUN ROUTE KIND DELIVERY GUEST_DIRECTORY IMAGE.
+    const [command, verb, runId, ...rest] = guestArgs.slice(guestArgs.indexOf('bench-turn'))
+    assert.deepEqual([command, verb], ['bench-turn', 'launch'])
+    assert.match(runId, /^[a-f0-9-]{36}$/)
+    assert.deepEqual(rest, ['codex', 'tools', 'file', '/guest', 'runner:test'])
     relay.kill('SIGTERM')
     assert.deepEqual(await ended, [0, null])
   },

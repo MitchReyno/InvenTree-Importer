@@ -1,0 +1,35 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "category_list_top_level_by_name",
+  "request": {
+    "method": "GET",
+    "path": "/api/part/category/?top_level=true&name=bi043-recording-073aef&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 121,
+          "name": "bi043-recording-073aef",
+          "description": "",
+          "default_location": null,
+          "default_keywords": null,
+          "level": 0,
+          "parent": null,
+          "part_count": 0,
+          "subcategories": 4,
+          "pathstring": "bi043-recording-073aef",
+          "starred": false,
+          "structural": false,
+          "icon": "",
+          "parent_default_location": null
+        }
+      ]
+    }
+  }
+}

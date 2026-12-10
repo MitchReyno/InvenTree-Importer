@@ -38,6 +38,7 @@ import { canonical } from '@invimport/contracts/json'
 import { migrateBefore, isolatedDatabase, seedAuthority } from './database.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -56,6 +57,35 @@ import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { clientLevel } from './client-level.ts'
 
+/** The owned fake's `/4` capability and its build (design D3); no plan version encodes them yet. */
+const OWNED_FOURTH_CAPABILITY = 'owned-fake-effects/4'
+const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
+
+/**
+ * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
+ * includes every `/1` effect, `/3` both, and `/4` all three.
+ */
+function effectsDeployment(options: {
+  effects?: boolean
+  records?: boolean
+  stage?: boolean
+  fourth?: boolean
+}) {
+  if (options.fourth) {
+    return { capability: OWNED_FOURTH_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
+  }
+  if (options.stage) {
+    return { capability: STAGE_EFFECTS_CAPABILITY, build: STAGE_EFFECTS_BUILD } as const
+  }
+  if (options.records) {
+    return { capability: RECORD_EFFECTS_CAPABILITY, build: RECORD_EFFECTS_BUILD } as const
+  }
+  if (options.effects) {
+    return { capability: EFFECTS_CAPABILITY, build: EFFECTS_BUILD } as const
+  }
+  return undefined
+}
+
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
   options: {
@@ -64,6 +94,12 @@ export async function manualFixture(
     records?: boolean
     /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
     stage?: boolean
+    /**
+     * An `owned-fake-effects/4` deployment on build `bench-effects/4`, with the fake answering as
+     * InvenTree 1.5.0 (design D10). The runner holds the writer token and the web the reader's.
+     * No plan version prepares for it until task 5 adds `bench-effects-plan/4`.
+     */
+    fourth?: boolean
     /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
     processing?: boolean
     /**
@@ -93,14 +129,8 @@ export async function manualFixture(
   if (options.match) {
     options = { ...options, processing: true }
   }
-  // Record creation is a separate `/2` deployment; it includes every `/1` effect, and `/3` both.
-  const effectsCapability = options.stage
-    ? STAGE_EFFECTS_CAPABILITY
-    : options.records
-      ? RECORD_EFFECTS_CAPABILITY
-      : options.effects
-        ? EFFECTS_CAPABILITY
-        : undefined
+  const effects = effectsDeployment(options)
+  const effectsCapability = effects?.capability
   const db = await isolatedDatabase(
     options.retainedIpv6 ? { migrate: false } : options.retainedRoot ? { retainedDev: true } : {},
   )
@@ -111,15 +141,7 @@ export async function manualFixture(
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
-  const build = options.stage
-    ? STAGE_EFFECTS_BUILD
-    : options.records
-      ? RECORD_EFFECTS_BUILD
-      : options.effects
-        ? EFFECTS_BUILD
-        : options.media
-          ? MEDIA_EXECUTOR_BUILD
-          : EXECUTOR_BUILD
+  const build = effects?.build ?? (options.media ? MEDIA_EXECUTOR_BUILD : EXECUTOR_BUILD)
   const capability = effectsCapability
     ? effectsCapability
     : options.media
@@ -132,6 +154,10 @@ export async function manualFixture(
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
   const fakeHost = options.retainedIpv6 ? 'loopbacks' : '127.0.0.1'
+  const fakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'owned-fake'
+  // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
+  const writerToken = options.fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token'
+  const readerToken = options.fourth ? FAKE_READER_TOKEN : 'owned-fake-token'
   let fake = await inventoryFake(
     db.pool,
     0,
@@ -140,6 +166,7 @@ export async function manualFixture(
     Boolean(effectsCapability),
     true,
     fakeHost,
+    fakeBehaviour,
   )
   const origin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
   const deploymentId = randomUUID()
@@ -223,7 +250,7 @@ export async function manualFixture(
     contextId: identity.context,
     origin,
     protectedOrigins: ['https://protected.invalid'],
-    credential: 'owned-fake-token',
+    credential: writerToken,
     ...(options.media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
     ...(effectsCapability ? { effectsCapability } : {}),
   }
@@ -244,7 +271,7 @@ export async function manualFixture(
     targetId: identity.target,
     targetContextId: identity.context,
     credentialRef: 'owned_manual_fixture',
-    apiKey: 'owned-fake-token',
+    apiKey: readerToken,
     deploymentId,
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
@@ -253,7 +280,11 @@ export async function manualFixture(
       ? { profileId: 'synthetic-session/1' as const, stageInputs: 'local' as 'local' | undefined }
       : {}),
   }
-  const transport = inventoryTransport({ ...profile, kind: 'protected-read-only' })
+  const transport = inventoryTransport({
+    ...profile,
+    kind: 'protected-read-only',
+    credential: readerToken,
+  })
   const read = captureRead((operation) =>
     transport.read({ targetId: identity.target, contextId: identity.context }, operation),
   )
@@ -386,6 +417,7 @@ export async function manualFixture(
         Boolean(effectsCapability),
         true,
         fakeHost,
+        fakeBehaviour,
       )
     },
     async seedCapture() {

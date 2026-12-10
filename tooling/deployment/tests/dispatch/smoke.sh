@@ -109,14 +109,12 @@ cleanup() {
     sleep 0.5
   fi
   guests=$(run_guests)
-  if [[ -n $guests ]]; then
-    existing=''
-    if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool-; then
-      existing=$(< "$scratch")
-    fi
-    for name in $(comm -12 <(sort <<< "$guests") <(sort <<< "$existing")); do
-      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name"
-    done
+  # The keeper owns every turn container: each run is stopped through it, which removes its
+  # containers and confirms them gone. A run it already removed answers at once.
+  if [[ -n $guests && -f $state/guest-runs ]]; then
+    while read -r run_id; do
+      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn stop "$run_id"
+    done < "$state/guest-runs"
   fi
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c "$WITNESS_STOP" witness-stop "$witness_file"
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
@@ -205,12 +203,21 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == tool-turn ]]; then printf '%s\n' "\${args[i + 4]:-}" >> "$state/guest-runs"; fi
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && \${args[i + 3]:-} != none && \${args[i + 4]:-} == tools ]]; then printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"; fi
 done
 exec "$real" "\$@"
 EOF
   chmod 0700 "$state/bin/limactl"
   export PATH="$state/bin:$PATH"
+}
+
+# The VM's turn keeper admits no turn while closed; `pnpm vm:setup` leaves it open.
+check_keeper_open() {
+  local status
+  if ! status=$("$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn status) || [[ $status != *'"open":true'* ]]; then
+    echo "smoke: VM $vm has no open turn keeper; run pnpm vm:setup first" >&2
+    return 1
+  fi
 }
 
 # Starts the relay with the given lanes, replacing a running one.
@@ -483,6 +490,8 @@ run_body() {
     test_node=(node)
   fi
   start_witness
+  # Every mode launches through the keeper.
+  check_keeper_open
   if [[ -n $target ]]; then
     export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote" INTAKE_TEST_VM_RELAY_LOG="$state/relay.log"
     : > "$state/relay.log"

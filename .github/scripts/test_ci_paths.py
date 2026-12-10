@@ -173,7 +173,7 @@ class SelectionTests(unittest.TestCase):
         for path in (
             "tooling/deployment/bridge/guest-egress.py",
             "tooling/deployment/tests/test_guest_egress.py",
-            "tooling/deployment/bridge/tool-turn.sh",
+            "tooling/deployment/keeper/keeper.mjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")

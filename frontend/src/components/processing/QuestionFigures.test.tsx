@@ -6,6 +6,7 @@ import { render } from '#/test/render'
 import { F, figure, wornSuffixFigures } from '#/test/question-figures'
 import { Q } from '#/test/answered-questions'
 import { questionFigureImage } from '#/media/types'
+import { figureAspect } from '#/processing/question-figures'
 import { batchHref } from '#/navigation/batch-route'
 import type { MediaClient } from '#/media/types'
 import { QuestionFigures } from './QuestionFigures'
@@ -499,4 +500,42 @@ test('the larger view of a removed photo says so and offers no Capture link to i
   expect(within(dialog).queryByRole('link', { name: 'Open in Capture' })).not.toBeInTheDocument()
   expect(within(dialog).getByRole('link', { name: 'Add a photo' })).toBeVisible()
   expect(within(dialog).queryByRole('button', { name: 'Next picture' })).not.toBeInTheDocument()
+})
+
+test('thumbnails share one height, with widths from the picture clamped to 0.6–2.4', () => {
+  const shaped = (n: number, width: number, height: number) =>
+    figure(n, { view: { ...figure(n).view, region: { x: 0, y: 0, width, height } } })
+
+  const figures = [shaped(1, 300, 1000), shaped(2, 500, 280), shaped(3, 2000, 200)]
+  show(figures)
+
+  const thumbs = within(screen.getByRole('group', { name: 'Pictures' })).getAllByRole('button')
+
+  const ratio = (element: HTMLElement | null, name: string) =>
+    Number(element?.style.getPropertyValue(name))
+
+  const [, middle] = figures.map((item) => figureAspect(item))
+  expect(thumbs.map((thumb) => ratio(thumb, '--thumb-ratio'))).toEqual([
+    0.6,
+    middle.width / middle.height,
+    2.4,
+  ])
+  // A clamped thumbnail shows the whole picture at its own shape, so its marks stay aligned.
+  expect(
+    thumbs.map((thumb) => ratio(thumb.querySelector('[data-figure-fit]'), '--figure-ratio')),
+  ).toEqual(figures.map((item) => figureAspect(item).width / figureAspect(item).height))
+})
+
+test('a tall picture alone is capped in height and centred, its marks over it', () => {
+  const tall = figure(1, {
+    view: { ...figure(1).view, region: { x: 0, y: 0, width: 300, height: 1000 } },
+  })
+  show([tall])
+
+  const open = screen.getByRole('button', { name: /^Open picture 1 of 1/ })
+  const cap = open.querySelector<HTMLElement>('[data-figure-fit]')
+  const { width, height } = figureAspect(tall)
+  expect(Number(cap?.style.getPropertyValue('--figure-ratio'))).toBe(width / height)
+  expect(cap?.querySelector('[data-figure-state]')).not.toBeNull()
+  expect(open.querySelector('[data-photo-backdrop]')).toHaveAttribute('src', image(1))
 })

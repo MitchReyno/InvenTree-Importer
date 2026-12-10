@@ -1,0 +1,21 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "category_parameter_create_duplicate",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/category/parameters/",
+    "token": "writer",
+    "body": {
+      "category": 122,
+      "template": 165
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "non_field_errors": [
+        "The fields category, template must make a unique set."
+      ]
+    }
+  }
+}

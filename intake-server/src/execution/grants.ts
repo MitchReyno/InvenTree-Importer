@@ -68,6 +68,13 @@ export async function grantExecutor(
       await pool.query(`GRANT INSERT ON executor_target_claim TO ${role}`)
     }
   }
+  const designation = await pool.query(
+    "SELECT to_regclass('public.deployment_designation') AS relation",
+  )
+  if (designation.rows[0].relation) {
+    // The runner checks its profile and writer against it; only designation writes it.
+    await pool.query(`GRANT SELECT ON deployment_designation TO ${role}`)
+  }
   const records = await pool.query(
     "SELECT to_regclass('public.executor_record_identity') AS relation",
   )
