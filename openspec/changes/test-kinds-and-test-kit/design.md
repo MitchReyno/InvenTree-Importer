@@ -44,7 +44,7 @@ A test's **kind** says how much of the system it makes real. Its **environment**
 
 | Kind | What is real | What may be faked | Typical size | Example today |
 | --- | --- | --- | --- | --- |
-| Unit | One module or function, in memory | Everything it calls that does I/O | Milliseconds | `tests/synthetic-lead.test.ts` (a pure function despite its size) |
+| Unit | One module or function, in memory; may read fixture files | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
 | Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.test.tsx` |
@@ -158,6 +158,7 @@ Two mechanisms enforce placement. Both work from **capabilities**: what a test c
 | `network` | runtime `node:net`, `node:http`, `node:https`, `node:http2` and `node:dgram` imports |
 | `docker` | `support/docker` helpers and `INTAKE_MEDIA_DECODER_IMAGE` users |
 | `timers` | real `setTimeout` or `setInterval` waits, or `node:timers/promises` |
+| `fs-write` | filesystem writes or temporary directories: `mkdtemp`, `writeFile`, `mkdir`, `rm`, `rename` and their sync and promise forms. Reads stay allowed, so unit tests can read fixtures and policy tests can read source. |
 
 For example, `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. A test file has its own direct capabilities plus those of every support module it imports.
 
@@ -165,8 +166,8 @@ For example, `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` re
 
 | Location | Must not have | Must have |
 | --- | --- | --- |
-| `unit/`, `policy/` (intake-server, contracts, media-decoder) | `db`, `process`, `network`, `docker`, `timers` | – |
-| frontend `unit` and `policy` projects | `db`, `process`, `network`, `docker`, `timers`, and JSX | – |
+| `unit/`, `policy/` (intake-server, contracts, media-decoder) | `db`, `process`, `network`, `docker`, `timers`, `fs-write` | – |
+| frontend `unit` and `policy` projects | `db`, `process`, `network`, `docker`, `timers`, `fs-write`, and JSX | – |
 | `*/local/` | `db` | – |
 | `*/pg/` | – | `db` |
 
@@ -180,6 +181,7 @@ The check's tests in `tooling/tests/test-placement.test.mjs` use cases cut from 
 - a `local` file importing `support/lot-pipeline.ts`, an indirect `db`, which must fail;
 - a `local` file using `support/capture-process.ts` under `unit`, which must fail;
 - a `pg` file with no `db` capability, which must fail;
+- `synthetic-lead.test.ts` placed under `unit`, which must fail: it writes and rereads checkpoints in temporary directories (`synthetic-lead.test.ts:682–701`), so it is `integration/local`;
 - a valid control for each location.
 
 **ESLint stays for the simplest rule.** A small block in `eslint.config.mjs` applies only to unit and policy files. It flags direct runtime imports of `node:child_process`, `pg` and `@dbos-inc/dbos-sdk`, using `@typescript-eslint/no-restricted-imports` with `allowTypeImports: true`, so editors show the error immediately. The check script is the authority; ESLint duplicates only the direct-import case for fast feedback.
@@ -193,7 +195,10 @@ Rejected:
 
 **Budgets** are set from measurement, not guessed:
 
-- The first PR adds `tooling/test-budgets/report.mjs`. It reads the JUnit (`node:test`) and Vitest JSON reports CI can produce, and prints each file's duration against its kind's budget on the job summary.
+- The first PR adds `tooling/test-budgets/report.mjs`. It prints each file's time against its kind's budget on the job summary.
+  - **Vitest:** the report reads each file's elapsed time from the JSON report's per-file `startTime` and `endTime`, which include collection and setup.
+  - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
+  - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each package. Import or startup cost spread across files shows up there.
 - The first PR records the CI measurements for every tier on one runner image.
 - Budgets are then set at twice the measured 95th percentile per kind. From the move PRs onward, unit and component files over budget fail CI.
 - From task 7 onward, feature tests are also held to a fixed budget in seconds per test. It is set from task 1's measurement and written in `frontend/TESTING.md`, independent of each test's own timeout, because Vitest's JSON report gives durations but not effective timeouts. The report fails a feature test over budget even when Vitest passed it.
@@ -223,7 +228,7 @@ Rejected:
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout.
 - **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
 
-**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`. Each job has a `timeout-minutes` budget, and the jobs report to the workflow summary. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
+**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget, and the jobs report to the workflow summary. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
 
 - the `deep` profile across packages;
 - the contracts deep test;
@@ -256,6 +261,7 @@ The frontend's fake server stays at the injection seam:
 
 - **`frontend/src/test/fake-intake.ts`** is a fake transport, a function with the same shape as `fetch`. It routes requests by method and path and validates every request body and reply with the contracts validators. It fails the test on any unrouted request.
 - **The no-database phase** answers with the real bootstrap and health replies and 404 for routes the server does not register, as `intake-server/src/main.ts` does (#456).
+- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.test.tsx:3026–3047` returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
 - **App-level tests** install it in place of `globalThis.fetch`; component tests pass it to `ApiClientsProvider` clients.
 
 **Parity vectors** replace hand-copied server rules:
@@ -321,13 +327,18 @@ For `App.test.tsx` specifically:
 
 New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`, pinned exactly.
 
-- **One server, same origin.** Playwright's `webServer` starts one intake server that serves the built UI itself. `FRONTEND_ASSETS` points at `frontend/dist`, which `src/main.ts:289` already serves through `registerFrontendAssets`. So the browser's same-origin bootstrap, API and live WebSocket reach the server exactly as in production, with no proxy.
-  - The server has a migrated database and its runner.
-  - It uses the owned inventory fake that `tests/support/manual-process.ts` provides, as `tests/fixtures/manual-browser.ts` does.
-  - Media is decoded by the host test decoder's per-run dispatcher (`tests/support/host-decoder.ts`). A bounded media consumer runs alongside, with the same start, wait and stop lifecycle as the worker in `tests/fixtures/media-browser.ts:54–64`. `stand-in-dispatcher.ts` is a Docker decoder stand-in and is not used.
-  - No agent runs. A journey that needs agent output, such as Records to review, seeds it through the fixture's seeding helpers, as `manual-browser.ts` seeds Capture.
-  - **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
-- **Database:** CI uses the job's PostgreSQL service. Locally the server uses `bench-intake-test-pg` through `pnpm db:intake`.
+- **One server, same origin.** `src/main.ts:59,288–290` serves `frontend/dist` whenever it exists, so the browser's same-origin bootstrap, API and live WebSocket reach the server as in production, with no proxy. The package's `test` script builds the UI into `frontend/dist` first.
+- **The fixture.** A new entry point, `intake-server/tests/fixtures/e2e-server.ts`, is modelled on `manual-browser.ts`. It:
+  - allocates its database through the same isolated-database configuration the test tiers use;
+  - starts the web server and runner through `manualProcess`, with the owned inventory fake;
+  - starts the host test decoder's per-run dispatcher (`tests/support/host-decoder.ts`) and a bounded media consumer, with the start, wait and stop lifecycle of the worker in `tests/fixtures/media-browser.ts:54–64`;
+  - seeds the data the journeys need. No agent runs; agent output such as Records is seeded.
+  - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by answering on a fixture-owned readiness URL that Playwright's `webServer.url` waits on.
+- **Starting it.**
+  - **CI:** the job's PostgreSQL service is configured as the test tiers' is.
+  - **Locally:** `pnpm db:intake e2e` gains a route in `scripts/dev-services.cjs`. Like `test` and `test:process`, it ensures `bench-intake-test-pg` with `ensureTestPg` and passes its admin configuration on, but it starts the fixture instead of running a tier.
+  - `stand-in-dispatcher.ts` is a Docker decoder stand-in and is not used.
+- **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
 - **Journeys:**
   1. Bootstrap, then create a batch and capture a line.
   2. Upload a photo and see its thumbnail, using the host test decoder.
@@ -335,10 +346,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   4. Review Records, then apply them to the owned inventory fake.
   5. Visit every route against the real bootstrap. Assert that each route's own content has mounted, including the Settings and Agents sections, and record every request the page makes.
 - **Request targets (#497).** The required `check-request-targets.cjs` stays in `Test / Frontend` with its dev-mode checks: dev client, CSS and modulepreload. It is fixed in place by serving the synthetic bootstrap that #497 asks for, so Settings and Agents mount, and it asserts that they mounted before auditing requests. `chrome.cjs` stays because that check uses it. Journey 5 adds the same audit against the production build and the real server.
-- **Screenshot proofs.** The static pages in `frontend/tests/fixtures/*.html` and the masthead-mask check become Playwright screenshot tests. Their baselines are generated and checked only in the pinned Playwright CI container image.
-  - `check-screenshots.cjs` has its own Vitest test (`scripts/check-screenshots.test.mjs`) in the required frontend suite. It stays until each of its checks has a mapped Playwright replacement: the fixture list, themes, viewports, and its PNG helpers.
-  - The PR lists each old assertion next to its replacement, or states that it is retired and why.
-  - Only then are the script, its test, `check-masthead-mask.cjs`, the frontend `screenshots` and `check:masthead` scripts and the root `screenshots:frontend` alias removed, in the same commit.
+- **Screenshot proofs stay as they are.** `check-screenshots.cjs`, its Vitest test (which the required frontend job runs) and `check-masthead-mask.cjs` are unchanged. Moving them to Playwright would need equivalent assertions in a required job before anything is removed, and the `e2e` job is not required yet. This is a deferred limit; see risks.
 - **CI:**
   - A new `e2e` job in `test.yml` runs when `ci_paths.py` selects frontend, intake or `e2e/`.
   - `deep.yml` (from task 4) gains the journeys nightly.
@@ -374,7 +382,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
     - `readability` and `unused-code` (lint job);
     - `known-issues` (Changed paths).
   - A tooling test checks that every file in `tooling/tests/` is run by exactly one of `test:tooling` or a listed script.
-  - This puts `test:formatting`, which runs nowhere in CI today, into that step.
+  - This puts `test:formatting`, which runs nowhere in CI today, into CI.
   - `test:dev` and the other named scripts stay as local aliases.
 - **Path selection.** `ci_paths.py` gains rules, each with cases in its unit tests (`.github/scripts/test_*.py`), and the rules feed the reusable workflows' inputs as the existing ones do:
   - `test-kit/` selects every TypeScript test job;
@@ -439,5 +447,10 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.
 - **End-to-end stack startup in CI is unproven.** Journey 1 proves it first.
+- **Deferred limit: the screenshot proofs stay outside CI.**
+  - Their baseline stays gitignored, which the proposal lists as a problem.
+  - Fixing it means Playwright screenshot assertions in a required job, which depends on Mitch's decision to make `e2e` required.
+  - Deferring it adds no new gap: nothing is removed from CI.
+  - It is recorded in the plan PR's body and in BI-041's follow-up note. When `e2e` becomes required, a follow-up change moves the proofs and retires the old scripts with a mapped assertion list.
 - **Open (Mitch):** whether the new `e2e` job becomes a required check once it is stable. The recommendation is yes, after two weeks without a flaky failure.
 - **Open (Mitch):** when the move PRs merge relative to other in-flight changes. The recommendation is the day each is green.

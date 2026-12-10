@@ -27,7 +27,7 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 | 5. Contract builders, parity vectors and the fake transport | Test infrastructure | Tasks 3 and 4 | Design: shared test kit (the contracts and frontend parts). Verification rows 6 and 7. Fixes #522 and #523 |
 | 6. Split the intake-server outliers | Test-only | Task 4 | Design: splitting the outliers. Verification row 9 |
 | 7. Split the frontend outliers | Test-only | Task 5 | Design: splitting the outliers; feature budget. Verification row 9. Fixes #418, #419, #456 and #557 |
-| 8. End-to-end layer, request targets and screenshot proofs | Test infrastructure | Tasks 3 and 4 | Design: end-to-end layer. Verification row 10. Fixes #497 |
+| 8. End-to-end layer and request targets | Test infrastructure | Tasks 3 and 4 | Design: end-to-end layer. Verification row 10. Fixes #497 |
 | 9. Sync specs and archive | Lifecycle | Tasks 1–8 merged | Final task |
 
 Ordering and parallel work:
@@ -47,11 +47,11 @@ Verification rows are numbered in the order of the design's verification table.
 | PR-A | <ul><li>root and per-package `TESTING.md` files</li><li>capability map and placement check, applied to the new paths only</li><li>budget report, report-only, with the first CI measurement</li><li>exclusive Vitest projects and mock restoration</li><li>`test:policy` and `test:tooling`</li><li>path-selection rules for the tooling</li><li>the deployment smoke script entry</li></ul> | 1 | The rules and measurement must exist before files move into them; no test moves here, so review is about tooling only | Plan merged | `main`, `test/test-kinds-and-test-kit-foundations`, `test(test-kinds-and-test-kit): add test kinds, placement check and budget report` | Independent exact-head review; `pnpm test`, `pnpm lint`, `pnpm typecheck`; tooling and `ci_paths` tests; each frontend file collected once; CI green with the budget report on the summary |
 | PR-B | Intake-server, contracts and media-decoder tests moved by kind with tiers kept, references rewritten, the check and unit budgets enforced there | 2 | Rename-only for one runner family keeps rename detection clean and the review mechanical | PR-A merged; merge on the day it is green | `main`, `test/test-kinds-and-test-kit-intake-moves`, `test(test-kinds-and-test-kit): move intake tests by kind` | Per-tier test-name multisets identical before and after (fast locally; PG and process summed across CI shards); `classification.json` reviewed; CI green |
 | PR-C | Frontend tests renamed by kind and project, the check and unit and component budgets enforced there | 3 | Independent of PR-B; a different runner and review surface | PR-A merged; independent of PR-B | `main`, `test/test-kinds-and-test-kit-frontend-moves`, `test(test-kinds-and-test-kit): move frontend tests by kind` | Vitest name multisets identical; each file in exactly one project; CI green |
-| PR-D | <ul><li>`@invimport/test-kit` with pinned profiles, the sequence module (fast-check or fallback), helpers, `owned` and the fake pool</li><li>duplicates migrated</li><li>`TEST_PROFILE=ci` in CI</li><li>#484 chunking</li><li>`deep.yml`</li><li>path selection for `test-kit/`</li></ul> | 4 | One reviewable package plus its first adopters; the fast-check decision is made and recorded here | PR-B merged | `main`, `test/test-kinds-and-test-kit-kit`, `test(test-kinds-and-test-kit): add the shared test kit` | Kit tests; fast-check proof on the PR; every harness's executed `ci` tuples equal the baseline; name multisets unchanged except the #484 chunk tests, which are compared by tuples; loaded #484 runs; CI and one `deep.yml` dispatch green |
+| PR-D | <ul><li>`@invimport/test-kit` with pinned profiles, the sequence module (fast-check or fallback), helpers, `owned` and the fake pool</li><li>duplicates migrated</li><li>`TEST_PROFILE=ci` in CI</li><li>#484 chunking</li><li>`deep.yml`</li><li>path selection for `test-kit/`</li></ul> | 4 | One reviewable package plus its first adopters; the fast-check decision is made and recorded here | PR-B merged | `main`, `test/test-kinds-and-test-kit-kit`, `test(test-kinds-and-test-kit): add the shared test kit` | Kit tests; fast-check proof on the PR; every harness's executed `ci` tuples equal the baseline; name multisets unchanged except the #484 chunk tests, which are compared by tuples; loaded #484 runs; CI green, including the `deep.yml` run that PR-D's own changes trigger |
 | PR-E | `@invimport/contracts/testing` builders, parity vectors with the server test, the frontend fake transport and the #522 and #523 fixtures rebuilt on them | 5 | The contract-shaped test data and the fake that consumes it are reviewed together | PR-C and PR-D merged | `main`, `test/test-kinds-and-test-kit-builders`, `test(test-kinds-and-test-kit): build fixtures from the contracts` | Builder and vector tests with a mutation each; PG functional check of the revision-to-cursor rule; CI green |
 | PR-F | `synthetic-lead.test.ts` and the PG stage-outputs test split by behaviour onto the kit | 6 | Server-side splits share the kit's sequence module and support | PR-D merged | `main`, `test/test-kinds-and-test-kit-intake-splits`, `test(test-kinds-and-test-kit): split the largest intake tests` | Name multisets preserved plus added unit cases; one mutation per split file; CI green |
 | PR-G | `App.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` split onto the fake transport and builders; feature budget enforced | 7 | Frontend splits share the fake transport | PR-E merged | `main`, `test/test-kinds-and-test-kit-frontend-splits`, `test(test-kinds-and-test-kit): split the largest frontend tests` | As PR-F; every feature file within its budget; loaded runs for #419; the #456 assertions; CI green |
-| PR-H | <ul><li>`e2e/` package with five journeys against the intake server serving the built UI</li><li>`check-request-targets.cjs` fixed in place (#497)</li><li>screenshot proofs moved to Playwright</li><li>`e2e` CI job, nightly step and path selection</li></ul> | 8 | A new runner and CI job, reviewed on its own | PR-C and PR-D merged; independent of PR-E to PR-G | `main`, `test/test-kinds-and-test-kit-e2e`, `test(test-kinds-and-test-kit): add end-to-end journeys` | Journey 1 proven first; every journey green in CI; deliberate route break fails journey 1; the Settings-only request RED; CI green |
+| PR-H | <ul><li>`e2e/` package with five journeys against the intake server serving the built UI</li><li>`check-request-targets.cjs` fixed in place (#497)</li><li>`e2e` CI job, nightly step and path selection</li></ul> | 8 | A new runner and CI job, reviewed on its own | PR-C and PR-D merged; independent of PR-E to PR-G | `main`, `test/test-kinds-and-test-kit-e2e`, `test(test-kinds-and-test-kit): add end-to-end journeys` | Journey 1 proven first; every journey green in CI; deliberate route break fails journey 1; the Settings-only request RED; CI green |
 | PR-Z | Reconcile tasks, archive the change, update the index | 9 | Closes the change once its work has merged | PR-A to PR-H merged | `main`, `docs/test-kinds-and-test-kit-archive`, `docs(test-kinds-and-test-kit): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
 
 ## 1. Taxonomy, placement check, budget report and CI plumbing
@@ -84,7 +84,7 @@ Verification rows are numbered in the order of the design's verification table.
     - `restoreMocks`, `unstubGlobals` and `unstubEnvs`, with the three leaking files fixed.
   - Scripts and CI:
     - `test:policy` in each package and at the root; the static-only source-audit step uses it instead of its three-file list;
-    - `test:tooling` by glob, excluding the listed tests that need a later-installed tool or already have their own CI step (`openspec-overlap`, `readability`, `unused-code`, `known-issues`), with a coverage test that every tooling test runs exactly once; `test:dev` and the named scripts kept as local aliases;
+    - `test:tooling` by glob, excluding the listed tests that need a missing toolchain, a later-installed tool or already have their own CI step (`formatting`, `openspec-overlap`, `readability`, `unused-code`, `known-issues`), with `test:formatting` given its own step in `Lint / Formatting` after `uv` and the backend environment are provisioned, with a coverage test that every tooling test runs exactly once; `test:dev` and the named scripts kept as local aliases;
     - `ci_paths.py` rules for `tooling/test-placement/` and `tooling/test-budgets/`;
     - `test:deployment:smoke` and its README section.
     - The typecheck jobs stay as they are.
@@ -227,7 +227,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: a `unit` file that touches the DOM indirectly, through a module side effect, fails in `node`. It becomes `*.dom.test.ts`, and the PR notes say why.
 
-- [ ] 3.1 RED: switch on frontend enforcement and see the check fail.
+- [ ] 3.1 RED: switch on frontend enforcement and see the check fail. Search `frontend/src` for `mkdtemp` and `writeFile`. Any `unit` file that writes files moves to a project that allows it, with the reason in the PR notes.
 
 - [ ] 3.2 GREEN: rename the files, remove the temporary list, run every project.
 
@@ -256,7 +256,7 @@ Verification rows are numbered in the order of the design's verification table.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
   - The files listed in #425 moved onto `owned`.
   - The seven harnesses' knobs read the profile; `SEQUENCE_SEED` replays one seed.
-  - The synthetic lead's sequence test split into one subtest per mode and seed chunk, keeping every mode, seed and order.
+  - The synthetic lead's sequence test split into one top-level test per mode and seed chunk, keeping every mode, seed and order.
   - `.github/workflows/deep.yml` with `timeout-minutes` per job.
   - `ci_paths.py` selects every TypeScript test job for `test-kit/`.
 
@@ -278,7 +278,7 @@ Verification rows are numbered in the order of the design's verification table.
   - kit tests;
   - `pnpm test:intake`, plus the PG and process files using `owned`;
   - a CI run whose logged counts equal the baseline table for every harness;
-  - one manual `deep.yml` dispatch within its budgets.
+  - the `deep.yml` run on PR-D within its budgets.
 
 - Risks and decisions:
   - fast-check may not find the historical defect; the fallback is in the design.
@@ -304,7 +304,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 
-- [ ] 4.8 `deep.yml` with job budgets, and `ci_paths.py` rules and tests for `test-kit/`. Confirm one dispatch is green. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
+- [ ] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs green on PR-D itself, and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
 
 - [ ] 4.9 Update the root `TESTING.md` and each package's `TESTING.md` with the kit and profiles, and write `test-kit/README.md`. `Fixes #425` and `Fixes #484` go in the PR body.
 
@@ -339,6 +339,7 @@ Verification rows are numbered in the order of the design's verification table.
   - Fake transport tests:
     - an unrouted request fails the test;
     - an invalid reply fails validation;
+    - a `raw(...)` reply reaches the client boundary unvalidated, and is listed in the failure output;
     - the no-database phase answers 404 for unregistered routes.
   - #522 and #523 get regressions that fail on today's fixtures once their assertions are tightened, and pass on the builders. #522's fixtures keep the cursor while revisions advance; #523's return `counts: []`.
 
@@ -450,21 +451,20 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 7.6 CI green; merge.
 
-## 8. End-to-end layer, request targets and screenshot proofs
+## 8. End-to-end layer and request targets
 
 - PR delivery: PR-H.
 
 - Outcome:
   - Five Playwright journeys run the built UI, served by a real intake server with PostgreSQL, in CI and nightly.
   - The required request-target check mounts Settings and Agents before it audits.
-  - The screenshot and masthead proofs run in Playwright with committed baselines.
 
 - Scope and approach:
   - New `e2e/` workspace package with `@playwright/test` pinned exactly.
-  - One `webServer`: a fresh owned intake fixture built on `manualProcess`, with `FRONTEND_ASSETS` set to `frontend/dist`, the host test decoder and a bounded media consumer, on a reserved port with `reuseExistingServer` off. Agent output is seeded.
+  - The `e2e-server.ts` fixture from the design and its `pnpm db:intake e2e` route. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
   - The five journeys from the design.
   - `check-request-targets.cjs` serves a synthetic bootstrap, so every route mounts, and asserts that Settings and Agents mounted before auditing. It keeps its dev-client, CSS and modulepreload checks, and `chrome.cjs` stays.
-  - Screenshot tests generated in the pinned Playwright container image. Each old screenshot-script assertion is mapped to a replacement or explicitly retired; only then are `check-screenshots.cjs`, its test, `check-masthead-mask.cjs`, their frontend package scripts and the root `screenshots:frontend` alias removed. Build the UI image if the new package changed any image input.
+  - The screenshot scripts stay unchanged (deferred; see the design's risks). Build the UI image if the new package changed any image input.
   - CI:
     - an `e2e` job in `test.yml`;
     - `ci_paths.py` rules and tests selecting it for frontend, intake and `e2e/` changes;
@@ -494,15 +494,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 8.3 Journeys 2–5.
 
-- [ ] 8.4 Screenshot and masthead proofs with committed baselines from the container; the two old scripts removed.
+- [ ] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
 
-- [ ] 8.5 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
+- [ ] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
 
-- [ ] 8.6 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
+- [ ] 8.6 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 8.7 Independent exact-head review; fix and re-review until clean.
-
-- [ ] 8.8 CI green; merge.
+- [ ] 8.7 CI green; merge.
 
 ## 9. Sync specs and archive
 

@@ -116,3 +116,33 @@ Impact check of these fixes, before round 3:
 - **Image inputs.**
   - `tooling/deployment/images/app.Dockerfile` (ui and dependencies stages) and its `.dockerignore` are the only image definitions that copy workspace manifests.
   - Searched `grep -rln "COPY .*package.json" tooling/deployment`. It also matches `guest/Dockerfile`, a standalone npm package outside the workspace, which is unaffected.
+
+### Round 3 (2026-12-11, GPT-6.2 Sol, reviewed `3766fd75`)
+
+Seven blocking findings and one minor. All were accepted and fixed in the next commit.
+
+1. **`formatting.test.mjs` needs `uv` and Python, which the Intake job doesn't provision.**
+   - Fixed: it is excluded from the tooling glob and gets its own step in `Lint / Formatting`, after `uv` and the locked backend environment are provisioned.
+2. **`synthetic-lead.test.ts` writes checkpoints to temporary directories, so it is not a unit test, and the check ignored filesystem writes.**
+   - Fixed: a new `fs-write` capability (reads stay allowed). The file becomes `integration/local`, and serves as a failing unit-placement control.
+3. **`node:test`'s JUnit times cases, not files.**
+   - Fixed: Vitest files use their per-file elapsed time. `node:test` budgets are defined as summed case time, plus an elapsed-time gate on each package's whole `test:unit` run.
+4. **A dispatch-only `deep.yml` can't run before it is merged.**
+   - Fixed: a path-filtered `pull_request` trigger proves it on PR-D; the first manual dispatch is a post-merge check.
+5. **The validating fake would block `App.test.tsx`'s deliberate malformed-reply test.**
+   - Fixed: a scoped `raw(...)` reply for adverse wire cases, which asserts that the malformed body reached the client boundary.
+6. **Screenshot retirement could move coverage out of the required frontend job.**
+   - Fixed by descoping. The screenshot and masthead scripts stay unchanged, recorded as a deferred limit in the design's risks, until `e2e` is required.
+7. **`FRONTEND_ASSETS` is a source-relative constant, not a setting, and `pnpm db:intake` has no route for a fixture.**
+   - Fixed: a new `e2e-server.ts` fixture with a readiness URL, a `pnpm db:intake e2e` route using `ensureTestPg`, and the UI built into `frontend/dist` first.
+8. **Minor: leftover "subtest" wording.** Fixed.
+
+Impact check of these fixes, before round 4:
+
+- **`fs-write` capability.** It can move other fast-tier files from `unit` to `integration/local`. Their tier is unchanged (both are `local`), so CI membership is unaffected and only `test:unit` shrinks. The frontend `unit` project also forbids `fs-write`; frontend unit tests that write files would fail the check and move to a component or `dom` project. A search for `mkdtemp|writeFile` in `frontend/src` is part of task 3.1's RED.
+- **Formatting step.** `Lint / Formatting` is a required job, so the step must pass on PR-A. Its prerequisites are the same `setup-uv` and `uv sync --locked` steps `Lint / Backend` already uses.
+- **Screenshot descope.**
+  - Nothing is removed from CI, so the required frontend job keeps `check-screenshots.test.mjs`.
+  - The proposal's evidence still lists the gitignored baseline as a problem, now as a deferred limit.
+  - Task 8 and the PR-H row no longer mention it.
+- **`deep.yml` PR trigger.** It runs on PRs that touch `test-kit/` or the workflow itself, which adds a CI cost to those PRs only. It is not a required check.

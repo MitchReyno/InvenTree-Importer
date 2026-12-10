@@ -93,7 +93,7 @@ In scope, for `intake-server`, `frontend`, `contracts`, `media-decoder` and the 
    - Shared parity vectors so frontend fakes and server rules are checked against the same cases.
    Existing duplicates migrate onto it.
 4. **Splitting the outlier files.** The five largest test files are split by behaviour onto the kit, and some rule checks are pushed down from feature level to unit tests where a unit can observe the rule.
-5. **End-to-end layer.** A few Playwright journeys run the built UI against the intake server, PostgreSQL and the existing fake inventory in CI. The screenshot proofs are either moved into that layer with committed baselines or retired.
+5. **End-to-end layer.** A few Playwright journeys run the built UI against the intake server, PostgreSQL and the existing fake inventory in CI. Moving the local screenshot proofs into that layer is deferred until `e2e` is a required check (see the design's risks).
 
 Also in scope: a deep CI job, scheduled and manually dispatchable, for high seed counts and the slowest equivalence checks; a glob for the tooling tests; CI path selection for the new packages; and Vitest mock and global restoration.
 
@@ -123,7 +123,7 @@ The existing stack covers most of this. Directories, ESLint `no-restricted-impor
 Recommendations:
 
 - **Sequence tests:** adopt fast-check, after one existing harness is ported and replays a historical defect (task 4). Existing harnesses migrate when their files are split, not all at once. The seeds that ever caught a defect stay as fixed regression seeds after each port. If the proof fails, the kit extracts the custom harness instead.
-- **End-to-end:** adopt Playwright, and retire the raw DevTools screenshot script once its proofs move into the end-to-end layer.
+- **End-to-end:** adopt Playwright. The raw DevTools scripts stay: the request-target check uses them, and the screenshot proofs move only in a follow-up, once `e2e` is a required check.
 - **Frontend fake server:** use a custom contract-checked fake transport; reject MSW for now.
 
 ## Capabilities
