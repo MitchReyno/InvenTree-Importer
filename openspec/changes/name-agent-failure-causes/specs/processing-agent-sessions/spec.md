@@ -192,7 +192,7 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 
 ### Requirement: A wake queues only a session owed a turn
 
-A wake SHALL queue a session only if, when it commits, the lineage's same latest attempt is still idle, below the crash limit and owed a turn. A session whose pending items are all withdrawn before its claim SHALL go back to the idle state the wake found, with no turn. A wake another writer keeps out SHALL change nothing, and the sweep SHALL go on. A message SHALL NOT wait for another batch's claim.
+A wake SHALL queue a session only if, when it commits, the lineage's same latest attempt is still idle, below the crash limit and owed a turn. If withdrawals before its claim leave a queued session no turn owed, the claim SHALL put it back in the idle state the wake found, with no turn. A wake another writer keeps out SHALL change nothing, and the sweep SHALL go on. A message SHALL NOT wait for another batch's claim.
 
 #### Scenario: A turn settles while a wake decides
 
@@ -203,7 +203,7 @@ A wake SHALL queue a session only if, when it commits, the lineage's same latest
 #### Scenario: A wake's only item is withdrawn before its claim
 
 - **GIVEN** a wake that planned from `interrupted`, and another worker that has since run a turn that settled `finished`
-- **WHEN** a lot group's instruction arrives, the wake queues the session for it, and an ungroup withdraws the instruction before the claim
+- **WHEN** a lot group's instruction arrives, the wake queues the session for it, and an ungroup withdraws the instruction before the claim, leaving it no other turn owed
 - **THEN** the claim runs no turn and the session is `finished` again
 
 #### Scenario: Another writer holds a session the sweep would wake

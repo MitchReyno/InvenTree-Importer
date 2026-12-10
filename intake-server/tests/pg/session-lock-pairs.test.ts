@@ -60,8 +60,24 @@ interface Pause {
   go: () => void
 }
 
-/** Wraps a pool so the armed writer waits after its `at`-th locking statement. */
-function pausingPool(pool: Pool, current: { pause?: Pause }) {
+/** What the harness sees of the writers it runs: the pause, and each writer's connections. */
+interface Watch {
+  pause?: Pause
+  /** Backend PIDs each writer context has sent a statement on. */
+  pids: Map<string, Set<number>>
+  /** Writer contexts that found the actor's slot lock held (a claim's try-lock). */
+  busy: Set<string>
+}
+
+function watch(): Watch {
+  return { pids: new Map(), busy: new Set() }
+}
+
+/**
+ * Wraps a pool so the armed writer waits after its `at`-th locking statement, and notes each
+ * writer's connections and failed slot-lock tries.
+ */
+function pausingPool(pool: Pool, current: Watch) {
   const after = async (text: string | undefined) => {
     const pause = current.pause
     if (!pause || writerContext.getStore() !== pause.writer || !text || !LOCKING.test(text)) {
@@ -76,8 +92,19 @@ function pausingPool(pool: Pool, current: { pause?: Pause }) {
   const query =
     (target: Pool | PoolClient) =>
     async (...args: unknown[]) => {
-      const result = await (target.query as (...given: unknown[]) => Promise<unknown>)(...args)
-      await after(typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text)
+      const writer = writerContext.getStore()
+      const pid = (target as { processID?: number }).processID
+      if (writer && pid) {
+        current.pids.set(writer, (current.pids.get(writer) ?? new Set()).add(pid))
+      }
+      const result = (await (target.query as (...given: unknown[]) => Promise<unknown>)(
+        ...args,
+      )) as { rows?: { taken?: boolean }[] }
+      const text = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text
+      if (writer && text?.includes('pg_try_advisory') && result.rows?.[0]?.taken === false) {
+        current.busy.add(writer)
+      }
+      await after(text)
       return result
     }
   const wrapClient = (client: PoolClient) =>
@@ -201,8 +228,9 @@ const WRITERS: Writer[] = [
   },
   {
     name: 'claim',
-    // `queued` when a message arrived during its turn.
-    allowed: ['finished', 'cancelled', 'queued'],
+    // `queued` when a message arrived during its turn; `interrupted` when held-slot recovery took
+    // the turn it started (paused in that turn, past the claim's own transaction).
+    allowed: ['finished', 'cancelled', 'queued', 'interrupted'],
     acts: ['queued'],
     run: (run, session) => run.runner.claim(session.attempt, reads),
   },
@@ -360,13 +388,14 @@ function checkOutcome(label: string, writer: Writer, result: Outcome) {
   }
 }
 
-async function lockWaiters(fixture: Fixture) {
-  const waiting = await fixture.db.pool.query<{ waiting: number }>(
-    // This test's database only, so another test's waiters never count.
+/** Whether any of `pids` waits for a lock in this test's database just now. */
+async function waitingOnLock(fixture: Fixture, pids: Iterable<number>) {
+  const rows = await fixture.db.pool.query<{ waiting: number }>(
     `SELECT count(*)::int AS waiting FROM pg_stat_activity
-     WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+     WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid = ANY($1::int[])`,
+    [[...pids]],
   )
-  return waiting.rows[0].waiting
+  return rows.rows[0].waiting > 0
 }
 
 type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown }
@@ -399,7 +428,7 @@ async function overlap(
     runner: Runner
     api: Pool
     runnerPool: Pool
-    current: { pause?: Pause }
+    current: Watch
   },
   first: Writer,
   second: Writer,
@@ -451,16 +480,28 @@ async function overlap(
       checkOutcome(label, first, await firstDone)
       return false
     }
+    // A settlement runs in the context its turn started in.
+    const secondContext = second.name === 'settlement' ? `settlement:${other.attempt}` : 'second'
+    current.pids.delete(secondContext)
+    current.busy.delete(secondContext)
     const secondDone = outcome(writerContext.run('second', () => second.run(run, other)))
-    // The second runs until it finishes or waits on a lock the paused first holds.
-    for (let waited = 0; waited < SECOND_ALONE_MS; waited += 25) {
+    // The second runs until it finishes, waits on a lock on one of its own connections, or finds
+    // the slot lock held; anything else means the overlap wasn't seen, which fails the case.
+    let observed = false
+    for (let waited = 0; waited < SECOND_ALONE_MS && !observed; waited += 25) {
       const settled = await Promise.race([
         secondDone.then(() => true),
         new Promise<false>((resolve) => setTimeout(() => resolve(false), 25)),
       ])
-      if (settled || (await lockWaiters(fixture)) > 0) {
-        break
-      }
+      observed =
+        settled ||
+        current.busy.has(secondContext) ||
+        (await waitingOnLock(fixture, current.pids.get(secondContext) ?? []))
+    }
+    if (!observed) {
+      unexpected.push(
+        `${label}: ${second.name} neither finished nor waited for a lock while the first was paused`,
+      )
     }
     pause.go()
     const [firstResult, secondResult] = await within(
@@ -493,7 +534,7 @@ async function overlap(
 
 test('every pair of session writers overlaps in both orders without a deadlock or an unbounded wait', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  const current: { pause?: Pause } = {}
+  const current = watch()
   const api = pausingPool(fixture.api.pool, current)
   const runnerPool = pausingPool(fixture.runner.pool, current)
   const runner = await pairRunner(runnerPool, fixture.config)
@@ -541,9 +582,9 @@ test('every pair of session writers overlaps in both orders without a deadlock o
   assert.deepEqual(missing, [], 'pairs that never overlapped')
 })
 
-test('the overlap check fails when the claim loses a deadlock or a writer hits a database timeout', async () => {
+test('the overlap check fails when the claim loses a deadlock, a writer hits a database timeout, or the second writer arrives late', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  const current: { pause?: Pause } = {}
+  const current = watch()
   const api = pausingPool(fixture.api.pool, current)
   const runnerPool = pausingPool(fixture.runner.pool, current)
   const runner = await pairRunner(runnerPool, fixture.config)
@@ -572,6 +613,22 @@ test('the overlap check fails when the claim loses a deadlock or a writer hits a
     const timeout = unexpected.slice(before + 1)
     assert.equal(timeout.length, 1, timeout.join('\n'))
     assert.match(timeout[0], /inbox append ended error:57014/)
+    // A second writer that reaches its statements only after the barrier gave up is not counted
+    // as an overlap.
+    await fixture.db.pool.query('DROP TRIGGER test_inbox_timeout ON agent_session_inbox')
+    const append = writer('inbox append')
+    const late: Writer = {
+      ...append,
+      name: 'late append',
+      run: async (run, session) => {
+        await new Promise((resolve) => setTimeout(resolve, SECOND_ALONE_MS + 1_000))
+        return append.run(run, session)
+      },
+    }
+    await overlap(context, writer('cancel'), late, 1)
+    const unseen = unexpected.slice(before + 2)
+    assert.equal(unseen.length, 1, unseen.join('\n'))
+    assert.match(unseen[0], /late append neither finished nor waited for a lock/)
   } finally {
     unexpected.splice(before)
     await runner.dispose()

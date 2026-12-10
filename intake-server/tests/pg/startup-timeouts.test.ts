@@ -254,22 +254,26 @@ test('a claim that finds the slot lock held reads no capacity, and reads it afre
 
   // Another claim holds the actor's slot lock while the capacity drops.
   const holder = await fixture.db.pool.connect()
-  await holder.query('BEGIN')
-  await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
-    `agent-slots:${fixture.config.actorId}`,
-  ])
-  reads = 0
-  await assert.rejects(
-    transaction(fixture.runner.pool, (client) =>
-      claimSessionSlot(client, fixture.config, second.attempt, read),
-    ),
-    SlotLockBusy,
-  )
-  assert.equal(reads, 0, 'no capacity is read without the lock')
-  capacity = 1
-  await holder.query('COMMIT')
-  // Released before the fixture is disposed, which waits for its checked-out connections.
-  holder.release()
+  try {
+    await holder.query('BEGIN')
+    await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
+      `agent-slots:${fixture.config.actorId}`,
+    ])
+    reads = 0
+    await assert.rejects(
+      transaction(fixture.runner.pool, (client) =>
+        claimSessionSlot(client, fixture.config, second.attempt, read),
+      ),
+      SlotLockBusy,
+    )
+    assert.equal(reads, 0, 'no capacity is read without the lock')
+    capacity = 1
+    await holder.query('COMMIT')
+  } finally {
+    // Returned whatever happened, before the fixture's teardown waits for it.
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+  }
   assert.equal(
     await transaction(fixture.runner.pool, (client) =>
       claimSessionSlot(client, fixture.config, second.attempt, read),

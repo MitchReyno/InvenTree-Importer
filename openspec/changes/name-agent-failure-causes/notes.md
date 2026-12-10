@@ -1513,3 +1513,32 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 10 (at 761dfdb0)
+
+Four Medium findings, introduced by this branch; no runtime change.
+
+Before this round, `session-lock-pairs` ran on 761dfdb0 as asked: sampled, 268 overlaps, 2 passed; with `SESSION_LOCK_PAIRS_EXHAUSTIVE=1`, the matrix test reached the per-test timeout (600 s) inside `timeout 900` with no outcome reported unexpected, so the whole matrix doesn't fit one run. It now runs exhaustively one first writer at a time (below).
+
+### Findings and decisions
+
+1. **Withdrawal rule.** The spec now says the claim puts the session back idle, with no turn, only if the withdrawals leave it no turn owed; an owed turn (an acknowledged mode, or a first turn still owed its opening after a startup timeout) still runs, as `resumeWithdrawn` decides. The scenario says the ungroup leaves no other turn owed.
+2. **Hanging tests.** `slotWritePause` returns its client even if the unlock fails, and releases it if taking the lock fails. The stale-wake test now releases the pause in `finally`, before the fixture is disposed. Every client or lock this branch's tests take was checked: the cross-batch test already released in `finally`; the wake-timeout test rolls back and releases in `finally`; `startup-timeouts`' slot-lock test released only on success and now rolls back and releases in `finally`; the lock-pairs harness releases the supervisor lock's client in `finally`; the landing and tracking pools only wrap the callers' own checkouts.
+3. **Lock-pair barrier.** The harness notes each writer's backend PIDs (by its context) and any failed slot try-lock. After starting the second writer it waits up to 2 s for one of: the second finished, one of its own connections waits on a lock in this database, or it found the slot lock held. If none is seen, the case is reported as not observed and the test fails. A fault case runs a second writer delayed past the window ("late append") and asserts the harness reports it; mutation H2, crediting an unseen overlap, fails that case.
+4. **Paths into `queued`.** design.md states the invariant directly: new and Start fresh attempts are inserted `queued` with a streak of 0; the wake can't queue an idle attempt at the limit (`resumeOwed` under its locks); a settlement that leaves a session `queued` clears the streak in the same transaction; and the requeues that aren't settlements (an admission timeout, an unstarted turn) start from a claimed running attempt, which was queued below the limit.
+
+### Exhaustive matrix
+
+Run one first writer at a time (`SESSION_LOCK_PAIRS_EXHAUSTIVE=1 SESSION_LOCK_PAIRS_FIRST=<writer>`), each alone under `timeout 900`: settlement 160 overlaps, claim 328, wake 128, Start fresh 72, Cancel 112, recovery 128, start sweep 152, delivery 56, inbox append 48 (1184 in all). No deadlock, timeout or unobserved overlap. The claim's first run found one outcome outside its list: paused at its 20th or 21st locking statement (inside the turn it started, past the claim's own transaction), held-slot recovery took the turn and the claim ended `interrupted`. That is recovery working as designed, so the claim's list now allows `interrupted`, with the reason; the claim's exhaustive run then passed (328).
+
+### Mutations (round 10)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| H2 | The harness credits an overlap it never saw | "the overlap check fails when … the second writer arrives late" |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

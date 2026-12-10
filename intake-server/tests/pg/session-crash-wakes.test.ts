@@ -510,7 +510,12 @@ async function slotWritePause(fixture: Fixture) {
     CREATE TRIGGER test_pause_slot_write AFTER UPDATE OF attempt_id ON agent_slot
       FOR EACH ROW WHEN (NEW.attempt_id IS NOT NULL) EXECUTE FUNCTION test_pause_slot_write();`)
   const holder = await fixture.db.pool.connect()
-  await holder.query('SELECT pg_advisory_lock($1)', [key])
+  try {
+    await holder.query('SELECT pg_advisory_lock($1)', [key])
+  } catch (error) {
+    holder.release()
+    throw error
+  }
   let held = true
   return {
     /** Lets paused slot writes go on; safe to call again, as a test's cleanup does. */
@@ -519,8 +524,12 @@ async function slotWritePause(fixture: Fixture) {
         return
       }
       held = false
-      await holder.query('SELECT pg_advisory_unlock($1)', [key])
-      holder.release()
+      try {
+        await holder.query('SELECT pg_advisory_unlock($1)', [key])
+      } finally {
+        // Returned even if the unlock fails, so the fixture's teardown never waits for it.
+        holder.release()
+      }
     },
   }
 }
@@ -532,6 +541,7 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     config: fixture.config,
     toolUrl: 'http://127.0.0.1:1/unused',
   })
+  let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
   try {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -545,7 +555,6 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     let claimPid: number | undefined
     let paused!: () => void
     const claimPaused = new Promise<void>((resolve) => (paused = resolve))
-    let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
     const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
       const queued = await transaction(fixture.runner.pool, (client) =>
         queueSessionResume(client, session.job),
@@ -582,6 +591,8 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     assert.equal(stale.state.landed, true)
     assert.equal(await sessionState(fixture, session.attempt), 'finished')
   } finally {
+    // Before teardown, which waits for every checked-out client.
+    await pause?.release()
     await runner.dispose()
     await fixture.dispose()
   }

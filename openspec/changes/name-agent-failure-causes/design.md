@@ -355,7 +355,14 @@ A turn that crashes settles `interrupted` and leaves its delivered items unackno
 - The sweep's two capped candidate scans leave it out, so crash-limited sessions can't fill their pages and crowd out sessions with work: the pending-inbox query filters on the same SQL, and the pending-groups scan counts a group only when `resumeOwed` would queue it. The uncapped owed-modes query needs no filter; `queueSessionResume` refuses what it finds.
 - `readFacts` (`continuation.ts`) reads it, and `decideContinuation` gives an `interrupted` crash-limited session `fresh`, stopped `crashed`, instead of `message`.
 
-No claim needs the check: a session is queued only by `queueSessionResume` or by a settlement, and a live session at the limit is `interrupted`, since a clean settlement would have cleared its streak. Cancelling it leaves the streak at three on a `cancelled` session; the history read still evaluates the predicate there but ignores it, as the state table records.
+No claim needs the check, because no path leaves a crash-limited attempt `queued`:
+
+- A new attempt, from a start or Start fresh, is inserted `queued` with a streak of 0 (the column's default).
+- The wake can't queue an idle attempt at the limit: `queueSessionResume` asks `resumeOwed`, which refuses a crash-limited session, under its locks.
+- A settlement that leaves the session `queued` (a pending message, an owed mode) clears the streak in the same transaction (`recordCrashStreak`).
+- The requeues that aren't settlements (an admission timeout, an unstarted turn) keep the streak but start from a claimed, running attempt, which was queued below the limit, and a running attempt's streak changes only when its turn settles or is interrupted.
+
+A live session at the limit is therefore `interrupted`. Cancelling it leaves the streak at three on a `cancelled` session; the history read still evaluates the predicate there but ignores it, as the state table records.
 
 **Stored in the settlement.** The streak is a column the settlement writes in its own transaction, under its locks, from the state it settles; nothing else decides it. The failure rows were the first choice, but their absence isn't evidence of recovery: an admission timeout's requeue writes none, and `retainSessionFailure` survives a refused insert by design, so a crash could look like a clean turn. The raw output record (`agent_session_raw_output`) keeps each turn's settled state, but it is written after the settlement commits and may be dropped, so it can't decide a wake either.
 
