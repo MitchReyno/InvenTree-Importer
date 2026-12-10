@@ -120,6 +120,14 @@ function importedNames(clause) {
     .map((element) => (element.propertyName ?? element.name).text)
 }
 
+/** The property names an object binding pattern reads: `{ writeFile, rm: remove }` gives both originals. */
+function bindingNames(pattern) {
+  return pattern.elements.map((element) => {
+    const property = element.propertyName ?? element.name
+    return ts.isIdentifier(property) || ts.isStringLiteral(property) ? property.text : ''
+  })
+}
+
 function namespaceName(clause) {
   if (!clause) {
     return null
@@ -222,6 +230,28 @@ function scanModule(file) {
       ts.isStringLiteral(node.arguments[0])
     ) {
       addRuntimeImport(node.arguments[0].text, [], null)
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'require' &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      // CommonJS: `require('pg')`, `const fs = require('node:fs')`, `const { rm } = require('fs')`.
+      const declaration = ts.isVariableDeclaration(node.parent) ? node.parent.name : null
+      const names =
+        declaration && ts.isObjectBindingPattern(declaration) ? bindingNames(declaration) : []
+      const namespace = declaration && ts.isIdentifier(declaration) ? declaration.text : null
+      addRuntimeImport(node.arguments[0].text, names, namespace)
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer &&
+      isFsNamespace(node.initializer) &&
+      bindingNames(node.name).some((name) => FS_WRITE_NAMES.has(name))
+    ) {
+      // `const { writeFile } = fs.promises`
+      capabilities.add('fs-write')
     } else if (
       ts.isPropertyAccessExpression(node) &&
       FS_WRITE_NAMES.has(node.name.text) &&

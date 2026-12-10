@@ -377,7 +377,25 @@ test('looks up a host name', async () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/exit-cleanup.test.ts': `
+import test from 'node:test'
+import { execFileSync } from 'node:child_process'
+
+process.on('exit', () => {
+  try {
+    execFileSync('true')
+  } catch {
+    // swallowed on purpose
+  }
+})
+
+test('passes, then cleans up at exit', () => {})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/exit-cleanup.test.ts': 'process',
   'tests/unit/local/dns-query.test.ts': 'network',
   'tests/unit/local/file-database.test.ts': 'fs-write',
   'tests/unit/local/deferred-database.test.ts': 'fs-write',
@@ -633,6 +651,34 @@ test('a support module that re-exports a file write passes it on', () => {
     'unit-imports-effectful-support tests/unit/local/chain.test.ts',
     'unit-imports-effectful-support tests/unit/local/mode.test.ts',
     'unit-imports-effectful-support tests/unit/local/save.test.ts',
+  ])
+})
+
+test('destructured file writes and CommonJS requires carry their capabilities', () => {
+  const result = checkFixture({
+    'pkg/tests/support/destructured.ts':
+      "import fs from 'node:fs'\nconst { writeFile } = fs.promises\nexport const save = writeFile\n",
+    'pkg/tests/support/destructured-read.ts':
+      "import fs from 'node:fs'\nconst { readFile } = fs.promises\nexport const load = readFile\n",
+    'pkg/tests/support/database.cjs': "const pg = require('pg')\nmodule.exports = { pg }\n",
+    'pkg/tests/support/remove.cjs': "const { rm } = require('node:fs')\nmodule.exports = { rm }\n",
+    'pkg/tests/support/paths.cjs': "const path = require('node:path')\nmodule.exports = { path }\n",
+    'pkg/tests/unit/local/destructured.test.ts':
+      "import { save } from '../../support/destructured.ts'\nsave\n",
+    'pkg/tests/unit/local/destructured-read.test.ts':
+      "import { load } from '../../support/destructured-read.ts'\nload\n",
+    'pkg/tests/unit/local/database.test.ts':
+      "import support from '../../support/database.cjs'\nsupport\n",
+    'pkg/tests/unit/local/remove.test.ts':
+      "import support from '../../support/remove.cjs'\nsupport\n",
+    'pkg/tests/unit/local/paths.test.ts':
+      "import support from '../../support/paths.cjs'\nsupport\n",
+  })
+  assert.deepEqual(rules(result).sort(), [
+    'local-reaches-db tests/unit/local/database.test.ts',
+    'unit-imports-effectful-support tests/unit/local/database.test.ts',
+    'unit-imports-effectful-support tests/unit/local/destructured.test.ts',
+    'unit-imports-effectful-support tests/unit/local/remove.test.ts',
   ])
 })
 
@@ -1163,6 +1209,17 @@ afterAll(() => {
 })
 `)
   assert.equal(status, 0, output)
+})
+
+test('Vitest: cases asking to run concurrently fail the file, whatever the syntax', () => {
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+
+test('first', { concurrent: true }, () => {})
+test('second', { concurrent: true }, () => {})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /concurrent tests are not allowed here: first, second/)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {

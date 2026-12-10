@@ -13,7 +13,29 @@ function restore() {
   vi.restoreAllMocks()
 }
 
+function concurrentTasks(tasks) {
+  return tasks.flatMap((task) => [
+    ...(task.concurrent ? [task.name] : []),
+    ...concurrentTasks(task.tasks ?? []),
+  ])
+}
+
 export default class FrontendRunner extends PlacementRunner {
+  // Cases in a file must run one at a time, or one case's restoration would undo another's stubs.
+  // Checked on what Vitest collected, so every way of asking for concurrency is caught.
+  onCollected(files) {
+    super.onCollected(files)
+    for (const file of files) {
+      const names = concurrentTasks(file.tasks)
+      if (names.length > 0) {
+        file.result ??= {}
+        file.result.state = 'fail'
+        const error = new Error(`concurrent tests are not allowed here: ${names.join(', ')}`)
+        file.result.errors = [...(file.result.errors ?? []), error]
+      }
+    }
+  }
+
   onAfterRunTask(test) {
     super.onAfterRunTask(test)
     restore()

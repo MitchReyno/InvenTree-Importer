@@ -105,8 +105,12 @@ const GUARD_FILE = new URL(import.meta.url).pathname
 function nearestCaller() {
   const frames = new Error().stack.split('\n').slice(1)
   for (const frame of frames) {
+    // A frame with no file (`at <anonymous>`) is internal; a named one such as
+    // `process.<anonymous> (file:…)`, an event listener's, is the test's own code.
     const internal =
-      frame.includes('(node:') || frame.includes('at node:') || frame.includes('<anonymous>')
+      frame.includes('(node:') ||
+      frame.includes('at node:') ||
+      /(?:\(<anonymous>\)|at <anonymous>)$/.test(frame.trim())
     if (internal || frame.includes(GUARD_FILE)) {
       continue
     }
@@ -125,6 +129,11 @@ function block(state, capability, call) {
   const message = `test_placement_guard: ${capability} in ${state.file} (${call})`
   state.violations.push(message)
   state.fileViolations.push(message)
+  // An exit listener that runs after the verdict cannot leave the file passing.
+  if (state.verdictGiven) {
+    process.stderr.write(`${message}\n`)
+    process.exitCode = 1
+  }
   const error = new Error(message)
   error.code = 'TEST_PLACEMENT_GUARD'
   throw error
@@ -321,6 +330,7 @@ export function takeViolations() {
 }
 
 function reportAtExit() {
+  guardState().verdictGiven = true
   const violations = fileViolations()
   if (violations.length === 0) {
     return

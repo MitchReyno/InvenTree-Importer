@@ -481,3 +481,15 @@ Impact check:
 - **The shared table.** The guard's behaviour is unchanged apart from the DNS entries. The coverage test reads the same exported `COVERAGE`. The static write list grew from 26 names to every always-writing name, including `chmod`, `chown`, `link`, `utimes` and `writev`. The repository still passes.
 - **DNS.** Every guarded process now loads `node:dns`. `net.connect` already resolves through it inside guarded files, and those connects were already refused.
 - **The concurrency rule** reads the capability map, which folds support modules in, as the worker-fixture rule does.
+
+### PR-A round 8 (2026-12-11, GPT-6.2 Sol, reviewed `2687cc00`)
+
+Three blocking findings, all fixed:
+
+1. **`test(name, { concurrent: true }, fn)` got past the concurrency rule.** The static rule only matched `.concurrent`. Fixed by checking the real thing: the frontend runner's `onCollected` fails a file when any collected task is concurrent, whatever syntax asked for it. The static rule stays as an early warning.
+2. **A violation in a later exit listener left the file passing.** The probe found a second, wider cause. `nearestCaller` skipped any stack frame containing `<anonymous>`, so a listener's frame (`process.<anonymous> (file:…)`) was skipped. The next frame was tsx's `process.emit` wrapper, which counts as toolchain, so the call was let through. CommonJS top-level frames (`Object.<anonymous>`) were exposed the same way. Fixed: only a frame with no file is treated as internal. A violation recorded after the exit verdict now prints its message and sets `process.exitCode = 1` itself. The regression runs a passing test whose exit listener catches a refused `execFileSync`; the file now fails.
+3. **The static map missed destructuring and CommonJS.** `const { writeFile } = fs.promises` and `require('pg')` carried no capability. Fixed: a `require` of a literal path counts as an import, together with its destructured names or namespace binding, and destructuring from an `fs` namespace or `fs.promises` counts its names. Read-only controls (`readFile`, `node:path`) stay clean.
+
+Each regression failed against `2687cc00`'s guard, static check and runner.
+
+Impact check: the frame change affects every guarded call. The full frontend run and the placement suites are the check that no toolchain call is newly refused. tsx, Vitest and esbuild frames still match `TOOLCHAIN_FRAME`. The `require` rule reads only string-literal arguments. The runner's concurrency check runs on every file in `unit`, `unit-dom`, `component`, `feature` and `policy`, and no current test is concurrent.
