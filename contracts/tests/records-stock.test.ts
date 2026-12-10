@@ -157,7 +157,8 @@ test('Examine’s stock details appear as proposed values with their source, and
     ['Tube, sealed'],
   )
   const condition = byField('condition')[0]
-  assert.equal(condition.value, 'unopened')
+  // The label is shown; the key is what Confirm sends.
+  assert.equal(condition.value, 'Unopened')
   assert.equal(condition.original, 'Factory sealed, unused')
   assert.deepEqual(
     byField('stock_tags').map((value) => [value.value, value.step]),
@@ -225,7 +226,11 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
   assert.equal(field('tags')?.value, 'NOS, nsn:5961-00-123-4567')
   assert.equal(field('tags')?.origin.kind, 'step')
   assert.equal(field('packaging')?.value, 'Tube, sealed')
-  assert.equal(field('condition')?.value, 'unopened')
+  assert.deepEqual(field('condition'), {
+    name: 'condition',
+    value: 'Unopened',
+    origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
+  })
   assert.equal(field('status')?.value, 'Attention needed (50)')
   // Only the notes remain proposed.
   assert.deepEqual(
@@ -449,6 +454,27 @@ test('a batch or tags inherited from defaults equal to Examine’s are the opera
       kind: 'operator',
     })
   }
+})
+
+test('a condition Examine wrote that reads like a label but names none is not the saved one’s source', () => {
+  const record = stockRecord({
+    capture: capture({
+      stock: {
+        defaults: {},
+        lots: [{ lot_id: lot, condition: { mode: 'set', value: 'attention' } }],
+      },
+    }),
+    processing: processing([
+      job(702, 'examine', [proposal(740, examine({ condition: 'Needs attention' }))]),
+    ]),
+  })
+  const proposed = record.proposed_values?.find((value) => value.field === 'condition')
+  assert.equal(proposed?.value, 'Needs attention')
+  assert.equal(proposed?.confirm, null)
+  assert.deepEqual(
+    record.fields.find((field) => field.name === 'condition'),
+    { name: 'condition', value: 'Needs attention', origin: { kind: 'operator' } },
+  )
 })
 
 test('a date code with a control character is refused as such, not as too long', () => {

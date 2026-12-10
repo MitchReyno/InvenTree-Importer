@@ -4,6 +4,7 @@ import { CAPTURE_NOTE_MAX_CHARACTERS, tagKey } from './capture-primitives.ts'
 import {
   LOT_STOCK_FIELDS,
   STOCK_BATCH_MAX_CHARACTERS,
+  STOCK_CONDITION_LABELS,
   STOCK_CONDITION_STATUS,
   STOCK_TAGS_MAX,
   StockDetailError,
@@ -193,7 +194,7 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
     candidates.push({
       field: 'condition',
       label: 'Condition',
-      value: clip(condition ?? written),
+      value: clip(condition ? STOCK_CONDITION_LABELS[condition] : written),
       ...(condition ? { original: clip(written) } : {}),
       ...from,
       confirm: condition
@@ -446,6 +447,15 @@ function stockFields(
     candidates.find((candidate) => candidate.field === field && candidate.steps[0] === 'examine')
       ?.value
 
+  // By key: the value shows a label, which unmapped text Examine wrote might also read as.
+  const conditionRead = candidates.find(
+    (candidate) => candidate.field === 'condition' && candidate.steps[0] === 'examine',
+  )?.confirm
+  const examinedCondition =
+    conditionRead && 'condition' in conditionRead && conditionRead.condition?.mode === 'set'
+      ? conditionRead.condition.value
+      : undefined
+
   const fields: RecordFieldDto[] = []
 
   const push = (name: string, value: string, origin: RecordOriginDto) =>
@@ -483,8 +493,8 @@ function stockFields(
   unknown('packaging', 'packaging')
   if (effective.condition) {
     const status = STOCK_CONDITION_STATUS[effective.condition]
-    const origin = fromExamine(proposed('condition') === effective.condition)
-    push('condition', effective.condition, origin)
+    const origin = fromExamine(examinedCondition === effective.condition)
+    push('condition', STOCK_CONDITION_LABELS[effective.condition], origin)
     push('status', `${status.label} (${status.code})`, origin)
   }
   unknown('condition', 'condition')

@@ -52,7 +52,7 @@ const stockRecord = {
       value: '8231',
       origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
     },
-    { name: 'condition', value: 'damaged', origin: { kind: 'operator' } },
+    { name: 'condition', value: 'Damaged', origin: { kind: 'operator' } },
     { name: 'status', value: 'Damaged (55)', origin: { kind: 'operator' } },
   ],
   part_ids: [],
@@ -78,7 +78,7 @@ const stockRecord = {
     {
       field: 'condition',
       label: 'Condition',
-      value: 'unopened',
+      value: 'Unopened',
       original: 'Factory sealed, unused',
       step: 'examine',
       proposal_id: id(740),
@@ -143,10 +143,11 @@ describe('stock record details', () => {
     const saved = screen.getByRole('table', { name: /saved values and who set them/ })
     expect(within(saved).getByRole('row', { name: /Stock batch/ }).textContent).toContain('8231')
     expect(within(saved).getByRole('button', { name: /Source: Examine/i })).toBeTruthy()
+    expect(within(saved).getByRole('row', { name: /Condition/ }).textContent).toContain('Damaged')
     expect(within(saved).getByRole('row', { name: /Status/ }).textContent).toContain('Damaged (55)')
 
     const proposals = screen.getByRole('region', { name: 'Proposed values' })
-    const condition = within(proposals).getByRole('listitem', { name: 'Condition: unopened' })
+    const condition = within(proposals).getByRole('listitem', { name: 'Condition: Unopened' })
     expect(within(condition).getByText(/Factory sealed, unused/)).toBeTruthy()
     const surplus = within(proposals).getByRole('listitem', { name: 'Tag: surplus' })
     expect(within(surplus).getByRole('button', { name: /Source: Capture context/i })).toBeTruthy()
@@ -421,6 +422,29 @@ describe('stock record details', () => {
     ).toBe('Tube')
     expect(within(editor).getByRole('button', { name: 'Save stock details' })).toBeDisabled()
     expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  it('names a condition saved meanwhile by its label', async () => {
+    const props = { record: stockRecord, save: vi.fn(async () => true), disabled: false }
+    const { rerender } = render(
+      <RecordDetail batch={batchWith()} {...props} reportFor={() => vi.fn()} />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.selectOptions(within(editor).getByRole('combobox', { name: 'Condition' }), 'ok')
+    rerender(
+      <RecordDetail
+        batch={batchWith({
+          defaults: {},
+          lots: [{ lot_id: lotId, condition: { mode: 'set', value: 'quarantined' } }],
+        })}
+        {...props}
+        reportFor={() => vi.fn()}
+      />,
+    )
+    const changed = within(editor).getByRole('group', {
+      name: 'Condition changed since you started editing',
+    })
+    expect(changed.textContent).toMatch(/now Quarantined\./)
   })
 
   it('treats an edit the saved value caught up with as done', async () => {

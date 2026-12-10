@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import {
   SEAL_STATES,
   STOCK_CONDITIONS,
+  STOCK_CONDITION_LABELS,
   STOCK_CONDITION_STATUS,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
@@ -40,14 +41,6 @@ type Props = {
   /** This deployment adds stock without its stock details, so saving them applies nothing yet. */
   unapplied: boolean
   report: (dirty: boolean) => void
-}
-
-const CONDITION_LABELS: Record<string, string> = {
-  ok: 'OK',
-  unopened: 'Unopened',
-  attention: 'Needs attention',
-  damaged: 'Damaged',
-  quarantined: 'Quarantined',
 }
 
 type Field = StockConflict['field']
@@ -228,7 +221,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
             const status = STOCK_CONDITION_STATUS[condition]
             return (
               <option key={condition} value={condition}>
-                {CONDITION_LABELS[condition]} · {status.label} ({status.code})
+                {STOCK_CONDITION_LABELS[condition]} · {status.label} ({status.code})
               </option>
             )
           })}

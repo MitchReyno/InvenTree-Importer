@@ -1,5 +1,6 @@
 import {
   STOCK_BATCH_MAX_CHARACTERS,
+  STOCK_CONDITION_LABELS,
   STOCK_PACKAGING_MAX_CHARACTERS,
   STOCK_TAGS_MAX,
   STOCK_TAG_MAX_CHARACTERS,
@@ -19,6 +20,7 @@ import {
   type LotStockSelections,
   type CaptureStockDetailsDto,
   type CaptureSnapshotDto,
+  type StockConditionDto,
   type StockPackagingDto,
 } from '@invimport/contracts'
 
@@ -271,6 +273,9 @@ export function stockSelectionText(field: LotStockField | 'currency', selection:
   }
   if (field === 'approximate') {
     return 'approximate'
+  }
+  if (field === 'condition') {
+    return STOCK_CONDITION_LABELS[value as StockConditionDto]
   }
   const text = String(value)
   return [...text].length > 80 ? `${[...text].slice(0, 79).join('')}…` : text

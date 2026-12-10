@@ -39,6 +39,15 @@ export const STOCK_CONDITION_STATUS = {
   quarantined: { code: 75, label: 'Quarantined' },
 } as const
 
+/** How each condition reads on screen; the key is what is stored and sent. */
+export const STOCK_CONDITION_LABELS = {
+  ok: 'OK',
+  unopened: 'Unopened',
+  attention: 'Needs attention',
+  damaged: 'Damaged',
+  quarantined: 'Quarantined',
+} as const
+
 const singleLine = '^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$'
 
 export const StockBatch = Type.String({

@@ -248,3 +248,21 @@ Pre-review impact check:
   - `effectiveLotStock(`: `records-stock.ts` 241 (tag candidates: an unknown lot has no effective tags, as before), `records-stock.ts` 438 (now marks unknown) and `capture-stock.ts` 383 (currency refusal: an unknown price resolves none and needs no currency).
 - **Moved steps.** `keepEdits` now follows defaults and queues against the read before `rebase`, so a draft with an unresolved conflict is invalid and isn't sent.
 - **Set and cleared across turns.** A follow can land only after a read the operator triggered or a refusal. A field touched in the meantime counts as changed and isn't moved.
+
+### Review round 4 (2026-12-11T09:16+11:00)
+
+Round 4 found the change clean against the bar at `5cc46d2c`, with two leftovers, both fixed in `2ebd9667`:
+
+- An undecided field's choice (`StockFieldUndecided`) stayed enabled while the editor saved, so a click during the round trip was lost when the save reset the edits. It is now disabled with the editor's other controls, with a test that holds a save in flight.
+- The two task-5 open items (default and lot tags past 32; an unknown detail adding nothing at preparation) were in this file and tasks.md but not in design.md's "Risks and open decisions". Both are there now.
+
+Impact check: `<StockFieldUndecided` appears only in `StockDetailsEditor.tsx`, which passes the editor's `off`.
+
+### Demo follow-up (2026-12-11T10:14+11:00)
+
+The demo showed conditions by their keys ("unopened") in the saved values table, the condition proposal and a changed-since notice, where the editor shows labels. Fixed: `STOCK_CONDITION_LABELS` in contracts now gives the label wherever a condition is shown, and the editor's options use it too. Stored and sent values stay keys. Examine's condition is matched to the saved one by the key its Confirm sends, since unmapped text such as "Needs attention" can read like a label.
+
+Impact check:
+
+- **Readers of the changed value.** `proposed('condition')` compared the shown value with the saved key; it now compares the Confirm's key. No other code compares a condition's display text: `grep -rn "condition" contracts/src/records-*.ts frontend/src/records frontend/src/components/review/records` shows the candidate (`records-stock.ts` 197), the saved field (497), `stockSelectionText` and the editor's options.
+- **Siblings.** Batch settings has no condition default, so its conflict text never shows one. The record's `status` field already showed InvenTree's status label.
