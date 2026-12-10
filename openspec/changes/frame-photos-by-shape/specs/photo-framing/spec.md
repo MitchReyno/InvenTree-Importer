@@ -106,7 +106,7 @@ An observation shown beside its reading (Examine regions at 56 px, Review observ
 
 ### Requirement: Capture shows evidence in justified rows of whole photos
 
-Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile always has room for its handle, checkbox and actions; a page beyond that SHALL fill its clamped preview with its top (a page) or centre (a strip) in view, and its caption SHALL say "Tall" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
+Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile has room for its controls; a clamped tile SHALL show its top (tall) or centre (wide) and say "Tall" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
 
 #### Scenario: Controls on the narrowest tile
 

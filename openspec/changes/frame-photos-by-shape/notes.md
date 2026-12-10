@@ -35,11 +35,15 @@ None yet.
   - every entry here carries a timestamp.
   - Non-blocking points folded in: the strip stage height formula, the row spacer's exclusion, Capture `sizes`, Images placeholders and the "Open on its own" wording, the rail in empty states, the `processing-workspace` delta's owning task, a thumbnail touch minimum, BI-044 status Planned, and small text fixes.
 
-- **2026-12-11T05:05+11:00, plan review round 3:** three blocking findings, all fixed:
+- **2026-12-11T05:02+11:00, plan review round 3:** three blocking findings, all fixed:
   - the design took the clamp word from `pageShape`, which disagrees with the 0.75–2.4 clamp; both the word and the crop anchor now come from `stripTile`'s `clamped`;
   - the stage requirement's own text now carries the document exception;
   - this file's earlier timestamps had been written ahead of the clock and now give the real times.
   - Non-blocking points folded in: compact thumbnails at 74 px high, the desktop control sizes, the question dialog's picture listed as unchanged, the task 5 map row, and a lone wide tile on a phone.
+
+- **Pre-review impact check for round 3:** searched `clamped`, `pageShape` and `Tall`/`Wide` across the change for the clamp-word fix; the spec's Capture requirement still described the crop anchor by page shape, which round 4 caught.
+- **Pre-review impact check for round 4:** searched `Document` and `kind` in the delta specs and design for the document-exception fix, and the timestamps in notes.md against `git log`.
+- **2026-12-11T05:09+11:00, plan review round 4:** one blocking finding, fixed: D7 kept `coverSizes` for fitted tiles, which asks for up to nine times the width a fitted slip is drawn at, against the capture-media requirement; `lotCrops` now asks for the tile's width when it fits (already so in PR-A's code), and D7 and task 2.3 say so. Non-blocking points, all folded in: the spec's crop anchor follows the clamp; round 3's time matches its commit; these impact checks are recorded; the rail keeps one place in the tree (D5); the Images dialog opens on the card's version (D5); chip `sizes` is the chip's width (D7); `EvidenceGrid` renders its own spacer (D4); the strip's height comes from CSS, not a stale measurement (D5); task 8.3 links follow-ups for the deferred limits.
 
 ## Open items
 

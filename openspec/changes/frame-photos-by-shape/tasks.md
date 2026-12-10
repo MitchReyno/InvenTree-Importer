@@ -84,7 +84,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 2.2 RED: add the thin-region tile regression; see it fail.
 
-- [ ] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`; run the tests.
+- [ ] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`, and have `lotCrops` ask for the tile's width when the tile fits its crop; run the tests.
 
 - [ ] 2.4 Inspect the screenshot diff and attach the changed shots to the PR.
 
@@ -234,7 +234,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 8.2 Run the overlap check, then sync the three deltas: `photo-framing` (new), `capture-media` and `processing-workspace`.
 
-- [ ] 8.3 Record final open items in `notes.md`, archive the change and update the index link and BI-044's status.
+- [ ] 8.3 Record final open items in `notes.md`, linking a follow-up backlog item for each deferred limit still unbuilt (chip padding, the cited line); archive the change and update the index link and BI-044's status.
 
 ## Delivery evidence and lifecycle follow-up
 
