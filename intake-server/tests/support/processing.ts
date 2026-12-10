@@ -22,7 +22,8 @@ import { registerProcessing } from '#/processing/routes.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
-import { database } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { RAW_OUTPUT_CONNECTIONS } from '#/agents/raw-output-storage.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
@@ -114,8 +115,13 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
+      // The runner role, as dev setup makes it, also has the worker's raw output connection.
+      const limit =
+        purpose === 'runner'
+          ? DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT_CONNECTIONS
+          : DEFAULT_POOL_CONNECTIONS
       await db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )
       runtimeRoles.push(name)
       notifyAllocation()

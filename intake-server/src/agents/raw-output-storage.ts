@@ -9,6 +9,11 @@ import { cancelRunningStatement } from '#/db/database.ts'
 
 /** Whether settled turns' records are stored. Off until the records can be read (PR-D). */
 export const RAW_OUTPUT_RETENTION = false
+/**
+ * Connections the agent worker keeps for raw output alone, apart from its turns' pool: the store,
+ * the startup check and the sweep take turns on it, each within its own deadline.
+ */
+export const RAW_OUTPUT_CONNECTIONS = 1
 /** Live rows kept at most; a store at the cap is skipped until the sweep frees room. */
 export const RAW_OUTPUT_ROW_CAP = 5000
 /** A store gives up this long after it starts, so it holds the worker's turn only briefly. */

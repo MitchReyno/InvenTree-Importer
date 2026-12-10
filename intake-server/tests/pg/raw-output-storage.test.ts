@@ -91,7 +91,7 @@ async function runTurn(
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: 'http://127.0.0.1:1',
         drivers: { 'synthetic-session/1': driver },
-        rawOutputRetention: options.retention ?? true,
+        rawOutputPool: options.retention === false ? undefined : fixture.runner.pool,
         ...options.deps,
       },
       attempt,
@@ -1013,6 +1013,68 @@ test('shutdown while a sweep waits for a connection runs no delete', async (t) =
     await busy.end()
   }
   assert.equal((await turnsLeft(fixture, attempt)).length, 1)
+})
+
+test('a store held open never takes the connection a turn needs', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const first = await session(fixture)
+  const second = await session(fixture)
+  // One connection each, as tight as the worker's pool gets once its long-lived holders are in.
+  const turns = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const stores = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const failing = frameDriver(() => {
+    throw new NativeSessionError('agent_turn_failed')
+  })
+  const pools = { deps: { pool: turns, rawOutputPool: stores } }
+  const blocker = await fixture.db.pool.connect()
+  try {
+    await blocker.query('BEGIN')
+    await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
+    let firstDone = false
+    const firstTurn = runTurn(fixture, first, failing, pools).finally(() => {
+      firstDone = true
+    })
+    // The first turn has settled, and its store's insert is waiting on the table. Read outside the
+    // blocker's transaction, which would keep showing its first snapshot of the activity view.
+    let waiting = 0
+    for (let tries = 0; tries < 100 && !waiting; tries += 1) {
+      const found = await fixture.db.pool.query(
+        `SELECT 1 FROM pg_stat_activity
+          WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO agent_session_raw_output%'`,
+        [fixture.runner.name],
+      )
+      waiting = found.rowCount ?? 0
+      if (!waiting) {
+        await sleep(20)
+      }
+    }
+    assert.equal(waiting, 1)
+    // Another turn claims and settles on the turns' pool while that store still holds its own
+    // connection. Its own store then queues behind it, so the settlement is read from its row.
+    const secondTurn = runTurn(fixture, second, failing, pools)
+    let settled = false
+    for (let tries = 0; tries < 100 && !settled && !firstDone; tries += 1) {
+      const row = await fixture.db.pool.query<{ state: string }>(
+        'SELECT session_state AS state FROM agent_session WHERE attempt_id = $1',
+        [second],
+      )
+      settled = row.rows[0]?.state === 'failed'
+      if (!settled) {
+        await sleep(20)
+      }
+    }
+    assert.equal(settled, true)
+    assert.equal(firstDone, false)
+    await blocker.query('ROLLBACK')
+    assert.equal(await firstTurn, 'failed')
+    assert.equal(await secondTurn, 'failed')
+  } finally {
+    await blocker.query('ROLLBACK').catch(() => undefined)
+    blocker.release()
+    await turns.end()
+    await stores.end()
+  }
 })
 
 test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {

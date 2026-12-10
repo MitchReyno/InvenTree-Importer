@@ -2,7 +2,9 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
-import { database } from '#/db/database.ts'
+import { escapeIdentifier, type Pool } from 'pg'
+import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { RAW_OUTPUT_CONNECTIONS } from '#/agents/raw-output-storage.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -63,8 +65,9 @@ async function newState(
     async function role(purpose: 'processing' | 'media' | 'fake') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
+      const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
       await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )
       if (purpose === 'processing') {
         await grantProcessing(fixture.db.pool, name, 'runner')
@@ -133,6 +136,22 @@ async function newState(
   }
 }
 
+/** The session worker's turns' pool, and the connection it keeps apart for raw output. */
+const PROCESSING_CONNECTION_LIMIT = DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT_CONNECTIONS
+
+/** Raises a role's connection limit to `minimum`; one already higher, or unlimited, is kept. */
+async function raiseConnectionLimit(pool: Pool, role: string, minimum: number) {
+  const current = await pool.query<{ limit: number }>(
+    'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = $1',
+    [role],
+  )
+  const limit = current.rows[0]?.limit
+  if (limit === undefined || limit === -1 || limit >= minimum) {
+    return
+  }
+  await pool.query(`ALTER ROLE ${escapeIdentifier(role)} CONNECTION LIMIT ${minimum}`)
+}
+
 async function main() {
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
@@ -179,6 +198,8 @@ async function main() {
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
     await grantProcessing(db.pool, processingRole, 'runner')
+    // A namespace made before the worker kept a raw output connection gets room for it here.
+    await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
     await grantMedia(db.pool, mediaRole, 'decoder')
     await grantProjection(db.pool, mediaRole)
     await grantCaptureRead(db.pool, mediaRole)

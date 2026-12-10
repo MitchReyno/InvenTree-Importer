@@ -249,6 +249,8 @@ The settlement runs inside `retryFenceRefusal`, and a refused settlement is repl
 
 The storage transaction has an aggregate 2-second deadline, from checkout to commit. The app holds it: every statement goes through one guard that, just before sending, refuses once the deadline has passed or the worker's shutdown has begun, whether or not a timer has run yet; past the deadline the running statement is cancelled, the connection destroyed and the record dropped, so an unanswered statement or an uncertain commit never holds the turn, and a commit is never retried. The sweep's batches go through the same guard. Before each statement (the parameter-logging check, the insert, the commit), `SET LOCAL statement_timeout` and `lock_timeout` are also set to the time remaining, the lock limit capped at 1 second. A blocked capture table therefore holds the worker's turn for at most about two seconds after settlement, and never the settlement itself. A lost connection, or a socket error while the store holds it, loses only the record.
 
+The store, the worker's startup check and the sweep share one connection of their own (`RAW_OUTPUT_CONNECTIONS`), in a pool apart from the one the worker's claims, settlements and dispatch use. A slow store or a stalled sweep batch therefore never holds a connection a turn needs: in the turns' pool of four, the supervisor lock and the status listener already hold two for the worker's life. The processing role's connection limit is that pool's four plus this one. Dev setup creates the role with five and raises an existing role's limit at its next start, never lowering a higher one; the deployment guide asks the same of a provisioned coordinator role. The three take turns on the connection, each within its own deadline, so a store that finds it busy waits at most its 2 seconds and then loses only its record. A store during a slow sweep batch, or behind another turn's store, can be lost that way; that is accepted, as a sweep batch normally takes milliseconds. A role still limited to four may be refused the connection while the turns' pool is full: the startup check then fails closed and nothing is stored, and a sweep run that can't connect logs `raw_output_sweep_failed` and tries again an hour later.
+
 The insert is `INSERT … SELECT … WHERE (SELECT count(*) FROM agent_session_raw_output) < 5000`, with the turn guard above. The sweep releases that budget as it deletes rows. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged. A row is at most about 770 KiB, so the live data stays under about 3.8 GiB, and concurrent stores can overshoot by one row each. This is a budget on live rows, not a disk ceiling: Postgres reuses the space deleted rows free, and no extra physical reclamation is planned.
 
 Grants:
@@ -269,7 +271,7 @@ Rejected: keeping the record in the `agent_session_failure` diagnostic, which is
 
 ### Retention by the agent worker, with expiry checked on read
 
-`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
+`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role, on the raw output connection above. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
 
 Reads apply the same cutoff, so a late sweep can't extend access.
 
@@ -362,7 +364,7 @@ Rolling out the migration (PR-B) follows `tooling/deployment/README.md`:
 
 1. Drain and stop every process of the old build. Stop the coordinator before its relays.
 2. Take a backup.
-3. Apply the raw-output migration and run the grants again.
+3. Apply the raw-output migration and run the grants again. Raise the coordinator role's connection limit to at least five, for the raw output connection.
 4. Start the matching build.
 
 An older build refuses to start on the migrated database. Rolling back across the raw-output migration needs that pre-migration backup.

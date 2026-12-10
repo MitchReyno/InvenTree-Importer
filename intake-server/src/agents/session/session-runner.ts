@@ -6,7 +6,7 @@ import type {
   SessionFailureDto,
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { RAW_OUTPUT_RETENTION, retainRawOutput } from '#/agents/raw-output-storage.ts'
+import { retainRawOutput } from '#/agents/raw-output-storage.ts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
@@ -242,8 +242,11 @@ export interface SessionRunnerDeps {
    * turn has none. A capture runs when this is set or records are stored.
    */
   onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
-  /** Overrides `RAW_OUTPUT_RETENTION`, for tests: whether settled turns' records are stored. */
-  rawOutputRetention?: boolean
+  /**
+   * The pool settled turns' records are stored through, apart from `pool` so a store never holds
+   * a connection a claim or settlement needs. Absent, no record is stored.
+   */
+  rawOutputPool?: Pool
 }
 
 /** The turn a raw output record belongs to, and how it settled. */
@@ -1425,9 +1428,9 @@ export async function runSessionTurn(
     expired = true
     turnControl.abort()
   }, turnDeadlineMs)
-  const retainsRawOutput = deps.rawOutputRetention ?? RAW_OUTPUT_RETENTION
+  const rawOutputPool = deps.rawOutputPool
   const rawOutput =
-    deps.onRawOutput || retainsRawOutput
+    deps.onRawOutput || rawOutputPool
       ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
       : undefined
 
@@ -1773,10 +1776,10 @@ export async function runSessionTurn(
     const capture = signal.aborted ? undefined : await rawOutput.take()
     signal.removeEventListener('abort', discardRawOutput)
     const turn = current.turnCount + 1n
-    if (retainsRawOutput && capture && settlement.stores && rawOutput.provider) {
+    if (rawOutputPool && capture && settlement.stores && rawOutput.provider) {
       // Its own transaction, bounded and never throwing: a lost record leaves the turn as settled.
       await retainRawOutput(
-        pool,
+        rawOutputPool,
         {
           attemptId,
           turn,

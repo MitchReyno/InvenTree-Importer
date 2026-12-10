@@ -1,4 +1,5 @@
 import {
+  RAW_OUTPUT_CONNECTIONS,
   RAW_OUTPUT_RETENTION,
   rawOutputRetentionAllowed,
   startRawOutputSweep,
@@ -146,7 +147,11 @@ async function main() {
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(process.env)
   await privateDirectory(host.stateRoot)
-  const db = database(localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL))
+  const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
+  const db = database(agentDatabaseUrl)
+  // Raw output's store, startup check and sweep get a connection of their own, so a slow store or
+  // sweep batch never holds one a claim, settlement or dispatch needs. The role's limit allows it.
+  const rawOutputDb = database(agentDatabaseUrl, RAW_OUTPUT_CONNECTIONS)
   // Without the `agent_writer` connection the lot-forming tools refuse and nothing else changes.
   const writer = process.env.INTAKE_AGENT_WRITER_DATABASE_URL
     ? database(localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL))
@@ -291,9 +296,11 @@ async function main() {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
-      // Records are stored only while the runner's connections can't log a bound value.
-      rawOutputRetention:
-        RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(db.pool, shutdown.signal)),
+      // Records are stored only while the store's connection can't log a bound value.
+      rawOutputPool:
+        RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
+          ? rawOutputDb.pool
+          : undefined,
     }
     DBOS.setConfig({
       name: processingApplication,
@@ -360,8 +367,7 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
-    // On the worker's own connection pool: the runner role has no connection to spare.
-    rawOutputSweep = startRawOutputSweep(db.pool, shutdown.signal)
+    rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
@@ -441,6 +447,7 @@ async function main() {
     await tools?.close()
     owner?.release(true)
     await writer?.close()
+    await rawOutputDb.close()
     await db.close()
   }
 }
