@@ -131,3 +131,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check web and code formatting
         run: pnpm format:check
+      # The formatting tests run the real pre-commit hooks, which need the backend environment.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install Python project
+        run: uv sync --project backend --locked
+      - name: Test formatting and hooks
+        run: pnpm test:formatting

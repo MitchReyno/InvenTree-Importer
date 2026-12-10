@@ -30,6 +30,7 @@
     "hooks:install": "uv run --project backend pre-commit install",
     "hooks:check": "uv run --project backend pre-commit run --all-files",
     "test:formatting": "node --test tooling/tests/formatting.test.mjs",
+    "test:tooling": "node tooling/tests/run.cjs",
     "test": "pnpm run test:frontend && pnpm run test:intake && pnpm run test:backend",
     "test:intake": "pnpm --filter @invimport/contracts test && pnpm --filter @invimport/media-decoder test && pnpm --filter @invimport/intake-server test",
     "test:intake:pg": "pnpm --filter @invimport/intake-server test:pg",
