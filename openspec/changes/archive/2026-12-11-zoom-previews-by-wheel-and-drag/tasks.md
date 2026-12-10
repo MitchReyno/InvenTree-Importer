@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Reuse recommendation: a custom helper and hook on the existing scrollers, with no new dependency.
 - Design: [design.md](design.md) (D1–D7).
 - Specs: four ADDED requirements in [photo-framing](specs/photo-framing/spec.md) and a MODIFIED requirement in [capture-media](specs/capture-media/spec.md).
-- Change name: `zoom-previews-by-wheel-and-drag`. Item: BI-047 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Change name: `zoom-previews-by-wheel-and-drag`. Item: BI-047 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
 
@@ -97,7 +97,7 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - [x] 2.1 RED: add the viewer regressions; see them fail.
 - [x] 2.2 GREEN: wire the hook, the stepped buttons, settling, the stepped request, `draggable={false}` and the label; run the viewer and Images tests.
 - [x] 2.3 Update the viewer's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom, drag pan, and `media/zoom.ts` and `media/usePanZoom.ts`).
-- [ ] 2.4 Check the viewer in the browser, and attach captures:
+- [x] 2.4 Check the viewer in the browser, and attach captures:
   - wheel zoom around a point on both axes;
   - drag pan with no ghost image;
   - page scroll at Fit;
@@ -129,7 +129,7 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - [x] 3.1 RED: add the dialog regressions; see them fail.
 - [x] 3.2 GREEN: wire the hook, the stepped buttons, settling and the inline zoom variable; run the processing tests.
 - [x] 3.3 Update the dialog's description in `frontend/ARCHITECTURE.md` (wheel and pinch zoom and drag pan).
-- [ ] 3.4 Check the dialog in the browser, and attach captures:
+- [x] 3.4 Check the dialog in the browser, and attach captures:
   - wheel and ctrl-wheel;
   - switching to Whole photo while zoomed;
   - drag;
@@ -144,9 +144,9 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - **Prerequisites:** PR-A merged.
 - **Verification:** `pnpm openspec:overlap --change zoom-previews-by-wheel-and-drag`, strict validation, no unchecked box.
 
-- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
-- [ ] 4.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas.
-- [ ] 4.3 Record final open items in `notes.md`, archive the change, and update the index link and BI-047's status.
+- [x] 4.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
+- [x] 4.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas.
+- [x] 4.3 Record final open items in `notes.md`, archive the change, and update the index link and BI-047's status.
 
 ## Delivery evidence and lifecycle follow-up
 

@@ -456,10 +456,10 @@ The evidence viewer opens a tall document page at its top, so an operator inspec
 The evidence viewer and the question picture dialog zoom only by their buttons and pan only by scrollbars or arrow keys, which makes inspecting part markings slow. Over either preview, the scroll wheel or a trackpad pinch should zoom around the pointer and a mouse drag should pan, while the buttons, Fit, keyboard panning and image quality rules keep working. Touch gestures are out of scope.
 
 - Change: `zoom-previews-by-wheel-and-drag`
-- Status: In review. The plan merged in #620; PR-A (wheel zoom and drag pan in both previews) is in review.
+- Status: Done — plan merged in #620; PR-A merged in #621 with its captures on the PR. Manual checks on a real trackpad, Safari, macOS overlay scrollbars and a pen are listed there.
 - Size: M — a shared zoom helper and hook with wheel, pinch and drag handling, wired into two previews, with a seeded sequence test.
 - Prerequisites: None.
-- OpenSpec: [zoom-previews-by-wheel-and-drag](../openspec/changes/zoom-previews-by-wheel-and-drag/)
+- OpenSpec: [zoom-previews-by-wheel-and-drag](../openspec/changes/archive/2026-12-11-zoom-previews-by-wheel-and-drag/)
 
 ## Maintenance
 

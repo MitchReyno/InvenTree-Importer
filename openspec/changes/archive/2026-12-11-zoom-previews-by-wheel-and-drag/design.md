@@ -162,7 +162,7 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
 | Ref | Meaning | Set | Cleared | Read |
 | --- | --- | --- | --- | --- |
 | Window wheel time and ctrl | When the last moving wheel event anywhere was seen, and its ctrl key (module state in `wheel-gesture.ts`) | The first listener to see a moving wheel event | Superseded by the next moving event | Gesture start (D2), cached per event |
-| Gesture owner | The owner decided on a gesture's first event | First event of a gesture | The next moving or still wheel event 200 ms or more after the gesture's last event, or a change in `ctrlKey` | Every event of the gesture |
+| Gesture owner | The owner decided on a gesture's first event | First event of a gesture | The next moving or still wheel event 200 ms or more after the last moving event (or with an earlier timestamp), or a moving event with a different `ctrlKey` | Every event of the gesture |
 | Target zoom | The zoom the latest wheel event asked for | Each zooming wheel event | When the rendered zoom matches, or on any other zoom change | The next wheel event |
 | Pending anchor | Image fraction and pointer offset, with target zoom and element | A zooming wheel event | The layout effect that applies it; any other zoom change or a Whole photo switch; element replaced | The layout effect |
 | Drag | Pointer id, start point, start scroll, whether it has moved 4 px (and so captured) | `pointerdown` inside the stage, off its scrollbars | `pointerup`, `pointercancel`, `lostpointercapture`, a move with no button held, `contextmenu`, window `blur`, the next press, element replaced, a move while `disabled` | Move |
