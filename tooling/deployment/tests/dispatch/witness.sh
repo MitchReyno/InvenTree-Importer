@@ -4,6 +4,7 @@
 # The collector runs in the VM and writes its PID to a file there, and is stopped there: ending
 # only the local limactl leaves it running in the VM, holding one of the VM's SSH sessions.
 
+# TODO(#546): an interrupted start or marker launch can leave a collector or marker in the VM.
 # Stops the collector whose PID file is $1, if that process is still the collector.
 WITNESS_STOP='if [ -s "$1" ]; then
   pid=$(cat "$1")

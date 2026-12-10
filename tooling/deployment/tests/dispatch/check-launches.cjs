@@ -86,20 +86,28 @@ function launchProblems(log, started, marker) {
   for (const line of completeLines(log)) {
     if (line.startsWith('{"event":"guest_launch"')) {
       const record = JSON.parse(line)
-      if (record.role !== 'dispatch') {
-        recorded.set(record.name, record)
+      if (record.role === 'dispatch') {
+        continue
       }
+      // One record proves one launch, so a name recorded twice proves neither.
+      if (recorded.has(record.name)) {
+        problems.push(`${record.name} has more than one launch record`)
+      }
+      recorded.set(record.name, record)
     }
   }
   const names = completeLines(started)
   if (!marker || !names.includes(marker)) {
     problems.push(`the started log has no end marker ${marker}: the capture did not cover the run`)
   }
-  const guests = [...new Set(names.filter((name) => GUEST.test(name)))]
+  const guests = names.filter((name) => GUEST.test(name))
+  for (const name of new Set(guests.filter((name, index) => guests.indexOf(name) !== index))) {
+    problems.push(`${name} started more than once, and one record can't cover both`)
+  }
   if (guests.length === 0) {
     problems.push('Docker saw no guest container start')
   }
-  for (const name of guests) {
+  for (const name of new Set(guests)) {
     const record = recorded.get(name)
     const problem = record ? recordProblem(name, record) : `${name} started without a launch record`
     if (problem) {

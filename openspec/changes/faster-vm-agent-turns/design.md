@@ -35,7 +35,7 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
   - Output goes to `/app/intake-server/dist/guest/<entry>.mjs`, with linked source maps (esbuild `sourcemap: 'linked'`). The `.map` files ship beside the bundles, so `--enable-source-maps` can follow each bundle's `sourceMappingURL`. The build checks that one thrown error's stack frame maps back to a `src/` path.
   - esbuild settings: `platform: 'node'`, `format: 'esm'`, `target: 'node' + process.versions.node`. The target comes from the Node that runs the build, which is the image's own pinned Node; the image has no `.node-version`.
   - The `runner` stage copies `dist/guest` in read-only (root-owned, as `src` is).
-  - Every guest launch runs `node --enable-source-maps dist/guest/<entry>.mjs`.
+  - Every guest launch runs `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`.
 - **Workspace packages are bundled; third-party packages stay external.**
   - **Workspace packages.** `@invimport/contracts`, `@invimport/media-decoder` and their subpaths export TypeScript source (`contracts/package.json` `exports` → `./src/*.ts`). Left external, they would make Node load `.ts` at run time; that only works today because Node 24 strips types. So the script bundles every `@invimport/*` import.
   - **Third-party packages.** A small esbuild plugin marks every other bare specifier external. This keeps native modules (`@napi-rs/canvas`, `sharp`) and package-relative assets out of the bundle. The probe that inlined every package broke on `ajv-formats`' relative requires.

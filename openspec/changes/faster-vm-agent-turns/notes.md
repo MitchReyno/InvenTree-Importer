@@ -95,6 +95,25 @@ None yet.
   - **Impact check.** Readers of the witness state: `check_launches` in both harnesses (now `witness_finish`), `live-tools.sh`'s cleanup (`witness_stop`), and `smoke.sh`'s cleanup (the PID file, before the pairing directory is removed, and the leftover check). A search for `docker events` in `tooling` finds only `witness.sh` and the README. A search for `witness` finds only these call sites. `smoke.sh`'s guard compares each argument with container names, and the collector's `sh -c` script is one argument, so the guard lets it through. A start that fails now fails the row, instead of leaving an empty log the checker would refuse later.
 - **2026-12-10T15:10+11:00, relay stop hang during L2.** One L2 case (Claude, web on) left its relay running 90 s after `SIGTERM`, with no guest child left. The rerun passed. Filed as [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539). The session exhaustion above was under way at the time, so it may be involved.
 - **2026-12-10T15:10+11:00, L3 departures.** L3 ran `pnpm dev` with `INTAKE_USE_MOCK_INVENTREE=true`, because the local InvenTree belongs to the main checkout. The inventory doesn't take part in the L3 checks. The catalogue rows were read from the development database, because `refresh_seq` isn't in the API.
+- **2026-12-10T16:20+11:00, PR-1 review round 6 (GPT-6.2 Sol, 1102036b).** Four findings were reported as blocking, plus one non-blocking.
+  - **Fixed: one record could cover two starts.** The checker collapsed repeated start names and kept the last record for each name. It now fails a name Docker started twice, and a name with more than one record. *Rule: each start needs its own record.* Regression added. The six kept L1 logs from 1102036b pass the stricter check.
+  - **Fixed (non-blocking): `design.md` left `--no-experimental-strip-types` out of the launch command at one place.**
+  - **Recorded, not fixed: three harness interruption races.** These are a start/stop race on the collector's PID file, the README's hand-run L1 steps leaving the collector after an early exit, and an interrupted end-marker launch leaving a `Created` container. Rounds 2–6 kept finding cases in the harness's launch evidence and cleanup, so this class wasn't converging. Mitch agreed to hold these interruption-only cases to the test-tooling bar (AGENTS.md "Known issues"). They are filed as [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546), with the design-level direction: collectors under `timeout`, and cleanup by run ID. They need an interruption or a failed hand-run row, and the real-VM rows on 1102036b left nothing behind.
+- **2026-12-10T16:20+11:00, qualification and timings (tasks 1.4 and 1.6).** Run on 1102036b's harnesses, with checks after every row that no container, relay or collector was left on the host or in the VM. The first image, built by `pnpm vm:setup`, passed. `pnpm dev` then rebuilt `personal-dev` (c97eda45) from 7dad3748; the guest code is the same since.
+  - **O1, O2, O3** (capacity, admission, gate-cancel, greeting-cancel) **and L1** (three runs per provider): all passed, launch checks included.
+  - **L2** (both providers, web on and off): all passed. The first web-off Claude case failed once: the turn launched, greeted and was admitted normally, but in 19 s the agent's answers matched none of the expected outcomes, with no provider error. The rerun and every other case passed.
+  - **L3** (on 7dad3748, the same launch code): passed, as recorded above.
+  - **Timings** (go→greeted; acquiring→admitted). The before figures are the baseline entry above.
+
+    | Route | go→greeted before | after | acquiring→admitted before | after |
+    | --- | --- | --- | --- | --- |
+    | Claude plain | 2.3–3.7 s | 0.77–0.88 s | 4.7–6.2 s | 3.1–3.5 s |
+    | Codex plain | 2.7–3.0 s | 0.76–0.82 s | 5.2–6.8 s | 2.8–3.2 s |
+    | Claude tools | 4.4–4.9 s | 1.8–2.0 s | 7.4–8.4 s | 4.8–5.2 s |
+    | Codex tools | 3.8–4.4 s | 1.6–2.1 s | 6.5–7.5 s | 4.2–4.8 s |
+
+  - **Cold-validation probe**, five fresh processes on each path in the VM: contracts load 249–327 ms on the tsx path, 16–18 ms on the bundle path. The first `ProcessingInputV6` validation is 483–550 ms before and 487–520 ms after, unchanged as expected.
+  - **Departure:** as at the baseline, the timings come from the L1 and L2 harnesses rather than two `pnpm dev` configurations. The after runs taken while sessions were exhausted (7dad3748) are left out: Lima's fallback connections added set-up time to each launch.
 
 ## Plan review
 
@@ -382,4 +401,5 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
 - **Two checkouts on one VM:** deferred limit; enforcement owned by `vm-checkout-ownership` (BI-039).
+- **Known issues from PR-1:** [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539) (a relay once stayed running after `SIGTERM`), [#540](https://github.com/MitchReyno/InvenTree-Importer/issues/540) (the status pump treats a Lima multiplexing warning as a failed start; `TODO(#540)` in `relay.mjs`), [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546) (qualification witness or marker left after an interrupted row; `TODO(#546)` in `witness.sh`).
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

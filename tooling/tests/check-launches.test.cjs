@@ -122,6 +122,17 @@ test("the plain route's supervisor is the relay's own record", () => {
   assert.deepEqual(launchProblems(plain, `${name}\n${MARKER}\n`, MARKER), [])
 })
 
+test('a name started twice, or recorded twice, fails: each start needs its own record', () => {
+  const peer = `bench-tool-${A}-peer`
+  const twice = started([A], { end: false }) + `${peer}\n${MARKER}\n`
+  assert.deepEqual(launchProblems(toolRun(A), twice, MARKER), [
+    `${peer} started more than once, and one record can't cover both`,
+  ])
+  assert.deepEqual(launchProblems(toolRun(A) + record(A, 'supervisor'), started([A]), MARKER), [
+    `${peer} has more than one launch record`,
+  ])
+})
+
 test('no guest start at all fails, and an unfinished line in either log is not read', () => {
   assert.deepEqual(launchProblems(toolRun(A), `${MARKER}\n`, MARKER), [
     'Docker saw no guest container start',
