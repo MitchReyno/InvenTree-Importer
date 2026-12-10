@@ -106,7 +106,7 @@ An observation shown beside its reading (Examine regions at 56 px, Review observ
 
 ### Requirement: Capture shows evidence in justified rows of whole photos
 
-Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile has room for its controls; a clamped tile SHALL show its top (tall) or centre (wide) and say "Tall" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
+Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge unless that would stretch its tiles beyond 1.5 times their width at the row height. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile has room for its controls; a clamped tile SHALL show its top (tall) or centre (wide) and say "Tall" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
 
 #### Scenario: Controls on the narrowest tile
 
@@ -119,6 +119,12 @@ Capture's evidence grids SHALL lay tiles in rows of one height, each tile's prev
 - **GIVEN** an ungrouped grid holding eight 3:4 photos and five 4:3 photos
 - **WHEN** Capture renders at 1440 px
 - **THEN** each row's tiles share one height, every full row ends at the grid's right edge, landscape tiles are wider than portrait ones, and no photo is cropped or shows a band of empty stage.
+
+#### Scenario: Lone tile before a wide one
+
+- **GIVEN** a 3:4 photo followed by a 16:9 photo on a 390 px phone
+- **WHEN** the wide photo wraps to the next row
+- **THEN** the portrait grows to 1.5 times its width at the row height and no further, leaving the rest of its row empty, rather than growing three times taller than the other rows.
 
 #### Scenario: Receipt PDF
 

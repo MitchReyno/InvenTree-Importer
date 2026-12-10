@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { GlobalStyle } from '#/components/GlobalStyle'
@@ -77,6 +77,17 @@ const LANDSCAPE_PHOTO = standIn(400, 300, 200)
 const TUBE_REGION = standIn(60, 420, 120)
 const LABEL_REGION = standIn(300, 200, 260)
 const SLIP_REGION = standIn(544, 60, 0)
+
+// Capture's justified rows: portrait and landscape photos, a tall receipt and a wide strip.
+const ROW_FILES = [
+  { name: 'IMG_4410.jpg', photo: standIn(300, 400, 30), ratio: 0.75 },
+  { name: 'IMG_4411.jpg', photo: standIn(400, 300, 200), ratio: 4 / 3 },
+  { name: 'receipt.pdf', photo: standIn(310, 800, 60), ratio: 0.75, kind: 'document', clamped: 'tall' },
+  { name: 'IMG_4412.jpg', photo: standIn(300, 400, 330), ratio: 0.75 },
+  { name: 'reel-label.jpg', photo: standIn(900, 250, 160), ratio: 2.4, clamped: 'wide' },
+  { name: 'IMG_4413.jpg', photo: standIn(400, 300, 260), ratio: 4 / 3 },
+  { name: 'IMG_4414.jpg', photo: standIn(300, 400, 100), ratio: 0.75 },
+] as const
 
 /** Owned browser fixture: every design-system component with synthetic data, no API. */
 const GALLERY_LOCATIONS = [
@@ -458,6 +469,28 @@ export function ComponentGallery() {
             </EvidenceGrid>
           </EvidenceGroup>
           <EvidenceGroup name="Not grouped yet" count={0} ungrouped dropState="over" />
+          <section aria-label="Justified rows">
+            <EvidenceGrid>
+              {ROW_FILES.map((file) => (
+                <div
+                  key={file.name}
+                  // React's style type has no custom properties.
+                  style={{ '--tile-ratio': file.ratio } as CSSProperties}
+                >
+                  <EvidenceTile
+                    name={file.name}
+                    preview={file.photo}
+                    support="1 lot"
+                    kind={'kind' in file ? file.kind : 'photo'}
+                    clamped={'clamped' in file ? file.clamped : null}
+                    state="ready"
+                    selectable
+                    onOpen={() => {}}
+                  />
+                </div>
+              ))}
+            </EvidenceGrid>
+          </section>
           <Row aria-label="Photo frames">
             <FrameBox>
               <PhotoStage image={PORTRAIT_PHOTO} alt="Portrait photo, whole" fit="contain" />

@@ -106,13 +106,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: row breaks at awkward widths (design risks).
 
-- [ ] 3.1 Baseline: record the screenshot baseline; capture today's Capture page.
+- [x] 3.1 Baseline: record the screenshot baseline; capture today's Capture page.
 
-- [ ] 3.2 RED: add the ratio, label and fallback regressions; see them fail.
+- [x] 3.2 RED: add the ratio, label and fallback regressions; see them fail.
 
-- [ ] 3.3 GREEN: implement the rows and the spacer; run Capture tests.
+- [x] 3.3 GREEN: implement the rows and the spacer; run Capture tests.
 
-- [ ] 3.4 Check rows in the browser at the four widths, light and dark, including that the narrowest tile's handle and checkbox do not overlap and its actions button is whole; attach captures.
+- [x] 3.4 Check rows in the browser at the four widths, light and dark, including that the narrowest tile's handle and checkbox do not overlap and its actions button is whole; attach captures.
 
 ## 4. Evidence viewer by shape, with a rail
 
