@@ -112902,6 +112902,10 @@
                   {
                     "const": "waiting_for_login",
                     "type": "string"
+                  },
+                  {
+                    "const": "crashed",
+                    "type": "string"
                   }
                 ]
               },
@@ -123231,6 +123235,10 @@
                         },
                         {
                           "const": "waiting_for_login",
+                          "type": "string"
+                        },
+                        {
+                          "const": "crashed",
                           "type": "string"
                         }
                       ]
@@ -141809,6 +141817,10 @@
                         {
                           "const": "waiting_for_login",
                           "type": "string"
+                        },
+                        {
+                          "const": "crashed",
+                          "type": "string"
                         }
                       ]
                     },
@@ -142967,6 +142979,10 @@
                               },
                               {
                                 "const": "waiting_for_login",
+                                "type": "string"
+                              },
+                              {
+                                "const": "crashed",
                                 "type": "string"
                               }
                             ]
@@ -167323,6 +167339,10 @@
                             {
                               "const": "waiting_for_login",
                               "type": "string"
+                            },
+                            {
+                              "const": "crashed",
+                              "type": "string"
                             }
                           ]
                         },
@@ -167656,6 +167676,10 @@
                                   },
                                   {
                                     "const": "waiting_for_login",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "crashed",
                                     "type": "string"
                                   }
                                 ]

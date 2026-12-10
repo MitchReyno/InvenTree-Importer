@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
+import {
+  CRASHED_TURN_LIMIT,
+  READ_LEVEL_HEADER,
+  type SessionContinuationDto,
+} from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { levelZeroIssues } from '../support/read-level-zero.ts'
@@ -40,6 +44,11 @@ import {
 /** One-lot sessions' continuations against their gates; see `../support/continuation.ts`. */
 type SingleCase = {
   outcome: Outcome
+  /**
+   * For an `interrupted` outcome, the turns that crashed in a row (default 1): each after the first
+   * is woken by the sweep for the chat message the earlier ones left unread.
+   */
+  crashes?: number
   job: 'current' | 'moved_on' | 'unclaimed'
   cancel: boolean
   paused: boolean
@@ -47,15 +56,16 @@ type SingleCase = {
 }
 
 function singleCase(random: ReturnType<typeof generator>): SingleCase {
-  const outcome = random.pick(OUTCOMES)
+  // Interrupted twice as often, so the crash run it carries is drawn often enough.
+  const outcome = random.pick([...OUTCOMES, 'interrupted'] as const)
   const job = random.pick(['current', 'current', 'current', 'moved_on', 'unclaimed'] as const)
-  return {
-    outcome,
-    job,
-    cancel: job === 'current' && CANCELLABLE.has(outcome) && random.chance(0.4),
-    paused: random.chance(0.5),
-    archived: random.chance(0.4),
-  }
+  const cancel = job === 'current' && CANCELLABLE.has(outcome) && random.chance(0.4)
+  const paused = random.chance(0.5)
+  const archived = random.chance(0.4)
+  // A single crash is the regressions' and the other facts' case; the generator draws runs.
+  const crashes =
+    outcome === 'interrupted' ? random.pick([2, CRASHED_TURN_LIMIT, CRASHED_TURN_LIMIT]) : 1
+  return { outcome, crashes, job, cancel, paused, archived }
 }
 
 /** The driver a turn ends in each outcome with, as a provider or the tools would end it. */
@@ -123,6 +133,20 @@ async function arrange(fixture: Fixture, runner: Runner, facts: SingleCase) {
     endingIn(fixture, facts.outcome, batchId, session, capture.packetA.id),
   )
   assert.equal(settled, facts.outcome, `the turn settles ${facts.outcome}`)
+  for (let crash = 1; crash < (facts.crashes ?? 1); crash += 1) {
+    // The crashed turns never read it, so each sweep wakes the session for it again.
+    if (crash === 1) {
+      assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    }
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.ok(enqueued.includes(session.attempt), `crash ${crash + 1}: the sweep wakes it`)
+    const crashed = await runner.claim(
+      session.attempt,
+      endingIn(fixture, 'interrupted', batchId, session, capture.packetA.id),
+    )
+    assert.equal(crashed, 'interrupted', `crash ${crash + 1} settles interrupted`)
+  }
   if (facts.job === 'moved_on') {
     if (REPLACEABLE.has(facts.outcome)) {
       assert.equal(await replace(fixture, batchId, session.job, session.attempt), 'accepted')
@@ -309,6 +333,42 @@ const REGRESSIONS: [string, SingleCase, SessionContinuationDto][] = [
       archived: false,
     },
     { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+  ],
+  [
+    'a session whose turns crashed to the limit needs Start fresh',
+    {
+      outcome: 'interrupted',
+      crashes: CRASHED_TURN_LIMIT,
+      job: 'current',
+      cancel: false,
+      paused: false,
+      archived: false,
+    },
+    { action: 'fresh', needs: [], stopped: 'crashed' },
+  ],
+  [
+    'a crash-limited session in a paused, archived batch needs only unarchive before Start fresh',
+    {
+      outcome: 'interrupted',
+      crashes: CRASHED_TURN_LIMIT,
+      job: 'current',
+      cancel: false,
+      paused: true,
+      archived: true,
+    },
+    { action: 'fresh', needs: ['unarchive'], stopped: 'crashed' },
+  ],
+  [
+    'a session below the crash limit with its message unread is queued',
+    {
+      outcome: 'interrupted',
+      crashes: CRASHED_TURN_LIMIT - 1,
+      job: 'current',
+      cancel: false,
+      paused: false,
+      archived: false,
+    },
+    { action: 'queued', needs: [] },
   ],
   [
     'a queued session in a paused batch waits for its agents',

@@ -437,6 +437,7 @@ function continuationOf(state: SessionStateDto, batch: Batch = {}) {
     job: batch.job ?? 'current',
     paused: batch.paused ?? false,
     archived: batch.archived ?? false,
+    crashLimited: false,
     group: null,
     freshRefusal: null,
     // A lot whose send the inbox takes and that nothing parks.

@@ -25882,7 +25882,7 @@ export interface components {
                 action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                 needs: ("resume_agents" | "unarchive" | "sign_in")[];
                 waits_for?: ("match" | "identity" | "inventory")[];
-                stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                 fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 lot?: {
                     standing: "held" | "departed";
@@ -27612,7 +27612,7 @@ export interface components {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
                     waits_for?: ("match" | "identity" | "inventory")[];
-                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
                         standing: "held" | "departed";
@@ -30688,7 +30688,7 @@ export interface components {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
                     waits_for?: ("match" | "identity" | "inventory")[];
-                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
                         standing: "held" | "departed";
@@ -30768,7 +30768,7 @@ export interface components {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
                         waits_for?: ("match" | "identity" | "inventory")[];
-                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
@@ -34794,7 +34794,7 @@ export interface components {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
                         waits_for?: ("match" | "identity" | "inventory")[];
-                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
@@ -34815,7 +34815,7 @@ export interface components {
                             action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                             needs: ("resume_agents" | "unarchive" | "sign_in")[];
                             waits_for?: ("match" | "identity" | "inventory")[];
-                            stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                            stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login" | "crashed";
                             fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                             lot?: {
                                 standing: "held" | "departed";

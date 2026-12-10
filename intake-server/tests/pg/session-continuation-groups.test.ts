@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
+  CRASHED_TURN_LIMIT,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
@@ -589,4 +590,43 @@ test("a failure's details give the advice the viewing lot's history gives, and o
     [batchId],
   )
   assert.equal((await details(other.rows[0].id)).status, 404)
+})
+
+test('a group whose turns keep crashing on a lot message stops waking and needs Start fresh', async (t) => {
+  const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+    ...LIVE,
+    outcome: 'interrupted',
+    held: [],
+    viewer: 0,
+  })
+  const { fixture, batchId } = batch
+  const sender = members[1].job_id
+  assert.equal(await send(fixture, batchId, sender, attemptId), 'accepted')
+  const crash: SessionDriver = async () => {
+    throw new NativeSessionError('agent_process_failed')
+  }
+  const rounds: string[] = []
+  for (let round = 1; round <= CRASHED_TURN_LIMIT; round += 1) {
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    rounds.push(enqueued.includes(attemptId) ? await runner.claim(attemptId, crash) : 'not woken')
+  }
+  // The arranged turn crashed first, so the limit is reached one round early.
+  assert.deepEqual(rounds, [
+    ...Array.from({ length: CRASHED_TURN_LIMIT - 1 }, () => 'interrupted'),
+    'not woken',
+  ])
+  assert.equal(await sessionState(fixture, attemptId), 'interrupted')
+  // Every lot's view says to start a fresh session, and a further message wakes nothing.
+  for (const member of members) {
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, member.job_id, attemptId, member.lot_id),
+      { action: 'fresh', needs: [], stopped: 'crashed' },
+    )
+  }
+  assert.equal(await send(fixture, batchId, sender, attemptId), 'accepted')
+  const { enqueued, scheduler } = recordingScheduler()
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+  assert.deepEqual(enqueued, [])
+  assert.equal(await replace(fixture, batchId, sender, attemptId), 'accepted')
 })

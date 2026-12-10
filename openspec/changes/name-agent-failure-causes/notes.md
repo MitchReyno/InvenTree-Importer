@@ -1078,3 +1078,66 @@ The post-merge review of [#550](https://github.com/MitchReyno/InvenTree-Importer
 
 - [#551](https://github.com/MitchReyno/InvenTree-Importer/issues/551) (Medium): the generated group cases accept a batch-wide gate instead of the probed lot's own wait. `TODO(#551)` marks `assertAgrees`' causes check in `tests/support/continuation.ts`; the issue also covers `tests/pg/session-continuation-groups.test.ts`. These are the helpers the #527 generator extension also touches.
 - [#552](https://github.com/MitchReyno/InvenTree-Importer/issues/552) (Medium): the queued-send probe can pass when a paused session's message is delivered before Resume. `TODO(#552)` marks the queued case's send check in `assertAgrees` (`tests/support/continuation.ts`), in the same helpers.
+
+## 2026-12-10T20:25+11:00 — #527: a crashing session stops waking ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
+
+The design is in design.md, "A session whose turns keep crashing stops waking". This entry records the choice, the evidence and the impact check.
+
+### Choice: derived from failure rows, and Start fresh continues it
+
+- **Derived, not stored.** A session is crash-limited when each of its last three turns (`CRASHED_TURN_LIMIT`) has an `agent_session_failure` row; it stops waking when it is also `interrupted`, the only state the sweep wakes that follows a failed turn. The runner already writes one row per failed turn, keyed by attempt and turn, and a finished turn writes none, so the rows hold exactly "consecutive crashed turns with no successful turn". A stored counter would need set and clear rules on every settlement path (finished, crashed, worker interruption, startup-timeout requeue, Start fresh) and a state-table row of its own; the derived run needs neither, and a fresh attempt starts with no rows, so Start fresh clears it by construction.
+- **Start fresh, not a message.** Letting a message continue a crash-limited session needs to know which items arrived after the crash. No stored fact says so: `created_at` is the append transaction's start, and an append and a settlement serialise on the job row in either order, so a message appended after the crash can carry an earlier time than the failure row and would never wake the session. A per-lineage watermark would be new stored state, one per lineage for a group. So the continuation is `fresh`, stopped `crashed`, and a further message is kept for the fresh session, which reads everything the crashed turns left unread.
+- **One rule, one place.** `crashLimitSql` (`intake-server/src/agents/session/crash-limit.ts`) is the only definition. `resumeOwed` calls it (through `crashLimited`), which every wake goes through (`queueSessionResume`); the sweep's capped pending-inbox query filters on it; the capped pending-groups scan now counts a group only when `resumeOwed` would queue it; `readFacts` reads it for the continuation.
+- **Contract.** `crashed` joins `SESSION_STOPPED_CAUSES`, with `CRASHED_TURN_LIMIT` in the contracts. Older tabs refuse unknown enum values, so `READ_LEVEL` moves to 2 and `forReadLevel` gives a level-1 request `failed` in its place.
+- **No backoff.** With three turns at most, a delay only spreads them out.
+
+### Departures from the brief
+
+- The owed-modes candidate query has no cap, so it got no filter: `queueSessionResume` refuses what it finds. A filter there would be a guard no test could tell apart from its absence.
+- Pending-groups scan (`pendingGroups`) now counts a group only when `resumeOwed` would queue it, so crash-limited groups take no place in its page of 20. Mutation M7 (back to `groupNeedsWake`) survives: no test has 21 groups, and a formed group costs about 10 s, so one would add about 4 minutes to a file of about 7. `queueSessionResume` still refuses such a group, so what M7 loses is only the page place.
+
+### Limits, deferred
+
+- A turn requeued after a startup timeout has no failure row, so it breaks the run: a session that alternates startup timeouts with crashes isn't bounded by this rule. Each startup-timeout run is bounded by `MAX_STARTUP_RETRIES`, and the alternation needs admission to time out on every other claim. Recorded in design.md's section; no follow-up owns it yet.
+- Worker restarts during the same session's turns count as crashes, so three in a row stop it. Accepted: a worker killed by the turn's input is the same loop.
+
+### Evidence
+
+- RED on a563030c plus the new test file: "the sweep stops waking a session whose turns keep crashing on the same message" failed with rounds `['interrupted' ×5]` against the expected `['interrupted' ×3, 'not woken', 'not woken']`.
+- GREEN with the fix: that test passes, with the crowding test and the seeded sequence test (seed 527, 8 sequences of 16 steps: `{"limited":9,"fresh":22,"landed":73,"refusedAtLimit":19}`). A larger search of 24 sequences passed with `{"limited":12,"fresh":69,"landed":174,"refusedAtLimit":23}`.
+- The one-lot continuation generator (seed 490) draws the crash run (2, or the limit twice as often) for `interrupted` cases and reached `fresh+stopped:crashed`; the group file passed 17 of 17, including the group regression.
+- The crowding test first failed on its own fixture: slot claims take first turns oldest first, so claiming in job-id order left one session `queued`. It now claims every first turn in creation order, then sends in job-id order.
+
+### Mutations
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp`; never `git checkout`. Every restore compared identical.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| M1 | `resumeOwed` skips `crashLimited` | the single-session regression; the group regression (run separately) |
+| M2 | the sweep's pending-inbox query drops the `crashLimitSql` filter | the crowding test |
+| M3 | `stateStep` never returns `crashed` | the single-session regression and the sequence test |
+| M4 | `stateStep` drops the `interrupted` check | the unit test "a crash-limited interrupted session needs Start fresh, whatever its gates say" |
+| M5 | `forReadLevel` drops the level-1 downgrade | the single-session regression's level-1 reads |
+| M6 | the limit needs one more failure row | all three crash-wake tests |
+| M7 | `pendingGroups` back to `groupNeedsWake` | survives; see Departures |
+
+### Pre-review impact check
+
+- **Readers of what changed.** `queueSessionResume` (`session-runner.ts`), the only production caller that queues, through `resumeOwed`; `pendingGroups` and the pending-inbox query in `wakePendingSessions`; `readGates`' `wakes` for one-lot and group sessions (`continuation.ts`, both through `resumeOwed`), so the read projection agrees with the sweep; `readFacts`, which feeds `decideContinuation` and `stateAction`, and through them the failure read's `recoveryFor`; `forReadLevel`, used by the processing read and the session history and failure routes; the frontend's continuation rendering, which shows `STOPPED_WORDS` and the Start fresh button for any `fresh` action without a refusal.
+- **Siblings by search.** `git grep -nE "resumeOwed|queueSessionResume|groupNeedsWake|crashLimit"` under `intake-server/src`:
+  - `continuation.ts:475` and `:520`, `resumeOwed` for one-lot and group `wakes`: applies through `resumeOwed`.
+  - `lot-delivery.ts:63`, `groupNeedsWake`: now read only by `resumeOwed`; unchanged.
+  - `lot-delivery.ts:90`, `resumeOwed`: the guard itself.
+  - `session-execution.ts:177`, the sweep's `queueSessionResume`: applies.
+  - `session-execution.ts:288`, `pendingGroups`: now `resumeOwed`.
+  - `session-runner.ts:607`, `queueSessionResume`: applies through `resumeOwed`.
+  - `crash-limit.ts`: the definition; the pending-inbox query and `readFacts` use `crashLimitSql`.
+  - The owed-modes query in `wakePendingSessions` has no cap and doesn't filter; `queueSessionResume` refuses.
+- **What moved.** `pendingGroups` decides with `resumeOwed`, so a group's page place follows the same rule as its wake. `crashLimitSql` dropped its `session_state` check: the sweep's candidates are idle states already, and of those only `interrupted` follows a failed turn; the continuation checks `interrupted` itself (M4).
+- **Set and cleared.** The bound reads `turn_count` and failure rows, both written in the turn's settlement transaction, and `session_state`. A settlement commits them together, so the sweep can't see a crashed state without its failure row. Start fresh makes a new attempt, with no failure rows. A finished turn adds no row and raises `turn_count`, so it breaks the run in the same commit.
+
+### Adversarial pass
+
+The sweep reads its candidates, then queues each in its own transaction. Events that can land between them: a message (the session stays limited; `resumeOwed` refuses), Start fresh (the old attempt is retired; `queueSessionResume` finds the new lineage's state instead), a crashing or finishing turn (only a queued session can claim, so none can run between a limited session's read and its write). The sequence test injects message and Start fresh at that point; a turn can't land there for a session the sweep has not queued.
+

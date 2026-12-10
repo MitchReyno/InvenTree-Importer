@@ -37,12 +37,22 @@ export const SESSION_CONTINUATION_STEPS = ['resume_agents', 'unarchive', 'sign_i
  */
 export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as const
 
-/** Why a session that a fresh one replaces won't run again. */
+/**
+ * Consecutive turns that ended in a failure after which an `interrupted` session no longer wakes:
+ * only Start fresh continues it, as `crashed`.
+ */
+export const CRASHED_TURN_LIMIT = 3
+
+/**
+ * Why a session that a fresh one replaces won't run again. `crashed` is read level 2's; a level-1
+ * read gets `failed` in its place.
+ */
 export const SESSION_STOPPED_CAUSES = [
   'cancelled',
   'failed',
   'resume_unavailable',
   'waiting_for_login',
+  'crashed',
 ] as const
 
 /**
@@ -107,6 +117,7 @@ const STOPPED_WORDS: Record<(typeof SESSION_STOPPED_CAUSES)[number], string> = {
   failed: "This session can't continue.",
   resume_unavailable: "This session can't be resumed.",
   waiting_for_login: "This session can't continue.",
+  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message.`,
 }
 
 const LOT_WORDS = {

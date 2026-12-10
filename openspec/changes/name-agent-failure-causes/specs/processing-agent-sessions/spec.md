@@ -126,6 +126,40 @@ The server alone SHALL work out how a session continues, from the runner's own g
 - **WHEN** it is read
 - **THEN** its continuation is `fresh` after Resume archived batch, with the refusal the replacement route gives once the batch is unarchived; the route refuses the archive first
 
+### Requirement: A session whose turns keep crashing waits for Start fresh
+
+The wake sweep SHALL NOT queue an `interrupted` session whose last three turns each ended in a retained failure, for any pending item, new message, owed mode or group repair. Its continuation SHALL be `fresh`, stopped `crashed`. Start fresh SHALL replace it, keeping its inbox and cursor.
+
+#### Scenario: The same message crashes the CLI each time
+
+- **GIVEN** a host session whose CLI crashes on a chat message, so each turn settles `interrupted` and the message stays unread
+- **WHEN** the wake sweep runs after the third such turn
+- **THEN** it doesn't queue the session, no further turn starts, and its continuation is `fresh`, stopped `crashed`
+
+#### Scenario: A message after the limit
+
+- **GIVEN** that session
+- **WHEN** the operator sends it another message
+- **THEN** the inbox takes the message, the sweep still doesn't queue the session, and the continuation still says to start a fresh session
+
+#### Scenario: Start fresh reads what the crashed turns left
+
+- **GIVEN** that session
+- **WHEN** the operator starts a fresh session
+- **THEN** the fresh session's first turn reads every message the crashed turns left unread, and it can crash three more times before it stops waking
+
+#### Scenario: A finished turn ends the run
+
+- **GIVEN** a session that crashed twice, then finished a turn, then crashed again
+- **WHEN** the wake sweep runs with an item pending
+- **THEN** it queues the session, because only one turn since the finished one crashed
+
+#### Scenario: An older tab reads the stopped session
+
+- **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1
+- **WHEN** it reads that session
+- **THEN** its continuation is `fresh`, stopped `failed`, which it can validate
+
 ### Requirement: Every surface renders the session's continuation
 
 Every surface that says how a session continues SHALL render only the continuation of its latest read, never working it out from other facts. A send SHALL confirm only that the message is queued. State pills MAY classify the session's state but SHALL NOT contradict the continuation.

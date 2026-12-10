@@ -301,7 +301,7 @@ Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/iss
 | --- | --- | --- |
 | `action` | What continues the session from this job's view | `message`, `queued`, `running`, `fresh`, `replaced`, `history`, `none` |
 | `needs` | Steps the operator takes first, in order | `resume_agents`, `unarchive`, `sign_in` |
-| `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login` |
+| `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login`, `crashed` |
 | `fresh_refusal` | Why Start fresh is refused now, other than an archived batch | a `StartFreshRefusal` |
 | `lot` | A group lot whose sends the inbox refuses: its standing, and a lot whose send it takes instead, or null | `held` or `departed`; `{ job_id, lot_id }` or null |
 | `waits_for` | Gates past the operator's steps that park the work: a message is queued but no turn reads it, or a queued turn's claim waits | `match`, `identity`, `inventory` |
@@ -328,6 +328,7 @@ The rule, in the order `decideContinuation` applies it:
 | The viewing job holds a newer attempt | `replaced` |
 | The job is back in the queue, or the attempt is `superseded` | `history` |
 | Attempt committed `cancelled` and the session not running or cancelling | `fresh`, stopped `cancelled` |
+| `interrupted` and crash-limited (below) | `fresh`, stopped `crashed`, with any Start fresh refusal |
 | A claim would settle the session without a turn (a retired lot, a first turn whose identity broke, a group none remains in) | `history` |
 | `waiting_input`, `finished`, `interrupted`, and the sweep wakes it with no message | `queued`, as below |
 | `waiting_input`, `finished`, `interrupted` | `message`, waiting for the sending lot's gate; through a peer lot whose send the inbox takes (one with no gate first), or `none` with `match` when no lot's is taken |
@@ -340,9 +341,41 @@ The rule, in the order `decideContinuation` applies it:
 
 This is not stored state: the field is derived on each read and never written. Nothing sets or clears it, so it has no lifecycle row.
 
-Older tabs validate every response against schemas that refuse unknown fields, so the field is negotiated, not merely optional. Every request from a current build sends `x-intake-read-level: 1` (`READ_LEVEL`, `contracts/src/client-level.ts`); the three reads that carry continuations take every `continuation` out for a request without it (`forReadLevel`, `intake-server/src/api/read-level.ts`), leaving the response otherwise identical. The write level is unchanged, so an old tab's writes are accepted as before. A newer tab on an older server gets no field: the session page and drawer give no next step and no send reason, and an unread answer says only that it hasn't been read. A step card falls back to its job state's own reason, as it does on that server today.
+Older tabs validate every response against schemas that refuse unknown fields, so the field is negotiated, not merely optional. Every request from a current build sends `x-intake-read-level` (`READ_LEVEL`, `contracts/src/client-level.ts`; 1 when continuations were added, 2 since `crashed`, below); the three reads that carry continuations take every `continuation` out for a request without it (`forReadLevel`, `intake-server/src/api/read-level.ts`), leaving the response otherwise identical. The write level is unchanged, so an old tab's writes are accepted as before. A newer tab on an older server gets no field: the session page and drawer give no next step and no send reason, and an unread answer says only that it hasn't been read. A step card falls back to its job state's own reason, as it does on that server today.
 
 Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 1 and 2 had. Each surface held only some facts, so each gate the rule missed came back as a new case.
+
+### A session whose turns keep crashing stops waking ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
+
+A turn that crashes settles `interrupted` and leaves its delivered items unacknowledged, because only a `finished` turn moves the inbox cursor. The wake sweep (`wakePendingSessions`) then queues the session again on its next pass, about every 500 ms, with no new message. Nothing bounded that, so a CLI that crashes on the same input re-ran provider turns until the batch was paused.
+
+**The bound.** A session whose last `CRASHED_TURN_LIMIT` (3) turns each left a retained failure is *crash-limited*; for an `interrupted` session, the only state the sweep wakes after a failed turn, that stops its wakes. One SQL predicate decides it (`crashLimitSql`, `intake-server/src/agents/session/crash-limit.ts`), and every reader uses it:
+
+- `resumeOwed` (`lot-delivery.ts`) returns false for it, so `queueSessionResume` never queues it: not for a pending item, a new message, a mode it owes a turn in, or a group's broken pin.
+- The sweep's two capped candidate scans leave it out, so crash-limited sessions can't fill their 20 places and crowd out sessions with work: the pending-inbox query filters on the same SQL, and the pending-groups scan counts a group only when `resumeOwed` would queue it. The uncapped owed-modes query needs no filter; `queueSessionResume` refuses what it finds.
+- `readFacts` (`continuation.ts`) reads it, and `decideContinuation` gives the session `fresh`, stopped `crashed`, instead of `message`. Start fresh is what continues it: the replacement route already takes an `interrupted` session, and the fresh attempt keeps the inbox and cursor, so its first turn reads what the crashed turns left unread.
+
+No claim needs the check: a session is queued only by `queueSessionResume`, and the run can't grow while a session is queued, because only a settled turn records a failure.
+
+**Derived, not stored.** The bound reads facts the runner already keeps; nothing new is written.
+
+| Fact | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| `agent_session.turn_count` | Turns the attempt has claimed | Every claim that starts a turn (`setSessionState` with `countTurn`); an unstarted turn's requeue puts it back | Never; a fresh attempt starts at 0 | The bound, the claim, the failure reads | A failure row's `turn_count` is never above it |
+| `agent_session_failure` row per (`attempt_id`, `turn_count`) | That turn failed; the first diagnostic recorded for it is kept | A settled turn's failure (`runSessionTurn`), an interruption (`interruptSessionState`), an unconfirmed reap (`agent_reap_pending`) | Never (append-only per turn) | The bound, the failure reads | One row per turn; a turn that settles `finished` or `waiting_input` has none |
+| `agent_session.session_state` = `interrupted` | The last turn crashed or was interrupted, and the session is idle | Settlement of a crashed turn, `interruptSessionState` | Any later transition | The sweep, the continuation | Of the states the sweep wakes, only this one follows a failed turn, so it is the only state the bound changes; the continuation checks it explicitly |
+
+The run is broken by any turn number without a failure row: a turn that finished, or a startup timeout the runner requeued (its row is kept only once the retries are spent). A fresh attempt starts with no turns, so Start fresh always clears the bound.
+
+**Alternatives rejected.**
+
+- *Wake only for items that arrived after the failed turn,* so a message would continue the session. Deciding "after" needs a watermark per lineage, which isn't stored. Comparing creation times is unsafe: an item's `created_at` is its transaction's start, and an append and a settlement serialise on the job row in either order, so an item appended after the crash can read as older than it and never wake the session. Storing a watermark would add a field with set and clear rules on every settlement path, for groups one per lineage.
+- *A stored crash counter.* Every settlement path (finished, crashed, worker interruption, startup timeout, Start fresh) would have to set or clear it. The failure rows already record exactly the turns that failed.
+- *Backoff between wakes.* With the run capped at three turns, a delay only spreads the same three turns out; it adds a timer and a stored next-wake time.
+
+**Contract.** `stopped` gains `crashed`, with its own sentence, and `CRASHED_TURN_LIMIT` lives in the contracts so the sentence and the server agree. An older tab validates `stopped` against a list without `crashed`, so the read level moves to 2: a level-1 request gets `failed` in its place (`forReadLevel`), which advises the same Start fresh, and level 0 still gets no continuations.
+
+**Limits.** Turns a worker restart interrupts (`agent_worker_interrupted`) count, so three restarts in a row during one session's turns stop it; a worker killed by the turn's input is the same loop, so this is accepted. A turn requeued after a startup timeout breaks the run, so a session that alternates startup timeouts and crashes is not bounded by this rule; each startup-timeout run is itself bounded by `MAX_STARTUP_RETRIES`, and the alternation needs admission to time out on every other claim.
 
 ## State, authority and failure behavior
 
@@ -404,4 +437,5 @@ Earlier review rounds kept finding cases of the same few classes. Each class is 
 - **The precedence change moves some host sessions from `interrupted` to `failed`.** Only when the child had failed on its own before the delivery failure was handled, which is the state that failure has without a delivery. One race moves the other way: a Claude write refused after stopping won goes from `failed` to `interrupted`, so the same refusal settles the same way whichever promise settles first. Both are stated in the spec delta.
 - **A detail record written but never needed.** Small files in the session directory, as journals are. Accepted.
 - **Known issues left open** (defects in today's code; see [known issues](../../../docs/KNOWN_ISSUES.md)): #422, a journal outcome line whose `fsync` failed can still be read as complete; #420, a CLI's refusal of an operator write discards its queued frames, which also loses a later failure it reported, until BI-031 PR-D; #423, `agent_request_refused` reads as a provider failure for local Codex requests; #424, a VM turn whose host inbox read fails settles through the journal probe rather than by precedence. Deferred limit of this plan: journal detail recovery after a dropped connection is tested only against the process tier's inline guest peer, not a real paired guest, because a qualification run that drops a real guest's connection mid-turn needs a fault hook in the deployment scripts, out of proportion to PR-D; task 6.6 adds its register entry when PR-D merges. Overlapping entries: #390 and #391, intermittent failures in `agent-child.test.ts` and `session-effort.test.ts` memory-kill tests that PR-B's adapter tests extend.
+- **Deferred limit of the crash bound (#527).** A session that alternates startup timeouts with crashes isn't bounded, because a requeued startup timeout keeps no failure row and so breaks the run (see "A session whose turns keep crashing stops waking"). It needs admission to time out on every other claim; deferred as out of proportion to a fix that would need a stored per-turn outcome.
 - **Open decisions** (also in the [proposal](proposal.md#open-decisions-and-assumptions)): the codec before BI-029 PR-C; whether a VM crash should settle `interrupted` like a host one, as a separate item.

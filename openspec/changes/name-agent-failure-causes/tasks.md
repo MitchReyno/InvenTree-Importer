@@ -163,6 +163,16 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
 - [x] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
 
+## 8. Bound a crashing session's wakes (#527)
+
+- Outcome: an `interrupted` session whose last three turns each left a failure is not woken again; its continuation is `fresh`, stopped `crashed`.
+- Scope and approach: design, "A session whose turns keep crashing stops waking".
+- Verification: `tests/pg/session-crash-wakes.test.ts` (regression and seeded sequence test), the one-lot continuation generator with the crash run as a fact, typecheck, lint, format, `openspec validate --strict`.
+
+- [x] 8.1 RED: the sweep re-wakes a session whose turns keep crashing.
+- [x] 8.2 GREEN: `crashLimitSql` in `resumeOwed` (and so in the pending-groups page), the pending-inbox page and the continuation's facts; `crashed` stopped cause at read level 2.
+- [x] 8.3 Sequence test and generator fact; mutation evidence in notes.md.
+
 ## Delivery evidence and lifecycle follow-up
 
 For each PR, before publication: update `notes.md` with departures and surprises, obtain an independent read-only review of the exact head and fix findings until clear, and attach evidence to the PR description (collapsed when three or more items). After publication: wait for green CI, then merge.

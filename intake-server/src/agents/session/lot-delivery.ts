@@ -19,6 +19,7 @@ import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
 import type { LotGroup } from '#/processing/lot-groups.ts'
 import { brokenBases } from '#/processing/identity-basis.ts'
+import { crashLimited } from './crash-limit.ts'
 import { memberRunnable, memberWork } from './group-turn.ts'
 
 /**
@@ -83,7 +84,8 @@ export async function groupNeedsWake(client: PoolClient, group: LotGroup) {
  * (`queueSessionResume`): an item still pending for it, or, for a group, a broken pin to repair
  * (`groupNeedsWake`). A mode the session acknowledged and hasn't worked in is owed a turn too,
  * even with nothing left to deliver, as after a crash between the acknowledgement and the turn's
- * settlement. Session reads ask the same.
+ * settlement. A crash-limited session (`crashLimited`) is owed nothing: only Start fresh continues
+ * it. Session reads ask the same.
  */
 export async function resumeOwed(
   client: PoolClient,
@@ -91,6 +93,9 @@ export async function resumeOwed(
   lineageId: string,
   group: LotGroup | undefined,
 ) {
+  if (await crashLimited(client, attemptId)) {
+    return false
+  }
   const pending = group
     ? await groupNeedsWake(client, group)
     : (await pendingSessionInbox(client, lineageId)) > 0

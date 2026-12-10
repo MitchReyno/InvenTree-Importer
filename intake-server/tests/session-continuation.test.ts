@@ -37,6 +37,7 @@ function facts(state: SessionStateDto | null, change: Partial<ContinuationFacts>
     job: 'current',
     paused: false,
     archived: false,
+    crashLimited: false,
     group: null,
     freshRefusal: null,
     gates: OPEN,
@@ -128,6 +129,51 @@ test('a committed cancel is final before the worker settles the session row', ()
     decideContinuation(facts('running', { attemptState: 'cancelled' })).action,
     'running',
   )
+})
+
+test('a crash-limited interrupted session needs Start fresh, whatever its gates say', () => {
+  // Gates that would wake it are not read: the sweep never queues a crash-limited session.
+  const waking: ContinuationGates = { ...OPEN, wakes: true }
+  for (const batch of [
+    {},
+    { paused: true },
+    { archived: true },
+    { paused: true, archived: true },
+  ]) {
+    const continuation = decideContinuation(
+      facts('interrupted', { ...batch, crashLimited: true, gates: waking }),
+    )
+    assert.deepEqual(
+      continuation,
+      {
+        action: 'fresh',
+        needs: 'archived' in batch ? ['unarchive'] : [],
+        stopped: 'crashed',
+      },
+      JSON.stringify(batch),
+    )
+  }
+  assert.deepEqual(
+    decideContinuation(facts('interrupted', { crashLimited: true, freshRefusal: 'match_waiting' })),
+    { action: 'fresh', needs: [], stopped: 'crashed', fresh_refusal: 'match_waiting' },
+  )
+  // Cancellation, a newer attempt and a requeue come first; other states ignore the fact.
+  assert.equal(
+    decideContinuation(facts('interrupted', { crashLimited: true, attemptState: 'cancelled' }))
+      .stopped,
+    'cancelled',
+  )
+  assert.equal(
+    decideContinuation(facts('interrupted', { crashLimited: true, job: 'moved_on' })).action,
+    'replaced',
+  )
+  for (const state of STATES.filter((state) => state !== 'interrupted')) {
+    assert.deepEqual(
+      decideContinuation(facts(state, { crashLimited: true })),
+      decideContinuation(facts(state)),
+      state,
+    )
+  }
 })
 
 test('a group lot that Match holds or that left is sent through a peer, or waits when none can take it', () => {

@@ -13,7 +13,8 @@ import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
-import { groupNeedsWake } from './lot-delivery.ts'
+import { crashLimitSql } from './crash-limit.ts'
+import { resumeOwed } from './lot-delivery.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {
   agentBatchPauses,
@@ -90,7 +91,8 @@ async function liveWorkflow(scheduler: DBOSClient, workflowID: string) {
 
 /**
  * Makes sure every session that has work to do has a live workflow. Sessions waiting, finished
- * or interrupted with inbox items after their cursor are re-queued; queued sessions with no live
+ * or interrupted with inbox items after their cursor are re-queued, except a crash-limited one
+ * (`crashLimitSql`), which waits for Start fresh; queued sessions with no live
  * workflow (a turn that settled to queued, a crash between commit and enqueue, a workflow that
  * ended without claiming) get a fresh one. A duplicate run is harmless: only one claim of a
  * queued session can move it to running.
@@ -133,6 +135,8 @@ export async function wakePendingSessions(
           sql`NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})`,
           sql`${processingAttempts.number} = (SELECT max(latest.number) FROM ${processingAttempts} latest WHERE latest.job_id = ${processingAttempts.jobId})`,
           inArray(agentSessions.sessionState, ['waiting_input', 'finished', 'interrupted']),
+          // A crash-limited session waits for Start fresh; it takes no place in this page.
+          sql`NOT ${sql.raw(crashLimitSql('agent_session'))}`,
           gt(
             agentSessionInbox.seq,
             sql`COALESCE((SELECT ${agentSessionCursors.ackedSeq} FROM ${agentSessionCursors} WHERE ${agentSessionCursors.sessionLineageId} = ${agentSessions.sessionLineageId}), 0)`,
@@ -245,7 +249,8 @@ export async function wakePendingSessions(
 
 /**
  * Idle lot-group sessions with something to do: an item on the group's lineage or on a lot it can
- * work on now. A held lot's items don't count, unless its `match` item ends the wait.
+ * work on now. A held lot's items don't count, unless its `match` item ends the wait, and a
+ * crash-limited group's don't either (`resumeOwed`).
  */
 async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   const idle = await pool.query<{ attempt_id: string }>(
@@ -279,7 +284,9 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   for (const row of idle.rows) {
     const pending = await transaction(pool, async (client) => {
       const group = await lotGroupOf(client, row.attempt_id)
-      return group && (await groupNeedsWake(client, group)) ? group.lineageId : undefined
+      // As `queueSessionResume` decides, so a group it won't queue takes no place in the 20.
+      const owed = group && (await resumeOwed(client, group.attemptId, group.lineageId, group))
+      return owed ? group.lineageId : undefined
     })
     if (pending) {
       lineages.push(pending)

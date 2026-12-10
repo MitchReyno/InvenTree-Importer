@@ -454,6 +454,7 @@ export const key = (continuation: SessionContinuationDto) =>
     continuation.action,
     ...continuation.needs,
     ...(continuation.waits_for ?? []).map((wait) => `waits:${wait}`),
+    ...(continuation.stopped ? [`stopped:${continuation.stopped}`] : []),
     ...(continuation.fresh_refusal ? [`refused:${continuation.fresh_refusal}`] : []),
     ...(continuation.lot
       ? [`${continuation.lot.standing}${continuation.lot.via ? '-via' : ''}`]

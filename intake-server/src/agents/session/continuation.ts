@@ -21,6 +21,7 @@ import { attemptNotHeld } from '#/processing/match/held.ts'
 import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.ts'
+import { crashLimitSql } from './crash-limit.ts'
 import { groupMembers, type GroupMember } from './group-members.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group-turn.ts'
 import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.ts'
@@ -40,6 +41,8 @@ export interface ContinuationFacts {
   job: JobStanding
   paused: boolean
   archived: boolean
+  /** The session is crash-limited (`crashLimitSql`): the sweep never wakes it again. */
+  crashLimited: boolean
   /** A lot group's lots, with the viewing job's; null for a session of one job's lineage. */
   group: { viewerJobId: string; members: readonly GroupMember[] } | null
   /**
@@ -108,11 +111,27 @@ const BY_STATE: Record<SessionStateDto, Action> = {
   waiting_for_login: 'fresh',
 }
 
-const STOPPED: Partial<Record<SessionStateDto, NonNullable<SessionContinuationDto['stopped']>>> = {
+type Stopped = NonNullable<SessionContinuationDto['stopped']>
+
+const STOPPED: Partial<Record<SessionStateDto, Stopped>> = {
   failed: 'failed',
   resume_unavailable: 'resume_unavailable',
   cancelled: 'cancelled',
   waiting_for_login: 'waiting_for_login',
+}
+
+/**
+ * The action the committed state gives, and what stopped the session when only a fresh one
+ * continues it: a crash-limited `interrupted` session no message or wake continues.
+ */
+function stateStep(
+  state: SessionStateDto,
+  facts: ContinuationFacts,
+): { action: Action; stopped?: Stopped } {
+  if (state === 'interrupted' && facts.crashLimited) {
+    return { action: 'fresh', stopped: 'crashed' }
+  }
+  return { action: BY_STATE[state], stopped: STOPPED[state] }
 }
 
 /** A turn still in flight settles its own cancel; the session row follows it. */
@@ -233,7 +252,7 @@ function stateAction(facts: ContinuationFacts): Action {
   if (facts.job === 'unclaimed' || facts.attemptState === 'superseded') {
     return 'history'
   }
-  return BY_STATE[committedState({ ...facts, sessionState: facts.sessionState })]
+  return stateStep(committedState({ ...facts, sessionState: facts.sessionState }), facts).action
 }
 
 /** Whether a view's decision reads the runner's gates: a message or the queue continues it. */
@@ -255,8 +274,7 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     return { action: 'history', needs: [] }
   }
   const state = committedState({ ...facts, sessionState: facts.sessionState })
-  const action = BY_STATE[state]
-  const stopped = STOPPED[state]
+  const { action, stopped } = stateStep(state, facts)
   // An archived batch is the first refusal, and a step the operator takes; the rest wait.
   const refusal = facts.freshRefusal === 'batch_archived' ? null : facts.freshRefusal
   const continuation: SessionContinuationDto = {
@@ -376,9 +394,10 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
     current_attempt_id: string | null
     paused: boolean
     archived: boolean
+    crash_limited: boolean
   }>(
     `SELECT v.attempt_id, v.job_id, a.batch_id, s.session_state, s.turn_count::text, a.state AS attempt_state,
-            j.current_attempt_id, b.archived,
+            j.current_attempt_id, b.archived, COALESCE(${crashLimitSql('s')}, false) AS crash_limited,
             EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id = a.batch_id) AS paused
        FROM unnest($1::uuid[], $2::uuid[]) AS v(attempt_id, job_id)
        JOIN public.processing_attempt a ON a.id = v.attempt_id
@@ -399,6 +418,7 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
       job: jobStanding(row.current_attempt_id, row.attempt_id),
       paused: row.paused,
       archived: row.archived,
+      crashLimited: row.crash_limited,
       group: group ? { viewerJobId: row.job_id, members: group } : null,
       freshRefusal: null,
       gates: null,
