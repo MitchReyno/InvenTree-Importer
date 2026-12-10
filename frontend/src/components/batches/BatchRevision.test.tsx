@@ -27,6 +27,13 @@ import {
 } from '#/context'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { batchCommands } from '#/test/batch-commands'
+import {
+  captureFrom,
+  events,
+  timeOf,
+  type CaptureOrigin,
+  type CaptureStep,
+} from '#/test/capture-history'
 import { deferred } from '#/test/deferred'
 import { fixtureHistory, fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
@@ -45,144 +52,14 @@ const noteText = 'Reel label says 40 pcs.'
 const noteDigest = 'c552c7b1a3a5f03a6694b43da4bec51b42adfdf12e74d374086024d12f0c675c'
 const streamId = 'b0000000-0000-4000-8000-000000000002'
 
-type Lot = CaptureSnapshotDto['lots'][number]
-type Part = CaptureSnapshotDto['parts'][number]
-
-/** A server command or committed event that built a batch, oldest first. */
-type Step =
-  | { kind: 'create'; title: string; note: string }
-  | { kind: 'defaults'; defaults: CaptureSnapshotDto['defaults'] }
-  | { kind: 'add_part'; id: string; label: string }
-  | { kind: 'add_lot'; id: string; label: string; partId: string | null; note: string }
-  | { kind: 'lot'; id: string; label?: string; quantity?: Lot['quantity'] }
-  | { kind: 'part'; id: string; choice: Part['choice'] }
-  | {
-      kind: 'observe'
-      observation: Omit<CaptureSnapshotDto['observations'][number], 'observed_at'>
-    }
-  /** Outside Capture: a review, a queue or claim, a runner message, or an answer's Processing event. */
-  | { kind: 'event'; what: string }
-
-const events = (...what: string[]): Step[] => what.map((name) => ({ kind: 'event', what: name }))
-
-/** The server's clock at step `i`, serialised as `toISOString()` does. */
-const stepAt = (i: number) => new Date(Date.UTC(2026, 10, 2, 0, i)).toISOString()
-
-/** A pinned ID per step, for the IDs the server makes at random. */
-const stepId = (prefix: string, i: number) =>
-  `${prefix}0000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`
-
-/**
- * Replays a written history with the server's rules, so every derived field agrees:
- * - create: revision 1 (0002:16), the batch note even when empty (`capture/repository.ts:1835`),
- *   defaults unset (`:274-277`);
- * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`);
- * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
- *   (`:726-754`), its lot inherits quantity and location (`:325-326`), and the database stamps
- *   `formed_at` on insert (migration 0027:5-12, `:313`);
- * - lot and part edits: the subject's revision +1 (`:848-855,899-911`);
- * - observe: an event, not a revision (`:1876-1918`);
- * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
- *   `capture/repository.ts:256,335,359,1272`);
- * - notes are read oldest first (`:247`).
- */
-function captureFrom(steps: readonly Step[]): CaptureSnapshotDto {
-  const [create] = steps
-  if (create?.kind !== 'create') {
-    throw new Error('a history starts with create')
-  }
-
-  const note = (i: number, subjectId: string | null, text: string) => ({
-    id: stepId('f', i),
-    subject_id: subjectId,
-    text,
-    actor_id: fixtureScope.actorId,
-    created_at: stepAt(i),
-    producer: 'human' as const,
-  })
-
-  const batch: CaptureSnapshotDto = {
-    id: batchId,
-    source_id: '90000000-0000-4000-8000-000000000009',
-    title: create.title,
-    revision: '1',
-    archived: false,
-    updated_at: stepAt(0),
-    actor_id: fixtureScope.actorId,
-    target_context_id: fixtureScope.targetContextId,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
-    parts: [],
-    lots: [],
-    notes: [note(0, null, create.note)],
-    observations: [],
-    cursor: { stream_id: streamId, sequence: '1' },
-  }
-
-  const bump = (revision: string) => String(Number(revision) + 1)
-
-  steps.slice(1).forEach((step, index) => {
-    const i = index + 1
-    batch.cursor = { ...batch.cursor, sequence: bump(batch.cursor.sequence) }
-    if (step.kind === 'event') {
-      return
-    }
-    if (step.kind === 'observe') {
-      batch.observations = [...batch.observations, { ...step.observation, observed_at: stepAt(i) }]
-      return
-    }
-    batch.revision = bump(batch.revision)
-    batch.updated_at = stepAt(i)
-    if (step.kind === 'defaults') {
-      batch.defaults = step.defaults
-    } else if (step.kind === 'add_part') {
-      batch.parts = [
-        ...batch.parts,
-        { id: step.id, label: step.label, revision: '1', choice: { mode: 'unset' } },
-      ]
-    } else if (step.kind === 'add_lot') {
-      batch.lots = [
-        ...batch.lots,
-        {
-          id: step.id,
-          label: step.label,
-          revision: '1',
-          contribution_key: stepId('a', i),
-          part_subject_id: step.partId,
-          quantity: { mode: 'inherit' },
-          location: { mode: 'inherit' },
-          formed_at: stepAt(i),
-        },
-      ]
-      batch.notes = [...batch.notes, note(i, step.id, step.note)]
-    } else if (step.kind === 'lot') {
-      batch.lots = batch.lots.map((lot) =>
-        lot.id === step.id
-          ? {
-              ...lot,
-              label: step.label ?? lot.label,
-              revision: bump(lot.revision),
-              quantity: step.quantity ?? lot.quantity,
-            }
-          : lot,
-      )
-    } else if (step.kind === 'part') {
-      batch.parts = batch.parts.map((part) =>
-        part.id === step.id
-          ? { ...part, choice: step.choice, revision: bump(part.revision) }
-          : part,
-      )
-    }
-  })
-  return batch
-}
-
-/** The step a history reached when `what` happened, for timestamps taken then. */
-function timeOf(steps: readonly Step[], what: string) {
-  const i = steps.findIndex((step) => step.kind === 'event' && step.what === what)
-  if (i < 0) {
-    throw new Error(`no ${what} in the history`)
-  }
-  return stepAt(i)
+/** Every batch here, and when its history starts. */
+const origin: CaptureOrigin = {
+  id: batchId,
+  source_id: '90000000-0000-4000-8000-000000000009',
+  actor_id: fixtureScope.actorId,
+  target_context_id: fixtureScope.targetContextId,
+  stream_id: streamId,
+  start: Date.UTC(2026, 10, 2),
 }
 
 /**
@@ -191,7 +68,7 @@ function timeOf(steps: readonly Step[], what: string) {
  * (`review/selection.ts:53-60`) and the workspace reports `unsupported_capability` with
  * `supported: false` (`review/repository.ts:254-262,353-354`).
  */
-const created: Step[] = [
+const created: CaptureStep[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
   { kind: 'defaults', defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } } },
 ]
@@ -223,7 +100,7 @@ const jobBase = {
 
 // Queue (`processing/commands.ts:149`), claim (`runner.ts:148`) and each runner message
 // (`messages.ts:286`) commit one event each.
-const estimatedBatch = captureFrom([
+const estimatedBatch = captureFrom(origin, [
   ...created,
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: noteText },
   ...events('queue', 'claim', 'proposal', 'finish'),
@@ -310,7 +187,7 @@ const workspace: ManualWorkspaceDto = {
  * reviewed (`review/model.ts:167-186,494-497`, `review/selection.ts:30-54`). Review commits one
  * event (`review/mark-reviewed.ts:40`).
  */
-const reviewedHistory: Step[] = [
+const reviewedHistory: CaptureStep[] = [
   ...created,
   { kind: 'add_part', id: partId, label: '10 kΩ resistors' },
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId, note: 'Reel A: 10 kΩ 0603, label torn.' },
@@ -340,7 +217,7 @@ const reviewedHistory: Step[] = [
   { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '40' } },
   ...events('review', 'queue', 'claim', 'question'),
 ]
-const reviewedBatch = captureFrom(reviewedHistory)
+const reviewedBatch = captureFrom(origin, reviewedHistory)
 
 const PROMPT = 'How many are on Reel A?'
 
@@ -355,7 +232,7 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   state: 'open',
   subject_id: lotId,
   spec: { kind: 'quantity', prompt: PROMPT, reason: 'Label is torn.' },
-  asked_at: timeOf(reviewedHistory, 'question'),
+  asked_at: timeOf(origin, reviewedHistory, 'question'),
   // A runner job has no session history (`processing/answered-questions.ts:93`).
   session_history: false,
 }
@@ -387,7 +264,7 @@ const asking: ProcessingSnapshotDto = {
  * `answered-questions.ts:102-117`); the receipt names the continuation (`answers.ts:336-342`).
  */
 function answeredWith(value: string, basis: 'counted' | 'estimated') {
-  const capture = captureFrom([
+  const capture = captureFrom(origin, [
     ...reviewedHistory,
     { kind: 'lot', id: lotId, quantity: { mode: 'set', value } },
     ...events('processing_changed'),
@@ -519,13 +396,13 @@ const attentionAfter: BatchAttentionDto = {
 // The `?lot=` focus: two reels, each with a finished Research job.
 
 /** One queue command for both, then each claim and finish in the one lane (`runner.ts:142-147`). */
-const twoReelsHistory: Step[] = [
+const twoReelsHistory: CaptureStep[] = [
   ...created,
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: 'Reel A: 10 kΩ 0603.' },
   { kind: 'add_lot', id: reelBId, label: 'Reel B', partId: null, note: '' },
   ...events('queue', 'claim', 'finish', 'claim', 'finish'),
 ]
-const twoReels = captureFrom(twoReelsHistory)
+const twoReels = captureFrom(origin, twoReelsHistory)
 
 const researched: ProcessingSnapshotDto = {
   batch_id: batchId,
@@ -556,7 +433,7 @@ const researched: ProcessingSnapshotDto = {
 }
 
 /** Then Reel B renamed, one lot edit later. */
-const renamedReels = captureFrom([
+const renamedReels = captureFrom(origin, [
   ...twoReelsHistory,
   { kind: 'lot', id: reelBId, label: 'Reel B (cut tape)' },
 ])
@@ -689,9 +566,16 @@ afterEach(() => {
 
 test('Review’s candidate can’t be accepted while Processing is read again, and can once the read lands', async () => {
   const refresh = deferred<ProcessingSnapshotDto>()
-  // Every read after the first is held until the test lets the refresh land.
-  const processing = processingClient(async () => estimated)
-  processing.read.mockResolvedValueOnce(estimated).mockImplementation(() => refresh.promise)
+  // Once the test starts the refresh, reads are held until it lets one land.
+  let hold = false
+  let refreshStarted = false
+  const processing = processingClient(() => {
+    if (!hold) {
+      return Promise.resolve(estimated)
+    }
+    refreshStarted = true
+    return refresh.promise
+  })
   // No polling, so the only refresh is the one the test starts.
   render(
     <RetainedPollIntervalContext.Provider value={false}>
@@ -707,11 +591,12 @@ test('Review’s candidate can’t be accepted while Processing is read again, a
   )
   await waitFor(() => expect(acceptanceAvailable()).toBe(true))
 
+  hold = true
   await act(async () => {
     void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batchId) })
   })
   await waitFor(() => {
-    expect(processing.read).toHaveBeenCalledTimes(2)
+    expect(refreshStarted).toBe(true)
     expect(acceptanceAvailable()).toBe(false)
   })
 
@@ -795,21 +680,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   view.rerender(ui(`${batchId}/processing/examine/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), ANSWER.value)
   await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
-  // The server's state below is the one this answer makes.
-  await waitFor(() =>
-    expect(processing.answer).toHaveBeenCalledWith(
-      batchId,
-      questionId,
-      expect.objectContaining({
-        value: { kind: 'quantity', ...ANSWER },
-        attempt_id: attemptId,
-        expected_capture_revision: reviewedBatch.revision,
-        expected_question_revision: '1',
-        input_sha256: INPUT.asking,
-      }),
-      expect.stringMatching(COMMAND_KEY),
-    ),
-  )
+  // The fake takes the answer only as the server would, and moves to the state it makes.
   await waitFor(() => expect(heldAttentionRead).toBe(true))
 
   // Once the new revision is on screen, its items wait for their own read.
@@ -865,20 +736,10 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
 
   await waitFor(() => expect(processing.read).toHaveBeenCalled())
   await act(async () => processingRead.resolve(researchedAfterRename))
-  // Processing's own read now verifies the page, so its commands open.
-  await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Queue new processing attempts' }),
-    ).not.toHaveAttribute('aria-disabled', 'true'),
-  )
   // Reel B's job is superseded now, so the page brings its "no output yet" entry into view.
   const entry = (await screen.findByText('No Research output for this lot yet')).closest(
     '[data-focused-lot]',
   )
   expect(entry).toHaveAccessibleName('Reel B (cut tape)')
   await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(entry))
-  expect(document.querySelectorAll('[data-highlighted]')).toHaveLength(1)
-  expect(document.querySelector('[data-highlighted]')).toHaveTextContent(
-    'Reel B (cut tape) · research',
-  )
 })

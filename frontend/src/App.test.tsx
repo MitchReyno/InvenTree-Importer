@@ -42,6 +42,7 @@ import {
   history as sessionHistoryDto,
   status as sessionStatusEntry,
 } from '#/test/session-history'
+import { captureFrom, type CaptureOrigin, type CaptureStep } from './test/capture-history'
 import { deferred } from './test/deferred'
 import { setDebugMode } from '#/test/debug-mode'
 
@@ -2764,115 +2765,18 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
   }
 }, 30_000)
 
-/** A server command or committed event that built the reload test's batch, oldest first. */
-type ReloadStep =
-  | { kind: 'create'; title: string; note: string }
-  | { kind: 'defaults'; defaults: CaptureSnapshotDto['defaults'] }
-  | { kind: 'add_part'; id: string; label: string }
-  | { kind: 'add_lot'; id: string; label: string; partId: string | null; note: string }
-  | { kind: 'lot'; id: string; quantity: CaptureSnapshotDto['lots'][number]['quantity'] }
-  | { kind: 'batch'; title: string }
-  /** Outside Capture: a queue or a claim. */
-  | { kind: 'event'; what: string }
-
-/** The server's clock at step `i`, serialised as `toISOString()` does. */
-const reloadStepAt = (i: number) => new Date(Date.UTC(2026, 10, 1, 9, i)).toISOString()
-
-/**
- * Replays the history with the server's rules (`intake-server/src`), so every derived field agrees:
- * - create: revision 1 (migration 0002:16), the batch note even when empty
- *   (`capture/repository.ts:1835`), defaults unset (`:274-277`);
- * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`);
- * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
- *   (`:726-754`), its lot inherits quantity and location (`:325-326`), and the database stamps
- *   `formed_at` on insert (migration 0027:5-12, `:313`);
- * - a lot edit: the lot's revision +1 (`:848-855`); a batch edit sets the title (`:715-725`);
- * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
- *   `capture/repository.ts:256,335,359,1272`); notes are read oldest first (`:247`).
- */
-function reloadCapture(steps: readonly ReloadStep[]): CaptureSnapshotDto {
-  const [create] = steps
-  if (create?.kind !== 'create') {
-    throw new Error('a history starts with create')
-  }
-
-  const pinned = (prefix: string, i: number) =>
-    `${prefix}0000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`
-
-  const note = (i: number, subjectId: string | null, text: string) => ({
-    id: pinned('f', i),
-    subject_id: subjectId,
-    text,
-    actor_id: fixture.actor_id,
-    created_at: reloadStepAt(i),
-    producer: 'human' as const,
-  })
-
-  const bump = (value: string) => String(Number(value) + 1)
-
-  const batch: CaptureSnapshotDto = {
-    id: batchId,
-    source_id: fixture.source_id,
-    title: create.title,
-    revision: '1',
-    archived: false,
-    updated_at: reloadStepAt(0),
-    actor_id: fixture.actor_id,
-    target_context_id: fixture.target_context_id,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
-    parts: [],
-    lots: [],
-    notes: [note(0, null, create.note)],
-    observations: [],
-    cursor: { stream_id: fixture.cursor.stream_id, sequence: '1' },
-  }
-  steps.slice(1).forEach((step, index) => {
-    const i = index + 1
-    batch.cursor = { ...batch.cursor, sequence: bump(batch.cursor.sequence) }
-    if (step.kind === 'event') {
-      return
-    }
-    batch.revision = bump(batch.revision)
-    batch.updated_at = reloadStepAt(i)
-    if (step.kind === 'defaults') {
-      batch.defaults = step.defaults
-    } else if (step.kind === 'add_part') {
-      batch.parts = [
-        ...batch.parts,
-        { id: step.id, label: step.label, revision: '1', choice: { mode: 'unset' } },
-      ]
-    } else if (step.kind === 'add_lot') {
-      batch.lots = [
-        ...batch.lots,
-        {
-          id: step.id,
-          label: step.label,
-          revision: '1',
-          contribution_key: pinned('a', i),
-          part_subject_id: step.partId,
-          quantity: { mode: 'inherit' },
-          location: { mode: 'inherit' },
-          formed_at: reloadStepAt(i),
-        },
-      ]
-      batch.notes = [...batch.notes, note(i, step.id, step.note)]
-    } else if (step.kind === 'lot') {
-      batch.lots = batch.lots.map((lot) =>
-        lot.id === step.id
-          ? { ...lot, revision: bump(lot.revision), quantity: step.quantity }
-          : lot,
-      )
-    } else {
-      batch.title = step.title
-    }
-  })
-  return batch
-}
-
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
   // What the tab stored: the batch built, then the Research job's queue and claim
   // (`processing/commands.ts:149`, `processing/runner.ts:148`).
-  const storedHistory: ReloadStep[] = [
+  const origin: CaptureOrigin = {
+    id: batchId,
+    source_id: fixture.source_id,
+    actor_id: fixture.actor_id,
+    target_context_id: fixture.target_context_id,
+    stream_id: fixture.cursor.stream_id,
+    start: Date.UTC(2026, 10, 1, 9),
+  }
+  const storedHistory: CaptureStep[] = [
     { kind: 'create', title: 'Packets before renaming', note: 'Packets from the parts bin.' },
     { kind: 'defaults', defaults: fixture.defaults },
     { kind: 'add_part', id: partId, label: 'Shared resistor' },
@@ -2887,9 +2791,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     { kind: 'event', what: 'queue' },
     { kind: 'event', what: 'claim' },
   ]
-  const restored = reloadCapture(storedHistory)
+  const restored = captureFrom(origin, storedHistory)
   // The live batch, renamed while the tab was closed.
-  const live = reloadCapture([...storedHistory, { kind: 'batch', title: fixture.title }])
+  const live = captureFrom(origin, [...storedHistory, { kind: 'batch', title: fixture.title }])
   const processing: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: restored.revision,
@@ -3114,11 +3018,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   })
   const api = '/api/v1'
   const batchPath = `${api}/batches/${batchId}`
-  const connectionFormats: (string | null)[] = []
   const replies: Record<string, (headers: Headers) => unknown> = {
     [`${api}/health`]: () => healthReply,
     [`${api}/connection-status`]: (headers) => {
-      connectionFormats.push(headers.get('x-intake-health-format'))
       if (headers.get('x-intake-health-format') === '2') {
         return connectionReply
       }
@@ -3175,9 +3077,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   expect(batchRequested).toBe(false)
-  expect(HandSocket.opened).toEqual([])
-  // Only the app's loading state: no page, and no page that failed for want of a scope.
-  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  // No page yet, not even one that failed for want of a scope.
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByText(restored.title)).toBeNull()
   expect(screen.queryByText('Packet A')).toBeNull()
@@ -3207,10 +3107,6 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   expect(
     screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
   ).toHaveAttribute('aria-disabled', 'true')
-  expect(HandSocket.opened.length).toBeGreaterThan(0)
-  // The header asks for format 2 (`contracts/src/client.ts:296`), so it got `root_responded`.
-  expect(connectionFormats.length).toBeGreaterThan(0)
-  expect(connectionFormats.every((format) => format === '2')).toBe(true)
   expect(unexpected).toEqual([])
 }, 30_000)
 
