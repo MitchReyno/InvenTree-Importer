@@ -118,7 +118,13 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 - **GIVEN** a Claude key checked and held more than an hour ago, plus other edits
 - **WHEN** the operator chooses Save changes
-- **THEN** nothing is saved. The bar says Claude's new key wasn't saved in time and offers Save the rest, and Save the rest saves the other edits without the key.
+- **THEN** nothing is saved. The bar says Claude's new key wasn't saved in time. If the page without that key is still valid, the bar offers Save the rest, which saves the other edits without the key.
+
+#### Scenario: Held credential expired on a fresh setup
+
+- **GIVEN** no saved credentials, Claude turned on with a key checked more than an hour ago, and new-batch instructions written
+- **WHEN** the operator chooses Save changes
+- **THEN** nothing is saved, Save the rest isn't offered because Claude would have no credential, every edit is kept, and Claude's credential row asks for the key to be checked again.
 
 #### Scenario: The agent VM can't check
 

@@ -117,7 +117,7 @@ Only the intake server SHALL prepare, apply, abort or release a hold. Prepare SH
 #### Scenario: Another writer while prepared
 
 - **GIVEN** the Codex sign-in prepared for save S
-- **WHEN** another scope's save prepares a Codex sign-in, or a legacy command or status poll would change the sign-in
+- **WHEN** another scope's save prepares a Codex sign-in, or one of today's commands or a status poll would change the sign-in
 - **THEN** each is refused as busy, as is a release of save S's hold, and nothing changes until save S is applied or aborted
 
 #### Scenario: A crash during apply
@@ -280,17 +280,11 @@ For a shared-VM profile, the session worker SHALL read each sign-in's model list
 - **WHEN** the worker reads Claude's models
 - **THEN** on a host profile the read calls Anthropic's models API with the worker's key; in the shared VM the guest calls Anthropic's models API with the key in place there. An API-key read never sends the subscription token, and a held key that isn't in place is never used.
 
-#### Scenario: Catalogue replies across versions
+#### Scenario: A guest catalogue from before this change
 
-- **GIVEN** a guest and a worker where either is from before Claude's subscription list moved to the models endpoint
-- **WHEN** the worker reads Claude's subscription models
-- **THEN** the guest does the CLI read and answers in the earlier shape, the worker stores it as a CLI read, and neither side refuses the other.
-
-#### Scenario: An API-key list from an older guest
-
-- **GIVEN** a guest that doesn't advertise the version 2 catalogue reply
-- **WHEN** the worker reads Claude's or Codex's API-key models
-- **THEN** the read is recorded as unavailable from an outdated guest, never answered with the subscription list, and Settings shows the last stored or built-in list.
+- **GIVEN** a worker from this change and a guest image from before it
+- **WHEN** the worker reads Claude's or Codex's models, by either sign-in method
+- **THEN** the worker admits no catalogue connection of the earlier version, the read is recorded as unavailable from an outdated guest, never as another method's list, and Settings shows the last stored or built-in list.
 
 #### Scenario: Codex with an API key in the guest
 

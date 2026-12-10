@@ -122,7 +122,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 | --- | --- | --- |
 | Whole-page save with conflict detection | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id` | Reuse. Extend the body with the held credential changes rather than add a second save route. |
 | Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`) | Reuse: one form for the page replaces the per-subsection wrappers and the save queue. |
-| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, release, prepare, apply and abort commands for a two-phase commit (design decision 4). The legacy commands stay, fenced, until PR-E. |
+| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, release, prepare, apply and abort commands for a two-phase commit (design decision 4). Today's commands stay, fenced, until PR-D removes them with their last caller. |
 | Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Reuse the patterns, in new hold directories no turn mounts: held and prepared records beside the live store, and a held Codex home renamed in only on apply. |
 | API-key checks | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host | Reuse the request shape in the guest. It needs no new package and starts no model request. |
 | Claude subscription-token check | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens. |
@@ -177,7 +177,7 @@ None. The behaviour extends existing capabilities.
 - `tooling/deployment/bridge/personal-claude.sh` and the Codex counterpart: new hold and key directories, mounted only into the management containers, and the egress socket for Claude's checks.
 - `tooling/deployment/bridge/tool-turn.sh`: each turn mounts only its route's credential: the Claude store, a key directory, or its own Codex generation.
 - The guest image and its bridge scripts.
-- A guest image refresh is required. An older guest refuses holds as outdated.
+- A guest image refresh is required, from the same commit as the app; `vm:setup` drains running turns first. The app and guest move to this change together: a mismatched pair refuses credential changes as "Agent VM needs an update", and rolling back across this change rolls back both (decided with Mitch on 2026-12-10, scoped to this change only).
 
 **Frontend**
 
@@ -201,6 +201,8 @@ None. The behaviour extends existing capabilities.
 **Saving across the app and the agent VM**
 
 - Decided with Mitch on 2026-12-10: a save is a two-phase commit. The guest prepares each credential change without applying it, the settings transaction records the decision, and the guest applies it afterwards; without a decision, the save is aborted (design decision 4). This replaced an apply-then-undo design after two review rounds kept finding crash and lost-reply cases in it.
+
+- Decided with Mitch on 2026-12-10: this change doesn't support mixing app and guest versions across it. Its protocols get new version names, a mismatched pair refuses the new behaviour, and rollback across it moves both sides. This applies only to this change (design decision 10).
 
 **Claude subscription tokens**
 

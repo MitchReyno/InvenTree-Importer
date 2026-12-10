@@ -203,3 +203,34 @@ GPT-6.2 Sol found 1 critical and 7 important issues. These are not fixed yet: th
 | 8 | "Save the rest" after an expired hold can offer a save that validation would refuse. | Page rules |
 
 **Two classes recur.** Cross-system recovery has come up in rounds 2–5, and support for mixed app and guest versions in rounds 3–5 (catalogue greetings, lane offers, old launchers' mounts, status decoders, capability negotiation). Most of the second class comes from promising rolling upgrades and app-only rollbacks between any app release and any guest image.
+
+## 2026-12-10T18:40+11:00 — Round 5 fixes: the app and agent VM move together
+
+Mitch decided on 2026-12-10 that this change doesn't need mixed-version compatibility. This applies only to this change; later changes keep their own rules once both sides include it. Design decision 10 is rewritten:
+
+- The command, catalogue, status and lane-offer protocols take new version names, and a mismatched pair refuses the new behaviour.
+- `vm:setup` drains turns before installing the image.
+- Rollback across the change moves both sides: settle saves, run the Codex conversion, restore the database, then install both older builds.
+- Today's guest commands stay only until PR-D removes their last caller in the same commit, so old task 12 (removal in PR-E) is gone. Sync and archive is task 12 again.
+
+**The fixes:**
+
+| # | Fix |
+| --- | --- |
+| 1 | No turn from the older launcher runs after the draining refresh. Holds stay in `codex-holds`. |
+| 2 | Support is decided by the version 2 connection that carries the operation, not by another peer's greeting. |
+| 3 | The abort outcome records the providers it sent steps to and each `forget` acknowledgement; with nothing sent, it settles at once. |
+| 4 | Each intent gets a server-owned operation ID bound to scope, base revision and digest; the guest dedupes by it, and a reused `save_id` with another digest is refused first. |
+| 5 | Every guest credential resource has an epoch that rises on every write, including today's commands. The catalogue fence and identities compare epochs. |
+| 6 | The status protocol `/2` carries identity and epoch, and the worker's projection to the API keeps them; a mismatch is unknown status. |
+| 7 | Plain API-key turns get their own per-turn egress proxy and policy; plain subscription turns keep the shared socket. |
+| 8 | Save the rest is offered only if the page is valid without the expired hold; a new fresh-setup scenario covers the refusal. |
+
+**Impact check:** a search for `heldCredentials`, `modelCatalogVersion`, `legacy`, `older`, `version 1`, `task 13` and `/1` across the change found these:
+
+- design decisions 3, 4, 6 and 10, and its compatibility, verification and rollback sections;
+- tasks 2, 3, 5, 9 and 12, and the PR map;
+- the proposal's reuse table and dependencies;
+- two spec scenarios.
+
+All are updated. The remaining "older" hits are about model groups. The epoch is read by prepare, status, turn records, the catalogue fence and readiness, all named in its state row.
