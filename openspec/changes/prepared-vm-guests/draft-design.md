@@ -216,3 +216,4 @@ Moved unchanged from `faster-vm-agent-turns` tasks 3 and 4. Task, PR and section
 - [ ] 4.7 Gather the manual VM evidence (memory under load, cleanup after relay and coordinator restarts, latency) and attach it to the PR.
 - [ ] 4.8 Review PR-3 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 4.9 CI green and PR-3 merged.
+

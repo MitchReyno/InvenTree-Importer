@@ -66,21 +66,13 @@ export const DETAIL_READ_BUDGET_MS = 200
 export const DETAIL_ANSWER_RESERVE_MS = 250
 
 /**
- * How long optional detail I/O may take now: at most `cap`, and only while `reserve` still fits
- * before `deadline` and before `cutoff` when there is one. No known deadline gives none.
+ * The one deadline, on the `performance.now()` clock, of optional detail I/O starting at `start`:
+ * `cap` after it, and no later than any of `limits` (an undefined limit doesn't bound it). It is
+ * computed once; every timer and acceptance check for that I/O uses it, so a pause between
+ * reading the clock and arming a timer only shortens the wait.
  */
-export function detailBudgetMs(
-  now: number,
-  cap: number,
-  reserve: number,
-  deadline: number | undefined,
-  cutoff?: number,
-) {
-  if (deadline === undefined) {
-    return 0
-  }
-  const left = Math.min(deadline, cutoff ?? Infinity) - now - reserve
-  return Math.max(0, Math.min(cap, left))
+export function detailDeadline(start: number, cap: number, ...limits: (number | undefined)[]) {
+  return Math.min(start + cap, ...limits.map((limit) => limit ?? Infinity))
 }
 
 /** The file operations a journal uses, injectable so a test can fail any step. */
@@ -265,15 +257,14 @@ async function endWithDetail(
   if (outcome === 'done' || !envelope) {
     return { outcome }
   }
-  const budget = Math.min(DETAIL_READ_BUDGET_MS, (options.readBy ?? Infinity) - performance.now())
-  if (budget <= 0 || options.signal?.aborted) {
+  const start = performance.now()
+  const deadline = detailDeadline(start, DETAIL_READ_BUDGET_MS, options.readBy)
+  // No time left starts no read, and logs nothing.
+  if (deadline <= start || options.signal?.aborted) {
     return { outcome }
   }
-  const readEnds = performance.now() + budget
-  const read = await settledWithin(boundedRecord(files, detailPath(path)), budget, options.signal)
-  // A read can finish after its deadline yet before the overdue timer runs, so a result is kept
-  // only while the deadline and the signal still allow it, as `awaitTrailer` does.
-  if (!read.settled || performance.now() >= readEnds || options.signal?.aborted) {
+  const read = await settledBy(boundedRecord(files, detailPath(path)), deadline, options.signal)
+  if (!read.settled) {
     envelope.dropRecord('late')
     return { outcome }
   }
@@ -368,15 +359,17 @@ async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
 export type CommittedTurn = { end: TurnEnd; detail: Promise<void> }
 
 /**
- * Whether `task` settled within `ms`, or before `signal` ended, with its value. A task still
- * running afterwards keeps running; it must not reject, since nothing observes it.
+ * Waits for `task` until `deadline` (on the `performance.now()` clock) or until `signal` ends, and
+ * keeps its value only if, once it settles, neither has passed: a task can finish after its
+ * deadline yet before the overdue timer runs. No time left arms no timer. A task still running
+ * afterwards keeps running; it must not reject, since nothing observes it.
  */
-export async function settledWithin<Value>(
+export async function settledBy<Value>(
   task: Promise<Value>,
-  ms: number,
+  deadline: number,
   signal?: AbortSignal,
 ): Promise<{ settled: true; value: Value } | { settled: false }> {
-  // No time left arms no timer.
+  const ms = deadline - performance.now()
   if (ms <= 0 || signal?.aborted) {
     return { settled: false }
   }
@@ -388,7 +381,13 @@ export async function settledWithin<Value>(
     signal?.addEventListener('abort', onAbort, { once: true })
   })
   try {
-    return await Promise.race([task.then((value) => ({ settled: true as const, value })), given])
+    const result = await Promise.race([
+      task.then((value) => ({ settled: true as const, value })),
+      given,
+    ])
+    return result.settled && performance.now() < deadline && !signal?.aborted
+      ? result
+      : { settled: false }
   } finally {
     clearTimeout(timer)
     if (onAbort) {

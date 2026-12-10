@@ -1773,3 +1773,90 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 | VM runs | none, as the wire is unchanged (above) |
+
+## 2026-12-11 — PR-D review round 9 (at ef680324)
+
+Four blocking findings, all introduced by this change. Timing tests and doc wording had each recurred for three rounds, so this round closes those classes rather than the individual cases.
+
+### Structural changes
+
+1. **One deadline helper (finding 1).**
+   - `journal.ts` now has `detailDeadline(start, cap, ...limits)`, which computes the one absolute monotonic deadline of an optional I/O step, and `settledBy(task, deadline, signal)`, which replaces `settledWithin`. `settledBy` derives its timer's delay from that deadline, arms no timer once it has passed, and keeps a result only if the same deadline hasn't passed and the signal hasn't ended when the result arrives.
+   - **Write wait.** The guest takes one reading, then `detailDeadline(now, 200, hostDeadline - 1000, cutoff - 1000)`.
+   - **Read.** `endWithDetail` takes one reading, then `detailDeadline(start, 200, readBy)`. A deadline already passed starts no read and logs nothing. A read started in time that doesn't keep its result logs `late`.
+   - No code adds an allowance to a second clock reading, which fixes the pause the reviewer reproduced.
+   - **Regression.** "a pause between computing the read deadline and arming its timer only shortens the wait": the clock moves 10 ms just after the read takes its deadline, the timer gets 110 ms, and I/O returning at 125 ms of 120 is dropped as `late`, for both the probe and the replay.
+2. **One test clock (finding 3).** `tests/support/detail-clock.ts` (`detailClock`) controls `performance.now()` and the timers `settledBy` arms, which run only when the test advances the clock. Every other timer, the bridge's included, keeps real time, and file bytes and framing stay real. Every test in `shared-vm-detail-budget` uses it. `shared-vm-journal` installs it before every test (`beforeEach`), so no record read races a live 200 ms timer. Only the held-I/O expiry tests advance the clock.
+3. **The final frame at the guest's socket write (finding 2).** `traceFinalFrame` notes `final_frame` in the shared trace when the guest writes its final frame to its own socket, not when the peer reads it. The trace and opted-in tests assert that the directory sync completed before that write, and that both events exist. **Mutation:** a wait started without being awaited fails both, and all six held-write tests.
+4. **Trimmed spec (finding 4).** The `processing-agent-sessions` delta now states observable rules:
+   - the outcome is never dropped or changed by detail;
+   - detail is recovered only when the coordinator sent its time left and the read fits its budget, and otherwise the outcome alone;
+   - a skipped read logs nothing, while one that runs out logs `late`;
+   - publication adds no wait inside the time the host needs for the final frame and any available trailer, and none without a deadline;
+   - the documented losses (removal after the report, a VM crash before the directory sync).
+
+   The scenarios that restated these as interleavings are collapsed: the two teardown, two publication-timing, late-peer, read-slowly, old-coordinator and old-host-replay scenarios, and the three field-rule scenarios. Crash points and budgets live only in `design.md` and the runbook. The `shared-vm-execution` delta and the runbook's post-rename case gain the read precondition.
+5. **Restored** the trailing blank line in `openspec/changes/prepared-vm-guests/draft-design.md`, so the PR's diff no longer touches it.
+
+### How each test controls its clock
+
+`shared-vm-detail-budget` (every test on `detailClock`):
+
+| Test | Clock |
+| --- | --- |
+| a detail deadline is the cap after its start, never past any limit | pure arithmetic |
+| a bounded wait ends at its deadline, keeps only a result that beat it, and arms no timer without time | `detailClock`; advanced to 199 ms, then 200 ms; the clock is set past a second deadline before the task settles |
+| a record whose {create, write, sync, close, rename, directory_sync} stalls waits its budget, then the report and trailer go out | `detailClock`; held I/O; advanced to 199 ms (no final frame written), then 200 ms |
+| publication starts before the entry is closed, and a record in time precedes the report | `detailClock`, never advanced; the rename is released once the wait is armed |
+| a guest whose {an older coordinator sends no deadline, the deadline is spent, the capture cutoff is spent} arms no wait and reports at once | `detailClock`, never advanced |
+| a record whose setup throws leaves the report intact and rejects nothing unobserved | `detailClock`, never advanced |
+| a failure inside the report reserve before the turn deadline waits for no record; ... before the capture cutoff still delivers its trailer; a failure with time to spare waits only what the reserve leaves | `detailClock`; the runner sets the clock to the failure's moment; a wait that is armed is advanced past by 200 ms; real bridge |
+| the coordinator sends an opted-in guest its turn's time left, and the record is kept | `detailClock`, never advanced; the rename is released once the wait is armed; real bridge |
+| a probe after a late lost report is told the turn's time left, and reads no record | `detailClock`, set to 100 ms before the turn deadline; real bridge |
+| a record whose {open, read, close} stalls gives the outcome alone at the read budget | `detailClock`; held I/O; advanced to 199 ms, then 200 ms |
+| a read with less than the budget left before its deadline gives up exactly then | `detailClock`; held I/O; advanced to 119 ms, then 120 ms |
+| a read that finishes after its deadline, before the overdue timer runs, is dropped as late | `detailClock`; set past the deadline without running the timer, then the I/O released |
+| a pause between computing the read deadline and arming its timer only shortens the wait | `detailClock` with one 10 ms step after the deadline's reading |
+| a probe aborted while its record read is held answers at once from the outcome | `detailClock`, never advanced; only the abort ends the read |
+| a late replacement peer answers from the outcome without reading the record | `detailClock`, never advanced |
+| a record read in time is recovered by the probe and the replay | `detailClock`, never advanced; only the read's I/O ends it |
+
+`shared-vm-journal`: every test runs with `detailClock` installed by `beforeEach`, never advanced, so each record read ends by its own I/O. In addition:
+
+- The three entry-wait tests also enable `t.mock.timers` for the probe's poll and signal: "an abandoned entry still requires reconciliation", "another command's entry requires reconciliation at once" and "a probe stops waiting when its signal ends".
+- The three "a guest killed ..." tests run the writer in a child process, which publishes without a read budget (`journalTurnEnd`). The recovery reads afterwards are in this process.
+- "the deployment scripts load the journal with Node type stripping" runs `journalTurn` in a child process; it reads no record.
+- The other tests use only real file bytes and gates, with no time-based assertion.
+
+### Mutations
+
+Each mutation was applied to a backed-up source, `shared-vm-detail-budget` run with a 15 s per-test timeout, and the source restored and checked with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The write wait is started without being awaited | the trace test, the opted-in test and the six held-write tests |
+| The read's deadline is re-derived from a second clock reading | the pause test |
+| `settledBy` keeps any result that settles | the `settledBy` test, the pause test and the late-I/O test |
+| The coordinator sends no `deadline_ms` | the opted-in test and the time-to-spare test |
+| The probe ignores the turn's deadline | the late lost report test |
+| The reader ignores `readBy` | six tests, including the late peer, the 120 ms allowance and the pause |
+| The guest ignores the host's deadline | the reserve test, the time-to-spare test and the spent-deadline test |
+
+### Impact check
+
+- **Callers of the replaced helpers.** `git grep -n -E "settledWithin|detailBudgetMs|settledBy|detailDeadline" -- intake-server` finds only `journal.ts` (the read and the definitions), `guest-turn.ts` (the write wait) and the budget tests.
+- **Sibling.** `awaitTrailer` already rechecks one deadline taken once.
+- **Wire.** Unchanged: the deadlines are computed from the same fields. No VM run was needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 118 of 118 |
+| `shared-vm-detail-budget` alone, three runs | 27 of 27 each time |
+| `shared-vm-journal` alone, three runs | 31 of 31 each time |
+| `pnpm test:intake` | 295, 114 and 1377, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

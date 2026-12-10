@@ -17,8 +17,8 @@ import {
   DETAIL_ANSWER_RESERVE_MS,
   DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
-  detailBudgetMs,
-  settledWithin,
+  detailDeadline,
+  settledBy,
   type JournalOptions,
   writeNewDurably,
 } from './journal.ts'
@@ -320,15 +320,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   // The record usually lands first, so the relay's teardown after the report keeps it. It gets
   // only time the report and trailer can spare before the host's deadline and the cutoff, and
   // none when the host sent no deadline; a slower record keeps publishing in the background.
-  const budget = detailBudgetMs(
-    performance.now(),
-    DETAIL_WRITE_BUDGET_MS,
-    DETAIL_REPORT_RESERVE_MS,
-    hostDeadline,
-    cutoff,
-  )
-  if (budget > 0) {
-    await settledWithin(detail, budget)
+  if (hostDeadline !== undefined) {
+    const deadline = detailDeadline(
+      performance.now(),
+      DETAIL_WRITE_BUDGET_MS,
+      hostDeadline - DETAIL_REPORT_RESERVE_MS,
+      cutoff === undefined ? undefined : cutoff - DETAIL_REPORT_RESERVE_MS,
+    )
+    await settledBy(detail, deadline)
   }
   await frames.send(finalFrame(end))
   const record = await capture

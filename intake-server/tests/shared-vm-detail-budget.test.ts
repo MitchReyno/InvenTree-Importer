@@ -16,14 +16,13 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
   awaitRecordedEnd,
   commandDigest,
-  DETAIL_ANSWER_RESERVE_MS,
   DETAIL_READ_BUDGET_MS,
   DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
-  detailBudgetMs,
+  detailDeadline,
   journalTurn,
   journalTurnEnd,
-  settledWithin,
+  settledBy,
   type JournalFiles,
   type JournalOptions,
 } from '#/agents/shared-vm/journal.ts'
@@ -31,6 +30,7 @@ import { journalEnvelope } from '#/agents/shared-vm/turn-end.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { TLSSocket } from 'node:tls'
 import {
   bridgeFixture,
   coordinatorTurn,
@@ -41,6 +41,7 @@ import {
   HOST_BUDGET,
   pairedGuestSocket,
 } from './support/vm-hops.ts'
+import { detailClock, ioSettled } from './support/detail-clock.ts'
 
 // A line over the frame limit, the failure the plain route produces with a cause
 // (child-lifecycle.ts:574), and the raw-output record the real recorder keeps for it: the child
@@ -91,76 +92,39 @@ function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
   }
 }
 
-/**
- * Records each timer `settledWithin` arms, with its delay, while the test runs; `armed` resolves
- * at the first. With `fire: false` those timers never run, so a detail wait or read ends only
- * when its I/O does, while every other timer, the bridge's included, keeps real time.
- */
-function detailTimers(t: TestContext, { fire = true } = {}) {
-  const delays: number[] = []
-  const first = deferred()
-  const original = globalThis.setTimeout
-  t.mock.method(globalThis, 'setTimeout', ((
-    callback: () => void,
-    ms?: number,
-    ...rest: unknown[]
-  ) => {
-    if (new Error().stack?.includes('settledWithin')) {
-      delays.push(ms ?? 0)
-      first.resolve()
-      if (!fire) {
-        // Cleared by `settledWithin` once its task settles.
-        return original(() => {}, 2 ** 31 - 1)
-      }
-    }
-    return original(callback, ms, ...rest)
-  }) as typeof setTimeout)
-  // Not enumerable, so the delays still compare as a plain array.
-  Object.defineProperty(delays, 'armed', { value: first.promise, enumerable: false })
-  return delays as number[] & { armed: Promise<void> }
-}
-
-/**
- * A controlled `performance.now()`, which every deadline in the guest, the journal and the
- * coordinator reads: it stands still until the test sets it.
- */
-function controlledClock(t: TestContext, start = 1_000_000) {
-  const clock = { now: start }
-  t.mock.method(performance, 'now', () => clock.now)
-  return clock
-}
-
-test('the budget is what the reply can spare, capped, and none without a known deadline', () => {
-  const now = 10_000
-  const write = (deadline: number | undefined, cutoff?: number) =>
-    detailBudgetMs(now, DETAIL_WRITE_BUDGET_MS, DETAIL_REPORT_RESERVE_MS, deadline, cutoff)
-  assert.equal(write(undefined), 0, 'an older coordinator sends no deadline')
-  assert.equal(write(now + 60_000), DETAIL_WRITE_BUDGET_MS)
-  assert.equal(write(now + DETAIL_REPORT_RESERVE_MS + 120), 120)
-  assert.equal(write(now + 60_000, now + DETAIL_REPORT_RESERVE_MS + 80), 80, 'the cutoff is nearer')
-  assert.equal(write(now + DETAIL_REPORT_RESERVE_MS - 1), 0, 'spent')
-  assert.equal(write(now + 60_000, now + 500), 0, 'a spent cutoff')
-  const read = (deadline: number) =>
-    detailBudgetMs(now, DETAIL_READ_BUDGET_MS, DETAIL_ANSWER_RESERVE_MS, deadline)
-  assert.equal(read(now + 45_000), DETAIL_READ_BUDGET_MS)
-  assert.equal(read(now + 100), 0, 'a late peer')
+test('a detail deadline is the cap after its start, never past any limit', () => {
+  const start = 10_000
+  assert.equal(detailDeadline(start, DETAIL_WRITE_BUDGET_MS), start + DETAIL_WRITE_BUDGET_MS)
+  assert.equal(detailDeadline(start, DETAIL_WRITE_BUDGET_MS, undefined), start + 200)
+  assert.equal(detailDeadline(start, DETAIL_WRITE_BUDGET_MS, start + 80), start + 80)
+  assert.equal(detailDeadline(start, DETAIL_WRITE_BUDGET_MS, start + 500, start + 40), start + 40)
+  assert.equal(detailDeadline(start, DETAIL_READ_BUDGET_MS, start - 1), start - 1, 'spent')
 })
 
-test('a bounded wait arms one timer for its budget, and none when there is no time', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+test('a bounded wait ends at its deadline, keeps only a result that beat it, and arms no timer without time', async (t) => {
+  const clock = detailClock(t)
   const never = new Promise<void>(() => {})
   let result: unknown
-  void settledWithin(never, DETAIL_WRITE_BUDGET_MS).then((value) => (result = value))
-  t.mock.timers.tick(DETAIL_WRITE_BUDGET_MS - 1)
-  await Promise.resolve()
-  assert.equal(result, undefined, 'still waiting one millisecond before the budget')
-  t.mock.timers.tick(1)
-  await new Promise((resolve) => process.nextTick(resolve))
+  void settledBy(never, clock.now + DETAIL_WRITE_BUDGET_MS).then((value) => (result = value))
+  await clock.armed()
+  clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
+  await ioSettled()
+  assert.equal(result, undefined, 'still waiting one millisecond before the deadline')
+  clock.advance(1)
+  await ioSettled()
   assert.deepEqual(result, { settled: false })
-  t.mock.timers.reset()
-  const delays = detailTimers(t)
-  assert.deepEqual(await settledWithin(never, 0), { settled: false })
-  assert.deepEqual(delays, [])
+  assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
+
+  // A result that arrives after the deadline, before the overdue timer runs, isn't kept.
+  let finish = () => {}
+  const late = settledBy(new Promise<void>((resolve) => (finish = resolve)), clock.now + 100)
+  await clock.armed(2)
+  clock.now += 101
+  finish()
+  assert.deepEqual(await late, { settled: false })
+
+  assert.deepEqual(await settledBy(never, clock.now), { settled: false })
+  assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS, 100], 'no timer without time')
 })
 
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
@@ -255,6 +219,18 @@ function delayMs(ms: number) {
   return new Promise((resolve) => globalThis.setTimeout(resolve, ms))
 }
 
+/** Notes `final_frame` in `trace` when the guest writes its final frame to `socket`. */
+function traceFinalFrame<Socket extends TLSSocket>(socket: Socket, trace: string[]) {
+  const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
+  socket.write = ((...args: unknown[]) => {
+    if (!trace.includes('final_frame') && Buffer.from(args[0] as Buffer).includes('"failure"')) {
+      trace.push('final_frame')
+    }
+    return write(...args)
+  }) as typeof socket.write
+  return socket
+}
+
 /** A negotiated failed turn through the real plain guest, with its journal I/O replaced. */
 async function guestTurn(
   t: TestContext,
@@ -262,6 +238,7 @@ async function guestTurn(
   trace: string[],
   budget: Record<string, unknown> = HOST_BUDGET,
   cutoffMs = 10_000,
+  beforeReport?: () => Promise<void>,
 ) {
   const root = await guestRoot(t)
   const command = {
@@ -275,15 +252,15 @@ async function guestTurn(
     tools: [],
   }
   const turn = await pairedGuestSocket(t, root)
-  const serving = serveGuestTurn(turn.socket, {
+  const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalIo: io,
   })
   await turn.coordinator.frame()
   turn.coordinator.send({ ...command, ...budget, raw_output: { cutoff_ms: cutoffMs } })
+  await beforeReport?.()
   const final = await turn.coordinator.frame()
-  trace.push('final_frame')
   const trailer = await turn.coordinator.frame()
   const end = await turn.coordinator.end()
   const entry = join(root, 'sessions', command.lineage, command.attemptId + '-1')
@@ -292,15 +269,21 @@ async function guestTurn(
 
 for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_sync'] as const) {
   test(`a record whose ${step} stalls waits its budget, then the report and trailer go out`, async (t) => {
-    const delays = detailTimers(t)
+    const clock = detailClock(t)
     const { files, trace, finish, reached } = tracedFiles(step)
-    const turn = await guestTurn(t, { files }, trace)
-    // Publication reaches the held step, which never settles while the test runs.
-    await reached
+    // Publication holds at the step; the guest reports only once the clock passes its deadline.
+    const turn = await guestTurn(t, { files }, trace, HOST_BUDGET, 10_000, async () => {
+      await reached
+      await clock.armed()
+      clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
+      await ioSettled()
+      assert.ok(!trace.includes('final_frame'), 'no report a millisecond before the deadline')
+      clock.advance(1)
+    })
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
     assert.deepEqual(turn.end, Buffer.alloc(0))
-    assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS], 'one wait, for the whole budget')
+    assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS], 'one wait, for the whole budget')
     assert.equal(
       await readFile(turn.entry, 'utf8'),
       commandDigest(turn.command) + '\nagent_turn_failed\n',
@@ -313,16 +296,17 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
 test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
   // The detail wait can end only by publication finishing, and the rename is let through only
   // once the guest is waiting: no real file operation races a live timer.
-  const delays = detailTimers(t, { fire: false })
+  const clock = detailClock(t)
   const { files, trace, finish } = tracedFiles('rename', true)
-  void delays.armed.then(finish)
+  void clock.armed().then(finish)
   const turn = await guestTurn(t, { files }, trace)
   await turn.serving
-  assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS])
+  assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
   // The required order only: the outcome is synced before publication starts, publication starts
   // before the entry's close, and a record published within the budget is on disk before the
   // report, so a teardown after the report keeps it. The entry's close and the rename are
-  // independent once publication has started, so their order isn't asserted.
+  // independent once publication has started, so their order isn't asserted. `final_frame` is
+  // noted when the guest writes it, so the directory sync must have finished before that write.
   const at = (event: string) => {
     assert.ok(trace.includes(event), event + ' in ' + trace.join(' '))
     return trace.indexOf(event)
@@ -345,13 +329,13 @@ for (const [name, budget, cutoffMs] of [
   ['the capture cutoff is spent', HOST_BUDGET, DETAIL_REPORT_RESERVE_MS - 1],
 ] as const) {
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
-    const delays = detailTimers(t)
+    const clock = detailClock(t)
     const { files, trace, finish, reached } = tracedFiles('rename')
     const turn = await guestTurn(t, { files }, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
-    assert.deepEqual(delays, [])
+    assert.deepEqual(clock.delays, [])
     await turn.serving
     await finish()
   })
@@ -362,6 +346,7 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
   const onUnhandled = (reason: unknown) => unhandled.push(reason)
   process.on('unhandledRejection', onUnhandled)
   t.after(() => process.off('unhandledRejection', onUnhandled))
+  detailClock(t)
   const { files, trace } = tracedFiles()
   const events: string[] = []
   const write = process.stderr.write.bind(process.stderr)
@@ -400,11 +385,12 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * that waits at all arms a detail timer.
  */
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
-  const clock = controlledClock(t)
-  const delays = detailTimers(t)
+  const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
   const { files, finish } = tracedFiles('rename')
+  // A wait the guest arms ends only when the clock passes its deadline.
+  void clock.armed().then(() => clock.advance(DETAIL_WRITE_BUDGET_MS))
   const turnMs = 60_000
   const deadline = clock.now + turnMs
   const sink = capture ? new RawOutputSink(deadline) : undefined
@@ -430,7 +416,7 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   )
   await serving
   await finish()
-  return { settled, record: await sink?.take(), delays }
+  return { settled, record: await sink?.take(), delays: clock.delays }
 }
 
 test('a failure inside the report reserve before the turn deadline waits for no record', async (t) => {
@@ -455,7 +441,7 @@ test('a failure with time to spare waits only what the reserve leaves', async (t
 })
 
 test("the coordinator sends an opted-in guest its turn's time left, and the record is kept", async (t) => {
-  const clock = controlledClock(t)
+  const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   // A fake opted-in guest on the API-key route shows the field on the wire.
   const peer = await fixture.guest(false, 'claude', {
@@ -480,11 +466,10 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   // The real guest, opted in, gets a useful budget: its rename is let through only once it is
   // waiting for the record, so the record is on disk before the report only if it waited.
   // The detail wait can end only by publication finishing, so no real file operation races it.
-  const delays = detailTimers(t, { fire: false })
   const root = await guestRoot(t)
   const { files, trace, finish } = tracedFiles('rename')
-  void delays.armed.then(finish)
-  const serving = serveGuestTurn(await fixture.connectGuest(), {
+  void clock.armed().then(finish)
+  const serving = serveGuestTurn(traceFinalFrame(await fixture.connectGuest(), trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalIo: { files },
@@ -494,11 +479,12 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     () => undefined,
     (error: unknown) => error,
   )
-  trace.push('final_frame')
   await serving
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
-  assert.deepEqual(delays, [DETAIL_WRITE_BUDGET_MS])
-  assert.ok(trace.includes('directory_synced'), trace.join(' '))
+  assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
+  for (const event of ['directory_synced', 'final_frame']) {
+    assert.ok(trace.includes(event), event + ' in ' + trace.join(' '))
+  }
   assert.ok(trace.indexOf('directory_synced') < trace.indexOf('final_frame'), trace.join(' '))
 
   const replayed = {
@@ -538,7 +524,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 })
 
 test("a probe after a late lost report is told the turn's time left, and reads no record", async (t) => {
-  const clock = controlledClock(t)
+  const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
   const turnMs = 60_000
@@ -692,29 +678,31 @@ function reads(path: string, signal = new AbortController().signal) {
 for (const step of ['open', 'read', 'close'] as const) {
   test(`a record whose ${step} stalls gives the outcome alone at the read budget`, async (t) => {
     const path = await recordedEntry(t)
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const clock = detailClock(t)
     for (const [name, read] of reads(path)) {
       const held = heldRead(step)
+      const armedBefore = clock.delays.length
       let answered: unknown
       const reading = drops(() => read(held.files)).then((value) => (answered = value))
       await held.reached
-      t.mock.timers.tick(DETAIL_READ_BUDGET_MS - 1)
-      await delayImmediate()
+      await clock.armed(armedBefore + 1)
+      clock.advance(DETAIL_READ_BUDGET_MS - 1)
+      await ioSettled()
       assert.equal(answered, undefined, `${name} still reading before the budget`)
-      t.mock.timers.tick(1)
+      clock.advance(1)
       await reading
       assert.deepEqual(answered, { value: outcomeAlone, events: [late] }, name)
       // The late read still closes its handle once its I/O returns.
       held.release()
       await held.closed
     }
+    assert.deepEqual(clock.delays, [DETAIL_READ_BUDGET_MS, DETAIL_READ_BUDGET_MS])
   })
 }
 
 test('a read with less than the budget left before its deadline gives up exactly then', async (t) => {
   const path = await recordedEntry(t)
-  const clock = controlledClock(t)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const clock = detailClock(t)
   const allowance = 120
   const held = heldRead('read')
   let answered: unknown
@@ -726,23 +714,21 @@ test('a read with less than the budget left before its deadline gives up exactly
     }),
   ).then((value) => (answered = value))
   await held.reached
-  t.mock.timers.tick(allowance - 1)
-  await delayImmediate()
-  assert.equal(answered, undefined, 'still reading a tick before its allowance')
-  t.mock.timers.tick(1)
+  await clock.armed()
+  clock.advance(allowance - 1)
+  await ioSettled()
+  assert.equal(answered, undefined, 'still reading a millisecond before its allowance')
+  clock.advance(1)
   await reading
   assert.deepEqual(answered, { value: outcomeAlone, events: [late] })
+  assert.deepEqual(clock.delays, [allowance])
   held.release()
   await held.closed
 })
 
-test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
-  const path = await recordedEntry(t)
-  const clock = controlledClock(t)
-  // The timer never runs, so only the I/O can settle the read: it wins the race, but late.
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const allowance = 120
-  for (const [name, read] of [
+/** A probe and a replay, each with a read deadline `allowance` after `start`. */
+function readsBy(path: string, readBy: number) {
+  return [
     [
       'probe',
       (files: JournalFiles) =>
@@ -750,7 +736,7 @@ test('a read that finishes after its deadline, before the overdue timer runs, is
           envelope: claude,
           files,
           signal: new AbortController().signal,
-          readBy: clock.now + allowance,
+          readBy,
         }),
     ],
     [
@@ -759,28 +745,57 @@ test('a read that finishes after its deadline, before the overdue timer runs, is
         journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
           envelope: claude,
           files,
-          readBy: clock.now + allowance,
+          readBy,
         }),
     ],
-  ] as const) {
+  ] as const
+}
+
+test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = detailClock(t)
+  const allowance = 120
+  for (const [name, read] of readsBy(path, clock.now + allowance)) {
+    const start = clock.now
     const held = heldRead('read')
     const reading = drops(() => read(held.files))
     await held.reached
-    clock.now += allowance + 1
+    // The I/O wins the race against its timer, which never runs, but returns past the deadline.
+    clock.now = start + allowance + 1
     held.release()
     assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
     await held.closed
+    clock.now = start
   }
 })
 
-function delayImmediate() {
-  return new Promise((resolve) => setImmediate(resolve))
-}
+test('a pause between computing the read deadline and arming its timer only shortens the wait', async (t) => {
+  const path = await recordedEntry(t)
+  const clock = detailClock(t)
+  const allowance = 120
+  for (const [name, read] of readsBy(path, clock.now + allowance)) {
+    const start = clock.now
+    const armedBefore = clock.delays.length
+    const held = heldRead('read')
+    // The clock moves 10 ms just after the read takes its deadline.
+    clock.stepAfterNextRead(10)
+    const reading = drops(() => read(held.files))
+    await held.reached
+    await clock.armed(armedBefore + 1)
+    assert.equal(clock.delays.at(-1), allowance - 10, `${name}: the timer gets what is left`)
+    // Past the one deadline, though within an allowance counted again from the later reading.
+    clock.now = start + allowance + 5
+    held.release()
+    assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
+    await held.closed
+    clock.now = start
+  }
+})
 
 test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
   const path = await recordedEntry(t)
-  // No timer can fire, so only the abort ends the read.
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // No detail timer runs, so only the abort ends the read.
+  detailClock(t)
   for (const index of [0, 1]) {
     const aborting = new AbortController()
     const held = heldRead('read')
@@ -814,7 +829,7 @@ test('a late replacement peer answers from the outcome without reading the recor
     entry + '.detail',
     commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
   )
-  const delays = detailTimers(t)
+  const clock = detailClock(t)
   const held = heldRead('open')
   t.after(held.release)
   const probe = await pairedGuestSocket(t, root)
@@ -828,11 +843,13 @@ test('a late replacement peer answers from the outcome without reading the recor
   assert.deepEqual(await probe.coordinator.frame(), { terminalOutcome: 'agent_turn_failed' })
   await probing
   assert.equal(held.opened(), false)
-  assert.deepEqual(delays, [])
+  assert.deepEqual(clock.delays, [])
 })
 
 test('a record read in time is recovered by the probe and the replay', async (t) => {
   const path = await recordedEntry(t)
+  // The read's timer never runs, so only the read's own I/O settles it.
+  detailClock(t)
   const recovered = { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
   for (const [name, read] of reads(path)) {
     assert.deepEqual(await read(fs), recovered, name)

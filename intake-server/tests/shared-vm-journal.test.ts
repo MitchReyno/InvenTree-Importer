@@ -1,5 +1,5 @@
 import { once, EventEmitter } from 'node:events'
-import { test, type TestContext } from 'node:test'
+import { beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -18,6 +18,13 @@ import {
   type JournalFiles,
 } from '#/agents/shared-vm/journal.ts'
 import { journalEnvelope, type TurnEnd } from '#/agents/shared-vm/turn-end.ts'
+import { detailClock } from './support/detail-clock.ts'
+
+// Every test reads records on one controlled clock: a detail read's timer never runs, so a read
+// ends by its own I/O, never by racing a live 200 ms timer. Entry waits keep their own timers.
+beforeEach((t) => {
+  detailClock(t as TestContext)
+})
 
 test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'turn-journal-'))
