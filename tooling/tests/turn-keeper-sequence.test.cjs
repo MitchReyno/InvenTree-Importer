@@ -48,7 +48,8 @@ const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
  * - a started worker can exit before it opens its socket.
  */
 class Engine {
-  constructor({ violations, keeper, onRestart }) {
+  constructor({ violations, keeper, onRestart, deadlineMs }) {
+    this.deadlineMs = deadlineMs
     this.violations = violations
     this.keeper = keeper
     this.onRestart = onRestart
@@ -63,6 +64,11 @@ class Engine {
     this.restarting = []
     this.lost = new Set()
     this.killed = []
+    this.teardown = []
+    this.rmWedged = false
+    // The keeper's clock: it moves only on `timePasses`, so a deadline passes at a chosen step.
+    this.clock = 0
+    this.lastRestartAt = -Infinity
     this.peers = new Set()
     this.stalled = false
     this.restarts = 0
@@ -80,30 +86,38 @@ class Engine {
           this.pending.push({ name: args[args.indexOf('--name') + 1], args, answer }),
         )
       case 'rm':
-        if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
-        if (this.rmFailures > 0) {
-          this.rmFailures -= 1
-          return { code: 1, stdout: '', stderr: 'injected' }
-        }
-        for (const removed of args.slice(2)) {
-          this.containers.delete(removed)
-          this.running.delete(removed)
-          // A removed worker never opens its socket.
-          for (const worker of this.workers.filter((w) => w.name === removed)) {
-            this.workers.splice(this.workers.indexOf(worker), 1)
-            this.socketWaiters.get(worker.socket)?.(false)
-            this.socketWaiters.delete(worker.socket)
-          }
-        }
-        return ok()
+      case 'ps':
+        // Answered by an event, so a reply can land before or after anything else.
+        return new Promise((answer) => this.teardown.push({ args, answer }))
       case 'image':
         return ok('sha256:0123abcd "1"\n')
-      case 'ps':
-        if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
-        return ok([...this.containers].join('\n') + '\n')
       default:
         return { code: 2, stdout: '', stderr: `unmodelled ${args[0]}` }
     }
+  }
+
+  /** Answers a teardown call as the engine stands now; stalled, or `rm` wedged, it times out. */
+  answerTeardown(call) {
+    const [verb, ...rest] = call.args
+    if (this.stalled || (verb === 'rm' && this.rmWedged)) {
+      return call.answer({ code: null, stdout: '', stderr: 'timed out' })
+    }
+    if (verb === 'ps') return call.answer(ok([...this.containers].join('\n') + '\n'))
+    if (this.rmFailures > 0) {
+      this.rmFailures -= 1
+      return call.answer({ code: 1, stdout: '', stderr: 'injected' })
+    }
+    for (const removed of rest.slice(1)) {
+      this.containers.delete(removed)
+      this.running.delete(removed)
+      // A removed worker never opens its socket.
+      for (const worker of this.workers.filter((w) => w.name === removed)) {
+        this.workers.splice(this.workers.indexOf(worker), 1)
+        this.socketWaiters.get(worker.socket)?.(false)
+        this.socketWaiters.delete(worker.socket)
+      }
+    }
+    call.answer(ok())
   }
 
   take(index) {
@@ -140,12 +154,16 @@ class Engine {
 
   async restart() {
     // Each restart needs a cause: a create lost since the last one began (one already covered
-    // needs none), or an engine that has stalled.
-    if (this.lost.size === 0 && !this.stalled) {
-      this.violations.push(
-        'Docker restarted with no create lost since the last restart, nor a stall',
-      )
+    // needs none), a stalled engine or a wedged `rm`, or a removal deadline's worth of time since
+    // the last restart. A result from before a restart is never a cause.
+    const overdue = this.clock - this.lastRestartAt >= this.deadlineMs
+    if (this.lost.size === 0 && !this.stalled && !this.rmWedged && !overdue) {
+      this.violations.push('Docker restarted without a cause since the last restart')
     }
+    this.lastRestartAt = this.clock
+    this.rmWedged = false
+    // Teardown calls in flight are left to their events: their replies, or their timeouts, can
+    // land after the restart has finished.
     this.lost.clear()
     this.restarts += 1
     this.stalled = false
@@ -189,7 +207,7 @@ class Engine {
 }
 
 async function scenario(seed) {
-  const [{ TurnKeeper }, { Journal }] = await Promise.all([
+  const [{ TurnKeeper, REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
     import(join(KEEPER_DIR, 'keeper.mjs')),
     import(join(KEEPER_DIR, 'journal.mjs')),
   ])
@@ -211,6 +229,7 @@ async function scenario(seed) {
   const started = new Map()
   let keeper
   const engine = new Engine({
+    deadlineMs: REMOVAL_DEADLINE_MS,
     violations,
     keeper: () => keeper,
     // Every attached launcher's container process ended; its launcher exits.
@@ -253,6 +272,7 @@ async function scenario(seed) {
     docker: (args) => engine.docker(args),
     restartDocker: () => engine.restart(),
     endOrphanCalls: async () => engine.endCalls(),
+    now: () => engine.clock,
     turnsDir,
     ownsGuestFiles: false,
   })
@@ -287,6 +307,8 @@ async function scenario(seed) {
       engine.workers.length,
       engine.killed.length,
       engine.restarting.length,
+      engine.teardown.length,
+      engine.clock,
     ])
   // Pending file work: the keeper only ever waits on that, on the engine, or on a retry timer.
   const fileWork = () =>
@@ -350,6 +372,21 @@ async function scenario(seed) {
     },
     restartDone() {
       return engine.restartDone() ? 'restart returns' : 'none'
+    },
+    teardownReply() {
+      const call = pick(engine.teardown, (c) => c.args.slice(0, 1).concat(c.args.at(-1)).join(' '))
+      if (!call) return 'none'
+      engine.teardown.splice(engine.teardown.indexOf(call), 1)
+      engine.answerTeardown(call)
+      return call.args.slice(0, 1).concat(call.args.at(-1)).join(' ')
+    },
+    wedgeRm() {
+      engine.rmWedged = true
+      return 'rm hangs'
+    },
+    timePasses() {
+      engine.clock += REMOVAL_DEADLINE_MS + 1000
+      return 'a removal deadline passes'
     },
     killedCallReturns() {
       return engine.killedCallReturns() ?? 'none'
@@ -439,6 +476,9 @@ async function scenario(seed) {
     ['workerExits', 1],
     ['restartDone', 2],
     ['killedCallReturns', 2],
+    ['teardownReply', 6],
+    ['wedgeRm', 1],
+    ['timePasses', 1],
     ['attach', 3],
     ['fail', 1],
     ['timeout', 2],
@@ -483,6 +523,9 @@ async function scenario(seed) {
       for (const worker of engine.workers.splice(0)) await engine.workerReady(worker)
       while (engine.restartDone());
       while (engine.killedCallReturns());
+      for (const call of engine.teardown.splice(0)) engine.answerTeardown(call)
+      // Time moves on, so a removal held by a stall or a hung `rm` reaches its deadline.
+      engine.clock += 1000
     }
     trace.push('-- runs from before a restart end without their launchers')
     const fenced = () =>
@@ -619,5 +662,79 @@ test('a listing cut at the output cap is no proof of removal, so the removal is 
     assert.ok(await journal.removed(id))
   } finally {
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a teardown result from before a restart doesn't start another one", async () => {
+  const [{ TurnKeeper, REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
+    import(join(KEEPER_DIR, 'keeper.mjs')),
+    import(join(KEEPER_DIR, 'journal.mjs')),
+  ])
+  const root = await mkdtemp(join(tmpdir(), 'keeper-stale-'))
+  const turnsDir = await mkdtemp('/tmp/ks-')
+  try {
+    let clock = 0
+    let restarts = 0
+    let heldListing
+    const lost = new Set()
+    const containers = new Set()
+    const keeper = new TurnKeeper({
+      journal: new Journal(join(root, 'state')),
+      docker: async (args) => {
+        const name = args[args.indexOf('--name') + 1]
+        if (args[0] === 'create') {
+          if (lost.has(name)) return { code: null, stdout: '', stderr: 'timed out' }
+          containers.add(name)
+          return { code: 0, stdout: '', stderr: '' }
+        }
+        if (args[0] === 'rm') {
+          for (const removed of args.slice(2)) containers.delete(removed)
+          return { code: 0, stdout: '', stderr: '' }
+        }
+        // B's first listing is held until the test releases it.
+        if (heldListing === undefined) {
+          return new Promise((answer) => (heldListing = answer))
+        }
+        return { code: 0, stdout: [...containers].join('\n') + '\n', stderr: '' }
+      },
+      restartDocker: async () => {
+        restarts += 1
+        return { code: 0, stdout: '', stderr: '' }
+      },
+      turnsDir,
+      ownsGuestFiles: false,
+      now: () => clock,
+    })
+    await keeper.recover()
+    await writeFile(join(root, 'state/config.json'), JSON.stringify({ digest: DIGEST }))
+    await keeper.open(DIGEST)
+    const request = (n) => ({
+      run_id: `00000000-0000-4000-8000-00000000000${n}`,
+      route: 'claude',
+      kind: 'plain',
+      delivery: 'file',
+      guest_dir: join(root, 'guest'),
+      image: 'bench-intake-runner:test',
+    })
+    const settle = () => delay(50)
+    // B runs, then is stopped; its first listing hangs while its deadline passes.
+    await keeper.start(request(1), { gone: false })
+    const stopped = keeper.stop(request(1).run_id)
+    while (!heldListing) await settle()
+    clock += REMOVAL_DEADLINE_MS + 1000
+    // A's create is lost, so Docker restarts once, and that restart finishes.
+    lost.add(`bench-turn-${request(2).run_id}`)
+    await assert.rejects(keeper.start(request(2), { gone: false }))
+    while (restarts < 1 || keeper.dockerRecovery) await settle()
+    // C starts on the new engine; then B's listing from before the restart answers, timed out.
+    await keeper.start(request(3), { gone: false })
+    heldListing({ code: null, stdout: '', stderr: 'timed out' })
+    await stopped
+    await settle()
+    assert.equal(restarts, 1)
+    assert.ok(keeper.runs.has(request(3).run_id), 'C still runs')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(turnsDir, { recursive: true, force: true })
   }
 })

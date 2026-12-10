@@ -149,3 +149,16 @@ test('each container is recorded under its role and starts its bundle, as the la
   const log = JSON.stringify({ ...record, image: 'runner:test', args: plain.create }) + '\n'
   assert.deepEqual(launchProblems(log, `${plain.name}\nend\n`, 'end'), [])
 })
+
+test("each wait above the keeper's drain outlasts it: installer, then host", async () => {
+  const { readFile } = require('node:fs/promises')
+  const { DRAIN_REMOVAL_MS } = await import(resolve(__dirname, '../deployment/keeper/keeper.mjs'))
+  const install = await readFile(resolve(__dirname, '../deployment/keeper/install.sh'), 'utf8')
+  const [, installer, wait] = install.match(/timeout (\d+) bench-turn drain (\d+)/)
+  const drain = Number(wait) + DRAIN_REMOVAL_MS
+  assert.ok(Number(installer) * 1000 > drain, `installer ${installer} s, drain ${drain} ms`)
+  const host = await readFile(resolve(__dirname, '../dev/vm-keeper.cjs'), 'utf8')
+  const [, minutes] = host.match(/const INSTALL_TIMEOUT_MS = (\d+) \* 60_000/)
+  // The whole install runs under the host's timeout, with the keeper's start and Docker's restart.
+  assert.ok(Number(minutes) * 60_000 > Number(installer) * 1000 + 2 * 150_000)
+})

@@ -747,3 +747,35 @@ VM: the redeploy of 6734fd30 failed at "Runner image in the VM": the containerd 
 - `recoverDocker` now has two causes. Both fence every admitted run and kill running calls before the restart. The stall cause comes from inside a removal, whose own run is fenced too, and its stop after the restart joins that removal.
 - A stall restart is triggered only when both calls give no answer (code null). A refusal or an error code is retried as before.
 - `truncated` is set by `dockerCommand` and read only by `removeContainers`. The other callers ignore it.
+
+## 2026-12-11T13:30+11:00 — PR-A0 review round 11 (GPT-6.2 Sol, 2ea1a4b6), one removal deadline
+
+Round 11 confirmed the #547 port (the exact `"1"` label check, and one inspected image ID for all three tool containers). Its findings were in the same class as round 10's: a removal that can't confirm absence wedges drains and refreshes.
+
+| # | Finding |
+| --- | --- |
+| 1 | `rm` can hang while `ps` still answers; the round 10 stall check needed both silent, so removal retried forever. |
+| 2 | The keeper's drain gave forced removals 60 s, less than its own restart budget, so a refresh could fail with admission closed. |
+| 3 | A teardown result from before a restart could trigger a second restart after admission resumed. This is round 9's stale-result class, on the teardown path. |
+
+**Not converging: a class across rounds 10–11.** Mitch chose (2026-12-11) to replace the cases with one rule: *a removal that hasn't confirmed its containers gone within its deadline, for any reason, gets the shared Docker restart; a result from before a restart is never acted on; every wait above the drain is sized to outlast it.*
+
+- `removeContainers` has one deadline (`REMOVAL_DEADLINE_MS`, 60 s, on an injectable clock). It restarts after each Docker restart, and every escalation goes through `recoverDocker`. Each attempt notes `restartGeneration`, and a result from an attempt a restart overtook is retried, not escalated. Absence still needs an untruncated listing. The round 10 both-silent check is gone.
+- **The deadline chain:**
+  - `DRAIN_REMOVAL_MS` is derived from the removal deadline, two attempts with their retry waits, the call sweep and the restart: 335 s.
+  - The installer gives `bench-turn drain 60000` 480 s, and the host's install and fence timeout is 15 min.
+  - A spec test checks that each wait outlasts the one below it.
+- **Model:**
+  - `rm` and `ps` replies are events, and they can land after a restart.
+  - `wedgeRm` hangs `rm` while `ps` works.
+  - `timePasses` moves the keeper's clock past a deadline.
+  - A restart needs a cause since the last one: a lost create, a stall, a wedged `rm`, or a deadline's worth of time.
+
+  2ea1a4b6's keeper gets stuck at seed 11 (a wedged `rm`); the fix passes seeds 1–300.
+- **Hand-written regression for 3:** B's listing is held while its deadline passes, a lost create restarts Docker, C starts, then B's stale result lands. Exactly one restart, and C runs. Without the generation check it fails. The generator rarely holds a reply that long; 300 seeds don't reach it.
+
+**Impact check before round 12:**
+
+- `restartGeneration` is incremented only where a recovery begins (`recoverDocker`), and read only by `removeContainers`. Startup recovery restarts before any removal and doesn't need it.
+- `recoverDocker` has two causes now, `uncertain_create` and `removal_overdue`. Both fence, kill running calls, restart, then stop the fenced runs.
+- `now` is used only for the removal deadline; the retry waits still use real timers.

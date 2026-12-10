@@ -82,8 +82,9 @@ if [ -x "$initd" ] && [ -x "$client" ]; then
   rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null 2>&1 || true
   if rc bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
     timeout 30 bench-turn close >/dev/null
-    # Past the drain's own wait, so a removal that needs a Docker restart can finish within it.
-    timeout 300 bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
+    # Past the drain's own budget (60 s, then DRAIN_REMOVAL_MS in keeper.mjs, 335 s), so a removal
+    # that needs a Docker restart can finish within it.
+    timeout 480 bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
     fenced=1
   else
     # Its files are incomplete, for one: an install interrupted mid-replacement.

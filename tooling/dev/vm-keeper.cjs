@@ -38,7 +38,8 @@ function parseKeeperProbe(output) {
   return { marker: marker.trim(), config: config.trim(), ready: ready.trim() === 'ready' }
 }
 const FENCE = 'bench-turn close >/dev/null && bench-turn drain 60000 >/dev/null'
-const INSTALL_TIMEOUT_MS = 5 * 60_000
+// Above every guest deadline under the install lock, the drain's 480 s included.
+const INSTALL_TIMEOUT_MS = 15 * 60_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
 
 class VmKeeperError extends Error {

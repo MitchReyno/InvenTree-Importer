@@ -28,7 +28,18 @@ const WORKER_SOCKET_POLL_MS = 100
 /** Failed removals and restarts are retried for as long as the keeper runs, backing off to this. */
 const RETRY_MAX_MS = 10_000
 /** After a drain stops the runs left, how long their removal may take before drain reports them. */
-const DRAIN_REMOVAL_MS = 60_000
+// A removal that hasn't confirmed its containers gone by then gets a Docker restart, whatever held it.
+export const REMOVAL_DEADLINE_MS = 60_000
+/**
+ * How long a drain waits for the runs it stopped: a removal's deadline, the attempt that finds it
+ * overdue, the restart with its call sweep, and a last attempt, with their retry waits.
+ */
+export const DRAIN_REMOVAL_MS =
+  REMOVAL_DEADLINE_MS +
+  2 * (REMOVE_TIMEOUT_MS + LIST_TIMEOUT_MS + RETRY_MAX_MS) +
+  LIST_TIMEOUT_MS +
+  RESTART_TIMEOUT_MS +
+  30_000
 /** The uid and gid the turn images run as, which own the directories a tool launch binds. */
 const GUEST_USER = 1000
 const DIGEST = /^[0-9a-f]{64}$/
@@ -116,7 +127,11 @@ export class TurnKeeper {
     log,
     ownsGuestFiles = true,
     createTimeoutMs = 60_000,
+    now = Date.now,
   }) {
+    this.now = now
+    // Counts the Docker restarts begun, so a result from before one is never acted on after it.
+    this.restartGeneration = 0
     this.createTimeoutMs = createTimeoutMs
     this.journal = journal
     this.docker = docker
@@ -420,7 +435,7 @@ export class TurnKeeper {
 
   /**
    * Restarts Docker for an uncertain create, so it can't still register a container, or for a
-   * Docker that answers neither a removal nor a listing, so a stalled teardown can finish. Like a keeper
+   * removal past its deadline, so a hung or stalled teardown can finish. Like a keeper
    * crash, this ends every turn on the VM; their launchers stop them and each settles through the
    * exact-journal probe as interrupted. Starts are refused until it is done, and uncertain creates
    * that overlap share one restart.
@@ -436,6 +451,7 @@ export class TurnKeeper {
     for (const run of fenced) {
       run.fenced = true
     }
+    this.restartGeneration += 1
     this.dockerRecovery = (async () => {
       // A call already running would otherwise reach the restarted engine.
       await this.untilSucceeded('orphan_docker_calls', () =>
@@ -494,28 +510,42 @@ export class TurnKeeper {
   }
 
   /** Removes the run's containers and retries until Docker lists none of them. */
+  /**
+   * Removes the run's containers and retries until an untruncated listing shows none of them.
+   * A removal that hasn't got there within its deadline, for any reason (a hung `rm`, a failing
+   * listing, a stalled Docker), gets the shared Docker restart. Results from an attempt that a
+   * restart overtook are retried against the new engine, never acted on, and the deadline starts
+   * again after each restart.
+   */
   async removeContainers(entry) {
     const names = entryContainers(entry)
+    let generation = this.restartGeneration
+    let since = this.now()
     await this.untilSucceeded('removal', async () => {
-      const removed = await this.docker(['rm', '-f', ...names], { timeoutMs: REMOVE_TIMEOUT_MS })
+      if (this.restartGeneration !== generation) {
+        generation = this.restartGeneration
+        since = this.now()
+      }
+      await this.docker(['rm', '-f', ...names], { timeoutMs: REMOVE_TIMEOUT_MS })
       const listed = await this.docker(
         ['ps', '-a', '--no-trunc', '--format', '{{.Names}}', '--filter', 'name=bench-t'],
         { timeoutMs: LIST_TIMEOUT_MS },
       )
-      // Neither call answered: Docker has stalled, and only a restart can be trusted to end it.
-      if (removed.code === null && listed.code === null) {
-        await this.recoverDocker(entry.run_id, 'docker_stalled')
-        return { code: null, stderr: 'docker stalled; restarted' }
+      if (this.restartGeneration !== generation) {
+        return { code: null, stderr: 'Docker restarted during the attempt' }
       }
-      if (listed.code !== 0) {
-        return listed
+      if (listed.code === 0 && !listed.truncated) {
+        const present = new Set(listed.stdout.split('\n'))
+        const left = names.filter((name) => present.has(name))
+        if (left.length === 0) {
+          return { code: 0 }
+        }
       }
-      if (listed.truncated) {
-        return { code: 1, stderr: 'listing truncated' }
+      if (this.now() - since >= REMOVAL_DEADLINE_MS) {
+        await this.recoverDocker(entry.run_id, 'removal_overdue')
+        return { code: null, stderr: 'removal overdue; Docker restarted' }
       }
-      const present = new Set(listed.stdout.split('\n'))
-      const left = names.filter((name) => present.has(name))
-      return left.length === 0 ? { code: 0 } : { code: 1, stderr: `present: ${left.join(' ')}` }
+      return { code: 1, stderr: listed.truncated ? 'listing truncated' : listed.stderr }
     })
   }
 
