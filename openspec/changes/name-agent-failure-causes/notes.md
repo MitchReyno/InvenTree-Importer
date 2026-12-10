@@ -705,13 +705,9 @@ The round reviewed `27c701f0` and found five blocking findings and one below the
 
 Below the bar: real-VM qualification stays open, as tasks 6.4 and #531 already track.
 
-### The guest-restart run is held
+### The guest-restart run
 
-Running `tooling/deployment/tests/guest-restart.sh` on any VM is held at Mitch's request, since another agent is doing similar work; task 6.4 stays unchecked. When released, run from `tooling/deployment`:
-
-`tests/guest-restart.sh <dedicated-vm> bench-intake-runner:journal-<head-sha>-controlled bench-intake-runner:codec-controlled-fd99270a`
-
-The candidate is the `controlled-provider` runner target built from the PR head; the previous image is the one built from `fc48c0fa`, whose `journal.ts` is `main`'s. The script reboots its VM, so it needs a drained dedicated VM, not `bench-agent-m1-local`.
+Running `tooling/deployment/tests/guest-restart.sh` was held at Mitch's request from round 1 to round 3, since another agent was doing similar work. Mitch lifted the hold after round 3 for the qualification VM `bench-agent-m1`, and ran it there himself; "PR-D review round 3" gives the result.
 
 ### Pre-review impact check
 
@@ -983,3 +979,11 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 292, 114 and 1277, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files, each under `timeout 900` | 64 of 64 |
+
+### `guest-restart.sh`
+
+Mitch ran `guest-restart.sh` on 2026-12-11 (02:54–02:57 local time) on the qualification VM `bench-agent-m1`, not on `bench-agent-m1-local`, under the shared VM lock, and it passed:
+
+`tests/guest-restart.sh bench-agent-m1 bench-intake-runner:journal-75af242d-controlled bench-intake-runner:codec-controlled-fd99270a`
+
+The candidate is the `controlled-provider` runner built from `75af242d`; the previous image is the one built from `fc48c0fa`, whose `journal.ts` is `main`'s. The script wrote a failed entry with its detail through the candidate, rebooted the VM, read the entry through the previous image's `journalTurn`, and read it again through the candidate. It printed "Verified guest reboot, compatible runner rollback, a recorded cause kept across it and no repeat execution." and exited 0. Both images were then removed and the VM stopped. Task 6.4 is done.
