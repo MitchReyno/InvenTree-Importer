@@ -20,7 +20,12 @@ import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
 import type { Client } from './capture/client'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
-import { LIVE_PROTOCOL, validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  LIVE_PROTOCOL,
+  validate,
+  type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
@@ -2751,6 +2756,85 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
   } finally {
     vi.unstubAllGlobals()
   }
+}, 30_000)
+
+test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
+  const processing: ProcessingSnapshotDto = {
+    batch_id: batchId,
+    capture_revision: fixture.revision,
+    runner_status: 'fixture_only',
+    cursor: fixture.cursor,
+    jobs: [
+      {
+        id: 'c0000000-0000-4000-8000-00000000000c',
+        subject_id: lotId,
+        stage: 'research',
+        revision: '1',
+        state: 'running',
+        attempt_id: 'd0000000-0000-4000-8000-00000000000d',
+        input_sha256: 'a'.repeat(64),
+        attempt_number: '1',
+        qualification: 'fixture_only',
+        proposals: [],
+        questions: [],
+      },
+    ],
+  }
+  validate('ProcessingSnapshot', processing)
+  const restored = { ...fixture, title: 'Restored packets' }
+  location.hash = `${batchId}/processing/research`
+  const bootstrap = deferred<void>()
+  const batchRead = deferred<void>()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname
+    // Each request gets its own response body once released.
+    if (path.endsWith('bootstrap')) {
+      return bootstrap.promise.then(bootstrapRead)
+    }
+    if (path.endsWith(`/batches/${batchId}`)) {
+      return batchRead.promise.then(() => response(fixture))
+    }
+    if (path.endsWith(`/batches/${batchId}/processing`)) {
+      return new Promise<Response>(() => undefined)
+    }
+    return headerRead(path) ?? notFound()
+  })
+  render(<App />)
+  // Stored after the test wrapper's own scope prunes, as the tab held them before the reload.
+  snapshots.clear()
+  const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
+  snapshots.write('batch', scope, batchId, restored)
+  snapshots.write('processing', scope, batchId, processing)
+
+  // Bootstrap hasn't confirmed the scope, so nothing stored is shown yet.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(screen.queryByText('Restored packets')).toBeNull()
+  expect(screen.queryByText('Packet A')).toBeNull()
+  expect(document.querySelector('[data-display-only]')).toBeNull()
+
+  await act(async () => bootstrap.resolve())
+  expect(
+    await screen.findByRole('heading', { name: 'Restored packets' }, { timeout: 8000 }),
+  ).toBeInTheDocument()
+  const fence = document.querySelector('[data-display-only]')
+  expect(fence).toHaveAttribute('inert')
+  expect(fence).toHaveTextContent('Packet A')
+  expect(fence).toContainElement(
+    screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
+  )
+
+  await act(async () => batchRead.resolve())
+  expect(
+    await screen.findByRole('heading', { name: fixture.title }, { timeout: 8000 }),
+  ).toBeInTheDocument()
+  expect(document.querySelector('[data-display-only]')).toBeNull()
+  // The live page, still waiting for Processing's own read before its commands open.
+  expect(screen.getByText('Packet A · research')).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
+  ).toHaveAttribute('aria-disabled', 'true')
 }, 30_000)
 
 test('a restored-history boundary revokes FreshReadRegistry verification synchronously while keeping cached data', () => {
