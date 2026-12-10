@@ -38,7 +38,8 @@ function numberValue(node) {
   return Number(node.text)
 }
 
-// Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
+// Stands in for Lima. A turn launch through the keeper's client runs FAKE_LANE; asking the keeper to
+// stop a run succeeds; the status and
 // catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
 // logged to FAKE_LIMACTL_LOG, when set, before it runs.
 const FAKE_LIMACTL = `#!/bin/sh
@@ -46,8 +47,8 @@ shift 3
 [ "$1" = sudo ] && shift
 if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
 case "$1" in
-  sh) exec node -e "$FAKE_LANE" ;;
-  docker) [ "$2" = rm ] && exit 0; exit 1 ;;
+  bench-turn) case "$2" in launch) exec node -e "$FAKE_LANE" ;; stop) exit 0 ;; esac; exit 2 ;;
+  docker) exit 1 ;;
 esac
 exit 2
 `
@@ -302,7 +303,7 @@ test('with status forwarding off, a relay carries turns and starts nothing in th
   // Longer than the first status retry, which a forwarding relay makes at once and after 1 s.
   await delay(2500)
   const logged = await commands.read()
-  assert.match(logged, /^sh -c /m, 'the turn ran')
+  assert.match(logged, /^bench-turn launch /m, 'the turn ran')
   assert.doesNotMatch(logged, /docker exec/, logged)
 })
 

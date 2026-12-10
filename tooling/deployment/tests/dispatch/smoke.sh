@@ -198,7 +198,7 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == tool-turn ]]; then printf '%s\n' "\${args[i + 4]:-}" >> "$state/guest-runs"; fi
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && \${args[i + 3]:-} != none && \${args[i + 4]:-} == tools ]]; then printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"; fi
 done
 exec "$real" "\$@"
 EOF

@@ -479,3 +479,21 @@ The moved checklist items are now 13.2.x and 14.2.x.
 - The reader sends `anthropic-version: 2023-06-01` (`readers.ts:327`).
 - The malformed-token probe answered `401 authentication_error`, "Invalid bearer token".
 - The valid and revoked probes wait for Mitch's tokens.
+
+## 2026-12-11T11:10+11:00 — How the turn keeper runs
+
+Task 13 departs from the design's wording in three places. None of them changes what the design guarantees.
+
+- **The keeper runs on the VM's host.** It must restart the guest's Docker service after a crash, so it can't itself be a container. The Lima VM runs Alpine with OpenRC, not systemd. So the keeper is a dependency-free Node program under OpenRC, with Node from `apk`. The refresh helper installs and updates it. Its service is ordered after Docker but doesn't depend on it, so restarting Docker doesn't restart the keeper.
+- **Launchers attach; they don't create.** The keeper creates each turn container. The client, `bench-turn launch`, then attaches with `docker start -ai` and holds the keeper connection for the run. Attaching is neither a create nor a remove, so every create and remove call still comes from the keeper.
+- **The keeper owns the tool turn's directory.** The launcher doesn't pass the reap receipt's path in `start`. The keeper creates the tool turn's working directory, so it reads the receipt from there.
+
+## 2026-12-11T13:40+11:00 — Turn keeper built; smaller decisions
+
+The keeper, its client, the installer and the refresh changes are in place, with tests for 13.2.1 to 13.2.4.
+
+- **The host lock lives in Lima's home.** It is `$LIMA_HOME/_bench-intake/<vm>.lock` (default `~/.lima`). That makes it shared by every checkout, unlike `pnpm dev`'s supervisor lock, which is per state directory. A holder whose process is gone, or whose pid was reused, is taken over.
+- **`pnpm dev` checks for relays too.** The design asks only `vm:setup` to refuse while relays for the VM run. The managed launcher makes the same check before its refresh, because a `pnpm dev` from another checkout would otherwise keep launching through the old path while this one reinstalls.
+- **The keeper is refreshed only when something changes.** `vm:setup`'s Turn keeper step and `pnpm dev`'s refresh run the installer only when the keeper's code or config, or the guest image, isn't current. The installer closes and drains before it changes anything, and leaves admission closed. When nothing changes, admission is left as it was, and the managed launcher reopens it after `confirmChildren` in either case. No relay of an older release can run then (lock and relay check), so leaving it open admits only this launcher's relays.
+- **The fresh-boot sweep stays.** The main spec `development-launcher` has the launcher remove stopped turn containers left by a stopped VM. That sweep removes exited containers only, by ID and without force, so it can't race a run the keeper is creating. It stays as it is, and the keeper still confirms each of its runs gone.
+- **Other plans cite `tool-turn.sh`.** `faster-vm-agent-turns`, `prepared-vm-guests`, `automatic-qualification-cleanup` and `name-agent-failure-causes` describe launches through the retired `tool-turn.sh`. Their launch steps now belong in `tooling/deployment/keeper/` (container specs and the keeper). Those plans need updating before their delivery PRs; that is listed in PR-A0's body as an open item for them.

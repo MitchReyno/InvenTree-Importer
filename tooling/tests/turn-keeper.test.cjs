@@ -1,0 +1,452 @@
+const nodeTest = require('node:test')
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
+const {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} = require('node:fs/promises')
+const { connect } = require('node:net')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const { setTimeout: delay } = require('node:timers/promises')
+
+const KEEPER = resolve(__dirname, '../deployment/keeper/turn-keeper.mjs')
+const CLIENT = resolve(__dirname, '../deployment/keeper/bench-turn.mjs')
+const DIGEST = 'a'.repeat(64)
+const IMAGE = 'bench-runner:test'
+const EXIT_REFUSED = 75
+
+// Stands in for the guest's Docker engine, one file per container under FAKE_DOCKER_ROOT, so
+// concurrent calls don't race. `create` and `run` make a container (after FAKE_DOCKER_CREATE_MS,
+// while recorded as in flight so an engine restart can end it); the tool worker binds its socket;
+// `rm -f` fails while the `rm-failures` counter lasts; `start -ai` echoes its input until its
+// container is removed; `ps` lists names. Every call is logged with its caller's pid.
+const FAKE_DOCKER = `#!/usr/bin/env node
+const fs = require('node:fs')
+const path = require('node:path')
+const root = process.env.FAKE_DOCKER_ROOT
+const containers = path.join(root, 'containers')
+fs.mkdirSync(containers, { recursive: true })
+fs.mkdirSync(path.join(root, 'inflight'), { recursive: true })
+const args = process.argv.slice(2)
+fs.appendFileSync(path.join(root, 'calls.log'), JSON.stringify(args) + '\\n')
+const name = () => args[args.indexOf('--name') + 1]
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+function counter(file) {
+  const p = path.join(root, file)
+  const n = fs.existsSync(p) ? Number(fs.readFileSync(p, 'utf8')) : 0
+  if (n > 0) fs.writeFileSync(p, String(n - 1))
+  return n > 0
+}
+switch (args[0]) {
+  case 'create':
+  case 'run': {
+    const inflight = path.join(root, 'inflight', String(process.pid))
+    fs.writeFileSync(inflight, '')
+    sleep(Number(process.env.FAKE_DOCKER_CREATE_MS || 0))
+    fs.rmSync(inflight, { force: true })
+    if (counter('create-failures')) process.exit(1)
+    fs.writeFileSync(path.join(containers, name()), JSON.stringify(args))
+    if (args.includes('src/agents/shared-vm/tool-worker.ts')) {
+      const rpc = args.find((a) => a.endsWith(':/run/turn')).split(':')[0]
+      require('node:net').createServer().listen(path.join(rpc, 'worker.sock'), () => process.exit(0))
+      break
+    }
+    process.exit(0)
+  }
+  case 'rm': {
+    if (counter('rm-failures')) process.exit(1)
+    for (const n of args.slice(2)) fs.rmSync(path.join(containers, n), { force: true })
+    process.exit(0)
+  }
+  case 'ps':
+    process.stdout.write(fs.readdirSync(containers).join('\\n') + '\\n')
+    process.exit(0)
+  case 'start': {
+    const file = path.join(containers, args[2])
+    if (!fs.existsSync(file)) process.exit(1)
+    process.stdin.on('data', (b) => process.stdout.write(b))
+    process.stdin.on('end', () => process.exit(0))
+    setInterval(() => fs.existsSync(file) || process.exit(137), 50)
+    break
+  }
+  default:
+    process.exit(2)
+}
+`
+
+// An engine restart: ends every create in flight, leaving the containers that exist.
+const FAKE_RESTART = `#!/bin/sh
+echo restart >> "$FAKE_DOCKER_ROOT/restarts.log"
+for f in "$FAKE_DOCKER_ROOT"/inflight/*; do [ -e "$f" ] && kill -9 "$(basename "$f")" 2>/dev/null; rm -f "$f"; done
+exit 0
+`
+
+/** Every test is bounded, so a hang fails by name instead of stalling the suite. */
+const test = (name, body) => nodeTest(name, { timeout: 30_000 }, body)
+
+const runId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+async function world(t, options = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'keeper-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const bin = join(root, 'bin')
+  const guestDir = join(root, 'guest')
+  const state = join(root, 'state')
+  await mkdir(bin)
+  await mkdir(join(guestDir, 'sessions'), { recursive: true })
+  await mkdir(state)
+  await writeFile(join(bin, 'docker'), FAKE_DOCKER)
+  await writeFile(join(bin, 'restart-docker'), FAKE_RESTART)
+  await chmod(join(bin, 'docker'), 0o755)
+  await chmod(join(bin, 'restart-docker'), 0o755)
+  await writeFile(
+    join(state, 'config.json'),
+    JSON.stringify({ guest_dir: guestDir, image: IMAGE, digest: DIGEST }),
+  )
+  // Short, so the tool worker's socket under it stays within the Unix socket path limit.
+  const turns = await mkdtemp('/tmp/kt-')
+  t.after(() => rm(turns, { recursive: true, force: true }))
+  const socket = join(root, 'k.sock')
+  const env = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    FAKE_DOCKER_ROOT: join(root, 'docker'),
+    BENCH_TURN_KEEPER_SOCKET: socket,
+    ...options.env,
+  }
+  const w = { root, bin, guestDir, state, socket, turns, env, keeper: undefined }
+
+  w.startKeeper = async () => {
+    const keeper = spawn(
+      process.execPath,
+      [
+        KEEPER,
+        '--state',
+        state,
+        '--socket',
+        socket,
+        '--turns',
+        turns,
+        '--docker',
+        join(bin, 'docker'),
+        '--restart-docker',
+        join(bin, 'restart-docker'),
+        '--guest-files',
+        'unowned',
+      ],
+      { env, stdio: ['ignore', 'ignore', 'pipe'] },
+    )
+    let log = ''
+    keeper.stderr.on('data', (b) => {
+      log += b
+    })
+    keeper.log = () => log
+    t.after(() => keeper.kill('SIGKILL'))
+    while (!log.includes('"listening"')) {
+      if (keeper.exitCode !== null) {
+        assert.fail(`keeper exited: ${log}`)
+      }
+      await delay(20)
+    }
+    w.keeper = keeper
+    return keeper
+  }
+
+  w.client = (args, { input } = {}) => {
+    const child = spawn(process.execPath, [CLIENT, ...args], { env, stdio: 'pipe' })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (b) => {
+      stdout += b
+    })
+    child.stderr.on('data', (b) => {
+      stderr += b
+    })
+    if (input !== undefined) {
+      child.stdin.end(input)
+    }
+    child.done = once(child, 'close').then(([code]) => ({ code, stdout, stderr }))
+    t.after(() => child.kill('SIGKILL'))
+    return child
+  }
+
+  w.request = async (args) => {
+    const { code, stdout } = await w.client(args).done
+    return { code, answer: stdout ? JSON.parse(stdout) : undefined }
+  }
+
+  w.launch = (id, { kind = 'plain', route = 'claude', input } = {}) =>
+    w.client(['launch', id, route, kind, 'file', guestDir, IMAGE], { input })
+
+  w.containers = async () => readdir(join(root, 'docker/containers')).catch(() => [])
+  w.removed = async (id) =>
+    (await stat(join(state, 'runs', `${id}.removed`)).catch(() => null)) !== null
+  w.journal = async () => readdir(join(state, 'journal')).catch(() => [])
+  w.calls = async () =>
+    (await readFile(join(root, 'docker/calls.log'), 'utf8').catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+  w.until = async (check, what, ms = 10_000) => {
+    const deadline = Date.now() + ms
+    while (!(await check())) {
+      if (Date.now() > deadline) {
+        assert.fail(`timed out waiting for ${what}; keeper log:\n${w.keeper?.log()}`)
+      }
+      await delay(25)
+    }
+  }
+  return w
+}
+
+async function openWorld(t, options) {
+  const w = await world(t, options)
+  await w.startKeeper()
+  assert.equal((await w.request(['open', DIGEST])).code, 0)
+  return w
+}
+
+test('a plain launch is created by the keeper, carries the turn, and is removed with a record', async (t) => {
+  const w = await openWorld(t)
+  const id = runId(1)
+  const { code, stdout } = await w.launch(id, { input: 'hello guest\n' }).done
+  assert.equal(code, 0)
+  assert.equal(stdout, 'hello guest\n')
+  assert.deepEqual(await w.containers(), [])
+  assert.ok(await w.removed(id))
+  assert.deepEqual(await w.journal(), [])
+  const verbs = (await w.calls()).map((args) => args[0])
+  assert.deepEqual(verbs.slice(0, 2), ['create', 'start'])
+  assert.ok(verbs.includes('rm'))
+  const create = (await w.calls())[0]
+  assert.ok(
+    create.includes(`type=bind,src=${w.guestDir}/claude-store,dst=/run/claude-store,readonly`),
+  )
+  assert.equal(create.at(-1), 'src/agents/shared-vm/guest-main.ts')
+})
+
+test('a closed keeper refuses every start before Docker is called', async (t) => {
+  const w = await world(t)
+  await w.startKeeper()
+  const { code, stderr } = await w.launch(runId(2), { input: '' }).done
+  assert.equal(code, EXIT_REFUSED)
+  assert.match(stderr, /"closed"/)
+  assert.deepEqual(await w.calls(), [])
+})
+
+test('admission opens only for the installed digest, and a start must match the installation', async (t) => {
+  const w = await world(t)
+  await w.startKeeper()
+  assert.deepEqual((await w.request(['open', 'b'.repeat(64)])).answer, {
+    ok: false,
+    error: 'digest_mismatch',
+  })
+  assert.equal((await w.request(['open', DIGEST])).code, 0)
+  const other = w.client(['launch', runId(3), 'claude', 'plain', 'file', w.guestDir, 'other:tag'], {
+    input: '',
+  })
+  assert.match((await other.done).stderr, /installation_mismatch/)
+})
+
+test("a launcher's death stops its run, and an overdue stop from another connection ends the attach", async (t) => {
+  const w = await openWorld(t)
+  const dying = w.launch(runId(4))
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(4)}`), 'create')
+  dying.kill('SIGKILL')
+  await w.until(() => w.removed(runId(4)), 'removal after owner death')
+  assert.deepEqual(await w.containers(), [])
+
+  const attached = w.launch(runId(5))
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(5)}`), 'create')
+  assert.deepEqual((await w.request(['stop', runId(5)])).answer, { ok: true, removed: true })
+  const { code } = await attached.done
+  assert.notEqual(code, 0)
+  assert.ok(await w.removed(runId(5)))
+})
+
+test('another connection starting the same run neither steals it nor stops it on close', async (t) => {
+  const w = await openWorld(t)
+  const owner = w.launch(runId(6))
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(6)}`), 'create')
+  const duplicate = await w.launch(runId(6), { input: '' }).done
+  assert.equal(duplicate.code, EXIT_REFUSED)
+  assert.match(duplicate.stderr, /duplicate_run/)
+  await delay(200)
+  assert.ok((await w.containers()).includes(`bench-turn-${runId(6)}`))
+  owner.stdin.end()
+  assert.equal((await owner.done).code, 0)
+})
+
+test('a launcher killed between start and Docker answering leaves the run journaled until removed', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '800' } })
+  const id = runId(7)
+  const dying = w.launch(id)
+  await w.until(async () => (await w.journal()).includes(`${id}.json`), 'journal entry')
+  dying.kill('SIGKILL')
+  // The create finishes after its launcher died; the keeper still removes what it made.
+  await w.until(() => w.removed(id), 'removal', 15_000)
+  // The record is written before the entry is cleared.
+  await w.until(async () => (await w.journal()).length === 0, 'journal cleared')
+  assert.deepEqual(await w.containers(), [])
+  const verbs = (await w.calls()).map((args) => args[0])
+  assert.ok(verbs.indexOf('create') < verbs.lastIndexOf('rm'))
+})
+
+test('a failed removal is retried until Docker lists none of the run', async (t) => {
+  const w = await openWorld(t)
+  await writeFile(join(w.root, 'docker/rm-failures'), '3').catch(async () => {
+    await mkdir(join(w.root, 'docker'), { recursive: true })
+    await writeFile(join(w.root, 'docker/rm-failures'), '3')
+  })
+  const { code } = await w.launch(runId(8), { input: 'x\n' }).done
+  assert.equal(code, 0)
+  assert.deepEqual(await w.containers(), [])
+  assert.ok(await w.removed(runId(8)))
+  assert.ok((await w.calls()).filter((args) => args[0] === 'rm').length >= 4)
+})
+
+async function writeReapClaim(w, id, { matching = true } = {}) {
+  const digest = 'c'.repeat(64)
+  const relative = `${'1'.repeat(36)}/${'2'.repeat(36)}-1`
+  await mkdir(join(w.guestDir, 'sessions', '1'.repeat(36)), { recursive: true })
+  await writeFile(join(w.guestDir, 'sessions', relative), `${matching ? digest : 'd'.repeat(64)}\n`)
+  await writeFile(join(w.turns, id, 'reap/turn'), `${digest} ${relative}\n`)
+  return join(w.guestDir, 'sessions', `${relative}.reaped`)
+}
+
+test('a tool launch makes egress, worker and peer, and writes the reap receipt once the worker is gone', async (t) => {
+  const w = await openWorld(t)
+  const id = runId(9)
+  const launch = w.launch(id, { kind: 'tools' })
+  await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
+  assert.deepEqual((await w.containers()).sort(), [
+    `bench-tool-${id}`,
+    `bench-tool-${id}-egress`,
+    `bench-tool-${id}-peer`,
+  ])
+  const receipt = await writeReapClaim(w, id)
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+  assert.equal(await readFile(receipt, 'utf8'), 'c'.repeat(64) + '\n')
+  assert.deepEqual(await w.containers(), [])
+  await assert.rejects(stat(join(w.turns, id)))
+  const calls = await w.calls()
+  const order = calls
+    .filter((a) => a[0] !== 'ps')
+    .map((a) => `${a[0]}:${a[a.indexOf('--name') + 1] ?? ''}`)
+  assert.deepEqual(order.slice(0, 3), [
+    `run:bench-tool-${id}-egress`,
+    `run:bench-tool-${id}`,
+    `create:bench-tool-${id}-peer`,
+  ])
+})
+
+test("a reap claim that doesn't match its session file gets no receipt", async (t) => {
+  const w = await openWorld(t)
+  const id = runId(10)
+  const launch = w.launch(id, { kind: 'tools' })
+  await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
+  const receipt = await writeReapClaim(w, id, { matching: false })
+  launch.stdin.end()
+  await launch.done
+  await w.until(() => w.removed(id), 'removal')
+  await assert.rejects(stat(receipt))
+})
+
+test('a keeper restarted with runs journaled restarts Docker and settles them before answering', async (t) => {
+  const w = await openWorld(t)
+  const id = runId(11)
+  w.launch(id)
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${id}`), 'create')
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  assert.equal((await readFile(join(w.root, 'docker/restarts.log'), 'utf8')).trim(), 'restart')
+  assert.deepEqual(await w.containers(), [])
+  assert.ok(await w.removed(id))
+  assert.deepEqual(await w.journal(), [])
+  // Admission is kept across the restart.
+  assert.equal((await w.request(['status'])).answer.open, true)
+})
+
+test('a keeper restarted with a create in flight ends it through the engine restart', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '3000' } })
+  const id = runId(12)
+  w.launch(id)
+  await w.until(
+    async () => (await readdir(join(w.root, 'docker/inflight')).catch(() => [])).length > 0,
+    'create in flight',
+  )
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  await delay(3200)
+  assert.deepEqual(await w.containers(), [])
+  assert.ok(await w.removed(id))
+})
+
+test('a keeper restarted with nothing journaled leaves Docker alone', async (t) => {
+  const w = await openWorld(t)
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  await assert.rejects(stat(join(w.root, 'docker/restarts.log')))
+})
+
+test('close refuses new starts, and drain waits for runs, stops the rest and answers only when empty', async (t) => {
+  const w = await openWorld(t)
+  const running = w.launch(runId(13))
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(13)}`), 'create')
+  assert.deepEqual((await w.request(['drain', '100'])).answer, {
+    ok: false,
+    error: 'admission_open',
+  })
+  assert.equal((await w.request(['close'])).code, 0)
+  assert.equal((await w.launch(runId(14), { input: '' }).done).code, EXIT_REFUSED)
+  assert.deepEqual((await w.request(['drain', '300'])).answer, { ok: true, drained: true })
+  assert.deepEqual(await w.journal(), [])
+  assert.deepEqual(await w.containers(), [])
+  assert.notEqual((await running.done).code, 0)
+})
+
+test('a start in flight when close arrives is counted by the drain', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '700' } })
+  const id = runId(15)
+  w.launch(id)
+  await w.until(async () => (await w.journal()).includes(`${id}.json`), 'journal entry')
+  assert.equal((await w.request(['close'])).code, 0)
+  assert.deepEqual((await w.request(['drain', '0'])).answer, { ok: true, drained: true })
+  assert.deepEqual(await w.containers(), [])
+  assert.ok(await w.removed(id))
+})
+
+test('removal records older than seven days are pruned when the keeper starts', async (t) => {
+  const w = await openWorld(t)
+  await w.launch(runId(16), { input: '' }).done
+  const record = join(w.state, 'runs', `${runId(16)}.removed`)
+  const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+  await utimes(record, old, old)
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  await assert.rejects(stat(record))
+})
+
+test('the keeper socket is the only way in: a connection sending garbage gets invalid_request', async (t) => {
+  const w = await openWorld(t)
+  const socket = connect(w.socket)
+  await once(socket, 'connect')
+  socket.write('{"op":"bogus"}\n')
+  const [line] = await once(socket, 'data')
+  assert.deepEqual(JSON.parse(line), { ok: false, error: 'invalid_request' })
+  socket.end()
+})

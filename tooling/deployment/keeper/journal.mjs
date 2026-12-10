@@ -1,0 +1,119 @@
+// The turn keeper's durable state: one journal entry per run that may have containers, a removal
+// record per run whose containers are confirmed gone, the admission state and the installed config.
+import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { RUN_ID } from './container-specs.mjs'
+
+/** How long a run's removal record is kept, so a late probe can still settle its attempt. */
+export const REMOVAL_RECORD_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const REMOVED_SUFFIX = '.removed'
+
+async function syncDirectory(directory) {
+  const handle = await open(directory, 'r')
+  try {
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Replaces `path` with `text`, durably: written and synced beside it, renamed, directory synced. */
+export async function writeDurably(path, text, mode = 0o600) {
+  const temporary = `${path}.tmp`
+  const handle = await open(temporary, 'w', mode)
+  try {
+    await handle.writeFile(text)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await rename(temporary, path)
+  await syncDirectory(join(path, '..'))
+}
+
+async function removeDurably(path) {
+  await rm(path, { force: true })
+  await syncDirectory(join(path, '..'))
+}
+
+async function readJson(path) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'))
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return undefined
+    }
+    throw error
+  }
+}
+
+export class Journal {
+  constructor(stateDir) {
+    this.stateDir = stateDir
+    this.entriesDir = join(stateDir, 'journal')
+    this.recordsDir = join(stateDir, 'runs')
+  }
+
+  async prepare() {
+    await mkdir(this.entriesDir, { recursive: true, mode: 0o700 })
+    await mkdir(this.recordsDir, { recursive: true, mode: 0o700 })
+  }
+
+  /** Every journaled run. An entry that can't be parsed is kept by name, so it is still removed. */
+  async entries() {
+    const names = await readdir(this.entriesDir)
+    const entries = []
+    for (const name of names) {
+      const runId = name.endsWith('.json') ? name.slice(0, -'.json'.length) : ''
+      if (!RUN_ID.test(runId)) {
+        continue
+      }
+      const entry = await readJson(join(this.entriesDir, name)).catch(() => undefined)
+      entries.push(entry?.run_id === runId ? entry : { run_id: runId, phase: 'removing' })
+    }
+    return entries
+  }
+
+  async write(entry) {
+    await writeDurably(join(this.entriesDir, `${entry.run_id}.json`), JSON.stringify(entry))
+  }
+
+  /** Writes the run's removal record, then clears its entry: a cleared run always has its record. */
+  async settle(runId) {
+    await writeDurably(join(this.recordsDir, runId + REMOVED_SUFFIX), new Date().toISOString())
+    await removeDurably(join(this.entriesDir, `${runId}.json`))
+  }
+
+  async removed(runId) {
+    return (await stat(join(this.recordsDir, runId + REMOVED_SUFFIX)).catch(() => null)) !== null
+  }
+
+  /** Deletes removal records older than their seven days. */
+  async pruneRecords(now = Date.now()) {
+    for (const name of await readdir(this.recordsDir)) {
+      if (!name.endsWith(REMOVED_SUFFIX)) {
+        continue
+      }
+      const path = join(this.recordsDir, name)
+      const info = await stat(path).catch(() => null)
+      if (info && now - info.mtimeMs > REMOVAL_RECORD_TTL_MS) {
+        await rm(path, { force: true })
+      }
+    }
+  }
+
+  /** Admission is closed until the managed launcher opens it, including on first install. */
+  async admission() {
+    const recorded = await readJson(join(this.stateDir, 'admission.json'))
+    return recorded?.open === true ? recorded : { open: false }
+  }
+
+  async setAdmission(admission) {
+    await writeDurably(join(this.stateDir, 'admission.json'), JSON.stringify(admission))
+  }
+
+  /** The installation the refresh helper wrote: the guest directory, image and its digest. */
+  async config() {
+    return readJson(join(this.stateDir, 'config.json'))
+  }
+}

@@ -500,8 +500,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - Turns mount exactly what they mount today. Credentials don't change in this task.
 
 - Scope and approach:
-  - A new guest service with its journal, root-only socket and systemd unit, installed by the guest image.
-  - `tool-turn.sh` and the relay's plain-turn launch (`relay.mjs`) ask the keeper to `start` and `stop`, and no longer call Docker; the relay's overdue path asks the keeper to stop. The keeper writes the tool worker's digest-checked reap receipt.
+  - A new guest service with its journal and root-only socket: a dependency-free Node program run by OpenRC on the VM's Alpine host (Node from `apk`), installed and updated by the refresh helper. It can't be a container, since it restarts Docker.
+  - The relay launches every turn through the keeper's client, `bench-turn launch`, which asks the keeper to `start`, attaches to the container the keeper created with `docker start -ai`, and asks it to `stop`; the relay's overdue path runs `bench-turn stop`. `tool-turn.sh` is retired: the keeper builds both launches' containers, owns the tool turn's working directory and writes the tool worker's digest-checked reap receipt.
   - `tooling/dev/vm-setup.cjs` and `vm.cjs`: the per-VM host lock, the running-relay check, first install, close, drain and install, and the managed launcher's `open`.
   - The coordinator's interruption path asks for a run's removal record through a `go probe` lane once task 14 adds it; until then, it reads the reap receipt as today.
 
@@ -515,13 +515,13 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: a keeper restart with runs journaled ends every turn on the VM. That path is only for a keeper crash.
 
-- [ ] 13.1 Confirm the relay's plain launch and overdue path, `tool-turn.sh`'s cleanup and reap receipt, and both refresh entry points against design decisions 7 and 10.
-- [ ] 13.2 RED: add failing tests:
-  - [ ] 13.2.1 First install: from the current release's image, `vm:setup` refuses while any relay for the VM runs on the host, of either release; with none running, both refresh entry points restart Docker so a create that outlived its launcher settles, remove every turn container in any state and install the keeper closed before any new turn starts.
-  - [ ] 13.2.2 A launcher whose keeper connection closes without `stop` has its run stopped; a tool worker removed by the keeper, including after its launcher died, gets the digest-checked reap receipt; a keeper restart with a run in any phase restarts Docker, writes receipts and keeps retirements, and every removed run, plain or tool, gets a `runs/<run_id>.removed` record kept for seven days. Settling an interrupted attempt from that record is task 14.2.3.
-  - [ ] 13.2.3 With a fake Docker: a launcher killed between `start` and Docker's answer leaves the run journaled, so delete and the drain wait for it; an overdue `stop` after its launcher died still removes every container of the run; a keeper restarted with a create in flight restarts Docker and clears its journal before answering.
-  - [ ] 13.2.4 `vm:setup` and `pnpm dev` take one host lock per VM, so two refreshes, or a refresh and a relay start, never overlap; after `vm:setup` alone the keeper stays closed, and `pnpm dev` reopens it with `open` and its image digest only after `confirmChildren`, which a wrong digest can't open. Both refresh paths close admission and drain through the keeper, which answers drained only with an empty journal, before installing; a `start` in flight when `close` arrives is either journaled first and drained, or refused; a start for an outstanding lane offer during the refresh is refused; no turn from the older launcher runs after it.
-- [ ] 13.3 GREEN: implement the keeper, the launchers through it, and the refresh helper.
+- [x] 13.1 Confirm the relay's plain launch and overdue path, `tool-turn.sh`'s cleanup and reap receipt, and both refresh entry points against design decisions 7 and 10.
+- [x] 13.2 RED: add failing tests:
+  - [x] 13.2.1 First install: from the current release's image, `vm:setup` refuses while any relay for the VM runs on the host, of either release; with none running, both refresh entry points restart Docker so a create that outlived its launcher settles, remove every turn container in any state and install the keeper closed before any new turn starts.
+  - [x] 13.2.2 A launcher whose keeper connection closes without `stop` has its run stopped; a tool worker removed by the keeper, including after its launcher died, gets the digest-checked reap receipt; a keeper restart with a run in any phase restarts Docker, writes receipts and keeps retirements, and every removed run, plain or tool, gets a `runs/<run_id>.removed` record kept for seven days. Settling an interrupted attempt from that record is task 14.2.3.
+  - [x] 13.2.3 With a fake Docker: a launcher killed between `start` and Docker's answer leaves the run journaled, so delete and the drain wait for it; an overdue `stop` after its launcher died still removes every container of the run; a keeper restarted with a create in flight restarts Docker and clears its journal before answering.
+  - [x] 13.2.4 `vm:setup` and `pnpm dev` take one host lock per VM, so two refreshes, or a refresh and a relay start, never overlap; after `vm:setup` alone the keeper stays closed, and `pnpm dev` reopens it with `open` and its image digest only after `confirmChildren`, which a wrong digest can't open. Both refresh paths close admission and drain through the keeper, which answers drained only with an empty journal, before installing; a `start` in flight when `close` arrives is either journaled first and drained, or refused; a start for an outstanding lane offer during the refresh is refused; no turn from the older launcher runs after it.
+- [x] 13.3 GREEN: implement the keeper, the launchers through it, and the refresh helper.
 - [ ] 13.4 Refresh `bench-agent-m1-local` from the current release with both entry points, and record the result on the PR.
 
 ## 14. Lanes started for one credential version

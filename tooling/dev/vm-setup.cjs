@@ -38,6 +38,13 @@ const {
   servicesState,
   sourceDigest,
 } = require('./vm-provision.cjs')
+const {
+  checkNoRelays,
+  claimVmLock,
+  installKeeper,
+  keeperCurrent,
+  openTurns,
+} = require('./vm-keeper.cjs')
 
 /** Names the default guest directory before the guest exists to look it up. */
 const GUEST_DIR_LABEL = '~/bench-intake-guest in the guest'
@@ -57,6 +64,8 @@ const NAMED_FAILURES = new Set([
   'vm_runner_image_name_reserved',
   'vm_disk_full',
   'vm_setup_cancelled',
+  'vm_relays_running',
+  'vm_refresh_lock_held',
 ])
 
 /** How a step's result reads; `changed` and anything else read as done. */
@@ -125,6 +134,35 @@ async function ensureRunnerLoaded(context) {
   return 'changed'
 }
 
+/**
+ * Installs this checkout's turn keeper before the runner image changes. The install closes
+ * admission and drains the keeper's runs first, and leaves it closed for `pnpm dev` to reopen.
+ */
+async function ensureTurnKeeper(context) {
+  const imageCurrent = (await guestImageDigest(context)) === context.digest
+  if (imageCurrent && (await keeperCurrent(context))) {
+    return 'done'
+  }
+  await installKeeper(context)
+  return 'changed'
+}
+
+/**
+ * Serialises refreshes of one VM: takes the host lock `pnpm vm:setup` and `pnpm dev` share, and
+ * refuses while any relay for the VM runs, which catches a `pnpm dev` from an older release too.
+ * Resolves the lock's release.
+ */
+function serialiseVm(plan, { env }) {
+  const release = claimVmLock(plan.name, { env })
+  try {
+    checkNoRelays(plan.name)
+  } catch (error) {
+    release()
+    throw error
+  }
+  return release
+}
+
 /** The pairing is checked before anything is built or written, so a mismatch changes nothing. */
 async function checkIdentity(context) {
   await checkPairing(context)
@@ -136,6 +174,7 @@ async function provisionGuest(context) {
   const { write, signal } = context
   await step('Pairing checks', write, () => checkIdentity(context), signal)
   await step('Images', write, () => ensureImages(context), signal)
+  await step('Turn keeper', write, () => ensureTurnKeeper(context), signal)
   await step('Runner image in the VM', write, () => ensureRunnerLoaded(context), signal)
   await step('Pairing', write, () => ensurePairing(context), signal)
   await step('Browser policy', write, () => ensureBrowserPolicy(context), signal)
@@ -171,10 +210,21 @@ async function runVmSetup({
   signal,
   settleMs,
   digestOf = sourceDigest,
+  serialise = serialiseVm,
 }) {
   const context = { plan, repository, exec, env, write, signal, settleMs }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
+  const release = serialise(plan, { env })
+  try {
+    await setupSerialised(context, digestOf)
+  } finally {
+    release()
+  }
+}
+
+async function setupSerialised(context, digestOf) {
+  const { plan, repository, exec, env, write, signal } = context
   context.digest = await digestOf(repository)
   let booted = false
   context.onBoot = () => {
@@ -258,9 +308,17 @@ async function refreshRunner({
   const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
-  if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent) {
+  const turnKeeperCurrent = await keeperCurrent(context)
+  if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
     return false
   }
+  // Before anything changes, admission closes and the keeper's runs drain; it stays closed.
+  try {
+    await installKeeper(context)
+  } catch (error) {
+    throw new VmSetupError('vm_setup_step_failed', `turn keeper in ${plan.name}`, { cause: error })
+  }
+  signal?.throwIfAborted()
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
     let owned = null
@@ -366,6 +424,8 @@ async function startManagedVm(plan, options) {
     startBuild = startLocalBuild,
     startChildren = startVmChildren,
     confirmChildren = confirmVmChildren,
+    serialise = serialiseVm,
+    openAdmission = openTurnAdmission,
   } = steps
   const bootAndRefresh = async (localBuild) => {
     let booted = false
@@ -394,6 +454,8 @@ async function startManagedVm(plan, options) {
 
   // A reserved runner tag is refused before the build could overwrite the image it names.
   checkRunnerTag(plan)
+  // Held until this launcher exits, so no `pnpm vm:setup` refreshes the VM under its relays.
+  serialise(plan, { env })
   const localBuild = startBuild({ plan, repository, env, signal })
   let guestDir
   try {
@@ -409,7 +471,15 @@ async function startManagedVm(plan, options) {
     { ...plan, guestDir },
     { launch, execPath, repository, baseEnv: env },
   )
-  return { children, confirmed: confirmChildren(children, { signal }) }
+  // Only once its relays run does the managed launcher reopen the keeper, for their image.
+  const confirmed = confirmChildren(children, { signal }).then(() => openAdmission(plan, { env }))
+  return { children, confirmed }
+}
+
+/** Opens the turn keeper for the runner image now in the VM. */
+async function openTurnAdmission(plan, { env, exec = runCommand }) {
+  const digest = await guestImageDigest({ plan, env, exec })
+  await openTurns({ exec, plan, env, digest })
 }
 
 /** With the VM unmanaged, only the local image is compared, so the VM is never touched. */

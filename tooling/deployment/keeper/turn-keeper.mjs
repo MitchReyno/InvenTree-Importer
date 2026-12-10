@@ -1,0 +1,108 @@
+// The turn keeper service. It answers one JSON request per line on a root-only Unix socket that
+// launchers reach through `limactl shell` and no container mounts. A connection that starts a run
+// owns it: if the connection closes before `stop`, the keeper stops the run itself.
+import { chmod, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { parseArgs } from 'node:util'
+import { dockerCommand, fixedCommand } from './docker.mjs'
+import { Journal } from './journal.mjs'
+import { KeeperError, TurnKeeper } from './keeper.mjs'
+
+/** No request is longer than a start's few fields; a longer line isn't a launcher's. */
+const MAX_REQUEST_CHARS = 4096
+const RECORD_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+
+const { values: options } = parseArgs({
+  options: {
+    state: { type: 'string', default: '/var/lib/bench-turn-keeper' },
+    socket: { type: 'string', default: '/run/bench-turn-keeper.sock' },
+    turns: { type: 'string', default: '/run/bench-turn-keeper/turns' },
+    docker: { type: 'string', default: 'docker' },
+    'restart-docker': { type: 'string', default: 'rc-service docker restart' },
+    'guest-files': { type: 'string', default: 'owned' },
+  },
+})
+
+function log(record) {
+  process.stderr.write(JSON.stringify({ time: new Date().toISOString(), ...record }) + '\n')
+}
+
+const keeper = new TurnKeeper({
+  journal: new Journal(options.state),
+  docker: dockerCommand(options.docker),
+  restartDocker: fixedCommand(options['restart-docker'].split(' ')),
+  turnsDir: options.turns,
+  log,
+  ownsGuestFiles: options['guest-files'] === 'owned',
+})
+
+/** Runs one request; `owner` stands for the connection, which owns the runs it starts. */
+async function answer(request, owner) {
+  switch (request.op) {
+    case 'start':
+      return keeper.start(request, owner)
+    case 'stop':
+      return keeper.stop(request.run_id)
+    case 'close':
+      return keeper.close()
+    case 'open':
+      return keeper.open(request.digest)
+    case 'drain':
+      return keeper.drain(request.wait_ms)
+    case 'status':
+      return keeper.status()
+    default:
+      throw new KeeperError('invalid_request')
+  }
+}
+
+function serve(connection) {
+  const owner = { gone: false }
+  let buffered = ''
+  // Requests on one connection are answered in order.
+  let queue = Promise.resolve()
+  connection.setEncoding('utf8')
+  connection.on('error', () => connection.destroy())
+  connection.on('close', () => keeper.ownerGone(owner))
+  connection.on('data', (text) => {
+    buffered += text
+    if (buffered.length > MAX_REQUEST_CHARS && !buffered.includes('\n')) {
+      connection.destroy()
+      return
+    }
+    const lines = buffered.split('\n')
+    buffered = lines.pop()
+    for (const line of lines) {
+      queue = queue.then(() => respond(connection, line, owner))
+    }
+  })
+}
+
+async function respond(connection, line, owner) {
+  let reply
+  try {
+    const request = JSON.parse(line)
+    reply = { ok: true, ...(await answer(request, owner)) }
+  } catch (error) {
+    reply = { ok: false, error: error instanceof KeeperError ? error.code : 'internal_error' }
+    if (!(error instanceof KeeperError)) {
+      log({ event: 'request_failed', error: error.message })
+    }
+  }
+  if (!connection.destroyed) {
+    connection.write(JSON.stringify(reply) + '\n')
+  }
+}
+
+await keeper.recover()
+await rm(options.socket, { force: true })
+const server = createServer(serve)
+await new Promise((resolve, reject) => {
+  server.once('error', reject)
+  server.listen(options.socket, resolve)
+})
+await chmod(options.socket, 0o600)
+setInterval(() => {
+  keeper.journal.pruneRecords().catch(() => undefined)
+}, RECORD_PRUNE_INTERVAL_MS).unref()
+log({ event: 'listening', ...keeper.status() })

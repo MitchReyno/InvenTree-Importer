@@ -1,6 +1,5 @@
 // Byte transport only. The TLS identities and application protocol terminate at the two peers.
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { Duplex } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
@@ -110,7 +109,6 @@ const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
 const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
 if (tools && !(codex || subscription)) throw new Error('tool_worker_requires_selected_provider')
-const toolScript = tools ? readFileSync(new URL('./tool-turn.sh', import.meta.url), 'utf8') : ''
 /** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
@@ -279,75 +277,37 @@ const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 /** How long a lane that ended unclaimed waits, so a refusing coordinator can't make it spin. */
 const UNCLAIMED_RETRY_MS = 500
 
-/** The guest command for one turn connection: the tool launcher, or one bounded container. */
+/** This relay's route, as the turn keeper names it (tooling/deployment/keeper/container-specs.mjs). */
+const ROUTE = codex ? 'codex' : subscription ? 'claude' : 'none'
+
+/**
+ * The guest command for one turn connection. The turn keeper creates and removes the launch's
+ * containers; its client attaches this connection to them and holds the run until it ends.
+ */
 function guestArgs(runId) {
-  if (tools) {
-    return [
-      'shell',
-      '--workdir=/',
-      vm,
-      'sudo',
-      'sh',
-      '-c',
-      toolScript,
-      'tool-turn',
-      directory,
-      image,
-      codex ? 'codex' : 'claude',
-      runId,
-      delivery,
-    ]
-  }
   return [
     'shell',
     '--workdir=/',
     vm,
     'sudo',
-    'docker',
-    'run',
-    '--rm',
-    '-i',
-    '--name',
-    'bench-turn-' + runId,
-    '--network=none',
-    '--read-only',
-    '--cap-drop=ALL',
-    '--security-opt=no-new-privileges',
-    '--pids-limit=64',
-    '--memory=384m',
-    '--tmpfs=/tmp:rw,nosuid,nodev,size=32m',
-    '--mount',
-    'type=bind,src=' + directory + '/guest,dst=/run/bench-pair,readonly',
-    '--mount',
-    'type=bind,src=' + directory + '/sessions,dst=/home/node/sessions',
-    ...(codex
-      ? [
-          '-e',
-          'INTAKE_VM_CODEX_SUBSCRIPTION=1',
-          '--mount',
-          'type=bind,src=' + directory + '/codex-state,dst=/run/codex-state',
-          '--mount',
-          'type=bind,src=' + directory + '/codex-egress,dst=/run/egress,readonly',
-        ]
-      : []),
-    ...(subscription
-      ? [
-          '-e',
-          'INTAKE_VM_CLAUDE_SUBSCRIPTION=1',
-          '--mount',
-          'type=bind,src=' + directory + '/claude-store,dst=/run/claude-store,readonly',
-          '--mount',
-          'type=bind,src=' + directory + '/egress,dst=/run/egress,readonly',
-          '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
-          '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
-        ]
-      : []),
+    'bench-turn',
+    'launch',
+    runId,
+    ROUTE,
+    tools ? 'tools' : 'plain',
+    delivery,
+    directory,
     image,
-    'node',
-    '--import',
-    'tsx',
-    'src/agents/shared-vm/guest-main.ts',
   ]
+}
+
+/** Asks the turn keeper to stop a run, from a separate guest command. */
+function stopRun(runId, options) {
+  return spawn(
+    'limactl',
+    ['shell', '--workdir=/', vm, 'sudo', 'bench-turn', 'stop', runId],
+    options,
+  )
 }
 
 /** A longer unfinished line can't be the claim report, so it is forwarded instead of kept. */
@@ -469,26 +429,17 @@ async function connectLane() {
 const GUEST_EXIT_MS = 60_000
 /** The same bound while the relay stops, inside `pnpm dev`'s 45 s stop grace. */
 const GUEST_EXIT_STOPPING_MS = 20_000
-/** How long the overdue removal command may take before it is killed. */
+/** How long the overdue stop command may take before it is killed. */
 const GUEST_REMOVE_MS = 10_000
 
 /**
- * Stops a launcher that outlived its connection: removes the turn's containers by name, then the
- * local launcher. Nothing here confirms the provider stopped; the coordinator's slot stays held
- * until the guest's removal receipt does.
+ * Stops a launcher that outlived its connection: asks the turn keeper to stop the run, then stops
+ * the local launcher. The keeper keeps retrying the removal after that; the coordinator's slot
+ * stays held until the guest's removal receipt says the worker is gone.
  */
 async function abandonGuest(child, exited, runId) {
   process.stderr.write(JSON.stringify({ event: 'guest_teardown_overdue', run_id: runId }) + '\n')
-  const names = tools
-    ? ['bench-tool-' + runId, 'bench-tool-' + runId + '-peer', 'bench-tool-' + runId + '-egress']
-    : ['bench-turn-' + runId]
-  const remove = spawn(
-    'limactl',
-    ['shell', '--workdir=/', vm, 'sudo', 'docker', 'rm', '-f', ...names],
-    {
-      stdio: 'ignore',
-    },
-  )
+  const remove = stopRun(runId, { stdio: 'ignore' })
   const removed = new Promise((resolve) => {
     remove.once('close', resolve)
     remove.once('error', resolve)
@@ -533,13 +484,8 @@ async function carryTurn(socket, onClaimed) {
   const stopGuest = () => {
     child.stdin.end()
     if (tools) {
-      // The provider may intentionally ignore EOF. Removing this connection's trusted
-      // supervisor wakes its VM-side launcher, which removes the exact worker cgroup.
-      const stop = spawn(
-        'limactl',
-        ['shell', '--workdir=/', vm, 'sudo', 'docker', 'rm', '-f', 'bench-tool-' + runId + '-peer'],
-        { stdio: 'ignore', timeout: 10000 },
-      )
+      // The provider may intentionally ignore EOF, so the keeper stops the whole run.
+      const stop = stopRun(runId, { stdio: 'ignore', timeout: GUEST_REMOVE_MS })
       stop.on('error', () => {})
     }
   }

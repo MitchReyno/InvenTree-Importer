@@ -1,0 +1,434 @@
+// The turn keeper: the only caller that creates or removes turn containers on the VM. Each run is
+// journaled before Docker is asked for anything, and a run leaves the journal only once Docker
+// reports every container of it gone and its removal record is written.
+import { chown, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  DELIVERIES,
+  KINDS,
+  ROUTES,
+  RUN_ID,
+  containerNames,
+  plainTurn,
+  toolTurn,
+  toolTurnDirectories,
+} from './container-specs.mjs'
+
+/** Bounds on single Docker calls; a create pulls nothing, the runner image is already loaded. */
+const CREATE_TIMEOUT_MS = 60_000
+const REMOVE_TIMEOUT_MS = 30_000
+const LIST_TIMEOUT_MS = 15_000
+const RESTART_TIMEOUT_MS = 120_000
+/** How long the tool worker gets to open its socket, as `tool-turn.sh` waited. */
+const WORKER_SOCKET_WAIT_MS = 15_000
+const WORKER_SOCKET_POLL_MS = 100
+/** Failed removals and restarts are retried for as long as the keeper runs, backing off to this. */
+const RETRY_MAX_MS = 10_000
+/** After a drain stops the runs left, how long their removal may take before drain reports them. */
+const DRAIN_REMOVAL_MS = 60_000
+/** The uid and gid the turn images run as, which own the directories a tool launch binds. */
+const GUEST_USER = 1000
+const DIGEST = /^[0-9a-f]{64}$/
+const SESSION_RELATIVE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}-[1-9][0-9]{0,18}$/
+
+export class KeeperError extends Error {
+  constructor(code) {
+    super(code)
+    this.code = code
+  }
+}
+
+/** Every container name a journal entry may have, all of both kinds when its kind is unknown. */
+function entryContainers(entry) {
+  const kinds = KINDS.has(entry.kind) ? [entry.kind] : [...KINDS]
+  return kinds.flatMap((kind) => Object.values(containerNames(entry.run_id, kind)))
+}
+
+function checkStartRequest(request) {
+  const valid =
+    typeof request.run_id === 'string' &&
+    RUN_ID.test(request.run_id) &&
+    ROUTES.has(request.route) &&
+    KINDS.has(request.kind) &&
+    DELIVERIES.has(request.delivery) &&
+    !(request.kind === 'tools' && request.route === 'none')
+  if (!valid) {
+    throw new KeeperError('invalid_request')
+  }
+}
+
+async function exists(path) {
+  return (await stat(path).catch(() => null)) !== null
+}
+
+/** Makes a directory the guest user owns, as `install -d -m 0700 -o 1000 -g 1000` did. */
+async function guestDirectory(path, owned) {
+  await mkdir(path, { recursive: true, mode: 0o700 })
+  if (owned) {
+    await chown(path, GUEST_USER, GUEST_USER)
+  }
+}
+
+export class TurnKeeper {
+  /**
+   * `docker(args, { timeoutMs })` and `restartDocker({ timeoutMs })` resolve `{ code, stdout }`.
+   * `ownsGuestFiles` is false only in tests that can't change file ownership.
+   */
+  constructor({ journal, docker, restartDocker, turnsDir, log, ownsGuestFiles = true }) {
+    this.journal = journal
+    this.docker = docker
+    this.restartDocker = restartDocker
+    this.turnsDir = turnsDir
+    this.log = log ?? (() => {})
+    this.ownsGuestFiles = ownsGuestFiles
+    this.runs = new Map()
+    this.idleWaiters = new Set()
+    this.admission = { open: false }
+    this.config = undefined
+  }
+
+  /**
+   * Runs before the keeper answers anything. With any run journaled, it can't tell whether Docker
+   * will still finish a create or a remove, so it restarts Docker, which ends every container,
+   * then confirms each run's containers gone, writes receipts and records, and clears the entries.
+   */
+  async recover() {
+    await this.journal.prepare()
+    await mkdir(this.turnsDir, { recursive: true, mode: 0o700 })
+    this.admission = await this.journal.admission()
+    this.config = await this.journal.config()
+    const entries = await this.journal.entries()
+    if (entries.length > 0) {
+      this.log({ event: 'recovery_docker_restart', runs: entries.map((entry) => entry.run_id) })
+      await this.untilSucceeded('docker_restart', () =>
+        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
+      )
+      for (const entry of entries) {
+        await this.finishRemoval(entry)
+      }
+    }
+    await this.journal.pruneRecords()
+  }
+
+  async untilSucceeded(event, action) {
+    for (let waitMs = 500; ; waitMs = Math.min(waitMs * 2, RETRY_MAX_MS)) {
+      const result = await action()
+      if (result.code === 0) {
+        return result
+      }
+      this.log({ event: `${event}_retry`, code: result.code, stderr: result.stderr?.slice(0, 500) })
+      await delay(waitMs)
+    }
+  }
+
+  /**
+   * Admits a run, journals it, then creates its containers; resolves the container the launcher
+   * attaches to. The admission check and the in-memory registration happen in one step, so a run
+   * is either refused or counted by any drain that follows.
+   */
+  async start(request, owner) {
+    checkStartRequest(request)
+    if (!this.admission.open) {
+      throw new KeeperError('closed')
+    }
+    const config = this.config
+    if (request.image !== config?.image || request.guest_dir !== config?.guest_dir) {
+      throw new KeeperError('installation_mismatch')
+    }
+    if (this.runs.has(request.run_id)) {
+      throw new KeeperError('duplicate_run')
+    }
+    const entry = {
+      run_id: request.run_id,
+      route: request.route,
+      kind: request.kind,
+      delivery: request.delivery,
+      guest_dir: config.guest_dir,
+      image: config.image,
+      phase: 'creating',
+      ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
+    }
+    const run = { entry, owner, removal: undefined }
+    this.runs.set(entry.run_id, run)
+    run.created = this.create(entry)
+    // A launcher that died before its start was read never sees an answer: stop the run now.
+    if (owner?.gone) {
+      this.ownerGone(owner)
+    }
+    let attach
+    try {
+      attach = await run.created
+    } catch (error) {
+      this.log({ event: 'start_failed', run_id: entry.run_id, error: error.message })
+      await this.stop(entry.run_id)
+      throw new KeeperError('start_failed')
+    }
+    // Its owner may have gone, or `stop` arrived, while the containers were being created.
+    if (run.removal) {
+      throw new KeeperError('stopped')
+    }
+    return { attach }
+  }
+
+  async create(entry) {
+    if (await this.journal.removed(entry.run_id)) {
+      throw new Error('run_already_removed')
+    }
+    await this.journal.write(entry)
+    const attach =
+      entry.kind === 'tools' ? await this.createToolTurn(entry) : await this.createPlainTurn(entry)
+    entry.phase = 'running'
+    await this.journal.write(entry)
+    return attach
+  }
+
+  async createPlainTurn(entry) {
+    const spec = plainTurn({
+      runId: entry.run_id,
+      route: entry.route,
+      guestDir: entry.guest_dir,
+      image: entry.image,
+    })
+    await this.dockerOrThrow(spec.create, CREATE_TIMEOUT_MS)
+    return spec.attach
+  }
+
+  async createToolTurn(entry) {
+    const owned = this.ownsGuestFiles
+    await mkdir(entry.turn_dir, { mode: 0o700 })
+    for (const path of Object.values(toolTurnDirectories(entry.turn_dir))) {
+      await guestDirectory(path, owned)
+    }
+    await guestDirectory(join(entry.guest_dir, 'tool-sessions'), owned)
+    const seccompPath = join(entry.guest_dir, 'browser-seccomp.json')
+    const spec = toolTurn({
+      runId: entry.run_id,
+      route: entry.route,
+      guestDir: entry.guest_dir,
+      image: entry.image,
+      delivery: entry.delivery,
+      turnDir: entry.turn_dir,
+      seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
+    })
+    await this.dockerOrThrow(spec.egress, CREATE_TIMEOUT_MS)
+    await this.dockerOrThrow(spec.worker, CREATE_TIMEOUT_MS)
+    await this.waitForSocket(spec.workerSocket)
+    await this.dockerOrThrow(spec.peer, CREATE_TIMEOUT_MS)
+    return spec.attach
+  }
+
+  async dockerOrThrow(args, timeoutMs) {
+    const result = await this.docker(args, { timeoutMs })
+    if (result.code !== 0) {
+      throw new Error(`docker_${args[0]}_failed`)
+    }
+    return result
+  }
+
+  async waitForSocket(path) {
+    const deadline = Date.now() + WORKER_SOCKET_WAIT_MS
+    while (Date.now() < deadline) {
+      const info = await stat(path).catch(() => null)
+      if (info?.isSocket()) {
+        return
+      }
+      await delay(WORKER_SOCKET_POLL_MS)
+    }
+    throw new Error('worker_socket_missing')
+  }
+
+  /**
+   * Removes a run's containers and settles it. Idempotent: a run already settled answers removed
+   * from its record, and a second stop waits for the first.
+   */
+  async stop(runId) {
+    if (typeof runId !== 'string' || !RUN_ID.test(runId)) {
+      throw new KeeperError('invalid_request')
+    }
+    const run = this.runs.get(runId)
+    if (!run) {
+      return { removed: await this.journal.removed(runId) }
+    }
+    run.removal ??= this.removeRun(run)
+    await run.removal
+    return { removed: true }
+  }
+
+  /** A launcher's connection closed: a run it started and didn't stop is stopped now. */
+  ownerGone(owner) {
+    owner.gone = true
+    for (const [runId, run] of this.runs) {
+      if (run.owner !== owner || run.removal) {
+        continue
+      }
+      this.log({ event: 'owner_gone', run_id: runId })
+      this.stopInBackground(runId)
+    }
+  }
+
+  stopInBackground(runId) {
+    this.stop(runId).catch((error) => {
+      this.log({ event: 'stop_failed', run_id: runId, error: error.message })
+    })
+  }
+
+  async removeRun(run) {
+    // A create in flight could still make a container after an earlier remove, so it finishes
+    // first; every Docker call it makes is bounded.
+    await run.created.catch(() => undefined)
+    await this.finishRemoval(run.entry)
+    this.runs.delete(run.entry.run_id)
+    this.notifyIdle()
+  }
+
+  async finishRemoval(entry) {
+    entry.phase = 'removing'
+    await this.untilWritten(() => this.journal.write(entry))
+    await this.removeContainers(entry)
+    if (entry.kind === 'tools' && entry.turn_dir) {
+      await this.writeReapReceipt(entry).catch((error) => {
+        this.log({ event: 'reap_receipt_failed', run_id: entry.run_id, error: error.message })
+      })
+    }
+    if (entry.turn_dir) {
+      await rm(entry.turn_dir, { recursive: true, force: true })
+    }
+    await this.untilWritten(() => this.journal.settle(entry.run_id))
+    this.log({ event: 'run_removed', run_id: entry.run_id })
+  }
+
+  async untilWritten(write) {
+    await this.untilSucceeded('journal_write', async () => {
+      try {
+        await write()
+        return { code: 0 }
+      } catch (error) {
+        return { code: null, stderr: error.message }
+      }
+    })
+  }
+
+  /** Removes the run's containers and retries until Docker lists none of them. */
+  async removeContainers(entry) {
+    const names = entryContainers(entry)
+    await this.untilSucceeded('removal', async () => {
+      await this.docker(['rm', '-f', ...names], { timeoutMs: REMOVE_TIMEOUT_MS })
+      const listed = await this.docker(
+        ['ps', '-a', '--no-trunc', '--format', '{{.Names}}', '--filter', 'name=bench-t'],
+        { timeoutMs: LIST_TIMEOUT_MS },
+      )
+      if (listed.code !== 0) {
+        return listed
+      }
+      const present = new Set(listed.stdout.split('\n'))
+      const left = names.filter((name) => present.has(name))
+      return left.length === 0 ? { code: 0 } : { code: 1, stderr: `present: ${left.join(' ')}` }
+    })
+  }
+
+  /**
+   * Writes the digest-bound `.reaped` receipt the coordinator needs to release the slot, only
+   * after the worker is confirmed gone and only for the session file the peer named.
+   */
+  async writeReapReceipt(entry) {
+    const claim = await readFile(join(entry.turn_dir, 'reap/turn'), 'utf8').catch(() => null)
+    if (claim === null) {
+      return
+    }
+    const [digest, relative] = claim.split('\n')[0].trim().split(/\s+/)
+    if (!DIGEST.test(digest ?? '') || !SESSION_RELATIVE.test(relative ?? '')) {
+      throw new Error('reap_claim_invalid')
+    }
+    const session = join(entry.guest_dir, 'sessions', relative)
+    const firstLine = (await readFile(session, 'utf8')).split('\n')[0]
+    if (firstLine !== digest) {
+      throw new Error('reap_claim_mismatch')
+    }
+    const temporary = `${session}.reaped.tmp`
+    await rm(temporary, { force: true })
+    const handle = await open(temporary, 'wx', 0o444)
+    try {
+      await handle.writeFile(digest + '\n')
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    await rename(temporary, `${session}.reaped`)
+  }
+
+  async close() {
+    this.admission = { open: false }
+    await this.journal.setAdmission(this.admission)
+    return { open: false }
+  }
+
+  /** Opens admission only for the image digest the refresh helper installed. */
+  async open(digest) {
+    const config = await this.journal.config()
+    if (typeof digest !== 'string' || !config?.digest || config.digest !== digest) {
+      throw new KeeperError('digest_mismatch')
+    }
+    this.config = config
+    this.admission = { open: true, digest }
+    await this.journal.setAdmission(this.admission)
+    return { open: true }
+  }
+
+  /**
+   * Waits up to `waitMs` for the runs to end, stops any left, and answers drained only once the
+   * journal is empty. Admission must be closed first, so nothing new can start meanwhile.
+   */
+  async drain(waitMs) {
+    if (this.admission.open) {
+      throw new KeeperError('admission_open')
+    }
+    if (!Number.isInteger(waitMs) || waitMs < 0) {
+      throw new KeeperError('invalid_request')
+    }
+    await this.idle(waitMs)
+    for (const runId of this.runs.keys()) {
+      this.log({ event: 'drain_stop', run_id: runId })
+      this.stopInBackground(runId)
+    }
+    await this.idle(DRAIN_REMOVAL_MS)
+    if ((await this.journal.entries()).length > 0 || this.runs.size > 0) {
+      throw new KeeperError('drain_incomplete')
+    }
+    return { drained: true }
+  }
+
+  idle(timeoutMs) {
+    if (this.runs.size === 0) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      const waiter = () => {
+        clearTimeout(timer)
+        this.idleWaiters.delete(waiter)
+        resolve()
+      }
+      const timer = setTimeout(waiter, timeoutMs)
+      this.idleWaiters.add(waiter)
+    })
+  }
+
+  notifyIdle() {
+    if (this.runs.size === 0) {
+      for (const waiter of [...this.idleWaiters]) {
+        waiter()
+      }
+    }
+  }
+
+  status() {
+    return {
+      open: this.admission.open,
+      digest: this.config?.digest ?? null,
+      runs: [...this.runs.values()].map(({ entry }) => ({
+        run_id: entry.run_id,
+        phase: entry.phase,
+      })),
+    }
+  }
+}
