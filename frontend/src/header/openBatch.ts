@@ -60,7 +60,6 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
     batchId,
     batchTitle: input.batchTitle,
     counts,
-    countsRead: input.countsFromAttention ? 'attention' : 'header',
     unavailable: input.unavailable,
     fresh,
   })

@@ -94,7 +94,7 @@ export function ActivityIndicator({
   const summary = view.summary
   // The open batch's counted Processing work, Match's or jobs awaiting a claim, is shown first.
   const openMatch = !!batchId && view.listed
-  const preferred = shownWork(data, batchId, summary, openMatch)
+  const preferred = shownWork(data, batchId, summary, openMatch, !!view.counts)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
   const shown = useCachedBatchReads(ownBatch ? undefined : preferred?.batch_id)
@@ -255,6 +255,8 @@ function shownWork(
   batchId: string | undefined,
   summary: WorkSummary,
   openMatch = false,
+  /** The open batch's counts decide its Processing, so its listed jobs can't be named for it. */
+  ownCounted = false,
 ) {
   // An open batch with Match work keeps the pill on its own Processing stages: its listed
   // Processing jobs if any, else its Match work alone. An import or another batch never takes it.
@@ -263,6 +265,12 @@ function shownWork(
       (item) => item.batch_id === batchId && item.kind === 'processing',
     )
     return own.length && data ? preferredWork({ ...data, work: own }, batchId) : undefined
+  }
+  if (batchId && data && ownCounted) {
+    const others = data.work.filter(
+      (item) => !(item.batch_id === batchId && item.kind === 'processing'),
+    )
+    return preferredWork({ ...data, work: others }, batchId)
   }
   if (batchId || !data) {
     return preferredWork(data, batchId)

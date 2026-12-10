@@ -10,7 +10,6 @@ import {
   processingSegments,
   type Stage,
   type StageCause,
-  stageOf,
   type StageStep,
   workState,
 } from './workSegments'
@@ -40,8 +39,6 @@ export type WorkSummaryInput = {
   batchTitle?: string
   /** The open batch's counts, the same as its bars: its Match work and its stages' jobs. */
   counts?: BatchCounts
-  /** The read the counts came from; only the header read's sessions name its agents. */
-  countsRead?: 'header' | 'attention'
   unavailable: boolean
   fresh: boolean
 }
@@ -258,7 +255,6 @@ export function workSummary({
   counts,
   unavailable,
   fresh,
-  countsRead = 'header',
 }: WorkSummaryInput): WorkSummary {
   if (unavailable) {
     return UNAVAILABLE
@@ -279,8 +275,6 @@ export function workSummary({
     return countedSummary({
       counts,
       work,
-      // An attention read's rows can't be matched to an older header read's sessions.
-      sessions: countsRead === 'header' ? sessions : [],
       laneHeld,
       scope,
       batchTitle,
@@ -352,7 +346,6 @@ function idleSummary(data: HeaderWorkDto, batchTitle: string | undefined, scope?
 function countedSummary(input: {
   counts: BatchCounts
   work: WorkItem[]
-  sessions: Session[]
   laneHeld: boolean
   scope: string | undefined
   batchTitle: string | undefined
@@ -366,7 +359,8 @@ function countedSummary(input: {
   const first = (cause: StageCause) => rows.find((row) => row.step.cause === cause)
 
   const running = first('agent_running')
-  const active = running && agentsWorking(rows, input.sessions, input.data.sessions_truncated)
+  // The row's pill gives how many are working, from the counts; sessions name no agents here.
+  const active = running && `${running.step.label} working`
   const needs = countedNeeds(rows, counts, imports)
   const waits = secondaryWaits(rows, counts)
   if (needs.length > 0) {
@@ -416,26 +410,4 @@ function countedSummary(input: {
   }
 
   return idleSummary(input.data, input.batchTitle, scope)
-}
-
-/**
- * A working row's headline: the current agent turns the same read shows running for a working
- * stage, else the first working row's label. An earlier attempt still holding its slot is lane
- * occupancy, not an agent at work.
- */
-function agentsWorking(rows: readonly CountedRow[], sessions: Session[], truncated: boolean) {
-  const working = new Set(
-    rows.filter((row) => row.step.cause === 'agent_running').map((row) => row.stage),
-  )
-  const holding = sessions.filter((session) => {
-    const stage = stageOf(session.stage)
-    const running = workState(session.session_state ?? session.state) === 'working'
-    return session.current && running && !!stage && working.has(stage)
-  }).length
-  if (holding === 0) {
-    return `${rows.find((row) => working.has(row.stage))?.step.label ?? 'Processing'} working`
-  }
-  const more = truncated ? '+' : ''
-
-  return `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`
 }

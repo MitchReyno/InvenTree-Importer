@@ -1142,6 +1142,17 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`agentsWorking` readers:** only `countedSummary`; the uncounted path's `working()` still counts slot holders, as before this change.
 - **`otherOpenWork` callers:** only the chip.
 
+### PR-G2b review round 17 (Codex gpt-6.2-sol, `38d881a2`, 2026-12-11)
+
+- **Three blocking.**
+  - **Fixed — an older running Processing job chose the chip's bars and `+N` beside a failed import** once newer counts showed Processing done. With counts, `shownWork` leaves the open batch's listed Processing jobs out of its choice. Test: chip with attention counts done (red on `38d881a2`).
+  - **Fixed by removing the cause — the agent count in the counted headline** (a cancelled attempt whose session still runs counted; a group whose anchor lot left didn't). Counting agents exactly needs the server's group currency and attempt state, which the sessions read doesn't carry consistently, so the counted headline names the working row ("Images working") and the row's pill keeps the count from the counts. The seeded test checks a counted headline never gives an agent count. The uncounted path still counts slot holders, as before this change; the header's anchor-only `current` (`intake-server/src/header/active-sessions.ts`) is left as it is, since nothing in the counted display reads it now.
+
+### PR-G2b pre-review impact check (round 18)
+
+- **`countsRead` removed:** its only reader was the agent count. Searched `countsRead`: none left.
+- **`shownWork` with counts:** its other branches are unchanged; with counts and active rows the open batch's own Processing is taken first, as before.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

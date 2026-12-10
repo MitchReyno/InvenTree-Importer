@@ -1358,6 +1358,43 @@ for (const [name, work] of [
   })
 }
 
+test('once newer counts show Processing done, an older running job doesn’t take the chip from a failed import', async () => {
+  const api = client()
+  const failed = { ...partialImport, state: 'recovery_required' as const, steps_complete: false }
+  const done = { ...stepCounts, jobs: 1, ready: 1 }
+  // The header doesn't count the batch, so the attention read's counts decide its Processing.
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [job('images', 'running', 5), failed],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [],
+  })
+  render(
+    <>
+      <BatchReads
+        attention={{
+          ...attention,
+          processing: {
+            ...attention.processing,
+            questions: 0,
+            failed: 0,
+            running: 0,
+            steps: { examine: done, research: done, images: done, inventory: done },
+          },
+        }}
+      />
+      <HeaderStatus client={api} batchId={batchId} />
+    </>,
+  )
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import failed · 1/))
+  expect(trigger).not.toHaveAccessibleDescription(/more job/)
+  const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+  expect(steps.map((step) => step.textContent)).not.toContain('Images: working')
+})
+
 test('with only counted bars of its own, the chip still counts another batch’s work', async () => {
   const api = client()
   const elsewhere = { ...job('research', 'running', 7), batch_id: otherBatch }

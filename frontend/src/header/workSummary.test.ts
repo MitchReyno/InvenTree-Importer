@@ -359,19 +359,18 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
     })
 
-    it('names the working row, not an older read’s import, when attention gives the counts', () => {
+    it('names the working row, not an older read’s import', () => {
       const importRunning = { ...failedImport, state: 'running' } as Work
       const summary = workSummary({
         ...inBatch,
         data: read({ work: [importRunning] }),
         counts: counted(match({}), { research: { ...step, jobs: 1, running: 1 } }),
-        countsRead: 'attention',
       })
 
       expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
     })
 
-    it('counts only current running turns as agents working, not a cancelled slot holder', () => {
+    it('names the working row, not the sessions, whatever a cancelled attempt still holds', () => {
       const summary = workSummary({
         ...inBatch,
         data: read({
@@ -383,7 +382,7 @@ describe('workSummary inside a batch', () => {
         counts: counted(match({}), { research: { ...step, jobs: 2, running: 1, ready: 1 } }),
       })
 
-      expect(summary).toMatchObject({ headline: '1 agent working', state: 'working' })
+      expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
     })
 
     it('says status incomplete, not idle, when the work list is cut', () => {

@@ -366,18 +366,9 @@ describe('openBatchView over two reads in either order', () => {
         const proven = !header.work_truncated && !header.sessions_truncated
         expect(view.summary.idle, context).toBe(proven)
       }
-      // Agents are named only from the read the rows came from.
-      if (countsFromAttention) {
-        expect(view.summary.headline, context).not.toMatch(/^\d+\+? agents? working/)
-      }
-      // Agents named are current running turns, never a cancelled attempt still holding its slot.
-      const agents = /^(\d+)\+? agents? working/.exec(view.summary.headline)
-      if (agents) {
-        const current = header.active_sessions.filter(
-          (session) => session.current && session.session_state === 'running',
-        )
-        expect(Number(agents[1]), context).toBeLessThanOrEqual(current.length)
-      }
+      // A counted headline names its working row; sessions, which can outlast or miss a turn, give
+      // no agent count.
+      expect(view.summary.headline, context).not.toMatch(/^\d+\+? agents? working/)
     }
   })
 })
