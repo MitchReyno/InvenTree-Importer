@@ -690,3 +690,13 @@ Two blocking findings and one non-blocking, all fixed. All three were in round 2
 3. **Non-blocking: the smoke summary counted shell failures as scripts.** It now counts distinct failing scripts, and still prints each shell's diagnostic.
 
 Impact check: `globPattern` is used for both quoted and unquoted globs, and both follow the dot rule. The placement check still passes on the repository, and the smoke check parses all 11 scripts.
+
+
+### PR-A round 26 (2026-12-11, GPT-6.2 Sol, reviewed `f2ed42f4`)
+
+Three blocking findings. Two were in the smoke check's shell inference, and are closed by a design change. One was in the test inventories, and is fixed.
+
+1. **The inventories skipped `dist` and `coverage` at any depth.** A test under `tests/unit/local/coverage/` or `src/coverage/` was missed. Fixed: build output and coverage are skipped only at a package's root. `node_modules` and `.git` are still skipped at any depth. Both regressions failed against `f2ed42f4`. The other callers of `walk` pass no skip set, so they are unchanged.
+2. **and 3. Shell inference over the sourcing graph had more gaps:** a shebang stopped propagation, and libraries with the same basename shared callers. This was the third round in a row with smoke-check shell inference cases (rounds 24, 25 and 26), so patching was not converging. Changed the design so the class cannot occur. The checker no longer infers a shell from callers: every `.sh` file declares its own, in a shebang or, for a sourced library, in ShellCheck's standard `# shellcheck shell=<name>` directive. A file that declares neither fails the check. `dispatch/witness.sh` declares `bash`. The sourcing-graph code and its tests are removed, and the README describes the rule.
+
+Impact check: the smoke check parses all 11 scripts. The placement and collection checks pass on the repository, so no nested `dist` or `coverage` directory holds a test today.

@@ -79,22 +79,24 @@ const FRONTEND_TEST_NAME =
   /\.(?:(?:dom|policy)\.test\.ts|(?:feature\.)?test\.tsx)$|(?<!\.(?:dom|policy))\.test\.ts$/
 
 // Directories in a package that hold no tests of its own: build output and coverage reports.
-// The inventory searches dot directories too, so a test moved into one is still counted.
-const NOT_TESTS = new Set(['dist', 'coverage', '.git'])
+// Build output and coverage, at a package's root only: a source folder of the same name deeper
+// down is searched. The inventory searches dot directories too, except `.git`.
+const NOT_TESTS = new Set(['dist', 'coverage'])
 
+/** Files under `directory` that `keep` accepts. `skip` names directories at its top level only. */
 function walk(directory, keep, skip = new Set(), { dotDirectories = false } = {}) {
   if (!existsSync(directory)) {
     return []
   }
   const found = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const dot = entry.name.startsWith('.') && !dotDirectories
+    const dot = entry.name.startsWith('.') && (!dotDirectories || entry.name === '.git')
     if (entry.name === 'node_modules' || dot || skip.has(entry.name)) {
       continue
     }
     const path = join(directory, entry.name)
     if (entry.isDirectory()) {
-      found.push(...walk(path, keep, skip, { dotDirectories }))
+      found.push(...walk(path, keep, new Set(), { dotDirectories }))
     } else if (keep(path)) {
       found.push(path)
     }

@@ -8,7 +8,7 @@
 
 const { spawnSync } = require('node:child_process')
 const { existsSync, readdirSync, readFileSync } = require('node:fs')
-const { basename, join, relative } = require('node:path')
+const { join, relative } = require('node:path')
 
 const TESTS = join(__dirname, 'tests')
 
@@ -25,71 +25,46 @@ function smokeScripts(directory) {
   return scripts.sort()
 }
 
-function shebangShell(script) {
-  const firstLine = readFileSync(script, 'utf8').split('\n', 1)[0]
-  if (!firstLine.startsWith('#!')) {
-    return null
-  }
-  return firstLine.includes('bash') ? 'bash' : 'sh'
-}
-
-function sourcedBy(script, scripts) {
-  const name = basename(script).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const sources = new RegExp(`^\\s*(?:source|\\.)\\s+\\S*${name}\\b`, 'm')
-  return scripts.filter((other) => other !== script && sources.test(readFileSync(other, 'utf8')))
-}
+const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)/m
 
 /**
- * The shells a script runs in: the one its shebang names. A file with no shebang is a library
- * that other scripts source, so it runs in each shell that reaches it through the chain of
- * sourcing scripts; `sh` when no script with a shebang reaches it.
+ * The shell a script declares: the one its shebang names, or for a sourced library the one its
+ * `# shellcheck shell=<name>` directive names. `null` when it declares none.
  */
-function shellsFor(script, scripts = []) {
-  const shells = new Map(scripts.map((file) => [file, new Set()]))
-  shells.set(script, shells.get(script) ?? new Set())
-  const callers = new Map([...shells.keys()].map((file) => [file, sourcedBy(file, scripts)]))
-  for (const file of shells.keys()) {
-    const own = shebangShell(file)
-    if (own) {
-      shells.get(file).add(own)
-    }
+function declaredShell(script) {
+  const source = readFileSync(script, 'utf8')
+  const firstLine = source.split('\n', 1)[0]
+  if (firstLine.startsWith('#!')) {
+    return firstLine.includes('bash') ? 'bash' : 'sh'
   }
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const [file, reached] of shells) {
-      if (shebangShell(file)) {
-        continue
-      }
-      for (const caller of callers.get(file)) {
-        for (const shell of shells.get(caller) ?? []) {
-          if (!reached.has(shell)) {
-            reached.add(shell)
-            changed = true
-          }
-        }
-      }
-    }
+  const directive = DIRECTIVE.exec(source)
+  if (!directive) {
+    return null
   }
-  const found = [...shells.get(script)].sort()
-  return found.length === 0 ? ['sh'] : found
+  return directive[1] === 'bash' ? 'bash' : 'sh'
 }
 
 function checkScripts(directory) {
   const failures = []
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
-    for (const shell of shellsFor(script, scripts)) {
-      const check = spawnSync(shell, ['-n', script], { encoding: 'utf8' })
-      if (check.status !== 0) {
-        failures.push(`${relative(directory, script)} (${shell}): ${check.stderr.trim()}`)
-      }
+    const name = relative(directory, script)
+    const shell = declaredShell(script)
+    if (!shell) {
+      failures.push(
+        `${name}: declares no shell; add a shebang, or for a sourced library a \`# shellcheck shell=<name>\` line`,
+      )
+      continue
+    }
+    const check = spawnSync(shell, ['-n', script], { encoding: 'utf8' })
+    if (check.status !== 0) {
+      failures.push(`${name} (${shell}): ${check.stderr.trim()}`)
     }
   }
-  return { scripts, failures, failing: new Set(failures.map((failure) => failure.split(' (')[0])) }
+  return { scripts, failures }
 }
 
-module.exports = { checkScripts, shellsFor, smokeScripts }
+module.exports = { checkScripts, declaredShell, smokeScripts }
 
 if (require.main === module) {
   const directory = process.argv[2] ?? TESTS
@@ -97,12 +72,12 @@ if (require.main === module) {
     console.error(`no such directory: ${directory}`)
     process.exitCode = 2
   } else {
-    const { scripts, failures, failing } = checkScripts(directory)
+    const { scripts, failures } = checkScripts(directory)
     for (const failure of failures) {
       console.error(failure)
     }
     console.log(
-      `${scripts.length - failing.size} of ${scripts.length} smoke scripts parse. They are manual qualification: see tooling/deployment/README.md, "Manual smoke scripts".`,
+      `${scripts.length - failures.length} of ${scripts.length} smoke scripts parse. They are manual qualification: see tooling/deployment/README.md, "Manual smoke scripts".`,
     )
     if (failures.length > 0) {
       process.exitCode = 1

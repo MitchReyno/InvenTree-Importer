@@ -941,6 +941,7 @@ test('a package test file no test script collects is reported', () => {
     'pkg/tests/support/database.test.ts': 'export {}\n',
     'pkg/dist/built.test.js': 'export {}\n',
     'pkg/.tests/moved.test.ts': 'export {}\n',
+    'pkg/tests/unit/local/coverage/moved.test.ts': 'export {}\n',
     'pkg/tests/integration/pg/.draft/hidden.test.ts':
       "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
@@ -956,6 +957,7 @@ test('a package test file no test script collects is reported', () => {
     'uncollected-test tests/integration/pg/.draft/hidden.test.ts',
     'uncollected-test tests/policy/local/only-local.test.ts',
     'uncollected-test tests/support/database.test.ts',
+    'uncollected-test tests/unit/local/coverage/moved.test.ts',
     'uncollected-test tests/unit/local/nested/deeper.test.ts',
     'uncollected-test tests/unit/local/renamed.spec.ts',
     'uncollected-test tests/unit/local/renamed.test.mts',
@@ -1062,11 +1064,13 @@ test('the collection inventory counts .spec files, so an uncollected one fails',
     'frontend/node_modules/dep/a.test.ts': 'export {}\n',
     'frontend/dist/a.test.js': 'export {}\n',
     'frontend/.tests/moved.test.ts': 'export {}\n',
+    'frontend/src/coverage/meter.test.ts': 'export {}\n',
   })
   try {
     const files = inventory(join(directory, 'frontend'))
     assert.deepEqual(files, [
       '.tests/moved.test.ts',
+      'src/coverage/meter.test.ts',
       'src/kept.test.ts',
       'src/renamed.spec.ts',
       'vite.config.test.ts',
@@ -1076,7 +1080,7 @@ test('the collection inventory counts .spec files, so an uncollected one fails',
       projects: ['unit'],
       declaredEmpty: new Set(),
     })
-    assert.equal(problems.length, 3)
+    assert.equal(problems.length, 4)
     assert.match(problems.join('\n'), /\.tests\/moved\.test\.ts/)
     assert.match(problems.join('\n'), /src\/renamed\.spec\.ts/)
     assert.match(problems.join('\n'), /vite\.config\.test\.ts/)
