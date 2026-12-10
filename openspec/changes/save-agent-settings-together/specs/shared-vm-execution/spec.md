@@ -150,9 +150,9 @@ For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately 
 
 #### Scenario: A subscription turn can't read the key
 
-- **GIVEN** a Claude API key in the guest
-- **WHEN** a Claude subscription turn or a Codex turn runs
-- **THEN** its container mounts no API key, and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on
+- **GIVEN** a Claude API key and an OpenAI API key in the guest
+- **WHEN** a Claude or Codex subscription turn runs, or a Codex API-key turn runs
+- **THEN** a subscription turn's container mounts no API key and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on; a Codex API-key turn mounts only the OpenAI key version its manifest names, never the Claude key
 
 #### Scenario: Key absent
 

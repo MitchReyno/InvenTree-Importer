@@ -420,3 +420,24 @@ GPT-6.2 Sol found no critical issues and 7 important ones, and kept the one-tran
 7. Two API-key isolation scenarios contradict each other for Codex's own key.
 
 **Trend:** none is critical, and none reopens a class removed in round 9. The keeper findings are at its upgrade and crash edges, the catalogue finding is the default's identity, and findings 5–7 are new and narrow.
+
+## 2026-12-11T02:50+11:00 — Round 11 fixes, and the decision to merge
+
+On 2026-12-11, Mitch decided: fix round 11's seven findings, merge the plan PR, then review the merged plan and register its findings for follow-up.
+
+| # | Fix |
+| --- | --- |
+| 1 | First install stops the old launchers, then restarts the guest's Docker so a create that outlived its launcher settles, before removing every turn container. Task 2.2.16. |
+| 2 | With no terminal record but a digest-bound reap receipt, the probe settles the attempt as interrupted with its worker removed and releases the slot, never as succeeded or replayed. Task 2.2.17. |
+| 3 | One eligibility rule for listed and unlisted records: no version retired less than ten minutes ago is chosen; `deleting` records are retried as they are. Task 5.2.10. |
+| 4 | New `agent_credential_observed_default` (a state-table row) is recorded from guest `list`, status and legacy command answers, including `none`. List reads are always bound to a concrete ID, and a failure before naming a version changes no row. `held` is dropped from the proposal's due set. |
+| 5 | An unconfirmed save stays frozen, later edits are kept apart, and Save is disabled until it is settled. A confirmed replay reads the settings. Task 10. |
+| 6 | The import is resumable and scrubs the legacy `claude-store` secret and Codex `account` sign-in after verifying. Rollback rebuilds them. Task 2.2.5. |
+| 7 | The isolation scenario is split: subscription turns mount no key, and a Codex API-key turn mounts only its OpenAI key version. |
+
+**Impact check:**
+
+- Searched for `default` in the catalogue text. The protocol rows now name concrete versions; dispatch's `go default` lane selector is unchanged and separate.
+- Searched for `left as they were`; none left.
+- Searched for `retired`; clean-up's steps 2 and 4 share one rule.
+- The observed default is read by the catalogue due set and the scope's projection, and is listed in the state table and migration.
