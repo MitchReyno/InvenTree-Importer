@@ -9,9 +9,13 @@ import {
   normaliseStockTags,
   packagingFits,
   priceFits,
+  sameSelection,
   stockCurrencyRefusal,
   stockDefaults,
   type CaptureLotStockDto,
+  type CaptureLotStockEditDto,
+  type LotStockField,
+  type LotStockSelections,
   type CaptureStockDetailsDto,
   type CaptureSnapshotDto,
   type StockConditionDto,
@@ -44,8 +48,8 @@ export function tagsFromText(text: string) {
     .filter(Boolean)
 }
 
-export function stockDraft(batch: CaptureSnapshotDto, lotId: string): StockDraft {
-  const selections = lotStockSelections(batch.stock, lotId)
+/** A lot's own selections as the editor shows them. */
+function draftOf(selections: LotStockSelections): StockDraft {
   const packaging = own<StockPackagingDto>(selections.packaging)
   const price = own<{ amount: string; currency?: string }>(selections.price)
   return {
@@ -59,6 +63,10 @@ export function stockDraft(batch: CaptureSnapshotDto, lotId: string): StockDraft
     currency: price?.currency ?? '',
     approximate: own<boolean>(selections.approximate) ?? false,
   }
+}
+
+export function stockDraft(batch: CaptureSnapshotDto, lotId: string): StockDraft {
+  return draftOf(lotStockSelections(batch.stock, lotId))
 }
 
 /** What the batch defaults give a lot that leaves a field empty, for the editor's hints. */
@@ -151,94 +159,198 @@ export function currencyProblem(batch: CaptureSnapshotDto, details: CaptureStock
   return `${label} has a unit price that uses the default currency. Give that price its own currency first.`
 }
 
-type DraftValue = StockDraft[keyof StockDraft]
+type DraftField = keyof StockDraft
+
+/** The stock field each editor field edits: packaging holds its seal, and a price its currency. */
+const STOCK_FIELD_OF: Record<DraftField, LotStockField> = {
+  batch: 'batch',
+  tags: 'tags',
+  packaging: 'packaging',
+  seal: 'packaging',
+  condition: 'condition',
+  notes: 'notes',
+  price: 'price',
+  currency: 'price',
+  approximate: 'approximate',
+}
+
+const draftFieldsOf = (field: LotStockField) =>
+  (Object.keys(STOCK_FIELD_OF) as DraftField[]).filter((item) => STOCK_FIELD_OF[item] === field)
 
 /**
- * The fields the operator changed in the stock editor, each with the saved value it changed from.
- * Every other field shows the current saved value, so one saved since the draft began (a Confirm
- * on this card, another client) shows and is kept.
+ * What the operator changed in the stock editor: the text of each editor field they edited, and
+ * for each stock field those edit, the lot's own selection when editing it began. A save sends
+ * that selection as the field's base, so the server refuses it if the field changed since.
  */
-export type StockEdits = Partial<Record<keyof StockDraft, { from: DraftValue; to: DraftValue }>>
+export type StockEdits = {
+  values: Partial<StockDraft>
+  bases: Partial<Record<LotStockField, Selection>>
+}
 
-/** The edits with `patch` applied; a field set back to the value it started from is no edit. */
-export function editStock(edits: StockEdits, saved: StockDraft, patch: Partial<StockDraft>) {
-  const next: StockEdits = { ...edits }
-  for (const field of Object.keys(patch) as (keyof StockDraft)[]) {
-    const from = edits[field]?.from ?? saved[field]
-    const to = patch[field]!
-    if (to === from) {
-      delete next[field]
-    } else {
-      next[field] = { from, to }
+export const NO_STOCK_EDITS: StockEdits = { values: {}, bases: {} }
+
+/** What the editor shows: the saved values, with the operator's edits over them. */
+export function stockDraftWith(saved: StockDraft, edits: StockEdits): StockDraft {
+  return { ...saved, ...edits.values }
+}
+
+/** Whether every editor field of a stock field shows `shown`'s text there. */
+function showsAs(edits: StockEdits, field: LotStockField, shown: StockDraft) {
+  return draftFieldsOf(field).every((item) => (edits.values[item] ?? shown[item]) === shown[item])
+}
+
+function withoutField(edits: StockEdits, field: LotStockField): StockEdits {
+  const values = { ...edits.values }
+  for (const item of draftFieldsOf(field)) {
+    delete values[item]
+  }
+  const bases = { ...edits.bases }
+  delete bases[field]
+  return { values, bases }
+}
+
+/** The edits with `patch` applied; a stock field set back to the text it started from is no edit. */
+export function editStock(
+  edits: StockEdits,
+  batch: CaptureSnapshotDto,
+  lotId: string,
+  patch: Partial<StockDraft>,
+): StockEdits {
+  const own = lotStockSelections(batch.stock, lotId)
+  let next: StockEdits = { values: { ...edits.values, ...patch }, bases: { ...edits.bases } }
+  for (const item of Object.keys(patch) as DraftField[]) {
+    const field = STOCK_FIELD_OF[item]
+    const base = next.bases[field] ?? own[field]
+    next.bases[field] = base
+    if (showsAs(next, field, draftOf({ ...own, [field]: base }))) {
+      next = withoutField(next, field)
     }
   }
   return next
 }
 
-/** The edits that still differ from the saved values; one the saved value caught up with is done. */
-export function liveEdits(edits: StockEdits, saved: StockDraft) {
-  return Object.fromEntries(
-    Object.entries(edits).filter(([field, edit]) => edit.to !== saved[field as keyof StockDraft]),
-  ) as StockEdits
+/** The edits less each stock field the saved value has caught up with, which is done. */
+export function settledStockEdits(edits: StockEdits, batch: CaptureSnapshotDto, lotId: string) {
+  const saved = stockDraft(batch, lotId)
+  let next = edits
+  for (const field of Object.keys(edits.bases) as LotStockField[]) {
+    if (showsAs(edits, field, saved)) {
+      next = withoutField(next, field)
+    }
+  }
+  return next
 }
 
-/** What the editor shows (`to`) or what its edits started from (`from`). */
-export function stockDraftWith(saved: StockDraft, edits: StockEdits, side: 'from' | 'to') {
-  const draft = { ...saved } as Record<string, DraftValue>
-  for (const [field, edit] of Object.entries(edits)) {
-    draft[field] = edit[side]
+/** A selection as the operator reads it, for saying what a field holds now. */
+export function stockSelectionText(field: LotStockField | 'currency', selection: Selection) {
+  if (selection.mode === 'clear') {
+    return 'cleared'
   }
-  return draft as StockDraft
+  if (selection.mode === 'unknown') {
+    return 'unknown'
+  }
+  if (selection.mode !== 'set') {
+    return 'not set'
+  }
+  const value = selection.value
+  if (field === 'tags') {
+    return (value as string[]).join(', ')
+  }
+  if (field === 'packaging') {
+    const packaging = value as StockPackagingDto
+    return packaging.seal ? `${packaging.kind}, ${packaging.seal}` : packaging.kind
+  }
+  if (field === 'price') {
+    const price = value as { amount: string; currency?: string }
+    return price.currency ? `${price.amount} ${price.currency}` : price.amount
+  }
+  if (field === 'approximate') {
+    return 'approximate'
+  }
+  const text = String(value)
+  return [...text].length > 80 ? `${[...text].slice(0, 79).join('')}…` : text
+}
+
+/** A stock field saved since its edit began, and what it holds now. */
+export type StockConflict<F extends string = LotStockField> = { field: F; now: string }
+
+/**
+ * The edited stock fields whose saved value is no longer the one their edit began from. Each needs
+ * the operator to keep their value or take the saved one before the edits can be sent.
+ */
+export function stockConflicts(
+  edits: StockEdits,
+  batch: CaptureSnapshotDto,
+  lotId: string,
+): StockConflict[] {
+  const own = lotStockSelections(batch.stock, lotId)
+  return (Object.entries(edits.bases) as [LotStockField, Selection][])
+    .filter(([field, base]) => !sameSelection(base, own[field]))
+    .map(([field]) => ({ field, now: stockSelectionText(field, own[field]) }))
+}
+
+/** Keeps the operator's value for a changed field, now edited from the value saved there. */
+export function keepStockEdit(
+  edits: StockEdits,
+  batch: CaptureSnapshotDto,
+  lotId: string,
+  field: LotStockField,
+): StockEdits {
+  const own = lotStockSelections(batch.stock, lotId)
+  return { values: edits.values, bases: { ...edits.bases, [field]: own[field] } }
+}
+
+/** Drops the operator's edit of a changed field, so the editor shows the value saved there. */
+export function takeSavedStock(edits: StockEdits, field: LotStockField) {
+  return withoutField(edits, field)
 }
 
 /**
- * The lot edit for the fields the draft changed from its base, the saved values it started from,
- * or the first problem the server would refuse it for. Comparing with the base rather than the
- * current saved values keeps a value saved since then. An emptied field goes back to the batch
- * default, or to none where there is no default.
+ * The lot edit for the stock fields the operator changed, each with the value it was edited from,
+ * or the first problem the server would refuse it for. Only edited fields are sent, so a value
+ * saved meanwhile in another field is kept. An emptied field goes back to the batch default, or to
+ * none where there is no default.
  */
 export function stockChange(
   batch: CaptureSnapshotDto,
-  base: StockDraft,
+  lotId: string,
+  edits: StockEdits,
+): { stock: CaptureLotStockEditDto } | { problem: string } {
+  if (stockConflicts(edits, batch, lotId).length) {
+    return { problem: CHANGED_SINCE }
+  }
+  const draft = stockDraftWith(stockDraft(batch, lotId), edits)
+  const values = stockSelections(batch, draft)
+  if ('problem' in values) {
+    return values
+  }
+  const stock: Record<string, unknown> = {}
+  for (const field of Object.keys(edits.bases) as LotStockField[]) {
+    stock[field] = values.stock[field]
+  }
+  return { stock: { ...stock, base: edits.bases } as CaptureLotStockEditDto }
+}
+
+export const CHANGED_SINCE =
+  'Some details were saved since you started editing them. Keep your value or take the new one for each.'
+
+/** Every field of a draft as the selection the server would store, or why it won't. */
+function stockSelections(
+  batch: CaptureSnapshotDto,
   draft: StockDraft,
-): { stock: CaptureLotStockDto } | { problem: string } {
-  const stock: CaptureLotStockDto = {}
-
-  const changed = (...fields: (keyof StockDraft)[]) =>
-    fields.some((field) => base[field] !== draft[field])
-
+): { stock: Required<CaptureLotStockDto> } | { problem: string } {
   const batchText = draft.batch.trim()
   const badBatch = batchProblem(batchText)
   if (badBatch) {
     return { problem: badBatch }
   }
-  if (changed('batch')) {
-    stock.batch = batchText ? { mode: 'set', value: batchText } : INHERIT
-  }
-
   const tags = storedTags(draft.tags)
   if ('problem' in tags) {
     return tags
   }
-  if (changed('tags')) {
-    stock.tags = tags.tags.length ? { mode: 'set', value: tags.tags } : INHERIT
-  }
-
   const packaging = storedPackaging(draft.packaging, draft.seal)
   if ('problem' in packaging) {
     return packaging
-  }
-  if (changed('packaging', 'seal')) {
-    stock.packaging = packaging.packaging ? { mode: 'set', value: packaging.packaging } : INHERIT
-  }
-
-  if (changed('condition')) {
-    stock.condition = draft.condition
-      ? { mode: 'set', value: draft.condition as StockConditionDto }
-      : INHERIT
-  }
-  if (changed('notes')) {
-    stock.notes = draft.notes.trim() ? { mode: 'set', value: draft.notes } : INHERIT
   }
 
   const amount = draft.price.trim()
@@ -257,17 +369,23 @@ export function stockChange(
       problem: 'Add a currency for the unit price, or set a default currency in Batch settings.',
     }
   }
-  if (changed('price', 'currency')) {
-    stock.price = amount
-      ? {
-          mode: 'set',
-          value: { amount: canonicalAmount(amount), ...(currency ? { currency } : {}) },
-        }
-      : INHERIT
-  }
 
-  if (changed('approximate')) {
-    stock.approximate = draft.approximate ? { mode: 'set', value: true } : INHERIT
+  return {
+    stock: {
+      batch: batchText ? { mode: 'set', value: batchText } : INHERIT,
+      tags: tags.tags.length ? { mode: 'set', value: tags.tags } : INHERIT,
+      packaging: packaging.packaging ? { mode: 'set', value: packaging.packaging } : INHERIT,
+      condition: draft.condition
+        ? { mode: 'set', value: draft.condition as StockConditionDto }
+        : INHERIT,
+      notes: draft.notes.trim() ? { mode: 'set', value: draft.notes } : INHERIT,
+      price: amount
+        ? {
+            mode: 'set',
+            value: { amount: canonicalAmount(amount), ...(currency ? { currency } : {}) },
+          }
+        : INHERIT,
+      approximate: draft.approximate ? { mode: 'set', value: true } : INHERIT,
+    },
   }
-  return { stock }
 }

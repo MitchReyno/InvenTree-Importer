@@ -19,6 +19,8 @@ export class IntakeRequestError extends Error {
     public readonly code: string,
     /** The question step an `invalid_answer` refusal names, when it names one. */
     public readonly stepId?: string,
+    /** The stock fields a `stock_field_changed` refusal names. */
+    public readonly fields?: readonly string[],
   ) {
     super(code)
   }
@@ -104,7 +106,9 @@ export function contractMiddleware(csrfToken?: string): Middleware {
 
         const stepId =
           'step_id' in value && typeof value.step_id === 'string' ? value.step_id : undefined
-        throw new IntakeRequestError(response.status, value.code, stepId)
+        // ErrorDto validation above has checked `fields` is a list of field names.
+        const fields = 'fields' in value ? (value.fields as string[]) : undefined
+        throw new IntakeRequestError(response.status, value.code, stepId, fields)
       }
 
       validate(operation.responseSchema, value)

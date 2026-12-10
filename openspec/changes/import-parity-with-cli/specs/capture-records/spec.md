@@ -38,15 +38,37 @@ Each SHALL keep selection modes and immutable history as quantity does. Tags, pa
 - **WHEN** a unit price `1.50` AUD is set
 - **THEN** it is retained as `1.5` AUD.
 
+### Requirement: Stock edits keep values saved meanwhile
+
+Each field a stock edit sends SHALL carry the value it was edited from, its base. An accepted edit SHALL NOT change a field, or a default, away from a value other than its base: the server SHALL refuse the whole edit with `stock_field_changed`, naming the fields, and retain nothing. A field already holding the value sent SHALL write nothing. Added tags SHALL merge with the tags as they stand only while tags were only added since their base.
+
+#### Scenario: A value saved since the edit began
+
+- **GIVEN** a lot whose tags were read as inherited, and a Confirm that then saves tags `NOS`
+- **WHEN** an edit setting tags `spares` arrives with its base the inherited tags
+- **THEN** it is refused with `stock_field_changed` naming `tags`, and the lot keeps `NOS`.
+
+#### Scenario: A Confirm after a tag was removed
+
+- **GIVEN** a tag Confirm shown while the lot's tags were `NOS`, `x1`, and the operator then sets the tags to `NOS`
+- **WHEN** the Confirm adds `surplus`
+- **THEN** it is refused with `stock_field_changed`, and `x1` does not come back.
+
 ### Requirement: Stock details follow a split or merge
 
-A split SHALL give each child the lot's own stock details. A merge SHALL keep each stock detail every merged lot agrees on, and mark the others unknown for the operator to choose.
+A split SHALL give each child the lot's own stock details. A merge SHALL keep each stock detail every merged lot agrees on, and mark the others unknown for the operator to choose. Neither SHALL carry the approximate-quantity mark, since the counts the operator types are exact.
 
 #### Scenario: Split a priced lot
 
 - **GIVEN** a lot with batch `8231` and a unit price of `0.35` AUD
 - **WHEN** the operator splits it in two
 - **THEN** each child has batch `8231` and a unit price of `0.35` AUD.
+
+#### Scenario: Split a lot marked approximate
+
+- **GIVEN** a lot whose quantity is marked approximate
+- **WHEN** the operator splits it, typing each child's count
+- **THEN** no child is marked approximate.
 
 #### Scenario: Merge lots that disagree on a price
 

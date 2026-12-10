@@ -10,16 +10,23 @@ import { CheckboxLabel, Fieldset, TextField } from '#/forms'
 import { Small } from '#/components/ui'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import {
+  CHANGED_SINCE,
+  NO_STOCK_EDITS,
   editStock,
-  liveEdits,
+  keepStockEdit,
+  settledStockEdits,
   stockChange,
+  stockConflicts,
   stockDefaultHints,
   stockDraft,
   stockDraftWith,
+  takeSavedStock,
+  type StockConflict,
   type StockDraft,
   type StockEdits,
 } from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
+import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import { SaveRow, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -40,42 +47,50 @@ const CONDITION_LABELS: Record<string, string> = {
   quarantined: 'Quarantined',
 }
 
-/** The fields the operator changed, each from the saved value it started at. */
-function useStockEdits(saved: StockDraft, report: (dirty: boolean) => void) {
-  const [edits, setEdits] = useState<StockEdits>({})
-  const live = liveEdits(edits, saved)
-  if (Object.keys(live).length !== Object.keys(edits).length) {
-    setEdits(live)
+const isDirty = (edits: StockEdits) => Object.keys(edits.bases).length > 0
+
+/**
+ * The fields the operator changed, each with the saved value it began from. An edit the saved
+ * value catches up with is done; one whose field was saved otherwise since is a conflict.
+ */
+function useStockEdits(batch: CaptureSnapshotDto, lotId: string, report: (dirty: boolean) => void) {
+  const [edits, setEdits] = useState<StockEdits>(NO_STOCK_EDITS)
+  const settled = settledStockEdits(edits, batch, lotId)
+  if (settled !== edits) {
+    setEdits(settled)
   }
-  const dirty = Object.keys(live).length > 0
+  const dirty = isDirty(settled)
+  // A saved value that catches up with the edits makes them clean with no event here.
   useEffect(() => {
     report(dirty)
   }, [dirty, report])
   useReportDirty(dirty, report)
 
-  function edit(patch: Partial<StockDraft>) {
-    const next = liveEdits(editStock(live, saved, patch), saved)
+  function update(next: StockEdits) {
     setEdits(next)
-    report(Object.keys(next).length > 0)
+    report(isDirty(next))
   }
 
-  function reset() {
-    setEdits({})
-    report(false)
+  return {
+    edits: settled,
+    dirty,
+    conflicts: stockConflicts(settled, batch, lotId),
+    edit: (patch: Partial<StockDraft>) => update(editStock(settled, batch, lotId, patch)),
+    keep: (field: StockConflict['field']) => update(keepStockEdit(settled, batch, lotId, field)),
+    take: (field: StockConflict['field']) => update(takeSavedStock(settled, field)),
+    reset: () => update(NO_STOCK_EDITS),
   }
-
-  return { edits: live, dirty, edit, reset }
 }
 
 /**
  * A lot's stock details: what its stock item is added with besides its Part, quantity and
  * location. A save sends only the fields the operator changed, as their own lot edit, so a value
- * saved meanwhile in another field, such as a Confirm on this card, is kept.
+ * saved meanwhile in another field, such as a Confirm on this card, is kept. A field saved
+ * meanwhile in one they changed is shown, and nothing is sent until they keep or take each.
  */
 export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, report }: Props) {
-  const saved = stockDraft(batch, lotId)
-  const { edits, dirty, edit, reset } = useStockEdits(saved, report)
-  const draft = stockDraftWith(saved, edits, 'to')
+  const { edits, dirty, conflicts, edit, keep, take, reset } = useStockEdits(batch, lotId, report)
+  const draft = stockDraftWith(stockDraft(batch, lotId), edits)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
   const hints = stockDefaultHints(batch)
@@ -87,7 +102,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
   }
 
   async function saveStock() {
-    const result = stockChange(batch, stockDraftWith(saved, edits, 'from'), draft)
+    const result = stockChange(batch, lotId, edits)
     if ('problem' in result) {
       setInvalid(result.problem)
       return
@@ -99,6 +114,20 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
   }
 
   const fromBatch = (value: string | undefined) => (value ? `From the batch: ${value}` : undefined)
+
+  const changed = (field: StockConflict['field'], label: string) => {
+    const conflict = conflicts.find((item) => item.field === field)
+    return (
+      conflict && (
+        <StockFieldChanged
+          label={label}
+          now={conflict.now}
+          onKeep={() => keep(field)}
+          onTake={() => take(field)}
+        />
+      )
+    )
+  }
 
   return (
     <Fieldset disabled={disabled}>
@@ -119,6 +148,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           disabled={off}
           onChange={(event) => set({ batch: event.target.value })}
         />
+        {changed('batch', 'Stock batch')}
         <TextField
           label="Tags"
           help="Separate tags with commas. NSN tags are saved as nsn:dddd-dd-ddd-dddd."
@@ -127,6 +157,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           disabled={off}
           onChange={(event) => set({ tags: event.target.value })}
         />
+        {changed('tags', 'Tags')}
         <TextField
           label="Packaging"
           value={draft.packaging}
@@ -149,6 +180,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
             </option>
           ))}
         </TextField>
+        {changed('packaging', 'Packaging')}
         <TextField
           as="select"
           label="Condition"
@@ -167,6 +199,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
             )
           })}
         </TextField>
+        {changed('condition', 'Condition')}
         <TextField
           label="Unit price"
           inputMode="decimal"
@@ -182,6 +215,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           disabled={off}
           onChange={(event) => set({ currency: event.target.value })}
         />
+        {changed('price', 'Unit price')}
       </Grid>
       <CheckboxLabel>
         <input
@@ -192,6 +226,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
         />
         The quantity is approximate
       </CheckboxLabel>
+      {changed('approximate', 'The quantity is approximate')}
       <TextField
         as="textarea"
         label="Stock notes"
@@ -200,11 +235,12 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
         disabled={off}
         onChange={(event) => set({ notes: event.target.value })}
       />
+      {changed('notes', 'Stock notes')}
       <SaveRow
         label="Save stock details"
-        disabled={disabled || !dirty}
+        disabled={disabled || !dirty || conflicts.length > 0}
         busy={busy}
-        problem={invalid || problem}
+        problem={invalid || problem || (conflicts.length ? CHANGED_SINCE : '')}
         retry={retry}
         onSave={() => void saveStock()}
       />

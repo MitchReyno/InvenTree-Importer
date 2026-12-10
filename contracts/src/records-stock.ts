@@ -2,6 +2,7 @@ import type { CaptureSnapshotDto } from './capture.ts'
 import { effectiveSettingsIntent } from './capture-intent.ts'
 import { CAPTURE_NOTE_MAX_CHARACTERS, tagKey } from './capture-primitives.ts'
 import {
+  LOT_STOCK_FIELDS,
   STOCK_BATCH_MAX_CHARACTERS,
   STOCK_CONDITION_STATUS,
   STOCK_TAGS_MAX,
@@ -14,7 +15,9 @@ import {
   packagingText,
   renderStockNotes,
   stockDefaults,
+  type CaptureLotStockDto,
   type CaptureLotStockEditDto,
+  type LotStockSelections,
   type StockPackagingDto,
 } from './capture-stock.ts'
 import type { ExamineIdentityV1Dto, ResearchV1Dto } from './processing.ts'
@@ -25,6 +28,8 @@ type ProposingStep = 'examine' | 'research' | 'context'
 type StockField = 'batch' | 'stock_tags' | 'packaging' | 'condition' | 'stock_notes' | 'approximate'
 type Output<T> = { id: string; value: T }
 type Retained = { proposal: { id: string; value: unknown }; current: boolean }
+/** A Confirm's stock change before it names the values it was shown against. */
+type StockChange = Omit<CaptureLotStockEditDto, 'base'>
 
 export interface StockRecordInput {
   capture: CaptureSnapshotDto
@@ -112,7 +117,7 @@ interface Candidate {
   steps: ProposingStep[]
   proposalId?: string
   /** The selection that confirms it alone, or why it can't be confirmed as it stands. */
-  confirm: CaptureLotStockEditDto | { blocked: string }
+  confirm: StockChange | { blocked: string }
   /** The quantity its confirm also accepts: the approximate mark is the estimate's. */
   quantity?: string
   /** `held` when the operator already holds this value, so there is nothing to propose. */
@@ -220,10 +225,12 @@ function normalisedKey(tag: string) {
 }
 
 const TAGS_FULL = `A stock item's own tags hold at most ${STOCK_TAGS_MAX}; remove one to add this.`
+const TAGS_NO_ROOM = `The proposed tags before this one fill the ${STOCK_TAGS_MAX} a stock item holds; confirm the ones you want first.`
 
 /**
  * One candidate per tag the lot doesn't have yet. Each confirm adds its tag to the tags the lot
- * holds when it applies, so it can't drop one added since the record was read.
+ * holds when it applies, so it can't drop one added since the record was read. Tags past the
+ * room the lot's own tags leave are blocked, so Confirm all never leaves one out unseen.
  */
 function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV1Dto> | undefined) {
   const own = lotStockSelections(input.capture.stock, input.lot.id).tags
@@ -242,6 +249,7 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
     own.mode === 'inherit' || own.mode === 'unset' ? 'proposed' : 'suggestion'
   const seen = new Set<string>()
   const candidates: Candidate[] = []
+  let room = STOCK_TAGS_MAX - ownTags.length
   for (const source of sources) {
     const base = {
       field: 'stock_tags' as const,
@@ -269,10 +277,13 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
       continue
     }
     seen.add(key)
+    const fits = room > 0
+    room -= 1
+    const full = ownTags.length >= STOCK_TAGS_MAX ? TAGS_FULL : TAGS_NO_ROOM
     candidates.push({
       ...base,
       value: clip(tag),
-      confirm: ownTags.length < STOCK_TAGS_MAX ? { add_tags: [tag] } : { blocked: TAGS_FULL },
+      confirm: fits ? { add_tags: [tag] } : { blocked: full },
       state,
     })
   }
@@ -348,7 +359,26 @@ function approximateCandidate(
   }
 }
 
-function proposedValue(candidate: Candidate, lotId: string): RecordProposedValueDto {
+/**
+ * The change with the lot's own selection for each field it sends, as the record shows them, so
+ * the server refuses it if one has changed since.
+ */
+function withBase(change: StockChange, own: LotStockSelections): CaptureLotStockEditDto {
+  const base: Record<string, unknown> = {}
+  for (const field of LOT_STOCK_FIELDS) {
+    const adds = field === 'tags' && change.add_tags !== undefined
+    if (change[field] !== undefined || adds) {
+      base[field] = own[field]
+    }
+  }
+  return { ...change, base: base as CaptureLotStockDto }
+}
+
+function proposedValue(
+  candidate: Candidate,
+  lotId: string,
+  own: LotStockSelections,
+): RecordProposedValueDto {
   const blocked = 'blocked' in candidate.confirm ? candidate.confirm.blocked : undefined
   return {
     field: candidate.field,
@@ -367,16 +397,16 @@ function proposedValue(candidate: Candidate, lotId: string): RecordProposedValue
             ...(candidate.quantity
               ? { quantity: { mode: 'set' as const, value: candidate.quantity } }
               : {}),
-            stock: candidate.confirm as CaptureLotStockEditDto,
+            stock: withBase(candidate.confirm as StockChange, own),
           }
         : null,
     ...(blocked === undefined ? {} : { blocked }),
   }
 }
 
-/** Every proposed detail as one selection; the proposed tags join the lot's own, while they fit. */
-function confirmAllOf(candidates: readonly Candidate[], ownTags: readonly string[]) {
-  const stock: CaptureLotStockEditDto = {}
+/** Every proposed detail as one selection, with the base each field was shown against. */
+function confirmAllOf(candidates: readonly Candidate[], own: LotStockSelections) {
+  const stock: StockChange = {}
   const tags: string[] = []
   for (const candidate of candidates) {
     if (candidate.state !== 'proposed' || 'blocked' in candidate.confirm) {
@@ -386,11 +416,10 @@ function confirmAllOf(candidates: readonly Candidate[], ownTags: readonly string
     tags.push(...(added ?? []))
     Object.assign(stock, rest)
   }
-  const room = STOCK_TAGS_MAX - ownTags.length
-  if (tags.length && room > 0) {
-    stock.add_tags = tags.slice(0, room)
+  if (tags.length) {
+    stock.add_tags = tags
   }
-  return Object.keys(stock).length ? stock : undefined
+  return Object.keys(stock).length ? withBase(stock, own) : undefined
 }
 
 /**
@@ -483,11 +512,11 @@ export function stockRecordView(input: StockRecordInput): StockRecordView {
     ...(notes ? [notes] : []),
   ]
   const shown = candidates.filter((candidate) => candidate.state !== 'held')
-  const ownTags = lotStockSelections(input.capture.stock, lotId).tags
-  const confirmAll = confirmAllOf(shown, ownTags.mode === 'set' ? ownTags.value : [])
+  const own = lotStockSelections(input.capture.stock, lotId)
+  const confirmAll = confirmAllOf(shown, own)
   return {
     fields: stockFields(input, candidates, examine),
-    values: shown.map((candidate) => proposedValue(candidate, lotId)),
+    values: shown.map((candidate) => proposedValue(candidate, lotId, own)),
     ...(confirmAll ? { confirmAll } : {}),
   }
 }

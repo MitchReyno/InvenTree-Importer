@@ -11,6 +11,8 @@ const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12,
 
 const lotId = id(101)
 
+const INHERIT = { mode: 'inherit' }
+
 function batchWith(stock?: object) {
   return {
     id: id(1),
@@ -67,7 +69,10 @@ const stockRecord = {
       confirm: {
         kind: 'lot',
         id: lotId,
-        stock: { packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } } },
+        stock: {
+          packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
+          base: { packaging: INHERIT },
+        },
       },
     },
     {
@@ -79,7 +84,14 @@ const stockRecord = {
       proposal_id: id(740),
       // The operator set the condition otherwise, so this is only a suggestion.
       state: 'suggestion',
-      confirm: { kind: 'lot', id: lotId, stock: { condition: { mode: 'set', value: 'unopened' } } },
+      confirm: {
+        kind: 'lot',
+        id: lotId,
+        stock: {
+          condition: { mode: 'set', value: 'unopened' },
+          base: { condition: { mode: 'set', value: 'damaged' } },
+        },
+      },
     },
     {
       field: 'stock_tags',
@@ -87,7 +99,11 @@ const stockRecord = {
       value: 'surplus',
       step: 'context',
       state: 'proposed',
-      confirm: { kind: 'lot', id: lotId, stock: { add_tags: ['surplus'] } },
+      confirm: {
+        kind: 'lot',
+        id: lotId,
+        stock: { add_tags: ['surplus'], base: { tags: INHERIT } },
+      },
     },
     {
       field: 'stock_tags',
@@ -96,7 +112,7 @@ const stockRecord = {
       step: 'examine',
       proposal_id: id(740),
       state: 'proposed',
-      confirm: { kind: 'lot', id: lotId, stock: { add_tags: ['NOS'] } },
+      confirm: { kind: 'lot', id: lotId, stock: { add_tags: ['NOS'], base: { tags: INHERIT } } },
     },
   ],
   confirm_all: {
@@ -105,6 +121,7 @@ const stockRecord = {
     stock: {
       packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
       add_tags: ['surplus', 'NOS'],
+      base: { packaging: INHERIT, tags: INHERIT },
     },
   },
   stock_details_unapplied: true,
@@ -183,6 +200,8 @@ describe('stock record details', () => {
         tags: { mode: 'set', value: ['nsn:5961-00-123-4567', 'surplus'] },
         packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
         price: { mode: 'set', value: { amount: '0.35' } },
+        // Each field names the value it was edited from, so one saved since is refused.
+        base: { tags: INHERIT, packaging: INHERIT, price: INHERIT },
       },
     })
   })
@@ -263,7 +282,7 @@ describe('stock record details', () => {
     expect(save).toHaveBeenCalledWith({
       kind: 'lot',
       id: lotId,
-      stock: { notes: { mode: 'set', value: 'Two tubes' } },
+      stock: { notes: { mode: 'set', value: 'Two tubes' }, base: { notes: INHERIT } },
     })
   })
 
@@ -295,7 +314,7 @@ describe('stock record details', () => {
     expect(save).toHaveBeenLastCalledWith({
       kind: 'lot',
       id: lotId,
-      stock: { packaging: { mode: 'set', value: { kind: 'Reel' } } },
+      stock: { packaging: { mode: 'set', value: { kind: 'Reel' } }, base: { packaging: INHERIT } },
     })
   })
 
@@ -316,7 +335,7 @@ describe('stock record details', () => {
     expect(save).toHaveBeenCalledWith({
       kind: 'lot',
       id: lotId,
-      stock: { price: { mode: 'set', value: { amount: '1.5' } } },
+      stock: { price: { mode: 'set', value: { amount: '1.5' } }, base: { price: INHERIT } },
     })
   })
 
@@ -338,5 +357,92 @@ describe('stock record details', () => {
     await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
     expect(within(editor).getByRole('alert').textContent).toMatch(/32 tags/)
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('shows a field saved since the operator began editing it, and never saves over it unseen', async () => {
+    const save = vi.fn(async () => true)
+    const report = vi.fn()
+    const props = { record: stockRecord, save, disabled: false, reportFor: () => report }
+    const { rerender } = render(<RecordDetail batch={batchWith()} {...props} />)
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Tags' }), 'spares')
+    // NOS is Confirmed on this card, and the batch is read again with it.
+    const confirmed = batchWith({
+      defaults: {},
+      lots: [{ lot_id: lotId, tags: { mode: 'set', value: ['NOS'] } }],
+    })
+    rerender(<RecordDetail batch={confirmed} {...props} />)
+    const changed = within(editor).getByRole('group', {
+      name: 'Tags changed since you started editing',
+    })
+    expect(changed.textContent).toMatch(/now NOS/)
+    expect((within(editor).getByRole('textbox', { name: 'Tags' }) as HTMLInputElement).value).toBe(
+      'spares',
+    )
+    expect(within(editor).getByRole('button', { name: 'Save stock details' })).toBeDisabled()
+
+    await userEvent.click(within(changed).getByRole('button', { name: 'Keep mine' }))
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: {
+        tags: { mode: 'set', value: ['spares'] },
+        base: { tags: { mode: 'set', value: ['NOS'] } },
+      },
+    })
+  })
+
+  it('takes the value saved meanwhile in place of the operator’s edit', async () => {
+    const save = vi.fn(async () => true)
+    const report = vi.fn()
+    const props = { record: stockRecord, save, disabled: false, reportFor: () => report }
+    const { rerender } = render(<RecordDetail batch={batchWith()} {...props} />)
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Packaging' }), 'Reel')
+    rerender(
+      <RecordDetail
+        batch={batchWith({
+          defaults: {},
+          lots: [
+            { lot_id: lotId, packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } } },
+          ],
+        })}
+        {...props}
+      />,
+    )
+    const changed = within(editor).getByRole('group', {
+      name: 'Packaging changed since you started editing',
+    })
+    expect(changed.textContent).toMatch(/now Tube, sealed/)
+    await userEvent.click(within(changed).getByRole('button', { name: 'Take the new value' }))
+    expect(
+      (within(editor).getByRole('textbox', { name: 'Packaging' }) as HTMLInputElement).value,
+    ).toBe('Tube')
+    expect(within(editor).getByRole('button', { name: 'Save stock details' })).toBeDisabled()
+    expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  it('treats an edit the saved value caught up with as done', async () => {
+    const report = vi.fn()
+    const props = { record: stockRecord, save: vi.fn(async () => true), disabled: false }
+    const { rerender } = render(
+      <RecordDetail batch={batchWith()} {...props} reportFor={() => report} />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    await userEvent.type(within(editor).getByRole('textbox', { name: 'Stock batch' }), '8231')
+    rerender(
+      <RecordDetail
+        batch={batchWith({
+          defaults: {},
+          lots: [{ lot_id: lotId, batch: { mode: 'set', value: '8231' } }],
+        })}
+        {...props}
+        reportFor={() => report}
+      />,
+    )
+    expect(within(editor).queryByRole('group', { name: /changed since/ })).toBeNull()
+    expect(within(editor).getByRole('button', { name: 'Save stock details' })).toBeDisabled()
+    expect(report).toHaveBeenLastCalledWith(false)
   })
 })

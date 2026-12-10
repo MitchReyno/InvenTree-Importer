@@ -2,50 +2,32 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { and, desc, eq, like } from 'drizzle-orm'
 import {
-  STOCK_TAGS_MAX,
+  LOT_STOCK_FIELDS,
   StockDetailError,
-  canonicalAmount,
   lotStockSelections,
-  normaliseStockTags,
-  packagingFits,
-  priceFits,
+  planLotStockEdit,
+  planStockDefaultsEdit,
+  sameSelection,
   stockCurrencyRefusal,
+  stockDefaults,
   type CaptureLotStockDto,
   type CaptureLotStockEditDto,
-  type CaptureStockDefaultsDto,
+  type CaptureStockDefaultsEditDto,
   type CaptureStockDetailsDto,
+  type LotStockField,
+  type StockDefaultField,
+  type StockEditPlan,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { fail } from './model.ts'
 import { captureSelections, type StockSelectionField } from './schema.ts'
 
-type LotField = keyof CaptureLotStockDto
-type DefaultField = keyof CaptureStockDefaultsDto
+type Field = LotStockField | StockDefaultField
 type Value = { mode: string; value?: unknown }
 /** Who a selection is retained for and by. */
 type Owner = { batchId: string; actorId: string }
 
-/** Field order is the order a lot edit's values are checked in, so its refusal is stable. */
-const LOT_FIELDS = [
-  'batch',
-  'tags',
-  'packaging',
-  'condition',
-  'notes',
-  'price',
-  'approximate',
-] as const satisfies readonly LotField[]
-const DEFAULT_FIELDS = [
-  'batch',
-  'tags',
-  'packaging',
-  'currency',
-] as const satisfies readonly DefaultField[]
-
-const column = (field: LotField | DefaultField) => `stock_${field}` as StockSelectionField
-
-const UNSET = { mode: 'unset' } as const
+const column = (field: Field) => `stock_${field}` as StockSelectionField
 
 interface Row {
   subject_id: string | null
@@ -102,102 +84,82 @@ export async function readStockDetails(c: PoolClient, batchId: string) {
 }
 
 /**
- * The value as it is stored: tags normalised, packaging within InvenTree's column, an amount
- * without trailing fractional zeros and within InvenTree's decimal places.
+ * The selections a stock edit writes. A value the server won't store is refused by its code, and
+ * an edit whose base no longer holds by the fields it would change, so nothing is written.
  */
-function stored(field: LotField | DefaultField, value: Value): Value {
-  if (value.mode !== 'set') {
-    return value
-  }
-  if (field === 'tags') {
-    try {
-      return { mode: 'set', value: normaliseStockTags(value.value as string[]) }
-    } catch (error) {
-      if (error instanceof StockDetailError) {
-        fail(error.code)
-      }
-      throw error
+function planned<F extends Field>(plan: () => StockEditPlan<F>) {
+  let result: StockEditPlan<F>
+  try {
+    result = plan()
+  } catch (error) {
+    if (error instanceof StockDetailError) {
+      fail(error.code)
     }
+    throw error
   }
-  if (field === 'packaging' && !packagingFits(value.value as { kind: string; seal?: never })) {
-    fail('packaging_too_long')
+  if ('changed' in result) {
+    fail('stock_field_changed', 409, result.changed)
   }
-  if (field === 'price') {
-    const price = value.value as { amount: string; currency?: string }
-    if (!priceFits(price.amount)) {
-      fail('price_too_precise')
-    }
-    return { mode: 'set', value: { ...price, amount: canonicalAmount(price.amount) } }
-  }
-  return value
+  return result.write
 }
 
+/** Retains each selection, in field order, under the subject: a lot, or null for a default. */
 async function insert(
   c: PoolClient,
   owner: Owner,
   subjectId: string | null,
-  field: LotField | DefaultField,
-  value: Value,
+  write: Partial<Record<Field, Value>>,
   version: string,
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .insert(captureSelections)
-      .values({
-        id: randomUUID(),
-        batchId: owner.batchId,
-        subjectId,
-        field: column(field),
-        version: BigInt(version),
-        value,
-        observationId: null,
-        actorId: owner.actorId,
-      }),
-  )
+  for (const [field, value] of Object.entries(write) as [Field, Value][]) {
+    await executeDatabaseQuery(
+      queryDatabase(c)
+        .insert(captureSelections)
+        .values({
+          id: randomUUID(),
+          batchId: owner.batchId,
+          subjectId,
+          field: column(field),
+          version: BigInt(version),
+          value,
+          observationId: null,
+          actorId: owner.actorId,
+        }),
+    )
+  }
 }
 
 /**
- * The tags `add_tags` leaves the lot with: its own tags as they stand now (or as this edit sets
- * them), then the added ones, refused past the 32 a lot's own tags may hold.
+ * Retains a lot edit's stock details as the operator's selections, checked against the lot's own
+ * as they stand in this transaction: each field it changes must still hold its base.
  */
-async function addedTags(
+export async function applyLotStockEdit(
   c: PoolClient,
   owner: Owner,
   lotId: string,
-  stock: CaptureLotStockEditDto,
-) {
-  const base =
-    stock.tags ?? lotStockSelections(await readStockDetails(c, owner.batchId), lotId).tags
-  const own = base.mode === 'set' ? base.value : []
-  const tags = stored('tags', { mode: 'set', value: [...own, ...stock.add_tags!] })
-  if ((tags.value as string[]).length > STOCK_TAGS_MAX) {
-    fail('tags_too_many')
-  }
-  return tags
-}
-
-/** Retains each stock detail a lot edit names, as the operator's selection. */
-export async function applyLotStock(
-  c: PoolClient,
-  owner: Owner,
-  lotId: string,
-  stock: CaptureLotStockEditDto,
+  edit: CaptureLotStockEditDto,
   version: string,
 ) {
-  for (const field of LOT_FIELDS) {
-    const value =
-      field === 'tags' && stock.add_tags !== undefined
-        ? await addedTags(c, owner, lotId, stock)
-        : stock[field]
-    if (value !== undefined) {
-      await insert(c, owner, lotId, field, stored(field, value), version)
-    }
-  }
+  const current = lotStockSelections(await readStockDetails(c, owner.batchId), lotId)
+  const write = planned(() => planLotStockEdit(current, edit))
+  await insert(c, owner, lotId, write, version)
+}
+
+/** Retains the stock selections a lot an operator command creates starts with, as stored. */
+export async function retainLotStock(
+  c: PoolClient,
+  owner: Owner,
+  lotId: string,
+  stock: CaptureLotStockDto,
+  version: string,
+) {
+  await insert(c, owner, lotId, stock as Partial<Record<Field, Value>>, version)
 }
 
 /**
  * The stock details a split's children or a merge's lot start with: each of the source lots' own
  * selections where they all agree, and unknown where they differ, as a merge does for context.
+ * The approximate mark isn't carried, since the new lots' counts are typed by the operator.
  */
 export function carriedStock(
   details: CaptureStockDetailsDto | undefined,
@@ -205,9 +167,12 @@ export function carriedStock(
 ): CaptureLotStockDto {
   const sources = sourceIds.map((lotId) => lotStockSelections(details, lotId))
   const carried: Record<string, Value> = {}
-  for (const field of LOT_FIELDS) {
+  for (const field of LOT_STOCK_FIELDS) {
+    if (field === 'approximate') {
+      continue
+    }
     const values = sources.map((source) => source[field] as Value)
-    const agreed = values.every((value) => canonical(value) === canonical(values[0]))
+    const agreed = values.every((value) => sameSelection(value, values[0]))
     const value = agreed ? values[0] : { mode: 'unknown' }
     if (value.mode !== 'inherit') {
       carried[field] = value
@@ -217,30 +182,20 @@ export function carriedStock(
 }
 
 /**
- * Retains the named stock defaults; the contract already refuses a default that inherits. With
- * `complete`, an omitted default is unset, and only the defaults that differ from `current` are
- * written, as Batch settings sends them all each save.
+ * Retains stock defaults, checked against the batch's as they stand: each default it changes must
+ * still hold its base, and an unchanged one writes nothing. With `complete`, as Batch settings
+ * send them, an omitted default is unset.
  */
 export async function applyStockDefaults(
   c: PoolClient,
   owner: Owner,
-  defaults: CaptureStockDefaultsDto,
+  edit: CaptureStockDefaultsEditDto,
   version: string,
-  complete?: { current: CaptureStockDetailsDto | undefined },
+  { complete }: { complete: boolean },
 ) {
-  for (const field of DEFAULT_FIELDS) {
-    const named = defaults[field] as Value | undefined
-    const value = named ?? (complete ? UNSET : undefined)
-    if (value === undefined) {
-      continue
-    }
-    const next = stored(field, value)
-    const current = (complete?.current?.defaults[field] as Value | undefined) ?? UNSET
-    if (complete && canonical(next) === canonical(current)) {
-      continue
-    }
-    await insert(c, owner, null, field, next, version)
-  }
+  const current = stockDefaults(await readStockDetails(c, owner.batchId))
+  const write = planned(() => planStockDefaultsEdit(current, edit, { complete }))
+  await insert(c, owner, null, write, version)
 }
 
 /**

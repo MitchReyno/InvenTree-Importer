@@ -155,6 +155,21 @@ test('a definite rejection is not retried until the input changes', async () => 
   expect(sent[1].payload).toBe('c')
 })
 
+test('a refused draft resolved without a new value is resent at the same revision', async () => {
+  const q = queue()
+  q.update('settings', 'b', { immediate: true })
+  await settle()
+  replies[0].reject(new IntakeRequestError(409, 'stock_field_changed'))
+  await settle()
+  q.update('settings', 'b', { immediate: true })
+  await settle()
+  expect(sent).toHaveLength(1)
+  q.resend('settings')
+  await settle()
+  expect(sent[1]).toMatchObject({ payload: 'b', revision: '1' })
+  expect(sent[1].key).not.toBe(sent[0].key)
+})
+
 test('disconnected queues keep drafts, report them and resume only when reconnected', async () => {
   const q = queue()
   q.setConnected(false)

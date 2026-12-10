@@ -126,6 +126,8 @@ function stockRecord(input: { capture: CaptureSnapshotDto; processing?: Processi
 }
 
 /** A confirm's stock member, when it is a lot edit. */
+const INHERIT = { mode: 'inherit' } as const
+
 const stockOf = (confirm: BatchRecordDto['confirm_all'] | null) =>
   confirm && 'stock' in confirm ? confirm.stock : undefined
 
@@ -185,6 +187,14 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
         value: '### Markings\n\n    RES-0144\n    8231',
       },
       add_tags: ['NOS', 'nsn:5961-00-123-4567'],
+      // Each field names the value it was shown against, so one changed since is refused.
+      base: {
+        batch: INHERIT,
+        tags: INHERIT,
+        packaging: INHERIT,
+        condition: INHERIT,
+        notes: INHERIT,
+      },
     },
   })
 
@@ -235,7 +245,10 @@ test('Confirm all leaves out a proposal that differs from a value the operator s
   assert.deepEqual(batch?.confirm, {
     kind: 'lot',
     id: lot,
-    stock: { batch: { mode: 'set', value: '8231' } },
+    stock: {
+      batch: { mode: 'set', value: '8231' },
+      base: { batch: { mode: 'set', value: '9001' } },
+    },
   })
   const all = record.confirm_all as { stock: Record<string, unknown> }
   assert.equal(all.stock.batch, undefined)
@@ -292,6 +305,7 @@ test('context tags and the lot’s notes are proposed, never effective until con
         mode: 'set',
         value: '### This stock\n\n- Two strips, counted by hand\n- Reel labels match the lot',
       },
+      base: { notes: INHERIT },
     },
   })
   assert.equal(
@@ -326,7 +340,7 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
       kind: 'lot',
       id: lot,
       quantity: { mode: 'set', value: '40' },
-      stock: { approximate: { mode: 'set', value: true } },
+      stock: { approximate: { mode: 'set', value: true }, base: { approximate: INHERIT } },
     },
   )
   assert.deepEqual(record.confirm_all, {
@@ -336,6 +350,7 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
     stock: {
       notes: { mode: 'set', value: '### Markings\n\n    RES-0144\n    8231' },
       approximate: { mode: 'set', value: true },
+      base: { notes: INHERIT, approximate: INHERIT },
     },
   })
 })
@@ -366,12 +381,15 @@ test('once the lot’s own tags are set, proposed tags are suggestions that Conf
     ],
   )
   // A tag's own Confirm adds it to the tags the lot holds when it applies.
-  assert.deepEqual(stockOf(tags[0].confirm ?? null), { add_tags: ['NOS'] })
+  assert.deepEqual(stockOf(tags[0].confirm ?? null), {
+    add_tags: ['NOS'],
+    base: { tags: { mode: 'set', value: ['spares'] } },
+  })
   assert.equal(stockOf(record.confirm_all ?? null)?.add_tags, undefined)
   assert.equal(stockOf(record.confirm_all ?? null)?.tags, undefined)
 })
 
-test('tag confirms never take the lot past 32 tags of its own', () => {
+test('tags past the 32 a lot holds are blocked by name, never dropped from Confirm all', () => {
   const full = Array.from({ length: 32 }, (_, index) => `t${index}`)
   const record = stockRecord({
     capture: capture({
@@ -383,7 +401,7 @@ test('tag confirms never take the lot past 32 tags of its own', () => {
   assert.equal(nos?.confirm, null)
   assert.match(nos?.blocked ?? '', /at most 32/)
 
-  // Context tags beyond the room are left out of Confirm all.
+  // Tags past the room are blocked, naming why, and Confirm all takes only those that fit.
   const many = Array.from({ length: 32 }, (_, index) => `c${index}`)
   const crowded = stockRecord({
     capture: capture({
@@ -401,11 +419,15 @@ test('tag confirms never take the lot past 32 tags of its own', () => {
     }),
     processing: processing([job(702, 'examine', [proposal(740, identity)])]),
   })
-  assert.equal(stockOf(crowded.confirm_all ?? null)?.add_tags?.length, 32)
-  assert.deepEqual(stockOf(crowded.confirm_all ?? null)?.add_tags?.slice(0, 2), [
-    'NOS',
-    'nsn:5961-00-123-4567',
-  ])
+  const added = stockOf(crowded.confirm_all ?? null)?.add_tags ?? []
+  assert.deepEqual(added.slice(0, 3), ['NOS', 'nsn:5961-00-123-4567', 'c0'])
+  assert.equal(added.length, 32)
+  const left = crowded.proposed_values?.filter((value) => value.confirm === null) ?? []
+  assert.deepEqual(
+    left.map((value) => value.value),
+    ['c30', 'c31'],
+  )
+  assert.match(left[0].blocked ?? '', /fill the 32/)
 })
 
 test('a batch or tags inherited from defaults equal to Examine’s are the operator’s, not Examine’s', () => {
@@ -467,6 +489,7 @@ test('the batch’s notes join the lot’s in the proposed stock notes', () => {
   const notes = record.proposed_values?.find((value) => value.field === 'stock_notes')
   assert.deepEqual(stockOf(notes?.confirm ?? null), {
     notes: { mode: 'set', value: '### This stock\n\n- Two strips\n- From the 1987 estate lot' },
+    base: { notes: INHERIT },
   })
 })
 

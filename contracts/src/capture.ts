@@ -32,7 +32,7 @@ import {
 } from './capture-primitives.ts'
 import {
   CaptureLotStockEdit,
-  CaptureStockDefaults,
+  CaptureStockDefaultsEdit,
   CaptureStockDetails,
   captureStockSchemas,
 } from './capture-stock.ts'
@@ -105,7 +105,7 @@ export const CaptureEdit = object({
       kind: Type.Literal('defaults'),
       quantity: Type.Optional(CaptureQuantity),
       location: Type.Optional(CaptureLocation),
-      stock: Type.Optional(CaptureStockDefaults),
+      stock: Type.Optional(CaptureStockDefaultsEdit),
     }),
     object({ kind: Type.Literal('add_part'), label }),
     object({

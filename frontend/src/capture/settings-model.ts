@@ -1,9 +1,13 @@
 import {
+  STOCK_DEFAULT_FIELDS,
   effectiveSettingsIntent,
+  sameSelection,
   stockDefaults,
   validate,
   type CaptureBatchSettingsChangeDto,
   type CaptureStockDefaultsDto,
+  type StockDefaultField,
+  type StockDefaultSelections,
   type StockPackagingDto,
   type CaptureDefaultLocationSettingDto,
   type CaptureReferenceDraftDto,
@@ -11,11 +15,14 @@ import {
 } from '@invimport/contracts'
 import type { Snapshot } from './types'
 import {
+  CHANGED_SINCE,
   CURRENCY_FORMAT,
   batchProblem,
   currencyProblem,
+  stockSelectionText,
   storedPackaging,
   storedTags,
+  type StockConflict,
 } from '#/records/stock-details'
 
 /** The batch's stock defaults as text; an empty field is unset. */
@@ -35,16 +42,23 @@ export type SettingsValues = {
   intent: CaptureSettingsIntentDto
   drafts: CaptureReferenceDraftDto[]
   stock: StockDefaultValues
+  /**
+   * The stock defaults as saved when the fields last took them: on load, on following a newer
+   * save and on each acknowledged save. A save sends it as their base, so the server refuses to
+   * change a default saved by someone else since.
+   */
+  stockBase: StockDefaultSelections
 }
 
 function note(batch: Snapshot, scope: 'batch' | 'order') {
   return batch.setting_notes?.find((record) => record.scope === scope)?.text ?? null
 }
 
-function stockDefaultValues(batch: Snapshot): StockDefaultValues {
-  const defaults = stockDefaults(batch.stock)
+type Selection = { mode: string; value?: unknown }
 
-  const set = <T>(selection: { mode: string; value?: unknown }) =>
+/** The stock defaults as the fields show them; an empty field is unset. */
+function stockDefaultValues(defaults: StockDefaultSelections): StockDefaultValues {
+  const set = <T>(selection: Selection) =>
     selection.mode === 'set' ? (selection.value as T) : undefined
 
   const packaging = set<StockPackagingDto>(defaults.packaging)
@@ -55,6 +69,17 @@ function stockDefaultValues(batch: Snapshot): StockDefaultValues {
     seal: packaging?.seal ?? '',
     currency: set<string>(defaults.currency) ?? '',
   }
+}
+
+/** The fields of a stock default as they show a saved value, for taking it in place of a draft. */
+export function stockDefaultFields(
+  field: StockDefaultField,
+  selection: Selection,
+): Partial<StockDefaultValues> {
+  const shown = stockDefaultValues({ ...stockDefaults(undefined), [field]: selection })
+  return field === 'packaging'
+    ? { packaging: shown.packaging, seal: shown.seal }
+    : { [field]: shown[field] }
 }
 
 export function settingsValues(batch: Snapshot): SettingsValues {
@@ -77,7 +102,8 @@ export function settingsValues(batch: Snapshot): SettingsValues {
     drafts: (batch.reference_drafts ?? []).map(
       ({ draft_id, kind, value }) => ({ draft_id, kind, value }) as CaptureReferenceDraftDto,
     ),
-    stock: stockDefaultValues(batch),
+    stock: stockDefaultValues(stockDefaults(batch.stock)),
+    stockBase: stockDefaults(batch.stock),
   }
 }
 
@@ -118,16 +144,57 @@ function storedDefaults(values: StockDefaultValues): Stored | { problem: string 
 }
 
 /**
- * Why the stock defaults can't be saved yet, or null: a value the server refuses, or a cleared
- * default currency an active lot's unit price still relies on.
+ * The defaults saved by someone else since the fields took them, which these fields would change.
+ * Nothing is sent until the operator keeps their value or takes the saved one for each.
  */
-export function stockDefaultsProblem(values: StockDefaultValues, batch: Snapshot) {
-  const stored = storedDefaults(values)
+export function stockDefaultConflicts(
+  values: SettingsValues,
+  batch: Snapshot,
+): StockConflict<StockDefaultField>[] {
+  const saved = stockDefaults(batch.stock)
+  const stored = storedDefaults(values.stock)
+  const conflicts: StockConflict<StockDefaultField>[] = []
+  for (const field of STOCK_DEFAULT_FIELDS) {
+    const changedSince = !sameSelection(values.stockBase[field], saved[field])
+    // An invalid draft can't be compared, so it differs until corrected.
+    const differs = 'problem' in stored || !sameSelection(stored.defaults[field]!, saved[field])
+    if (changedSince && differs) {
+      conflicts.push({ field, now: stockSelectionText(field, saved[field]) })
+    }
+  }
+  return conflicts
+}
+
+/**
+ * Why the stock defaults can't be saved yet, or null: a value the server refuses, a default saved
+ * since the fields took it, or a cleared default currency an active lot's price still relies on.
+ */
+export function stockDefaultsProblem(values: SettingsValues, batch: Snapshot) {
+  const stored = storedDefaults(values.stock)
   if ('problem' in stored) {
     return stored.problem
   }
+  if (stockDefaultConflicts(values, batch).length) {
+    return CHANGED_SINCE
+  }
   const details = { defaults: stored.defaults, lots: batch.stock?.lots ?? [] }
   return currencyProblem(batch, details)
+}
+
+/**
+ * The settings a save queues: the change without its stock defaults' base. The base is added as
+ * it is sent, because a save acknowledged between queueing and sending moves it on, and a queued
+ * draft is compared with the saved one by its values alone.
+ */
+export type SettingsPayload = Omit<CaptureBatchSettingsChangeDto, 'stock_defaults'> & {
+  stock_defaults: CaptureStockDefaultsDto
+}
+
+export function withStockBase(
+  payload: SettingsPayload,
+  base: StockDefaultSelections,
+): CaptureBatchSettingsChangeDto {
+  return { ...payload, stock_defaults: { ...payload.stock_defaults, base } }
 }
 
 /** Blank text means no current note; a cleared note becomes a Remove tombstone. */
@@ -149,12 +216,9 @@ function activeDrafts(values: SettingsValues) {
  * The complete-state autosave command, or null when local input is not valid yet. It is a deep
  * copy: form state is mutated in place, and a queued request must stay frozen.
  */
-export function settingsChange(
-  values: SettingsValues,
-  batch: Snapshot,
-): CaptureBatchSettingsChangeDto | null {
+export function settingsChange(values: SettingsValues, batch: Snapshot): SettingsPayload | null {
   const stock = storedDefaults(values.stock)
-  if ('problem' in stock || stockDefaultsProblem(values.stock, batch)) {
+  if ('problem' in stock || stockDefaultsProblem(values, batch)) {
     return null
   }
   const change: CaptureBatchSettingsChangeDto = structuredClone({
@@ -164,12 +228,12 @@ export function settingsChange(
     intent: values.intent,
     notes: { batch: noteText(values.batchNote), order: noteText(values.orderNote) },
     drafts: activeDrafts(values),
-    stock_defaults: stock.defaults,
+    stock_defaults: { ...stock.defaults, base: values.stockBase },
   })
   try {
     // The queue supplies the real revision when it sends; validation only checks the change.
     validate('CaptureEdit', { expected_revision: '1', change })
-    return change
+    return { ...change, stock_defaults: stock.defaults }
   } catch {
     return null
   }
@@ -180,7 +244,7 @@ export function settingsChange(
  * show their own problem and the title its own, so this covers any other value the contract refuses.
  */
 export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
-  if (!values.title.trim() || stockDefaultsProblem(values.stock, batch)) {
+  if (!values.title.trim() || stockDefaultsProblem(values, batch)) {
     return null
   }
   return settingsChange(values, batch)

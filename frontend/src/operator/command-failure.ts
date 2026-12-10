@@ -56,6 +56,24 @@ const REJECTION_MESSAGES: Record<string, string> = {
   price_currency_required:
     'A unit price needs a currency: its own, or the batch default currency in Batch settings.',
   tags_too_many: 'A stock item’s own tags hold at most 32; remove one first.',
+  stock_field_changed:
+    'A stock detail was saved since you started editing it, so nothing was saved. Load current values to keep your value or take the new one.',
+  stock_base_missing: 'This stock edit didn’t say what it was edited from, so nothing was saved.',
+}
+
+/** Refusals of a stock detail edit: definite, so nothing was applied. */
+const STOCK_REFUSALS = new Set([
+  'nsn_invalid',
+  'packaging_too_long',
+  'price_too_precise',
+  'price_currency_required',
+  'tags_too_many',
+  'stock_field_changed',
+  'stock_base_missing',
+])
+
+export function isStockRefusal(code: string) {
+  return STOCK_REFUSALS.has(code)
 }
 
 export function failureMessage(failure: CommandFailure): string {

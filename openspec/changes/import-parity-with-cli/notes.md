@@ -152,3 +152,60 @@ Pre-review impact check:
 - **Moved steps.** The stock-only `markLotEdited` now runs before the stock writes, as for every other lot edit. `add_tags` reads the lot's tags inside the locked transaction, just before its write. The projection looks up the estimate before building the stock view.
 - **Set and cleared across turns.** The editor's edits are set by input, cleared by a successful save or once the saved values catch up, and dropped on unmount; inputs are disabled while a save is in flight, so no edit lands between the send and its reset.
 
+
+### Review round 2 (2026-12-11T08:26+11:00)
+
+**Class rule, now enforced by the server (N1).** No accepted write changes a stock field away from a value its writer didn't see. Round 1 kept the rule in each client (B1 in the editor). N1 found it broken again in the same class: an editor read, then a Confirm, a Batch-settings save or "Keep my edits" over a newer revision, then a Save that overwrote the newer value. Patching each client would leave the next path open, so the design changed (D2 "Edits from an earlier read", both state-table rows, and the `capture-records` and `review-records` deltas):
+
+- every stock field an edit sends carries its `base`. Without one the edit is refused (`stock_base_missing`);
+- in the locked transaction, `planLotStockEdit` and `planStockDefaultsEdit` (contracts, shared by server and tests) refuse the whole edit with `stock_field_changed` (409, `fields` on the error) when a field would change but no longer holds its base;
+- `add_tags` merges only while tags were only added since its base.
+
+Refinement of the brief's "any field differs": a sent field already holding the value sent writes nothing, whatever its base. Refusing it would block a save whose result is already in place, and it can't overwrite anything.
+
+Findings and fixes:
+
+- **N1 (blocking): an edit from an earlier read overwrote a field saved since.** Fixed by the server rule above and by these clients:
+  - **Stock editor.** `StockEdits` now holds each stock field's base, taken at its first edit. `stockConflicts` lists fields saved otherwise since; `StockFieldChanged` shows "Changed since you started editing: now X." with Keep mine (`keepStockEdit`, base moves on) and Take the new value (`takeSavedStock`). Save waits while any conflict stands. `settledStockEdits` drops an edit the saved value caught up with.
+  - **Confirms.** They send the proposal state they were shown against (`withBase`).
+  - **Batch settings.** They send all four defaults with `stockBase`, the defaults as the fields last took them. The lane adds it as it sends (`withStockBase`), so a save acknowledged in between moves it on. The queued payload stays base-free, so equality with the saved payload is by values. A `stock_field_changed` refusal reads the batch and shows each changed default; keep or take resends at the same revision (`SaveQueue.resend`), so a save from another client still meets the 412.
+  - **`Batch.edit`.** It treats a stock refusal as definite, clearing the edit's key, instead of "Save not confirmed".
+- **N2 (blocking): Batch settings' stock defaults didn't say they aren't applied.** `StockDefaults` shows "Not applied by this deployment yet" while the build constant `STOCK_DETAILS_APPLIED` (contracts) is false. The records projection's `stockDetails` default now uses the same constant. It isn't a snapshot field, because the snapshot keeps its bytes unchanged while optional fields are absent. Task 5's Records bullet replaces the constant with the capability.
+- **Minor: Confirm all dropped tags past 32.** No tag is dropped now: a tag past the 32 a lot holds is blocked by name ("The proposed tags before this one fill the 32 a stock item holds; confirm the ones you want first."). A server refusal was not possible here, since a 34-tag `add_tags` fails the contract.
+- **Minor: split carried the approximate mark.** `carriedStock` skips it, as the children's counts are typed.
+
+RED:
+
+| Tests | Failed on 2161acd8 | Reason |
+| --- | --- | --- |
+| Contract tests | the new edit-planner file didn't import; 6 of 12 in `records-stock` | missing base, truncation |
+| PG `capture-stock-details` | 5 of 11 | three conflict scenarios accepted, split carried the mark, sequence sent edits without bases |
+| Editor | 6 of 12 | |
+| Settings stock tests | 5 of 5 | |
+| Queue `resend` | not run before the method was added | |
+
+Sequence tests:
+
+- **PG sequence.** It now sends stale edits, Confirms and settings with older bases. Its model refuses by field, as the server should.
+- **Frontend sequence (new).** `frontend/src/records/stock-details.sequence.test.ts` drives the real editor model (`editStock`, `settledStockEdits`, `stockConflicts`, `keepStockEdit`, `takeSavedStock`, `stockChange`) against a simulated server. Other clients' saves, Confirms with current or older bases, Batch-settings saves and no-op saves land between the editor's read and its Save. The server uses the contracts planners, citing `applyLotStockEdit`, `applyStockDefaults` and `stockDetailsFrom`, and validates its edits and snapshots against the contract schemas.
+  - Invariant: an accepted Save changes a field only from the value the operator saw, when they started editing it or kept their own over a changed one.
+  - Each seed (20261211, 7, 424242, 1, 99, 31337; 400 steps) records accepted saves after other writes, refusals by field, tags at 32 and unchanged saves writing no rows.
+  - Mutation check: making `editStock` take the current value as its base fails four of six seeds.
+
+Pre-review impact check:
+
+- **Readers of the changed state.** Stored shape is unchanged; only edits carry `base`.
+  - `planLotStockEdit` and `planStockDefaultsEdit` are read by `applyLotStockEdit` (lot edit, `repository.ts` 862), `applyStockDefaults` (`defaults` edit 936, `batch_settings` 1109) and the frontend sequence test.
+  - `retainLotStock` (split and merge, 1532) and `carriedStock` (`operator-commands.ts` 162) write without bases, as they create lots.
+  - Idempotent retries replay the retained outcome.
+- **Siblings, by search.**
+  - `grep stock_defaults|CaptureLotStockEdit|CaptureStockDefaultsEdit|add_tags` over contracts, frontend, intake-server and backend: `capture.ts` (`defaults` edit, now with base), `capture-intent.ts` (`batch_settings`, with base), `records.ts` 225 (the Confirm change, fed by `withBase`), `records-stock.ts`, `settings-model.ts`, `stock-details.ts` (both), `repository.ts` and the tests. All now send or check bases.
+  - `confirmAllOf(|proposedValue(`: `records-stock.ts` 516 and 519, both with `own`; the `records-proposed.ts` hits are a different function.
+  - `kind: 'lot'` stock sends: `StockDetailsEditor.tsx` 112 only. The lead session sends no stock edits.
+  - `settingsChange(`: `BatchSettingsPanel` 148, 240 and 307 and the model test. All queue base-free payloads; the lane's `send` adds the base.
+  - `IntakeRequestError(`: the new optional `fields` argument leaves every existing caller valid.
+- **Moved steps.** Stock reads moved into `applyLotStockEdit` and `applyStockDefaults`, inside the locked transaction just before their writes. The settings base is added at dispatch, after any acknowledgement.
+- **Set and cleared across turns.**
+  - Editor bases: set at a field's first edit; moved by Keep mine; cleared by Take, a successful save, catching up, or returning to the base text.
+  - `stockBase`: set at mount, on a clean follow (`reset`), on Discard and on each acknowledgement; moved by Keep or Take.
+  - An uncertain retry resends with the base as it then stands, which no acknowledgement can move while the queue is blocked.

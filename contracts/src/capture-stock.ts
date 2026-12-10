@@ -9,6 +9,12 @@ import {
   tagKey,
 } from './capture-primitives.ts'
 
+/**
+ * Whether this build adds stock with its stock details. Until it does, Review's stock records and
+ * Batch settings say saved details are not applied yet.
+ */
+export const STOCK_DETAILS_APPLIED = false
+
 /** InvenTree's StockItem.batch column. */
 export const STOCK_BATCH_MAX_CHARACTERS = 100
 /** InvenTree's StockItem.packaging column; the seal is written into it. */
@@ -87,10 +93,13 @@ export const CaptureLotStock = object({
 /**
  * A lot edit's stock details: the fields it names, each replacing the lot's own; `add_tags` adds
  * to the tags the lot holds when the edit applies, so a Confirm can't drop a tag added since.
+ * `base` holds, for each field sent, the lot's own selection the edit was made from (`tags` for
+ * `add_tags`); the server refuses the edit if a field it would change no longer holds it.
  */
 export const CaptureLotStockEdit = object({
   ...CaptureLotStock.properties,
   add_tags: Type.Optional(StockTags),
+  base: CaptureLotStock,
 })
 
 /**
@@ -102,6 +111,15 @@ export const CaptureStockDefaults = object({
   tags: Type.Optional(selection(StockTags)),
   packaging: Type.Optional(selection(StockPackaging)),
   currency: Type.Optional(selection(StockCurrency)),
+})
+
+/**
+ * Stock defaults to save, with `base`: each default as the editor read it, every one for Batch
+ * settings. The server refuses the save if a default it would change no longer holds its base.
+ */
+export const CaptureStockDefaultsEdit = object({
+  ...CaptureStockDefaults.properties,
+  base: CaptureStockDefaults,
 })
 
 /** Every stock detail selection of a batch; absent from a snapshot that has none. */
@@ -117,6 +135,7 @@ export const captureStockSchemas = {
   CaptureLotStock,
   CaptureLotStockEdit,
   CaptureStockDefaults,
+  CaptureStockDefaultsEdit,
   CaptureStockDetails,
 }
 
@@ -126,6 +145,7 @@ export type StockPriceDto = Static<typeof StockPrice>
 export type CaptureLotStockDto = Static<typeof CaptureLotStock>
 export type CaptureLotStockEditDto = Static<typeof CaptureLotStockEdit>
 export type CaptureStockDefaultsDto = Static<typeof CaptureStockDefaults>
+export type CaptureStockDefaultsEditDto = Static<typeof CaptureStockDefaultsEdit>
 export type CaptureStockDetailsDto = Static<typeof CaptureStockDetails>
 
 /** A stock detail the server refuses; `lotId` names the lot it concerns, when one does. */
@@ -366,4 +386,178 @@ export function stockCurrencyRefusal(
     }
   }
   return null
+}
+
+export const LOT_STOCK_FIELDS = [
+  'batch',
+  'tags',
+  'packaging',
+  'condition',
+  'notes',
+  'price',
+  'approximate',
+] as const satisfies readonly (keyof CaptureLotStockDto)[]
+export const STOCK_DEFAULT_FIELDS = [
+  'batch',
+  'tags',
+  'packaging',
+  'currency',
+] as const satisfies readonly (keyof CaptureStockDefaultsDto)[]
+
+export type LotStockField = (typeof LOT_STOCK_FIELDS)[number]
+export type StockDefaultField = (typeof STOCK_DEFAULT_FIELDS)[number]
+type StockSelection = { mode: string; value?: unknown }
+export type LotStockSelections = ReturnType<typeof lotStockSelections>
+export type StockDefaultSelections = ReturnType<typeof stockDefaults>
+
+/**
+ * What a stock edit does: the selections it writes, in field order, or, when it does nothing,
+ * the fields it would change that no longer hold the base it was made from.
+ */
+export type StockEditPlan<F extends string> =
+  { write: Partial<Record<F, StockSelection>> } | { changed: F[] }
+
+/** A selection as text with its keys sorted, so a stored copy and a sent one compare equal. */
+function selectionText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(selectionText).join(',')}]`
+  }
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${selectionText(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+/** Whether two selections hold the same value. */
+export const sameSelection = (left: StockSelection, right: StockSelection) =>
+  selectionText(left) === selectionText(right)
+
+/**
+ * A selection as the server stores it: tags normalised, packaging within InvenTree's column, an
+ * amount without trailing fractional zeros and within InvenTree's decimal places. Throws a
+ * `StockDetailError` for a value it refuses.
+ */
+export function storedStockSelection(
+  field: LotStockField | StockDefaultField,
+  value: StockSelection,
+): StockSelection {
+  if (value.mode !== 'set') {
+    return value
+  }
+  if (field === 'tags') {
+    return { mode: 'set', value: normaliseStockTags(value.value as string[]) }
+  }
+  if (field === 'packaging' && !packagingFits(value.value as StockPackagingDto)) {
+    throw new StockDetailError('packaging_too_long')
+  }
+  if (field === 'price') {
+    const price = value.value as StockPriceDto
+    if (!priceFits(price.amount)) {
+      throw new StockDetailError('price_too_precise')
+    }
+    return { mode: 'set', value: { ...price, amount: canonicalAmount(price.amount) } }
+  }
+  return value
+}
+
+/** The tags with `added` joined, refused past the 32 a lot's own tags hold. */
+function withAddedTags(tags: StockSelection, added: readonly string[]): StockSelection {
+  const own = tags.mode === 'set' ? (tags.value as string[]) : []
+  const merged = normaliseStockTags([...own, ...added])
+  if (merged.length > STOCK_TAGS_MAX) {
+    throw new StockDetailError('tags_too_many')
+  }
+  return { mode: 'set', value: merged }
+}
+
+/**
+ * Whether `add_tags` made from `base` still applies: the tags are unchanged, or tags were only
+ * added since. A removed tag, or tags cleared since, would come back with the merge.
+ */
+function onlyTagsAdded(base: StockSelection, current: StockSelection) {
+  if (sameSelection(base, current)) {
+    return true
+  }
+  // Inherited and set tags both take the default tags; any other change since alters that.
+  const followsDefaults = base.mode === 'inherit' || base.mode === 'set'
+  if (!followsDefaults || current.mode !== 'set') {
+    return false
+  }
+  const held = new Set((current.value as string[]).map(tagKey))
+  const read = base.mode === 'set' ? (base.value as string[]) : []
+  return read.every((tag) => held.has(tagKey(tag)))
+}
+
+/**
+ * A lot stock edit against the lot's own selections as they stand. Each field sent needs its
+ * base. A field whose value would change but no longer holds its base refuses the whole edit;
+ * a field left as it stands writes nothing. Throws a `StockDetailError` for a value it refuses.
+ */
+export function planLotStockEdit(
+  current: LotStockSelections,
+  edit: CaptureLotStockEditDto,
+): StockEditPlan<LotStockField> {
+  const write: Partial<Record<LotStockField, StockSelection>> = {}
+  const changed: LotStockField[] = []
+  for (const field of LOT_STOCK_FIELDS) {
+    const sent = edit[field] as StockSelection | undefined
+    const added = field === 'tags' ? edit.add_tags : undefined
+    if (sent === undefined && added === undefined) {
+      continue
+    }
+    const base = edit.base[field] as StockSelection | undefined
+    if (base === undefined) {
+      throw new StockDetailError('stock_base_missing')
+    }
+    const now = current[field] as StockSelection
+    const stale = sent === undefined ? !onlyTagsAdded(base, now) : !sameSelection(base, now)
+    let next = sent === undefined ? now : storedStockSelection(field, sent)
+    if (added !== undefined) {
+      next = withAddedTags(next, added)
+    }
+    if (sameSelection(next, now)) {
+      continue
+    }
+    if (stale) {
+      changed.push(field)
+    } else {
+      write[field] = next
+    }
+  }
+  return changed.length ? { changed } : { write }
+}
+
+/**
+ * Stock defaults against the batch's defaults as they stand, as `planLotStockEdit` does a lot's.
+ * With `complete` every default is sent, an omitted one as unset.
+ */
+export function planStockDefaultsEdit(
+  current: StockDefaultSelections,
+  edit: CaptureStockDefaultsEditDto,
+  { complete }: { complete: boolean },
+): StockEditPlan<StockDefaultField> {
+  const write: Partial<Record<StockDefaultField, StockSelection>> = {}
+  const changed: StockDefaultField[] = []
+  for (const field of STOCK_DEFAULT_FIELDS) {
+    const sent = (edit[field] as StockSelection | undefined) ?? (complete ? UNSET : undefined)
+    if (sent === undefined) {
+      continue
+    }
+    const base = edit.base[field] as StockSelection | undefined
+    if (base === undefined) {
+      throw new StockDetailError('stock_base_missing')
+    }
+    const now = current[field] as StockSelection
+    const next = storedStockSelection(field, sent)
+    if (sameSelection(next, now)) {
+      continue
+    }
+    if (sameSelection(base, now)) {
+      write[field] = next
+    } else {
+      changed.push(field)
+    }
+  }
+  return changed.length ? { changed } : { write }
 }

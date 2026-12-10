@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
   effectiveLotStock,
+  lotStockSelections,
   projectRecords,
+  stockDefaults,
   validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
@@ -69,8 +71,64 @@ async function operatorEdited(pool: { query: Function }, lotId: string) {
   return rows.rows[0].operator_edited as boolean
 }
 
-function edit(repo: Repo, batch: CaptureSnapshotDto, change: CaptureEditDto['change']) {
-  return checked(repo.edit(batch.id, randomUUID(), { expected_revision: batch.revision, change }))
+type Selections = Record<string, unknown>
+
+/** The selections `stock` sends, as `read` holds them: what a client that read it saw. */
+function baseOf(stock: Selections, read: Selections) {
+  const base: Selections = {}
+  for (const field of Object.keys(read)) {
+    if (stock[field] !== undefined || (field === 'tags' && stock.add_tags !== undefined)) {
+      base[field] = read[field]
+    }
+  }
+  return base
+}
+
+/** The change as a client that read `batch` sends it: each stock field with its value there. */
+function withBases(batch: CaptureSnapshotDto, change: CaptureEditDto['change']) {
+  if (change.kind === 'lot' && change.stock && !('base' in change.stock)) {
+    const stock = change.stock as Selections
+    const read = lotStockSelections(batch.stock, change.id)
+    return { ...change, stock: { ...stock, base: baseOf(stock, read) } }
+  }
+  if (change.kind === 'defaults' && change.stock && !('base' in change.stock)) {
+    const stock = change.stock as Selections
+    return { ...change, stock: { ...stock, base: baseOf(stock, stockDefaults(batch.stock)) } }
+  }
+  if (
+    change.kind === 'batch_settings' &&
+    change.stock_defaults &&
+    !('base' in change.stock_defaults)
+  ) {
+    return {
+      ...change,
+      stock_defaults: {
+        ...(change.stock_defaults as Selections),
+        base: stockDefaults(batch.stock),
+      },
+    }
+  }
+  return change
+}
+
+function edit(repo: Repo, batch: CaptureSnapshotDto, change: unknown) {
+  return checked(
+    repo.edit(batch.id, randomUUID(), {
+      expected_revision: batch.revision,
+      change: withBases(batch, change as CaptureEditDto['change']) as CaptureEditDto['change'],
+    }),
+  )
+}
+
+async function changedFields(work: Promise<unknown>, fields: string[]) {
+  await assert.rejects(
+    work,
+    (error) =>
+      error instanceof CaptureError &&
+      error.code === 'stock_field_changed' &&
+      error.statusCode === 409 &&
+      JSON.stringify(error.fields) === JSON.stringify(fields),
+  )
 }
 
 async function refusedWith(work: Promise<unknown>, code: string) {
@@ -267,6 +325,128 @@ test('default and lot tags merge, a default cannot inherit, and packaging must f
   }
 })
 
+test('an edit made before a Confirm saved is refused for the changed field, and nothing is written', async () => {
+  const { db, repo, batch, lots } = await setup()
+  try {
+    // Review's editor read empty tags; the operator typed `spares`, then confirmed NOS on the card.
+    const confirmed = await edit(repo, batch, {
+      kind: 'lot',
+      id: lots[0],
+      stock: { add_tags: ['NOS'], base: { tags: { mode: 'inherit' } } },
+    })
+    const rows = (await stockSelections(db.pool, batch.id)).length
+    const typed = {
+      kind: 'lot',
+      id: lots[0],
+      stock: {
+        tags: { mode: 'set', value: ['spares'] },
+        batch: { mode: 'set', value: '8231' },
+        base: { tags: { mode: 'inherit' }, batch: { mode: 'inherit' } },
+      },
+    }
+    await changedFields(edit(repo, confirmed, typed), ['tags'])
+    assert.equal((await checked(repo.read(batch.id))).revision, confirmed.revision)
+    assert.equal((await stockSelections(db.pool, batch.id)).length, rows)
+
+    // Keeping their own value resends it from the value now saved, and that is accepted.
+    const kept = await edit(repo, confirmed, {
+      ...typed,
+      stock: {
+        ...typed.stock,
+        base: { tags: { mode: 'set', value: ['NOS'] }, batch: { mode: 'inherit' } },
+      },
+    })
+    assert.deepEqual(kept.stock?.lots[0].tags, { mode: 'set', value: ['spares'] })
+    assert.deepEqual(kept.stock?.lots[0].batch, { mode: 'set', value: '8231' })
+  } finally {
+    await db.dispose()
+  }
+})
+
+test('a Confirm never brings back a tag removed after it was shown', async () => {
+  const { db, repo, batch, lots } = await setup()
+  try {
+    const shown = await edit(repo, batch, {
+      kind: 'lot',
+      id: lots[0],
+      stock: { tags: { mode: 'set', value: ['a', 'b'] } },
+    })
+    const removed = await edit(repo, shown, {
+      kind: 'lot',
+      id: lots[0],
+      stock: { tags: { mode: 'set', value: ['a'] } },
+    })
+    const confirm = {
+      kind: 'lot',
+      id: lots[0],
+      stock: { add_tags: ['NOS'], base: { tags: { mode: 'set', value: ['a', 'b'] } } },
+    }
+    await changedFields(edit(repo, removed, confirm), ['tags'])
+    // A tag added since is kept, as the merge was for.
+    const added = await edit(repo, removed, {
+      kind: 'lot',
+      id: lots[0],
+      stock: { tags: { mode: 'set', value: ['a', 'c'] } },
+    })
+    const merged = await edit(repo, added, {
+      ...confirm,
+      stock: { add_tags: ['NOS'], base: { tags: { mode: 'set', value: ['a'] } } },
+    })
+    assert.deepEqual(merged.stock?.lots[0].tags, { mode: 'set', value: ['a', 'c', 'NOS'] })
+  } finally {
+    await db.dispose()
+  }
+})
+
+test('Batch settings refuse to undo a default saved since they were read, and unchanged ones write nothing', async () => {
+  const { db, repo, batch } = await setup()
+  try {
+    const settings = (stock: object) => ({
+      kind: 'batch_settings',
+      title: batch.title,
+      default_location: { mode: 'unset' },
+      intent: {
+        supplier: { absent: false, selection: { mode: 'unset' } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      notes: { batch: null, order: null },
+      drafts: [],
+      stock_defaults: stock,
+    })
+    const readFirst = stockDefaults(batch.stock)
+    const other = await edit(repo, batch, {
+      kind: 'defaults',
+      stock: { currency: { mode: 'set', value: 'AUD' } },
+    })
+    // Read before AUD was saved, the panel still holds no currency and would clear it.
+    await changedFields(
+      edit(repo, other, settings({ batch: { mode: 'set', value: '7701' }, base: readFirst })),
+      ['currency'],
+    )
+    const rows = (await stockSelections(db.pool, batch.id)).length
+    const saved = await edit(
+      repo,
+      other,
+      settings({ batch: { mode: 'set', value: '7701' }, currency: { mode: 'set', value: 'AUD' } }),
+    )
+    assert.equal((await stockSelections(db.pool, batch.id)).length, rows + 1)
+    const again = await edit(
+      repo,
+      saved,
+      settings({ batch: { mode: 'set', value: '7701' }, currency: { mode: 'set', value: 'AUD' } }),
+    )
+    assert.equal((await stockSelections(db.pool, batch.id)).length, rows + 1)
+    // Every default Batch settings send needs its base.
+    await refusedWith(
+      edit(repo, again, settings({ base: { batch: { mode: 'set', value: '7701' } } })),
+      'stock_base_missing',
+    )
+  } finally {
+    await db.dispose()
+  }
+})
+
 test('a price keeps its value without trailing zeros, and zero is a price', async () => {
   const { db, repo, batch, lots } = await setup()
   try {
@@ -320,6 +500,9 @@ test('add_tags adds to the tags the lot holds when it applies, within 32', async
       'tags_too_many',
     )
     assert.equal((await checked(repo.read(batch.id))).revision, saved.revision)
+    // One more fits: the lot then holds exactly 32.
+    saved = await edit(repo, saved, { kind: 'lot', id: lots[1], stock: { add_tags: ['NOS'] } })
+    assert.equal((saved.stock?.lots[1].tags as { value: string[] }).value.length, 32)
   } finally {
     await db.dispose()
   }
@@ -344,6 +527,7 @@ test('split children keep the lot’s stock details, and a merge keeps only what
         tags: { mode: 'set', value: ['NOS'] },
         notes: { mode: 'set', value: 'Two strips' },
         price: { mode: 'set', value: { amount: '0.35' } },
+        approximate: { mode: 'set', value: true },
       },
     })
     saved = await edit(repo, saved, {
@@ -367,8 +551,11 @@ test('split children keep the lot’s stock details, and a merge keeps only what
       }
       return rest
     }
+    // Each child's count is typed in the split, so none of them is approximate.
+    const { approximate: mark, ...kept } = own(split, lots[0]) as Record<string, unknown>
+    assert.deepEqual(mark, { mode: 'set', value: true })
     for (const child of children) {
-      assert.deepEqual(own(split, child), own(split, lots[0]))
+      assert.deepEqual(own(split, child), kept)
     }
 
     const merged = await restructure(db.pool, binding, split, {
@@ -421,18 +608,39 @@ function generator(seed: number) {
 type Value = { mode: string; value?: unknown }
 type Fields = Record<string, Value>
 
+/** A value as text with its keys sorted, so a stored copy and a sent one compare equal. */
+function sortedText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(sortedText).join(',')}]`
+  }
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value).sort()
+    return `{${keys.map((key) => `${key}:${sortedText((value as Selections)[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+const same = (left: unknown, right: unknown) => sortedText(left) === sortedText(right)
+
+/** Thirty-one tags of a lot's own, so one more tag reaches the 32 it holds and two pass it. */
+const MANY = Array.from({ length: 31 }, (_, index) => `k${index}`)
+
 /**
  * Every tag the sequence writes, with how it is stored: written out here rather than derived, so
  * the test doesn't share the server's normalisation. Null is a refused NSN.
  */
 const STORED_TAG: Record<string, string | null> = {
   NOS: 'NOS',
-  nos: 'NOS',
+  nos: 'nos',
   spares: 'spares',
   Surplus: 'Surplus',
+  x1: 'x1',
+  x2: 'x2',
+  x3: 'x3',
   'NSN 5961-00-123-4567': 'nsn:5961-00-123-4567',
   'nsn:5961-00-123-4567': 'nsn:5961-00-123-4567',
   'NSN 12': null,
+  ...Object.fromEntries(MANY.map((tag) => [tag, tag])),
 }
 /** Every amount the sequence writes, as stored; null is finer than six decimal places. */
 const STORED_AMOUNT: Record<string, string | null> = {
@@ -450,6 +658,8 @@ const LOT_VALUES: Record<string, readonly Value[]> = {
   tags: [
     { mode: 'set', value: ['NOS', 'nos'] },
     { mode: 'set', value: ['NSN 5961-00-123-4567', 'spares'] },
+    { mode: 'set', value: MANY },
+    { mode: 'set', value: MANY },
     { mode: 'set', value: ['NSN 12'] },
     { mode: 'inherit' },
   ],
@@ -469,6 +679,7 @@ const LOT_VALUES: Record<string, readonly Value[]> = {
   ],
   approximate: [{ mode: 'set', value: true }, { mode: 'clear' }],
 }
+const ADDED_TAGS: readonly string[][] = [['NOS'], ['x1', 'x2'], ['x3', 'spares', 'nos'], ['NSN 12']]
 const DEFAULT_VALUES: Record<string, readonly Value[]> = {
   batch: [{ mode: 'set', value: '1999' }, { mode: 'unset' }],
   tags: [{ mode: 'set', value: ['Surplus'] }, { mode: 'clear' }],
@@ -476,6 +687,9 @@ const DEFAULT_VALUES: Record<string, readonly Value[]> = {
   currency: [{ mode: 'set', value: 'AUD' }, { mode: 'clear' }],
 }
 const LOT_FIELDS = ['batch', 'tags', 'packaging', 'condition', 'notes', 'price', 'approximate']
+const DEFAULT_FIELDS = ['batch', 'tags', 'packaging', 'currency']
+const INHERIT = { mode: 'inherit' } as const
+const UNSET = { mode: 'unset' } as const
 
 function pick<T>(random: () => number, values: readonly T[]) {
   return values[Math.floor(random() * values.length)]
@@ -523,6 +737,22 @@ function stored(field: string, value: Value): { refusal: string } | { value: Val
   return { value }
 }
 
+/**
+ * Whether `add_tags` read as `read` may join tags that are now `now`: nothing changed, or tags
+ * were only added; a removed tag or a clear would come back.
+ */
+function onlyAdded(read: Value, now: Value) {
+  if (same(read, now)) {
+    return true
+  }
+  if (!(read.mode === 'inherit' || read.mode === 'set') || now.mode !== 'set') {
+    return false
+  }
+  const held = (now.value as string[]).map((tag) => tag.toLowerCase())
+  const seen = read.mode === 'set' ? (read.value as string[]) : []
+  return seen.every((tag) => held.includes(tag.toLowerCase()))
+}
+
 /** The model the server must match: each lot's own selections and the batch defaults. */
 interface Model {
   defaults: Fields
@@ -532,7 +762,9 @@ interface Model {
 }
 
 const ownOf = (model: Model, lotId: string, field: string): Value =>
-  model.lots.get(lotId)?.[field] ?? { mode: 'inherit' }
+  model.lots.get(lotId)?.[field] ?? INHERIT
+
+const defaultOf = (model: Model, field: string): Value => model.defaults[field] ?? UNSET
 
 /** The currency rule, worked out from the model: an active lot's price needs a currency. */
 function currencyMissing(model: Model) {
@@ -558,61 +790,124 @@ function expectedDetails(model: Model) {
     : undefined
 }
 
-type Outcome = { refusal: string } | { model: Model }
+type Refusal = { refusal: string; fields?: string[] }
+type Outcome = Refusal | { model: Model; written: number }
 
-/** A lot write as the model applies it; `add_tags` joins the lot's tags as they stand. */
-function applyLotWrite(model: Model, lotId: string, stock: Record<string, unknown>): Outcome {
+/**
+ * A lot write as the server must apply it: each field it changes must still hold the base it was
+ * read with (`add_tags` may follow tags added since), and an unchanged field writes nothing.
+ */
+function applyLotWrite(model: Model, lotId: string, stock: Selections): Outcome {
+  const base = stock.base as Fields
   const next = structuredClone(model)
   const fields = { ...(next.lots.get(lotId) ?? {}) }
+  const changed: string[] = []
+  let written = 0
   for (const field of LOT_FIELDS) {
-    let value = stock[field] as Value | undefined
-    if (field === 'tags' && stock.add_tags) {
-      const base = value ?? ownOf(model, lotId, 'tags')
-      const own = base.mode === 'set' ? (base.value as string[]) : []
-      value = { mode: 'set', value: [...own, ...(stock.add_tags as string[])] }
-    }
-    if (value === undefined) {
+    const sent = stock[field] as Value | undefined
+    const added = field === 'tags' ? (stock.add_tags as string[] | undefined) : undefined
+    if (sent === undefined && added === undefined) {
       continue
     }
-    const result = stored(field, value)
-    if ('refusal' in result) {
-      return result
+    const read = base[field]
+    if (read === undefined) {
+      return { refusal: 'stock_base_missing' }
     }
-    if (field === 'tags' && ((result.value.value as string[] | undefined)?.length ?? 0) > 32) {
-      return { refusal: 'tags_too_many' }
+    const now = ownOf(model, lotId, field)
+    const stale = sent === undefined ? !onlyAdded(read, now) : !same(read, now)
+    let value = now
+    if (sent !== undefined) {
+      const result = stored(field, sent)
+      if ('refusal' in result) {
+        return result
+      }
+      value = result.value
     }
-    fields[field] = result.value
+    if (added !== undefined) {
+      const own = value.mode === 'set' ? (value.value as string[]) : []
+      const tags = storedTags([...own, ...added])
+      if (tags === null) {
+        return { refusal: 'nsn_invalid' }
+      }
+      if (tags.length > 32) {
+        return { refusal: 'tags_too_many' }
+      }
+      value = { mode: 'set', value: tags }
+    }
+    if (same(value, now)) {
+      continue
+    }
+    if (stale) {
+      changed.push(field)
+      continue
+    }
+    fields[field] = value
+    written += 1
+  }
+  if (changed.length) {
+    return { refusal: 'stock_field_changed', fields: changed }
   }
   next.lots.set(lotId, fields)
-  return currencyMissing(next) ? { refusal: 'price_currency_required' } : { model: next }
+  return currencyMissing(next) ? { refusal: 'price_currency_required' } : { model: next, written }
 }
 
-/** Defaults as the model applies them; Batch settings send them all, so an omitted one is unset. */
-function applyDefaultsWrite(model: Model, defaults: Fields, complete: boolean): Outcome {
+/** Defaults as the server must apply them; Batch settings send every one, an omitted one unset. */
+function applyDefaultsWrite(model: Model, stock: Selections, complete: boolean): Outcome {
+  const base = stock.base as Fields
   const next = structuredClone(model)
-  for (const field of Object.keys(DEFAULT_VALUES)) {
-    const value = defaults[field] ?? (complete ? { mode: 'unset' } : undefined)
-    if (value === undefined) {
+  const changed: string[] = []
+  let written = 0
+  for (const field of DEFAULT_FIELDS) {
+    const sent = (stock[field] as Value | undefined) ?? (complete ? UNSET : undefined)
+    if (sent === undefined) {
       continue
     }
-    const result = stored(field, value)
+    const read = base[field]
+    if (read === undefined) {
+      return { refusal: 'stock_base_missing' }
+    }
+    const now = defaultOf(model, field)
+    const result = stored(field, sent)
     if ('refusal' in result) {
       return result
     }
-    // An unchanged default writes nothing, so a never-set one stays absent.
-    if (!(complete && value.mode === 'unset' && next.defaults[field] === undefined)) {
+    if (same(result.value, now)) {
+      continue
+    }
+    if (same(read, now)) {
       next.defaults[field] = result.value
+      written += 1
+    } else {
+      changed.push(field)
     }
   }
-  return currencyMissing(next) ? { refusal: 'price_currency_required' } : { model: next }
+  if (changed.length) {
+    return { refusal: 'stock_field_changed', fields: changed }
+  }
+  return currencyMissing(next) ? { refusal: 'price_currency_required' } : { model: next, written }
+}
+
+/** The active lot holding the most tags of its own. */
+function fullest(model: Model) {
+  const count = (lotId: string) => {
+    const tags = ownOf(model, lotId, 'tags')
+    return tags.mode === 'set' ? (tags.value as string[]).length : 0
+  }
+  return model.active.reduce((best, lotId) => (count(lotId) > count(best) ? lotId : best))
 }
 
 /** What a split's children or a merge's lot start with: agreed selections, else unknown. */
 function carried(model: Model, sources: readonly string[]) {
   const fields: Fields = {}
   for (const field of LOT_FIELDS) {
-    const values = sources.map((lotId) => JSON.stringify(ownOf(model, lotId, field)))
-    const value: Value = new Set(values).size === 1 ? JSON.parse(values[0]) : { mode: 'unknown' }
+    // The new lots' counts are typed by the operator, so the approximate mark stays behind.
+    if (field === 'approximate') {
+      continue
+    }
+    const values = sources.map((lotId) => ownOf(model, lotId, field))
+    const value: Value = values.every((item) => same(item, values[0]))
+      ? values[0]
+      : { mode: 'unknown' }
     if (value.mode !== 'inherit') {
       fields[field] = value
     }
@@ -620,26 +915,48 @@ function carried(model: Model, sources: readonly string[]) {
   return fields
 }
 
+/** The selections `sent` names, as `view` holds them for the lot: what its writer read. */
+function lotBase(view: Model, lotId: string, sent: Selections) {
+  const base: Fields = {}
+  for (const field of LOT_FIELDS) {
+    if (sent[field] !== undefined || (field === 'tags' && sent.add_tags !== undefined)) {
+      base[field] = ownOf(view, lotId, field)
+    }
+  }
+  return base
+}
+
+function defaultsBase(view: Model, sent: Selections, complete: boolean) {
+  const base: Fields = {}
+  for (const field of DEFAULT_FIELDS) {
+    if (complete || sent[field] !== undefined) {
+      base[field] = defaultOf(view, field)
+    }
+  }
+  return base
+}
+
 /** A Review read whose write is sent later: a Confirm, or the stock editor's draft. */
 interface Pending {
   kind: 'confirm' | 'editor'
   revision: string
   lotId: string
-  stock: Record<string, unknown>
+  stock: Selections
   quantity?: unknown
 }
 
 type Event =
-  | { kind: 'lot' | 'editor'; stock: Record<string, Value> }
-  | { kind: 'defaults'; stock: Fields }
-  | { kind: 'settings'; stock: Fields; sharedTags: string[] }
+  | { kind: 'lot' | 'editor'; stock: Fields; stale: boolean }
+  | { kind: 'add'; tags: string[]; stale: boolean }
+  | { kind: 'defaults'; stock: Fields; stale: boolean }
+  | { kind: 'settings'; stock: Fields; sharedTags: string[]; stale: boolean }
   | { kind: 'note'; lot: boolean }
   | { kind: 'confirm'; all: boolean; later: boolean }
   | { kind: 'send'; reload: boolean }
   | { kind: 'split' | 'merge' | 'stale' }
 
 function lotStock(random: () => number) {
-  const stock: Record<string, Value> = {}
+  const stock: Fields = {}
   for (const field of LOT_FIELDS) {
     if (random() < 0.3) {
       stock[field] = pick(random, LOT_VALUES[field])
@@ -653,7 +970,7 @@ function lotStock(random: () => number) {
 
 function defaultsStock(random: () => number, every: boolean) {
   const stock: Fields = {}
-  for (const field of Object.keys(DEFAULT_VALUES)) {
+  for (const field of DEFAULT_FIELDS) {
     if (random() < (every ? 0.6 : 0.4)) {
       const value = pick(random, DEFAULT_VALUES[field])
       // Batch settings leave out an unset default rather than send it.
@@ -667,30 +984,39 @@ function defaultsStock(random: () => number, every: boolean) {
 
 function nextEvent(random: () => number): Event {
   const roll = random()
+  // A write that kept its fields from an earlier read: the N1 case, sent at the current revision.
+  const stale = random() < 0.35
   if (roll < 0.03) {
     return { kind: 'stale' }
   }
-  if (roll < 0.25) {
-    return { kind: 'lot', stock: lotStock(random) }
+  if (roll < 0.16) {
+    return { kind: 'lot', stock: lotStock(random), stale }
+  }
+  if (roll < 0.2) {
+    // Tags alone, so a lot holds 31 and the next added tag meets the limit.
+    return { kind: 'lot', stock: { tags: { mode: 'set', value: MANY } }, stale: false }
+  }
+  if (roll < 0.27) {
+    return { kind: 'add', tags: pick(random, ADDED_TAGS), stale }
   }
   if (roll < 0.33) {
-    return { kind: 'defaults', stock: defaultsStock(random, false) }
+    return { kind: 'defaults', stock: defaultsStock(random, false), stale }
   }
   if (roll < 0.41) {
     const sharedTags = random() < 0.5 ? [] : ['Surplus']
-    return { kind: 'settings', stock: defaultsStock(random, true), sharedTags }
+    return { kind: 'settings', stock: defaultsStock(random, true), sharedTags, stale }
   }
-  if (roll < 0.47) {
+  if (roll < 0.46) {
     return { kind: 'note', lot: random() < 0.6 }
   }
-  if (roll < 0.62) {
+  if (roll < 0.6) {
     return { kind: 'confirm', all: random() < 0.5, later: random() < 0.5 }
   }
-  if (roll < 0.72) {
-    return { kind: 'editor', stock: lotStock(random) }
+  if (roll < 0.7) {
+    return { kind: 'editor', stock: lotStock(random), stale: false }
   }
   if (roll < 0.86) {
-    return { kind: 'send', reload: random() < 0.5 }
+    return { kind: 'send', reload: random() < 0.6 }
   }
   return { kind: random() < 0.5 ? 'split' : 'merge' }
 }
@@ -736,19 +1062,87 @@ function examineRead(batch: CaptureSnapshotDto, active: readonly string[]): Proc
 }
 
 /**
- * The class rule from round 1: a write made from an earlier read either is refused or changes only
- * what it names, so nothing written between its read and its write is lost.
+ * Checks, from the server's own reads, that every field an accepted write changed held the value
+ * its writer read; `add_tags` may also follow tags added since.
  */
-test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges keep what each write didn’t name', async () => {
+function assertReadBeforeWrite(
+  before: Fields,
+  after: Fields,
+  stock: Selections,
+  fields: readonly string[],
+) {
+  const base = stock.base as Fields
+  for (const field of fields) {
+    if (same(before[field], after[field])) {
+      continue
+    }
+    const merged =
+      field === 'tags' && stock.tags === undefined && stock.add_tags !== undefined
+        ? onlyAdded(base.tags, before.tags)
+        : false
+    assert.ok(
+      same(before[field], base[field]) || merged,
+      `${field} changed from ${sortedText(before[field])}, which its writer read as ${sortedText(base[field])}`,
+    )
+  }
+}
+
+/**
+ * The class rule from rounds 1 and 2, enforced by the server: an accepted write changes only the
+ * fields it sends, and only from the values its writer read. A write made from an earlier read is
+ * refused, by revision or by field, and keeps nothing it didn't see.
+ */
+test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges never change a value their writer didn’t read', async (t) => {
   const seed = Number(process.env.STOCK_SEQUENCE_SEED ?? 20261211)
   const random = generator(seed)
   const { db, binding, repo, batch, lots } = await setup()
   const trace: unknown[] = []
   let current = batch
   let model: Model = { defaults: {}, lots: new Map(), active: [...lots], retired: new Set() }
+  // Earlier states, for writes whose fields were read before later saves.
+  const views: Model[] = [model]
   const pending: Pending[] = []
+  const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0 }
 
-  /** Sends a lot write and checks it against the model: refused, or exactly what it names. */
+  const viewFor = (stale: boolean) => (stale ? pick(random, views) : model)
+
+  /** Sends a stock write, then checks the outcome, the rows written and what changed. */
+  async function send(
+    change: CaptureEditDto['change'],
+    revision: string,
+    expected: Outcome,
+    check: (read: CaptureSnapshotDto) => void,
+  ) {
+    const outcome = 'refusal' in expected ? expected : 'ok'
+    trace.push({ change, revision, expected: outcome })
+    const rows = (await stockSelections(db.pool, current.id)).length
+    const attempt = repo.edit(current.id, randomUUID(), { expected_revision: revision, change })
+    if ('refusal' in expected) {
+      await assert.rejects(
+        attempt,
+        (error) =>
+          error instanceof CaptureError &&
+          error.code === expected.refusal &&
+          same(error.fields, expected.fields),
+      )
+      if (expected.refusal === 'stock_field_changed') {
+        accepted.refusedByField += 1
+      }
+      return false
+    }
+    const before = current
+    current = await checked(attempt)
+    model = expected.model
+    views.push(model)
+    if (views.length > 8) {
+      views.shift()
+    }
+    // An unchanged value writes nothing, so Batch settings sending every default costs no rows.
+    assert.equal((await stockSelections(db.pool, current.id)).length, rows + expected.written)
+    check(before)
+    return true
+  }
+
   async function sendLot(write: Pending, revision: string) {
     const expected: Outcome =
       revision !== current.revision
@@ -762,20 +1156,23 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
       ...(write.quantity ? { quantity: write.quantity } : {}),
       stock: write.stock,
     } as CaptureEditDto['change']
-    trace.push({ change, revision, expected: 'refusal' in expected ? expected.refusal : 'ok' })
-    const attempt = repo.edit(current.id, randomUUID(), { expected_revision: revision, change })
-    if ('refusal' in expected) {
-      await refusedWith(attempt, expected.refusal)
-      return
+    const sent = await send(change, revision, expected, (before) => {
+      const own = (snapshot: CaptureSnapshotDto) => lotStockSelections(snapshot.stock, write.lotId)
+      assertReadBeforeWrite(own(before), own(current), write.stock, LOT_FIELDS)
+    })
+    if (sent) {
+      // A stock edit is an operator edit of the lot, so the lead keeps to suggestions for it.
+      assert.equal(await operatorEdited(db.pool, write.lotId), true)
+      const tags = lotStockSelections(current.stock, write.lotId).tags
+      if (tags.mode === 'set' && (tags.value as string[]).length === 32) {
+        accepted.fullTags += 1
+      }
     }
-    current = await checked(attempt)
-    model = expected.model
-    // A stock edit is an operator edit of the lot, so the lead keeps to suggestions for it.
-    assert.equal(await operatorEdited(db.pool, write.lotId), true)
+    return sent
   }
 
   try {
-    for (let index = 0; index < 80; index += 1) {
+    for (let index = 0; index < 150; index += 1) {
       const event = nextEvent(random)
       const lotId = pick(random, model.active)
       trace.push({ event, lotId })
@@ -785,17 +1182,25 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
           edit(repo, stale, { kind: 'note', subject_id: null, text: 'Too late' }),
           'revision_conflict',
         )
-      } else if (event.kind === 'lot') {
+      } else if (event.kind === 'lot' || event.kind === 'add') {
+        const sent: Selections = 'tags' in event ? { add_tags: event.tags } : { ...event.stock }
+        // Half the added tags go to the lot holding most, so the 32-tag limit is reached.
+        const target = 'tags' in event && random() < 0.5 ? fullest(model) : lotId
+        const stock = { ...sent, base: lotBase(viewFor(event.stale), target, sent) }
         await sendLot(
-          { kind: 'editor', revision: current.revision, lotId, stock: event.stock },
+          { kind: 'editor', revision: current.revision, lotId: target, stock },
           current.revision,
         )
       } else if (event.kind === 'editor') {
-        // The draft names only the fields the operator changed from its base.
-        pending.push({ kind: 'editor', revision: current.revision, lotId, stock: event.stock })
+        // The draft sends only the fields the operator changed, each with the value it read.
+        const stock = { ...event.stock, base: lotBase(model, lotId, event.stock) }
+        pending.push({ kind: 'editor', revision: current.revision, lotId, stock })
       } else if (event.kind === 'defaults' || event.kind === 'settings') {
         const complete = event.kind === 'settings'
-        const expected = applyDefaultsWrite(model, event.stock, complete)
+        const stock = {
+          ...event.stock,
+          base: defaultsBase(viewFor(event.stale), event.stock, complete),
+        }
         const change: CaptureEditDto['change'] = complete
           ? {
               kind: 'batch_settings',
@@ -808,16 +1213,17 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
               },
               notes: { batch: null, order: null },
               drafts: [],
-              stock_defaults: event.stock as never,
+              stock_defaults: stock as never,
             }
-          : { kind: 'defaults', stock: event.stock as never }
-        const attempt = edit(repo, current, change)
-        if ('refusal' in expected) {
-          await refusedWith(attempt, expected.refusal)
-        } else {
-          current = await attempt
-          model = expected.model
-        }
+          : { kind: 'defaults', stock: stock as never }
+        await send(change, current.revision, applyDefaultsWrite(model, stock, complete), (before) =>
+          assertReadBeforeWrite(
+            stockDefaults(before.stock),
+            stockDefaults(current.stock),
+            stock,
+            DEFAULT_FIELDS,
+          ),
+        )
       } else if (event.kind === 'note') {
         current = await edit(repo, current, {
           kind: 'note',
@@ -852,11 +1258,34 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
         }
       } else if (event.kind === 'send') {
         const write = pending.shift()
-        // A stale Confirm is never resent, as Review re-reads the record; the editor's
-        // "Load current values, keep this draft" resends only the draft's own fields.
+        // A stale Confirm is never resent, as Review re-reads the record. After "Load current
+        // values, keep this draft" the editor shows each field changed since its read, and the
+        // operator keeps their value (from the value now saved) or takes the saved one.
         const reload = event.reload && write?.kind === 'editor' && !model.retired.has(write.lotId)
-        if (write) {
-          await sendLot(write, reload ? current.revision : write.revision)
+        if (write && reload) {
+          const stock: Selections = { ...write.stock }
+          const base = { ...(stock.base as Fields) }
+          for (const field of Object.keys(base)) {
+            const now = ownOf(model, write.lotId, field)
+            if (same(base[field], now)) {
+              continue
+            }
+            if (random() < 0.5) {
+              base[field] = now
+            } else {
+              delete stock[field]
+              delete base[field]
+            }
+          }
+          if (Object.keys(base).length) {
+            const others = write.revision !== current.revision
+            const sent = await sendLot({ ...write, stock: { ...stock, base } }, current.revision)
+            if (sent && others) {
+              accepted.afterOthers += 1
+            }
+          }
+        } else if (write) {
+          await sendLot(write, write.revision)
         }
       } else if (event.kind === 'split' && model.active.length < 4) {
         const before = current
@@ -878,6 +1307,7 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
         next.active = [...next.active.filter((id) => id !== lotId), ...children]
         next.retired.add(lotId)
         model = next
+        views.push(model)
       } else if (event.kind === 'merge' && model.active.length >= 2) {
         const sources = [
           lotId,
@@ -902,12 +1332,20 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
           next.retired.add(source)
         }
         model = next
+        views.push(model)
       }
       // A refused write changes nothing; an accepted one changes only what the model says.
       const read = await checked(repo.read(current.id))
       assert.equal(read.revision, current.revision)
       assert.deepEqual(read.stock, expectedDetails(model))
       assert.equal(currencyMissing(model), false)
+    }
+    t.diagnostic(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}`)
+    // The sequence must reach the cases it is for, not only stale refusals.
+    if (process.env.STOCK_SEQUENCE_SEED === undefined) {
+      assert.ok(accepted.afterOthers > 0, 'no draft was accepted after other writes')
+      assert.ok(accepted.refusedByField > 0, 'no write was refused by a changed field')
+      assert.ok(accepted.fullTags > 0, 'no lot reached 32 tags')
     }
   } catch (error) {
     console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)

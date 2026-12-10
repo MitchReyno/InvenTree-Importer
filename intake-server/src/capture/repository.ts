@@ -50,8 +50,9 @@ import {
 import { appendEvent, idempotent, retainedResponse, sha256 } from '#/db/authority.ts'
 import { readEvidenceObservations } from './evidence-observation-read.ts'
 import {
-  applyLotStock,
+  applyLotStockEdit,
   applyStockDefaults,
+  retainLotStock,
   requireStockCurrency,
   stockDetailsFrom,
 } from './stock-details.ts'
@@ -858,7 +859,7 @@ async function applyLockedCaptureEdit(
       await select(change.id, 'quantity', change.quantity)
       await select(change.id, 'location', change.location)
       if (change.stock !== undefined) {
-        await applyLotStock(c, owner, change.id, change.stock, nextRevision)
+        await applyLotStockEdit(c, owner, change.id, change.stock, nextRevision)
       }
       await executeDatabaseQuery(
         queryDatabase(c)
@@ -932,7 +933,7 @@ async function applyLockedCaptureEdit(
       await select(null, 'quantity', change.quantity)
       await select(null, 'location', change.location)
       if (change.stock !== undefined) {
-        await applyStockDefaults(c, owner, change.stock, nextRevision)
+        await applyStockDefaults(c, owner, change.stock, nextRevision, { complete: false })
       }
       break
     case 'note':
@@ -1110,7 +1111,7 @@ async function applyBatchSettings(
       { batchId: b.id, actorId: b.actor_id },
       change.stock_defaults,
       nextRevision,
-      { current: current.stock },
+      { complete: true },
     )
   }
 
@@ -1528,7 +1529,7 @@ export async function lockCaptureForOperatorCommand(
       ),
 
     setStock: (lotId, value) =>
-      applyLotStock(client, { batchId, actorId: retained.actor_id }, lotId, value, nextRevision),
+      retainLotStock(client, { batchId, actorId: retained.actor_id }, lotId, value, nextRevision),
 
     async setLotPart(lotId, partSubjectId) {
       await executeDatabaseQuery(

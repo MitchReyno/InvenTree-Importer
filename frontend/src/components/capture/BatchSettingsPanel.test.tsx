@@ -1181,10 +1181,16 @@ const NO_STOCK_DEFAULTS = {
   currency: { mode: 'unset' },
 }
 
+/** The defaults a save sent, without the base they were edited from. */
+function sentDefaults(save: Save) {
+  const { base: _base, ...defaults } = save.change.stock_defaults ?? { base: {} }
+  return defaults
+}
+
 /** The snapshot after a save, with the stock defaults the server then holds: those it wrote. */
 function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
   const defaults = Object.fromEntries(
-    Object.entries(save.change.stock_defaults ?? {}).filter(([, value]) => value.mode !== 'unset'),
+    Object.entries(sentDefaults(save)).filter(([, value]) => value.mode !== 'unset'),
   )
   return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock?.lots ?? [] } }
 }
@@ -1194,9 +1200,9 @@ test('stock defaults for every lot autosave with the batch settings, each save s
   await user.type(title, '!')
   await user.tab()
   await settle()
-  // Unchanged defaults write nothing, so a batch without any sends them all unset.
-  expect(saves[0].change.stock_defaults).toEqual(NO_STOCK_DEFAULTS)
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  // Unchanged defaults write nothing, so a batch without any sends them all unset, from unset.
+  expect(saves[0].change.stock_defaults).toEqual({ ...NO_STOCK_DEFAULTS, base: NO_STOCK_DEFAULTS })
+  await act(async () => saves[0].resolve(savedWithStock(batch, saves[0])))
   await settle()
 
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
@@ -1205,18 +1211,21 @@ test('stock defaults for every lot autosave with the batch settings, each save s
   await user.type(within(stock).getByRole('textbox', { name: 'Currency' }), 'aud')
   await user.tab()
   await idle()
-  // Input typed while a save is in flight is sent once that save is acknowledged.
+  // Input typed while a save is in flight is sent once that save is acknowledged, from the
+  // defaults that save left: the operator's own, so the server doesn't refuse them as changed.
   for (let index = 1; index < saves.length; index += 1) {
     const save = saves[index]
-    await act(async () => save.resolve(nextSnapshot(batch, save)))
+    await act(async () => save.resolve(savedWithStock(batch, save)))
     await idle()
   }
-  expect(saves.at(-1)?.change.stock_defaults).toEqual({
+  expect(saves.length).toBeGreaterThan(2)
+  expect(sentDefaults(saves.at(-1)!)).toEqual({
     batch: { mode: 'set', value: '8231' },
     tags: { mode: 'set', value: ['NOS', 'surplus'] },
     packaging: { mode: 'unset' },
     currency: { mode: 'set', value: 'AUD' },
   })
+  expect(saves.at(-1)?.change.stock_defaults?.base).toEqual(sentDefaults(saves.at(-2)!))
 })
 
 test('a stock default saved once can be cleared again', async () => {
@@ -1238,7 +1247,75 @@ test('a stock default saved once can be cleared again', async () => {
   await user.tab()
   await idle()
   expect(saves.length).toBe(sent + 1)
-  expect(saves.at(-1)?.change.stock_defaults).toEqual(NO_STOCK_DEFAULTS)
+  expect(saves.at(-1)?.change.stock_defaults).toEqual({
+    ...NO_STOCK_DEFAULTS,
+    base: { ...NO_STOCK_DEFAULTS, batch: { mode: 'set', value: '8231' } },
+  })
+})
+
+/** Another client set AUD; the operator's save, kept over it, would clear it unseen. */
+async function refusedOverAud(user: ReturnType<typeof setup>['user'], title: HTMLElement) {
+  await user.type(title, ' A')
+  await idle()
+  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await settle()
+  await user.click(
+    screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
+  )
+  await settle()
+  expect(saves[1]).toMatchObject({ revision: '5' })
+  expect(saves[1].change.stock_defaults?.base?.currency).toEqual({ mode: 'unset' })
+  await act(async () =>
+    saves[1].reject(new IntakeRequestError(409, 'stock_field_changed', undefined, ['currency'])),
+  )
+  await settle()
+}
+
+const withAud = {
+  ...batch,
+  revision: '5',
+  stock: { defaults: { currency: { mode: 'set', value: 'AUD' } }, lots: [] },
+} as unknown as CaptureSnapshotDto
+
+test('a stock default saved by someone else is shown, and the operator keeps their own', async () => {
+  const { user, panel, title } = setup({ read: async () => withAud })
+  await refusedOverAud(user, title)
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  const changed = within(stock).getByRole('group', {
+    name: 'Currency changed since you started editing',
+  })
+  expect(changed).toHaveTextContent('now AUD')
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('')
+  await user.click(within(changed).getByRole('button', { name: 'Keep mine' }))
+  await idle()
+  expect(saves).toHaveLength(3)
+  expect(saves[2].change.stock_defaults).toMatchObject({
+    currency: { mode: 'unset' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+  expect(saves[2].change.title).toBe('Two packets A')
+})
+
+test('a stock default saved by someone else can be taken in place of the field', async () => {
+  const { user, panel, title } = setup({ read: async () => withAud })
+  await refusedOverAud(user, title)
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  const changed = within(stock).getByRole('group', {
+    name: 'Currency changed since you started editing',
+  })
+  await user.click(within(changed).getByRole('button', { name: 'Take the new value' }))
+  await idle()
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
+  expect(saves[2].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'AUD' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+})
+
+test('stock defaults say they are not applied by this deployment yet', () => {
+  const { panel } = setup()
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  expect(stock).toHaveTextContent(/Not applied by this deployment yet/)
 })
 
 test('clearing a default currency a lot’s price uses is held back with its reason', async () => {

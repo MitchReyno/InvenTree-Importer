@@ -157,7 +157,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - **Executor:** `effects-body.ts` (stock details in the create); new steps for tags, catalogue creates and existing-Part changes, with their recovery.
   - **Preparation:** `review/stage-plan.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
   - **Contracts:** preview and result rows.
-  - **Records:** `records/reader.ts` passes `stockDetails` to the projection once the deployment's capability applies stock details, so stock records stop saying they are not applied by this deployment yet.
+  - **Records:** `records/reader.ts` passes `stockDetails` to the projection, and Batch settings read the same, once the deployment's capability applies stock details, in place of the build constant `STOCK_DETAILS_APPLIED`, so stock records and stock defaults stop saying they are not applied by this deployment yet.
   - **Migration:** operation kinds and result codes.
 - Prerequisites: tasks 2–4; BI-042 PR-D merged.
 - Acceptance: listed in the task map.

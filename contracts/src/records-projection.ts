@@ -23,6 +23,7 @@ import {
   researchCatalogue,
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
+import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -519,7 +520,7 @@ export function projectRecords({
   datasheetSubjects = [],
   fillConfirmations = [],
   stageEffects = false,
-  stockDetails = false,
+  stockDetails = STOCK_DETAILS_APPLIED,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
