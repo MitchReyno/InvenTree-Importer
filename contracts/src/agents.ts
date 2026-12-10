@@ -284,9 +284,13 @@ export const AgentSessionList = object({
   /** False when the configured profile runs no agent sessions, so an empty list means nothing. */
   sessions_supported: Type.Boolean(),
 })
-/** A saved instruction sent to the batch's sessions; finished ones are woken to apply it. */
+/** A saved instruction sent to the batch's sessions. */
 export const InstructionDelivery = object({
   sessions: Type.Integer({ minimum: 0, maximum: 100000 }),
+  /**
+   * Idle sessions due a wake for it as delivery committed. The wake sweep wakes them later, so
+   * this is no promise that one runs; each session's continuation says that.
+   */
   woken: Type.Integer({ minimum: 0, maximum: 100000 }),
 })
 /** Pauses or resumes agent sessions; pausing cancels nothing. */

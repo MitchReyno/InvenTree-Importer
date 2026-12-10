@@ -6,12 +6,12 @@ import {
   CRASHED_TURN_LIMIT,
   READ_LEVEL_HEADER,
 } from '@invimport/contracts'
-import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+import type { Pool } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
+import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import { deliverInstructions } from '#/agents/instructions.ts'
@@ -25,6 +25,7 @@ import {
 } from '#/agents/session/session-runner.ts'
 import { transaction } from '#/db/database.ts'
 import { grantProcessing } from '#/processing/grants.ts'
+import { crashStreakWritable } from '#/agents/session/crash-limit.ts'
 import {
   generator,
   jobRevision,
@@ -367,45 +368,6 @@ test('a turn the next supervisor recovers from a lost worker counts toward the c
   }
 })
 
-/**
- * A pool whose transactions run `landing` once, right after the first query whose text includes
- * `marker` returns, before the transaction's next statement.
- */
-function landingAfterQuery(pool: Pool, marker: string, landing: () => Promise<void>) {
-  const state = { landed: false }
-  const wrapClient = (client: PoolClient) =>
-    new Proxy(client, {
-      get(target, property) {
-        if (property === 'query') {
-          return async (...args: unknown[]) => {
-            const result = await (target.query as (...given: unknown[]) => Promise<unknown>)(
-              ...args,
-            )
-            const text =
-              typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text
-            if (!state.landed && text?.includes(marker)) {
-              state.landed = true
-              await landing()
-            }
-            return result
-          }
-        }
-        const value = Reflect.get(target, property, target) as unknown
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    })
-  const wrapped = new Proxy(pool, {
-    get(target, property) {
-      if (property === 'connect') {
-        return async () => wrapClient(await target.connect())
-      }
-      const value = Reflect.get(target, property, target) as unknown
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-  })
-  return { pool: wrapped, state }
-}
-
 /** Waits until `work` has finished or some connection waits for a lock, so another can go on. */
 async function finishedOrBlocked(fixture: Fixture, work: Promise<unknown>) {
   let done = false
@@ -499,9 +461,6 @@ async function untilLockWaiters(fixture: Fixture, count: number, what: string) {
   }
 }
 
-/** The lineage's latest-session read, which a wake makes first to plan and again under its locks. */
-const PLAN_READ = '"processing_attempt"."number" DESC'
-
 /**
  * Holds every claim of a slot just after its slot write, while `hold` is held: the write's foreign
  * key check has share-locked the attempt by then.
@@ -521,8 +480,14 @@ async function slotWritePause(fixture: Fixture) {
       FOR EACH ROW WHEN (NEW.attempt_id IS NOT NULL) EXECUTE FUNCTION test_pause_slot_write();`)
   const holder = await fixture.db.pool.connect()
   await holder.query('SELECT pg_advisory_lock($1)', [key])
+  let held = true
   return {
+    /** Lets paused slot writes go on; safe to call again, as a test's cleanup does. */
     release: async () => {
+      if (!held) {
+        return
+      }
+      held = false
       await holder.query('SELECT pg_advisory_unlock($1)', [key])
       holder.release()
     },
@@ -569,6 +534,55 @@ test("a wake planned before a claim waits for the claim's locks without a deadlo
     )
     assert.equal(stale.state.landed, true)
     assert.equal(await sessionState(fixture, session.attempt), 'finished')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+/** `work`'s outcome, or 'timed out' if it hasn't settled within `ms`. */
+async function within<T>(work: Promise<T>, ms: number) {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<'timed out'>((resolve) => {
+    timer = setTimeout(() => resolve('timed out'), ms)
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** How long a message to one batch may wait while another batch's claim holds the slot lock. */
+const PROMPT_APPEND_MS = 2_000
+
+test("a claim holding the slot lock doesn't hold up a message to another batch's session", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const first = await fixture.seedCapture()
+    const second = await fixture.seedCapture()
+    const a = await lotSession(fixture, first, first.packetA, { state: 'queued' })
+    const b = await lotSession(fixture, second, second.packetA, { state: 'queued' })
+    // A's claim pauses just after its slot write, holding the actor's slot lock.
+    const pause = await slotWritePause(fixture)
+    try {
+      const claimA = runner.claim(a.attempt, finishes)
+      await untilLockWaiters(fixture, 1, "A's claim paused holding the slot lock")
+      // B's claim finds the slot lock held; it must not keep B's job locked while it waits.
+      const claimB = runner.claim(b.attempt, finishes)
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      const sent = await within(send(fixture, second.batch.id, b.job, b.attempt), PROMPT_APPEND_MS)
+      await pause.release()
+      assert.equal(sent, 'accepted', "the message to B's session is taken while A's claim is open")
+      assert.deepEqual([await claimA, await claimB], ['finished', 'finished'])
+    } finally {
+      await pause.release()
+    }
   } finally {
     await runner.dispose()
     await fixture.dispose()
@@ -641,52 +655,6 @@ test('a wake that loses a deadlock leaves its session for the next sweep, and th
   }
 })
 
-test('a wake planned from an earlier idle state keeps the state it found under the locks', async () => {
-  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  const runner = await scriptedRunner({
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    toolUrl: 'http://127.0.0.1:1/unused',
-  })
-  try {
-    const capture = await fixture.seedCapture()
-    const batchId = capture.batch.id
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
-    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
-    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
-    // A wake plans from `interrupted`. Before it locks, another worker wakes the session, its
-    // turn finishes, and an evidence group's instruction arrives.
-    const evidence = randomUUID()
-    const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
-      assert.equal(
-        await wakeAndClaim(fixture, runner, session.attempt, finishes),
-        'finished',
-        'the other worker finished a turn',
-      )
-      await fixture.db.pool.query(
-        `INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key)
-         SELECT $1,$2,coalesce(max(seq),0)+1,'evidence',$3,$4
-           FROM agent_session_inbox WHERE session_lineage_id=$2`,
-        [evidence, session.job, { evidence_id: randomUUID(), version_id: randomUUID() }, evidence],
-      )
-    })
-    const woken = await transaction(stale.pool, (client) => queueSessionResume(client, session.job))
-    assert.equal(stale.state.landed, true)
-    assert.equal(woken, session.attempt, 'the instruction wakes it')
-    // The instruction is withdrawn before the claim, which puts the session back as the wake
-    // found it: finished, not the state it planned from.
-    await fixture.db.pool.query('INSERT INTO agent_session_inbox_withdrawal(item_id) VALUES($1)', [
-      evidence,
-    ])
-    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
-    assert.equal(await sessionState(fixture, session.attempt), 'finished')
-  } finally {
-    await runner.dispose()
-    await fixture.dispose()
-  }
-})
-
 test('a turn cancelled before its lost worker is recovered adds nothing to the crash run', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const runner = await scriptedRunner({
@@ -747,6 +715,100 @@ test('a turn cancelled before its lost worker is recovered adds nothing to the c
   }
 })
 
+test('cancelling a crash-limited idle session keeps its run, and Start fresh starts at none', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash <= CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    const cancelled = await fixture.http(
+      `/batches/${batchId}/processing/${session.job}/cancellation`,
+      { expected_revision: await jobRevision(fixture, session.job), attempt_id: session.attempt },
+    )
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    // The sweep settles the idle session as cancelled; the run it reached stays as it was.
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.deepEqual(enqueued, [])
+    assert.equal(await sessionState(fixture, session.attempt), 'cancelled')
+    assert.equal((await crashStreak(fixture, session.attempt)).streak, CRASHED_TURN_LIMIT)
+    // Cancellation is why it stopped now, not the crashes.
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, session.job, session.attempt, 'cancelled'),
+      { action: 'fresh', needs: [], stopped: 'cancelled' },
+    )
+    assert.equal(await replace(fixture, batchId, session.job, session.attempt), 'accepted')
+    const fresh = await fixture.db.pool.query<{ current_attempt_id: string }>(
+      'SELECT current_attempt_id FROM processing_job WHERE id=$1',
+      [session.job],
+    )
+    assert.equal((await crashStreak(fixture, fresh.rows[0].current_attempt_id)).streak, 0)
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a delivery that reads a session before its third crash settles counts no wake for it', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash < CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the two resistor packets apart.', fixture.identity.actor],
+    )
+    // Delivery reads the session idle one crash short of the limit; the third crash settles
+    // before it writes.
+    const third = landingAfterQuery(fixture.api.pool, 'ORDER BY lineage_id', async () => {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    })
+    assert.deepEqual(await deliverInstructions(third.pool, fixture.config, batchId), {
+      sessions: 1,
+      woken: 0,
+    })
+    assert.equal(third.state.landed, true)
+    assert.deepEqual(await crashStreak(fixture, session.attempt), {
+      streak: CRASHED_TURN_LIMIT,
+      turns: CRASHED_TURN_LIMIT + 1,
+    })
+    const continuation = await readContinuation(
+      fixture,
+      batchId,
+      session.job,
+      session.attempt,
+      'lot',
+    )
+    assert.equal(continuation.action, 'fresh')
+    assert.equal(continuation.stopped, 'crashed')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
 test('a coordinator role granted before the crash streak settles turns once its grants are refreshed', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const runner = await scriptedRunner({
@@ -759,12 +821,15 @@ test('a coordinator role granted before the crash streak settles turns once its 
     // `grantProcessing` gives but the new column's (the only one it added).
     const role = fixture.runner.name
     await fixture.db.pool.query(`REVOKE UPDATE(crash_streak) ON agent_session FROM ${role}`)
+    // The session worker's start check refuses such a role before it settles anything.
+    assert.equal(await crashStreakWritable(fixture.runner.pool), false)
     const capture = await fixture.seedCapture()
     const before = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     assert.equal(await runner.claim(before.attempt, finishes), '42501', 'settlement is refused')
     assert.equal(await sessionState(fixture, before.attempt), 'running')
     // The documented upgrade step: refresh the coordinator role's grants as provisioned.
     await grantProcessing(fixture.db.pool, role, 'runner')
+    assert.equal(await crashStreakWritable(fixture.runner.pool), true)
     const after = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
     assert.equal(await runner.claim(after.attempt, crashes), 'interrupted')
     assert.deepEqual(await crashStreak(fixture, after.attempt), { streak: 1, turns: 1 })
@@ -799,7 +864,7 @@ test('a crash-limited batch Examine lead is advised to start a fresh session, wi
     assert.equal(recovery, continuationAdvice(continuation))
     assert.equal(
       recovery,
-      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. If this session works on several lots, the fresh session is for the selected lot only, and each other lot needs its own. Start a fresh session.`,
+      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. Start a fresh session.`,
     )
     // Start fresh replaces the batch's lead, which reads the message the crashed turns left.
     assert.equal(await replace(fixture, batchId, lead.job, lead.attempt), 'accepted')

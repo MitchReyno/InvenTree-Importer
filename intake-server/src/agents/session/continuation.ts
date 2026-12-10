@@ -281,6 +281,7 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     action,
     needs: prerequisites(action, state, facts),
     ...(action === 'fresh' && stopped ? { stopped } : {}),
+    ...(stopped === 'crashed' && facts.group ? { lot_group: true as const } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
   }
   if (action !== 'message' && action !== 'queued') {

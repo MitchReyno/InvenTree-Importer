@@ -37,7 +37,9 @@ function withCrashedAsFailed<T>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
       if (key === 'continuation' && (item as { stopped?: string } | null)?.stopped === 'crashed') {
-        return [key, { ...(item as object), stopped: 'failed' }]
+        // `lot_group` came with `crashed`, so a level-1 client knows neither.
+        const { lot_group: _group, ...older } = item as { lot_group?: true }
+        return [key, { ...older, stopped: 'failed' }]
       }
       return [key, withCrashedAsFailed(item)]
     }),

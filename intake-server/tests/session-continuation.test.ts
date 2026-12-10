@@ -158,6 +158,15 @@ test('a crash-limited interrupted session needs Start fresh, whatever its gates 
     decideContinuation(facts('interrupted', { crashLimited: true, freshRefusal: 'match_waiting' })),
     { action: 'fresh', needs: [], stopped: 'crashed', fresh_refusal: 'match_waiting' },
   )
+  // Only a lot group's session is marked shared, and only when crash-limited.
+  const group = { viewerJobId: 'a', members: [] }
+  assert.deepEqual(decideContinuation(facts('interrupted', { crashLimited: true, group })), {
+    action: 'fresh',
+    needs: [],
+    stopped: 'crashed',
+    lot_group: true,
+  })
+  assert.equal(decideContinuation(facts('failed', { group })).lot_group, undefined)
   // Cancellation, a newer attempt and a requeue come first; other states ignore the fact.
   assert.equal(
     decideContinuation(facts('interrupted', { crashLimited: true, attemptState: 'cancelled' }))

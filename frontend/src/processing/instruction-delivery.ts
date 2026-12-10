@@ -98,11 +98,10 @@ export function deliveryMessage(delivery: InstructionDelivery) {
   if (delivery.status !== 'sent') {
     return null
   }
-  const { sessions, woken } = delivery
+  const { sessions } = delivery
   if (sessions === 0) {
     return 'No session is working on the batch yet; new ones start with it.'
   }
-  return `Sent to ${sessions} ${sessions === 1 ? 'session' : 'sessions'}${
-    woken ? `; ${woken} finished ${woken === 1 ? 'one is' : 'ones are'} woken to apply it.` : '.'
-  }`
+  // Waking is the wake sweep's, after delivery; each session's status says whether it runs.
+  return `Sent to ${sessions} ${sessions === 1 ? 'session' : 'sessions'}.`
 }

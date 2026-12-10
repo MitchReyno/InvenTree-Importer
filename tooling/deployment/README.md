@@ -157,7 +157,7 @@ Migration `0068` adds `agent_session_raw_output`, which stays empty until a late
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
-Migration `0069` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then refresh the coordinator role's grants the way they were provisioned (`grantProcessing(…, 'runner')`), before starting the new build's session worker. Without the grant, every settlement is refused, its slot stays held and the session stays running.
+Migration `0069` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every settlement would be refused, so the session worker refuses to start (`session_role_grants_stale`).
 
 ### Model lists from the guest
 
@@ -255,7 +255,27 @@ The verifier uses Python 3 and exports the selected platform when the engine rep
 
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn. The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles. For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers. Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories. The API and both agent workers refuse, when they start, a database whose migrations differ from their own, so an older one can't start on a database a newer build migrated; rolling back across a migration, such as `0040`, needs the database backup taken before it. The check runs only at start: it does not stop a process that is already running.
 
-To roll out a build with a migration, drain and stop every process of the old build (API, coordinator and any other worker) before applying it. Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited. Then apply the migration and start the matching build.
+To roll out a build with a migration:
+
+1. Drain and stop every process of the old build (API, coordinator and any other worker). Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited.
+2. Apply the migration.
+3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0069`, which adds `agent_session.crash_streak`, grant the coordinator's role the new column. Connect as the database owner (`$owner_url`) and name the role the session worker logs in as, the user in its `INTAKE_AGENT_DATABASE_URL`:
+
+   ```sh
+   psql "$owner_url" -v ON_ERROR_STOP=1 -v role="$coordinator_role" <<'SQL'
+   GRANT UPDATE(crash_streak) ON public.agent_session TO :"role";
+   SQL
+   ```
+
+4. Check the grant as the coordinator's role before starting it. This prints `t`:
+
+   ```sh
+   psql "$INTAKE_AGENT_DATABASE_URL" -tAc \
+     "SELECT has_column_privilege('public.agent_session','crash_streak','UPDATE')"
+   ```
+
+   The session worker makes the same check when it starts and refuses to run without it (`session_role_grants_stale`), since every settlement it made would be refused and leave its session running.
+5. Start the matching build.
 
 Stop the agent workers of the old build before starting new ones even when no migration ships, and never run two builds' workers for one actor. A starting worker waits for a lost worker's claims and settlements still in flight only when those writes check the supervisor lock, which builds before this one don't (`intake-server/src/agents/supervisor-fence.ts`).
 

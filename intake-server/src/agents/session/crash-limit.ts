@@ -1,4 +1,4 @@
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { CRASHED_TURN_LIMIT, type SessionStateDto } from '@invimport/contracts'
 
 /** Settled states that end a crash streak: the turn ran and the session can go on from it. */
@@ -58,4 +58,16 @@ export async function crashLimited(client: PoolClient, attemptId: string) {
     [attemptId],
   )
   return rows.rows[0]?.limited === true
+}
+
+/**
+ * Whether this connection's role may write the crash streak. A coordinator role granted before
+ * the streak was added can't, and every settlement it made would be refused, so the session
+ * worker checks before it recovers or claims anything.
+ */
+export async function crashStreakWritable(client: Pool | PoolClient) {
+  const granted = await client.query<{ writable: boolean }>(
+    `SELECT has_column_privilege('public.agent_session','crash_streak','UPDATE') AS writable`,
+  )
+  return granted.rows[0]?.writable === true
 }

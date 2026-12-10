@@ -11,7 +11,7 @@ import {
   runSessionTurn,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
-import { claimSessionSlot } from '#/agents/session/slots.ts'
+import { claimSessionSlot, SlotLockBusy } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -224,7 +224,7 @@ test('a first turn requeued after a startup timeout still runs when its inbox wa
   assert.equal(state, 'finished')
 })
 
-test('a claim waiting for the slot lock reads the VM capacity once it has the lock', async (t) => {
+test('a claim that finds the slot lock held reads no capacity, and reads it afresh once it has the lock', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   await saveAgentSettings(
@@ -240,9 +240,14 @@ test('a claim waiting for the slot lock reads the VM capacity once it has the lo
   const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
   const second = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
   let capacity = 3
+  let reads = 0
+  const read = () => {
+    reads += 1
+    return capacity
+  }
   assert.equal(
     await transaction(fixture.runner.pool, (client) =>
-      claimSessionSlot(client, fixture.config, first.attempt, () => capacity),
+      claimSessionSlot(client, fixture.config, first.attempt, read),
     ),
     true,
   )
@@ -253,15 +258,24 @@ test('a claim waiting for the slot lock reads the VM capacity once it has the lo
   await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
     `agent-slots:${fixture.config.actorId}`,
   ])
-  const waiting = transaction(fixture.runner.pool, (client) =>
-    claimSessionSlot(client, fixture.config, second.attempt, () => capacity),
+  reads = 0
+  await assert.rejects(
+    transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, second.attempt, read),
+    ),
+    SlotLockBusy,
   )
-  await new Promise((settle) => setTimeout(settle, 300))
+  assert.equal(reads, 0, 'no capacity is read without the lock')
   capacity = 1
   await holder.query('COMMIT')
   // Released before the fixture is disposed, which waits for its checked-out connections.
   holder.release()
-  assert.equal(await waiting, false)
+  assert.equal(
+    await transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, second.attempt, read),
+    ),
+    false,
+  )
 })
 
 test('an established session whose retry lost its only wake item goes back to idle', async (t) => {

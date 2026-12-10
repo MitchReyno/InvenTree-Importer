@@ -15,6 +15,9 @@ import type {
   SessionInputDto,
 } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
+import { send } from '../support/continuation.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'
@@ -1850,6 +1853,90 @@ test('a /6 session keeps a retired group’s instruction', async (t) => {
   ])
   const withdrawn = await fixture.db.pool.query('SELECT 1 FROM agent_session_inbox_withdrawal')
   assert.equal(withdrawn.rowCount, 0)
+})
+
+test('a wake planned from an earlier idle state restores the state it found once its group instruction is withdrawn', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture, batchId } = batch
+  const { row } = await successorOf(batch, 'led 0603 red', 'research')
+  let driven = 0
+  let script: SessionDriver = async () => undefined
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': ((turn, context) => {
+        driven += 1
+        return script(turn, context)
+      }) as SessionDriver,
+    },
+  }
+  const turn = (next: SessionDriver) => {
+    script = next
+    return runSessionTurn(deps, row.attempt_id, new AbortController().signal)
+  }
+  const readsAll: SessionDriver = async (session) => {
+    for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
+      session.onDelivered(item.seq)
+    }
+  }
+  // The first turn crashes, and a message is waiting: a wake plans from `interrupted`.
+  assert.equal(
+    await turn(async () => {
+      throw new NativeSessionError('agent_process_failed')
+    }),
+    'interrupted',
+  )
+  assert.equal(await send(fixture, batchId, row.job_id, row.attempt_id), 'accepted')
+  await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+  const revision = async () =>
+    (
+      await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM media_batch WHERE batch_id=$1',
+        [batchId],
+      )
+    ).rows[0].revision
+  const media = async (change: MediaEditDto['change']) =>
+    (await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      expected_revision: await revision(),
+      change,
+    })) as MediaSnapshotDto
+  let group = ''
+  // Before the wake locks, another worker wakes the session and its turn finishes; then a group's
+  // instruction is saved and delivered.
+  const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
+    const queued = await transaction(fixture.runner.pool, (client) =>
+      queueSessionResume(client, row.job_id),
+    )
+    assert.equal(queued, row.attempt_id)
+    assert.equal(await turn(readsAll), 'finished')
+    group = (await media({ kind: 'group', label: 'Shelf' })).groups[0].id
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
+      [batchId, group, fixture.identity.actor],
+    )
+    await deliverInstructions(fixture.api.pool, fixture.config, batchId)
+    assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Keep the shelf together'])
+  })
+  const woken = await transaction(stale.pool, (client) => queueSessionResume(client, row.job_id))
+  assert.equal(stale.state.landed, true)
+  assert.equal(woken, row.attempt_id, 'the instruction wakes it')
+  const before = await fixture.db.pool.query<{ turn_count: string }>(
+    'SELECT turn_count::text FROM agent_session WHERE attempt_id=$1',
+    [row.attempt_id],
+  )
+  // The operator ungroups before the claim: the instruction is withdrawn, so the claim runs no
+  // turn and puts the session back as the wake found it.
+  await media({ kind: 'ungroup', group_id: group })
+  assert.deepEqual(await pendingInstructions(fixture, row.job_id), [])
+  driven = 0
+  assert.equal(await turn(readsAll), 'finished')
+  assert.equal(driven, 0, 'no turn ran')
+  const after = await fixture.db.pool.query<{ state: string; turn_count: string }>(
+    'SELECT session_state AS state, turn_count::text FROM agent_session WHERE attempt_id=$1',
+    [row.attempt_id],
+  )
+  assert.deepEqual(after.rows[0], { state: 'finished', turn_count: before.rows[0].turn_count })
 })
 
 test('a /7 session keeps an instruction it read before the ungroup, and isn’t woken by a withdrawn one', async (t) => {

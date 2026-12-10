@@ -41,8 +41,20 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
 }
 
 /**
+ * Another claim holds the actor's slot lock. The claim holds its session's rows by then, so it
+ * doesn't wait: it rolls back, releasing them, and the caller tries again after a pause.
+ */
+export class SlotLockBusy extends Error {
+  constructor() {
+    super('slot_lock_busy')
+  }
+}
+
+/**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
- * are serialized, the limit is read on each claim, a `/1` lane holder counts as one slot, and
+ * are serialized: the actor's slot lock is only tried, never waited for, since the caller already
+ * holds its session's rows, and a claim that finds it held throws `SlotLockBusy`. The limit is
+ * read on each claim, a `/1` lane holder counts as one slot, and
  * queued sessions start oldest first, Examine lead sessions before per-lot ones. No session
  * waits behind a queued Inventory, which may be held at its gate. Lowering the limit only stops
  * new claims. `vmCapacity` reads the turns the agent VM holds, which lower the limit for VM
@@ -55,9 +67,13 @@ export async function claimSessionSlot(
   vmCapacity?: () => number,
 ) {
   const db = queryDatabase(client)
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
-    `agent-slots:${config.actorId}`,
-  ])
+  const lock = await client.query<{ taken: boolean }>(
+    'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 7319)) AS taken',
+    [`agent-slots:${config.actorId}`],
+  )
+  if (!lock.rows[0].taken) {
+    throw new SlotLockBusy()
+  }
   const held = await executeDatabaseQuery(
     db
       .select({ slot: agentSlots.slotIndex })

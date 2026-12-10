@@ -25,7 +25,9 @@ const WOKEN = new Set(['waiting_input', 'finished', 'interrupted'])
  * Sends the batch's current instructions to each of its sessions' inboxes, once per saved version.
  * A running session reads them as it works, a queued one when it starts, and a waiting or finished
  * one is woken by the wake sweep to apply them. It runs after the instruction is saved, so a
- * failed delivery never undoes the instruction.
+ * failed delivery never undoes the instruction. `woken` counts the idle sessions due a wake as
+ * the delivery commits; the wake itself is the sweep's, and each session's continuation says
+ * whether it runs.
  */
 export async function deliverInstructions(
   pool: Pool,
@@ -63,13 +65,9 @@ export async function deliverInstructions(
       crash_limited: boolean
       lineage_id: string
     }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
-    // Each session, and whether the wake sweep will wake it for the instruction.
-    const sessions = new Map<string, boolean>()
+    const sessions = new Set<string>()
     for (const destination of destinations) {
-      sessions.set(
-        destination.attempt_id,
-        WOKEN.has(destination.session_state) && !destination.crash_limited,
-      )
+      sessions.add(destination.attempt_id)
       const lineage = destination.lineage_id
       const saved = await instructionsFor(client, batchId, lineage, instructions)
       const given = await client.query<{ id: string }>(
@@ -90,9 +88,16 @@ export async function deliverInstructions(
     if (sessions.size && instructions.length) {
       await appendEvent(client, batch.streamId, 'session_inbox_changed', { batch_id: batchId })
     }
+    // Read again under the job locks the appends took, so a turn that settled meanwhile, such as
+    // a crash reaching the limit, is counted as it now stands.
+    const { rows: due } = await client.query<{ attempt_id: string }>(
+      `SELECT attempt_id FROM (${liveInstructions}) live
+       WHERE batch_id=$1 AND session_state = ANY($2::text[]) AND NOT crash_limited`,
+      [batchId, [...WOKEN]],
+    )
     return {
       sessions: sessions.size,
-      woken: [...sessions.values()].filter(Boolean).length,
+      woken: instructions.length ? due.filter((row) => sessions.has(row.attempt_id)).length : 0,
     }
   })
 }

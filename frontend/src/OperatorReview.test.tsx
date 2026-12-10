@@ -1745,7 +1745,7 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
   await user.click(screen.getByRole('button', { name: 'Send to the agents again' }))
   expect(deliverInstructions).toHaveBeenCalledTimes(2)
   expect(
-    await screen.findByText('Sent to 2 sessions; 1 finished one is woken to apply it.'),
+    await screen.findByText('Sent to 2 sessions.'),
   ).toBeVisible()
 })
 

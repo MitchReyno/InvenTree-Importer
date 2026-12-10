@@ -1,0 +1,480 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
+import type { Pool, PoolClient } from 'pg'
+import { processingFixture } from '../support/processing.ts'
+import { lotSession } from '../support/sessions.ts'
+import { type Fixture } from '../support/lot-pipeline.ts'
+import {
+  captureRevision,
+  jobRevision,
+  type Runner,
+  scriptedRunner,
+  sessionState,
+} from '../support/continuation.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { deliverInstructions } from '#/agents/instructions.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import {
+  interruptRunningSessions,
+  queueSessionResume,
+  type SessionDriver,
+} from '#/agents/session/session-runner.ts'
+import { transaction } from '#/db/database.ts'
+import { cancelProcessing } from '#/processing/commands.ts'
+import { replaceSession } from '#/processing/session-replacement.ts'
+
+/**
+ * Every pair of writers that share a session's rows, overlapped on two connections in both orders:
+ * the first is paused after one of its locking statements, the second runs until it finishes or
+ * waits for a lock, then the first goes on. Neither may deadlock, and both finish within a bound.
+ * The pause points are the first writer's 1st, 2nd, 4th and 8th locking statements; set
+ * `SESSION_LOCK_PAIRS_EXHAUSTIVE=1` to try every one.
+ */
+
+/** How long both writers may take once the first is let go. */
+const FINISH_MS = 15_000
+/** How long the second may run before it is taken as blocked by something other than a lock. */
+const SECOND_ALONE_MS = 2_000
+const EXHAUSTIVE = process.env.SESSION_LOCK_PAIRS_EXHAUSTIVE === '1'
+const SAMPLED_POINTS = [1, 2, 4, 8]
+/** Runs only pairs whose first writer has this name, when set, as when chasing one finding. */
+const ONLY = process.env.SESSION_LOCK_PAIRS_FIRST
+
+/** Statements that take or wait for a row, table or advisory lock. */
+const LOCKING =
+  /\bfor (update|share|no key update|key share)\b|^\s*(update|insert|delete)\b|advisory/i
+
+/** The writer a query runs for, carried through its awaits. */
+const writerContext = new AsyncLocalStorage<string>()
+
+interface Pause {
+  writer: string
+  /** The locking statement, counted from 1, after which the writer waits. */
+  at: number
+  seen: number
+  hit: Promise<void>
+  onHit: () => void
+  release: Promise<void>
+  go: () => void
+}
+
+/** Wraps a pool so the armed writer waits after its `at`-th locking statement. */
+function pausingPool(pool: Pool, current: { pause?: Pause }) {
+  const after = async (text: string | undefined) => {
+    const pause = current.pause
+    if (!pause || writerContext.getStore() !== pause.writer || !text || !LOCKING.test(text)) {
+      return
+    }
+    pause.seen += 1
+    if (pause.seen === pause.at) {
+      pause.onHit()
+      await pause.release
+    }
+  }
+  const query =
+    (target: Pool | PoolClient) =>
+    async (...args: unknown[]) => {
+      const result = await (target.query as (...given: unknown[]) => Promise<unknown>)(...args)
+      await after(typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text)
+      return result
+    }
+  const wrapClient = (client: PoolClient) =>
+    new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return query(target)
+        }
+        const value = Reflect.get(target, property, target) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  return new Proxy(pool, {
+    get(target, property) {
+      if (property === 'connect') {
+        return async () => wrapClient(await target.connect())
+      }
+      if (property === 'query') {
+        return query(target)
+      }
+      const value = Reflect.get(target, property, target) as unknown
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+type State = 'running' | 'idle' | 'queued'
+
+interface Session {
+  job: string
+  attempt: string
+  /** Lets a running session's blocked turn finish, so it settles. */
+  finish?: () => void
+  turn?: Promise<unknown>
+}
+
+interface Run {
+  fixture: Fixture
+  runner: Runner
+  api: Pool
+  runnerPool: Pool
+  batchId: string
+}
+
+interface Writer {
+  name: string
+  /** The states in which it acts on a session. */
+  acts: State[]
+  /** Puts the session where this writer acts, after it reached its state and before any pause. */
+  prepare?: (run: Run, session: Session) => Promise<void>
+  /** Runs inside its writer context; a running session's settlement is started by `finish`. */
+  run: (run: Run, session: Session) => Promise<unknown>
+}
+
+/** A turn that waits until told to finish, so the session stays `running`. */
+function heldTurn() {
+  let finish!: () => void
+  let entered!: () => void
+  const released = new Promise<void>((resolve) => (finish = resolve))
+  const started = new Promise<void>((resolve) => (entered = resolve))
+  const driver: SessionDriver = async (session) => {
+    entered()
+    await released
+    for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
+      session.onDelivered(item.seq)
+    }
+  }
+  return { driver, finish, started }
+}
+
+const reads: SessionDriver = async (session) => {
+  for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
+    session.onDelivered(item.seq)
+  }
+}
+
+const WRITERS: Writer[] = [
+  {
+    name: 'settlement',
+    acts: ['running'],
+    run: async (_run, session) => {
+      session.finish!()
+      return session.turn
+    },
+  },
+  {
+    name: 'claim',
+    acts: ['queued'],
+    run: (run, session) => run.runner.claim(session.attempt, reads),
+  },
+  {
+    name: 'wake',
+    acts: ['idle'],
+    run: (run, session) =>
+      transaction(run.runnerPool, (client) => queueSessionResume(client, session.job)),
+  },
+  {
+    name: 'start fresh',
+    acts: ['running', 'idle', 'queued'],
+    run: async (run, session) =>
+      replaceSession(run.api, run.fixture.config, run.batchId, session.job, randomUUID(), {
+        expected_capture_revision: await captureRevision(run.fixture, run.batchId),
+        expected_revision: await jobRevision(run.fixture, session.job),
+        attempt_id: session.attempt,
+      }),
+  },
+  {
+    name: 'cancel',
+    acts: ['running', 'idle', 'queued'],
+    run: async (run, session) =>
+      cancelProcessing(run.api, run.fixture.config, run.batchId, session.job, randomUUID(), {
+        expected_revision: await jobRevision(run.fixture, session.job),
+        attempt_id: session.attempt,
+      }),
+  },
+  {
+    name: 'recovery',
+    acts: ['running'],
+    run: async (run) => {
+      const { owner } = await lockAgentSupervisor(run.runnerPool, run.fixture.config)
+      try {
+        return await recoverHeldCapacity(owner, run.fixture.config)
+      } finally {
+        owner.release(true)
+      }
+    },
+  },
+  {
+    name: 'start sweep',
+    acts: ['running'],
+    // It takes only sessions left running without a slot, as a lost worker's whose slot was freed.
+    prepare: async (run, session) => {
+      await run.fixture.db.pool.query(
+        `UPDATE agent_slot SET attempt_id=NULL, claimed_at=NULL, turn=NULL, turn_child=NULL,
+           vm_command=NULL WHERE attempt_id=$1`,
+        [session.attempt],
+      )
+    },
+    run: (run) => interruptRunningSessions(run.runnerPool, run.fixture.config),
+  },
+  {
+    name: 'delivery',
+    acts: ['running', 'idle', 'queued'],
+    run: (run) => deliverInstructions(run.api, run.fixture.config, run.batchId),
+  },
+  {
+    name: 'inbox append',
+    acts: ['running', 'idle', 'queued'],
+    run: (run, session) =>
+      submitSessionInbox(run.api, {
+        binding: run.fixture.config,
+        batchId: run.batchId,
+        lineageId: session.job,
+        actorId: run.fixture.config.actorId,
+        idempotencyKey: `chat:${randomUUID()}`,
+        kind: 'chat',
+        payload: { text: 'Check the marking again' },
+        attemptId: session.attempt,
+      }),
+  },
+]
+
+/** Brings a fresh session into `state`, outside every writer's context. */
+async function sessionIn(
+  fixture: Fixture,
+  runner: Runner,
+  capture: Awaited<ReturnType<Fixture['seedCapture']>>,
+  lot: { id: string },
+  state: State,
+): Promise<Session> {
+  const session: Session = await lotSession(fixture, capture, lot, { state: 'queued' })
+  if (state === 'queued') {
+    return session
+  }
+  if (state === 'idle') {
+    assert.equal(await runner.claim(session.attempt, reads), 'finished')
+    // An unread message, so a wake has work.
+    await submitSessionInbox(fixture.db.pool, {
+      binding: fixture.config,
+      batchId: capture.batch.id,
+      lineageId: session.job,
+      actorId: fixture.config.actorId,
+      idempotencyKey: `chat:${randomUUID()}`,
+      kind: 'chat',
+      payload: { text: 'Look again' },
+      attemptId: session.attempt,
+    })
+    return session
+  }
+  const held = heldTurn()
+  // Started in the settlement's context, so its settlement can be paused once armed.
+  session.turn = writerContext.run(`settlement:${session.attempt}`, () =>
+    runner.claim(session.attempt, held.driver),
+  )
+  session.finish = held.finish
+  await held.started
+  assert.equal(await sessionState(fixture, session.attempt), 'running')
+  return session
+}
+
+/** The state both act in on one session, or none when they only meet on the batch's rows. */
+function sharedState(first: Writer, second: Writer) {
+  return first.acts.find((state) => second.acts.includes(state))
+}
+
+function deadlocked(error: unknown) {
+  const code = (error as { code?: string } | undefined)?.code
+  return code === '40P01' || code === '40001'
+}
+
+async function lockWaiters(fixture: Fixture) {
+  const waiting = await fixture.db.pool.query<{ waiting: number }>(
+    'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+  )
+  return waiting.rows[0].waiting
+}
+
+/** Settles with the work's outcome, so a rejection is inspected rather than thrown. */
+function outcome(work: Promise<unknown>) {
+  return work.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  )
+}
+
+function within<T>(work: Promise<T>, ms: number, what: string) {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} took over ${ms} ms`)), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * One overlap: `first` waits after its `at`-th locking statement while `second` runs. Returns
+ * false when `first` finished before reaching that statement.
+ */
+async function overlap(
+  context: {
+    fixture: Fixture
+    runner: Runner
+    api: Pool
+    runnerPool: Pool
+    current: { pause?: Pause }
+  },
+  first: Writer,
+  second: Writer,
+  at: number,
+) {
+  const { fixture, runner, current } = context
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  const shared = sharedState(first, second)
+  const own = await sessionIn(fixture, runner, capture, capture.packetA, shared ?? first.acts[0])
+  const other = shared
+    ? own
+    : await sessionIn(fixture, runner, capture, capture.packetB, second.acts[0])
+  // A saved instruction not yet delivered, so delivery appends and locks.
+  await fixture.db.pool.query(
+    `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+     VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+    [batchId, 'Keep the packets apart.', fixture.identity.actor],
+  )
+  const run: Run = { fixture, runner, api: context.api, runnerPool: context.runnerPool, batchId }
+  await first.prepare?.(run, own)
+  await second.prepare?.(run, other)
+  const firstContext = first.name === 'settlement' ? `settlement:${own.attempt}` : 'first'
+  let onHit!: () => void
+  let go!: () => void
+  const pause: Pause = {
+    writer: firstContext,
+    at,
+    seen: 0,
+    hit: new Promise<void>((resolve) => (onHit = resolve)),
+    onHit: () => onHit(),
+    release: new Promise<void>((resolve) => (go = resolve)),
+    go: () => go(),
+  }
+  current.pause = pause
+  const label = `${first.name} paused at its locking statement ${at}, then ${second.name}`
+  try {
+    const firstDone = outcome(
+      first.name === 'settlement'
+        ? first.run(run, own)
+        : writerContext.run('first', () => first.run(run, own)),
+    )
+    const reached = await Promise.race([pause.hit.then(() => true), firstDone.then(() => false)])
+    if (!reached) {
+      const result = await firstDone
+      process.stdout.write(
+        `no overlap: ${label}: ${result.ok ? 'finished' : String(result.error)}\n`,
+      )
+      assert.ok(
+        result.ok || !deadlocked(result.error),
+        `${label}: ${String(!result.ok && result.error)}`,
+      )
+      return false
+    }
+    const secondDone = outcome(writerContext.run('second', () => second.run(run, other)))
+    // The second runs until it finishes or waits on a lock the paused first holds.
+    for (let waited = 0; waited < SECOND_ALONE_MS; waited += 25) {
+      const settled = await Promise.race([
+        secondDone.then(() => true),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), 25)),
+      ])
+      if (settled || (await lockWaiters(fixture)) > 0) {
+        break
+      }
+    }
+    pause.go()
+    const [firstResult, secondResult] = await within(
+      Promise.all([firstDone, secondDone]),
+      FINISH_MS,
+      label,
+    )
+    for (const [who, result] of [
+      [first.name, firstResult],
+      [second.name, secondResult],
+    ] as const) {
+      assert.ok(
+        result.ok || !deadlocked(result.error),
+        `${label}: ${who} lost a deadlock: ${!result.ok && String(result.error)}`,
+      )
+    }
+    return true
+  } finally {
+    pause.go()
+    current.pause = undefined
+    // Lets any turn still held settle, so the next overlap starts with free slots.
+    for (const session of new Set([own, other])) {
+      session.finish?.()
+      await within(outcome(session.turn ?? Promise.resolve()), FINISH_MS, `${label}: cleanup`)
+    }
+    // A session a wake queued, or a slot a stopped turn kept, would hold later claims back:
+    // archived work holds no place in the queue, and its slots are freed.
+    await fixture.db.pool.query('UPDATE capture_batch SET archived=true WHERE id=$1', [batchId])
+    await fixture.db.pool.query(
+      `UPDATE agent_slot SET attempt_id=NULL, claimed_at=NULL, turn=NULL, turn_child=NULL,
+         vm_command=NULL
+       WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1)`,
+      [batchId],
+    )
+  }
+}
+
+test('every pair of session writers overlaps in both orders without a deadlock or an unbounded wait', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const current: { pause?: Pause } = {}
+  const api = pausingPool(fixture.api.pool, current)
+  const runnerPool = pausingPool(fixture.runner.pool, current)
+  const runner = await scriptedRunner({
+    pool: runnerPool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  const tried: string[] = []
+  try {
+    for (const first of WRITERS.filter((writer) => !ONLY || writer.name === ONLY)) {
+      for (const second of WRITERS) {
+        if (first === second) {
+          continue
+        }
+        const points = EXHAUSTIVE
+          ? Array.from({ length: 64 }, (_, index) => index + 1)
+          : SAMPLED_POINTS
+        for (const at of points) {
+          const reached = await overlap(
+            { fixture, runner, api, runnerPool, current },
+            first,
+            second,
+            at,
+          )
+          if (!reached) {
+            break
+          }
+          tried.push(`${first.name}@${at}/${second.name}`)
+        }
+      }
+    }
+  } finally {
+    process.stdout.write(`overlaps tried: ${tried.length}\n`)
+    await runner.dispose()
+    await fixture.dispose()
+  }
+  // Every ordered pair overlapped at least once.
+  const missing = WRITERS.filter((writer) => !ONLY || writer.name === ONLY).flatMap((first) =>
+    WRITERS.filter((second) => second !== first)
+      .filter(
+        (second) =>
+          !tried.some(
+            (entry) => entry.startsWith(`${first.name}@`) && entry.endsWith(`/${second.name}`),
+          ),
+      )
+      .map((second) => `${first.name} then ${second.name}`),
+  )
+  assert.deepEqual(missing, [], 'pairs that never overlapped')
+})

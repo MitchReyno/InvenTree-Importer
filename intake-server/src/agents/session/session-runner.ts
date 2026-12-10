@@ -88,6 +88,7 @@ import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
 import {
   claimSessionSlot,
+  SlotLockBusy,
   recordSlotTurn,
   recordTurnChild,
   requireTurnOwned,
@@ -974,7 +975,7 @@ export async function runSessionTurn(
 ) {
   const { pool, config, host } = deps
 
-  const claim = () =>
+  const claimOnce = () =>
     transaction(pool, async (client) => {
       // First, before any row lock: a worker that lost its lock claims nothing.
       await requireSupervisorFence(client, deps.fence, 'ownership')
@@ -1231,6 +1232,19 @@ export async function runSessionTurn(
           : await pendingSessionInbox(client, row.jobId),
       }
     })
+
+  // A claim that finds the actor's slot lock held has rolled back, its rows released, and is
+  // tried again like one that found no free slot.
+  const claim = async () => {
+    try {
+      return await claimOnce()
+    } catch (error) {
+      if (error instanceof SlotLockBusy) {
+        return undefined
+      }
+      throw error
+    }
+  }
 
   // A bounded wait: the workflow gives its worker back and the wake sweep starts another.
   const waitUntil = Date.now() + SLOT_WAIT_LIMIT_MS

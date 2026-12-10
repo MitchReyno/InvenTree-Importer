@@ -79,6 +79,11 @@ export const SessionContinuation = object({
   /** Present with `fresh`: why this session won't run again. */
   stopped: Type.Optional(choice(SESSION_STOPPED_CAUSES)),
   /**
+   * Present with `stopped` `crashed` when a lot group's lots share the session: a fresh session
+   * continues the viewing lot only, and each other lot needs its own.
+   */
+  lot_group: Type.Optional(Type.Literal(true)),
+  /**
    * Present with `fresh` when Start fresh is refused now for a reason no step in `needs` clears,
    * such as Match still holding the lot.
    */
@@ -117,8 +122,11 @@ const STOPPED_WORDS: Record<(typeof SESSION_STOPPED_CAUSES)[number], string> = {
   failed: "This session can't continue.",
   resume_unavailable: "This session can't be resumed.",
   waiting_for_login: "This session can't continue.",
-  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. If this session works on several lots, the fresh session is for the selected lot only, and each other lot needs its own.`,
+  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages.`,
 }
+
+const GROUP_FRESH_WORDS =
+  'This session works on several lots: a fresh session is for this lot only, and each other lot needs its own.'
 
 const LOT_WORDS = {
   held: "Match holds this lot, so the session doesn't read its messages.",
@@ -206,19 +214,20 @@ export function continuationAdvice(
           : 'The session is queued to continue.',
       ])
     }
-    case 'fresh':
+    case 'fresh': {
+      const stopped = sentences([
+        STOPPED_WORDS[continuation.stopped ?? 'failed'],
+        continuation.lot_group ? GROUP_FRESH_WORDS : '',
+      ])
       if (continuation.fresh_refusal) {
         return sentences([
-          STOPPED_WORDS[continuation.stopped ?? 'failed'],
+          stopped,
           why,
           `A fresh session can’t start yet. ${START_FRESH_REFUSAL_TEXT[continuation.fresh_refusal]}`,
         ])
       }
-      return sentences([
-        STOPPED_WORDS[continuation.stopped ?? 'failed'],
-        why,
-        continuationSteps(needs, 'start a fresh session'),
-      ])
+      return sentences([stopped, why, continuationSteps(needs, 'start a fresh session')])
+    }
     case 'replaced':
       return "A newer session took over from this one, so this one won't continue."
     case 'history':

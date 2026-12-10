@@ -1271,3 +1271,56 @@ Every pair of writers that share a session's rows, with the order each takes (de
 
 - Planned worker restarts count toward the limit (round 1's draft known issue, Medium; nothing filed).
 - The claim's group-gate lock order above, reported for follow-up.
+
+## 2026-12-11 — #527 review round 3 (at 61e61081)
+
+Six findings, all fixed here. Locking has come up in every round, so this round writes the rule down once (design.md, "The lock rule") and tests it directly with a pairwise overlap test, instead of patching one more case. Mitch approved this pass and a round 4.
+
+### Findings and decisions
+
+1. **High: a claim blocked chat to another batch.** The claim held its job and attempt while it waited for the actor-wide slot advisory lock, so a message to its lot (whose append locks that job) waited behind another batch's claim. **Decision:** the claim only tries the slot lock (`pg_try_advisory_xact_lock`); when it is held, `claimSessionSlot` throws `SlotLockBusy`, the claim transaction rolls back, releasing its rows (and any group-gate writes, redone on the retry), and the claim loop tries again as for no free slot. The fairness count stays under the lock. Bound and backoff: one try every `SLOT_WAIT_MS` (500 ms) for up to `SLOT_WAIT_LIMIT_MS` (30 s), so at most about 60 short transactions per workflow, then the session stays `queued` and the sweep starts another workflow. The slot lock is held only for one claim transaction, so a retry is held off only while some claim commits. Regression: "a claim holding the slot lock doesn't hold up a message to another batch's session" (claim A paused after its slot write; B's message must be taken within 2 s). `startup-timeouts`'s slot-lock test now checks that a claim finding the lock held reads no capacity and rejects with `SlotLockBusy`, and reads the new capacity once it has it. `session-slots`'s concurrent-claims test accepts `busy` as the loser's outcome.
+2. **High: one lock rule.** design.md now states the order once (fence; batch shared or exclusive, then lane for the exclusive writers; group jobs by id, the attempt's job; the attempt; the session row; and last, only in the claim, the slot advisory lock and a free slot row), says which locks are only tried (the slot advisory lock and the `SKIP LOCKED` slot row), and has every writer's steps in a table matching the code, including the claim's slot steps before its session-row update. The previous text put the session row before the slot; the table now says why the claim's order doesn't change the order between writers. `tests/pg/session-lock-pairs.test.ts` overlaps every ordered pair of the nine writers (settlement, claim, wake, Start fresh, Cancel, held-slot recovery, start sweep, delivery, inbox append) on two connections: the first pauses after its 1st, 2nd, 4th and 8th locking statement (`SESSION_LOCK_PAIRS_EXHAUSTIVE=1` tries all), the second runs until it finishes or waits for a lock, then both must finish within 15 s with no `40P01`/`40001`. Pairs that act in a common session state share one session; the rest (settlement, recovery or the start sweep with a wake or claim; wake with claim) meet on two sessions of one batch. One-lot sessions only: the #559 group-departure path is left out, as are lot-group pairs.
+3. **Medium: R5's fixture.** The regression is now in `stage-briefs.test.ts` with the real `/7` flow: a group's instruction saved and delivered by `deliverInstructions`, and withdrawn by an ungroup through `editMedia` (`withdrawGroupInstructions`). It asserts no driver was invoked and the turn count didn't move. The fabricated-item test is gone. `landingAfterQuery` moved to `tests/support/landing.ts` for both files.
+4. **Medium: rollout steps.** The README's migration rollout is now numbered steps; step 3 grants `UPDATE(crash_streak)` with a `psql` command and step 4 checks it as the coordinator's role (`has_column_privilege`). Both were run against a scratch database on the test server. The session worker also checks at start (`crashStreakWritable`) and refuses with `session_role_grants_stale`; the grant regression asserts the check before and after the refresh.
+5. **Important: the delivery receipt.** `woken` now comes from a read after the appends, under the job locks they hold, so a turn that settled meanwhile is counted as it stands; the frontend no longer claims a wake ("Sent to N sessions."), since the wake is the sweep's and each session's continuation says whether it runs. The contract's doc says `woken` is no promise. Forced-order regression: the third crash lands between delivery's session read and its first write; the receipt is `{sessions: 1, woken: 0}`.
+6. **Medium: advice and invariant.** The continuation carries `lot_group: true` with `crashed` only for a lot group's session; `continuationAdvice` adds "This session works on several lots: a fresh session is for this lot only, and each other lot needs its own." only then. A level-1 read drops it with `crashed`. The lead test asserts the plain sentence, the group test the group one, and a unit test the flag. The streak invariant is qualified: a live session at the limit is `interrupted`; a terminal one may keep its streak, which nothing reads. Regression: cancelling a crash-limited idle session leaves streak 3, reads `fresh`/`cancelled`, and Start fresh starts at 0.
+
+### Mutations (round 3)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp` (every one returned 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| T1 | The claim waits for the slot advisory lock | "a claim holding the slot lock doesn't hold up a message to another batch's session" (`timed out`) |
+| R5b | The wake uses its plan as the re-read | the new `/7` R5 regression (`interrupted` against `finished`) |
+| T5 | `woken` counted from delivery's first read | "a delivery that reads a session before its third crash settles counts no wake for it" (`woken: 1`) |
+| P1 | The inbox append locks its job before the batch | the pairwise test: Start fresh paused at its 2nd locking statement, then the append, `deadlock detected` |
+| P2 | The wake locks its rows before the batch | the pairwise test: Cancel paused at its 2nd locking statement, then the wake, `deadlock detected` |
+| G2 | The start check always passes | the grant regression |
+| A2 | `lot_group` set for every crash-limited session | the Examine lead advice test |
+| A3 | `lot_group` never set | the group crash test |
+
+### Pre-review impact check
+
+- **Callers of the claim and slot code**, by `grep -rn "claimSessionSlot(\|releaseSessionSlot(\|SlotLockBusy\|agent-slots:\|runSessionTurn(" intake-server/src`: `claimSessionSlot` only in the claim (`session-runner.ts`), which catches `SlotLockBusy` in its `claim` wrapper; tests call it directly (`session-slots`, `lot-groups`, `startup-timeouts`), and only the concurrent-claims test can meet the busy lock. `releaseSessionSlot`: the claim's cancelled exit, settlement, the requeues and `releaseConfirmedSlot`; unchanged, none takes the advisory lock. `agent-slots:` appears only in `claimSessionSlot`. `runSessionTurn`: the command workflow (`session-execution.ts`) and the worker; its outcomes are unchanged, a busy lock reads as no slot.
+- **What moved.** A claim no longer waits while holding its rows; a busy lock rolls back its group-gate writes and hints, which the retry redoes. Delivery's count moved after its appends. The crashed advice's lot sentence moved behind `lot_group`.
+- **Readers of the changed state.** `woken`: the agents route, Operator Review's delivery (ignores it), the frontend message (no longer shows it). `lot_group`: `continuationAdvice`, read-level stripping, every read that carries a continuation.
+- **Set and cleared in another transaction?** No stored state is added; `lot_group` is derived per read.
+
+### Adversarial pass on the claim's retry
+
+What can land between a failed try-lock (rolled back) and the retry 500 ms later, and what the retry does:
+
+- **Cancel or Start fresh:** the retry finds the attempt cancelled or superseded and settles the session `cancelled`, as a claim always did.
+- **Archive or pause:** the retry returns `archived`/`paused`, leaving it queued.
+- **A duplicate workflow claims it:** the retry finds it no longer `queued` (`session_not_queued`), as before.
+- **A message or delivery:** taken at once now, since the claim holds nothing; the turn reads it.
+- **A wake:** refuses, the session is `queued`.
+- **Another claim takes the last slot:** the retry finds no free slot, the fairness count under the lock keeps queue order.
+- **A steady stream of claims:** each holds the lock for one transaction, so the retry succeeds once none is committing; at worst the 30-second bound returns the session to the sweep.
+
+### Open items
+
+- Planned worker restarts count toward the limit (Medium; reported, nothing filed).
+- #559, the claim's group-gate lock order, rated High by the round-3 reviewer; outside the pairwise test.
+- The pairwise test covers one-lot sessions; lot-group pairs are not overlapped.

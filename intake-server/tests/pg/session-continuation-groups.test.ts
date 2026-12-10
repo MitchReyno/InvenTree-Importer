@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
+  continuationAdvice,
   CRASHED_TURN_LIMIT,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
@@ -654,11 +655,25 @@ test('a group whose turns keep crashing on a lot message stops waking, and Start
   const sender = members[1].job_id
   const first = await crashGroupToLimit(batch, runner, attemptId, sender)
   assert.equal(await sessionState(fixture, attemptId), 'interrupted')
-  // Every lot's view says to start a fresh session, and a further message wakes nothing.
+  // Every lot's view says to start a fresh session for that lot, and a further message wakes
+  // nothing.
   for (const member of members) {
-    assert.deepEqual(
-      await readContinuation(fixture, batchId, member.job_id, attemptId, member.lot_id),
-      { action: 'fresh', needs: [], stopped: 'crashed' },
+    const continuation = await readContinuation(
+      fixture,
+      batchId,
+      member.job_id,
+      attemptId,
+      member.lot_id,
+    )
+    assert.deepEqual(continuation, {
+      action: 'fresh',
+      needs: [],
+      stopped: 'crashed',
+      lot_group: true,
+    })
+    assert.equal(
+      continuationAdvice(continuation),
+      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session works on several lots: a fresh session is for this lot only, and each other lot needs its own. Start a fresh session.`,
     )
   }
   const further = await sendItem(fixture, batchId, sender, attemptId, 'One more thing')
@@ -690,7 +705,7 @@ test('a group whose turns keep crashing on a lot message stops waking, and Start
   for (const member of members.filter((member) => member.job_id !== sender)) {
     assert.deepEqual(
       await readContinuation(fixture, batchId, member.job_id, attemptId, member.lot_id),
-      { action: 'fresh', needs: [], stopped: 'crashed' },
+      { action: 'fresh', needs: [], stopped: 'crashed', lot_group: true },
     )
   }
 })

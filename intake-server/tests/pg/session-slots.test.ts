@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
+import { claimSessionSlot, releaseSessionSlot, SlotLockBusy } from '#/agents/session/slots.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -35,8 +35,16 @@ async function fourQueuedSessions(fixture: Fixture) {
   return sessions
 }
 
+/** One claim; a claim that finds the actor's slot lock held rolls back as `busy`. */
 const claim = (fixture: Fixture, attemptId: string) =>
-  transaction(fixture.runner.pool, (client) => claimSessionSlot(client, fixture.config, attemptId))
+  transaction(fixture.runner.pool, (client) =>
+    claimSessionSlot(client, fixture.config, attemptId),
+  ).catch((error: unknown) => {
+    if (error instanceof SlotLockBusy) {
+      return 'busy' as const
+    }
+    throw error
+  })
 /** Settlement frees the slot and the session leaves the queue. */
 const release = (fixture: Fixture, attemptId: string) =>
   transaction(fixture.runner.pool, async (client) => {
@@ -170,7 +178,9 @@ test('concurrent claims cannot both take the last slot', async () => {
     const [a, b] = await fourQueuedSessions(fixture)
     await limit(fixture, 1)
     const results = await Promise.all([claim(fixture, a.attempt), claim(fixture, b.attempt)])
-    assert.deepEqual(results, [true, false])
+    // The second either finds the slot taken or finds the first holding the slot lock.
+    assert.equal(results[0], true)
+    assert.ok(results[1] === false || results[1] === 'busy', String(results[1]))
     assert.deepEqual(await occupied(fixture), [a.attempt])
   } finally {
     await fixture.dispose()
