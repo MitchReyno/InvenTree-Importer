@@ -61,6 +61,7 @@ function savedRevision(label: string) {
 const batchId = '10000000-0000-4000-8000-000000000001'
 const partId = '20000000-0000-4000-8000-000000000002'
 const lotId = '30000000-0000-4000-8000-000000000003'
+// TODO(#557): revision and cursor can't occur together, and the batch creation note is missing.
 const fixture: CaptureSnapshotDto = {
   id: batchId,
   source_id: '40000000-0000-4000-8000-000000000004',
@@ -115,6 +116,7 @@ const response = (value: unknown, status = 200) =>
     headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
   })
 
+// TODO(#557): the queued import lists only its approval step; the server also sends dispatch and inventory.
 function headerRead(path: string) {
   if (path.endsWith('/health')) {
     return response({ status: 'ok', api_version: 'bench-intake-app/1' })
@@ -2762,17 +2764,38 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   // The cursor is the stream head: one per committed event (`intake-server/src/db/authority.ts:156`).
   const cursorAt = (sequence: number) => ({ ...fixture.cursor, sequence: String(sequence) })
 
-  // What the tab stored: revision 8 (creation and seven edits, each one event), then the Research
-  // job's queue and claim (`processing/commands.ts:149`, `processing/runner.ts:148`).
+  // Creation always writes the immutable batch note (`intake-server/src/capture/repository.ts:1835`,
+  // migration 0002:111); notes are read oldest first (`capture/repository.ts:247`).
+  const notes: CaptureSnapshotDto['notes'] = [
+    {
+      id: '81000000-0000-4000-8000-000000000008',
+      subject_id: null,
+      text: 'Packets from the parts bin.',
+      actor_id: fixture.actor_id,
+      created_at: '2026-11-01T09:00:00Z',
+      producer: 'human',
+    },
+    ...fixture.notes,
+  ]
+  // What the tab stored: revision 8 (creation and seven edits, each one event; the last added the
+  // lot note), then the Research job's queue and claim (`processing/commands.ts:149`,
+  // `processing/runner.ts:148`).
   const restored: CaptureSnapshotDto = {
     ...fixture,
     title: 'Packets before renaming',
     revision: '8',
-    updated_at: '2026-11-01T11:00:00Z',
+    updated_at: fixture.notes[0].created_at,
+    notes,
     cursor: cursorAt(10),
   }
   // The live batch, one rename later: an edit publishes one event (`capture/repository.ts:1843-1875`).
-  const live: CaptureSnapshotDto = { ...fixture, revision: '9', cursor: cursorAt(11) }
+  const live: CaptureSnapshotDto = {
+    ...fixture,
+    revision: '9',
+    updated_at: '2026-11-01T12:30:00Z',
+    notes,
+    cursor: cursorAt(11),
+  }
   const processing: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: restored.revision,
@@ -2800,6 +2823,65 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   validate('CaptureSnapshot', restored)
   validate('CaptureSnapshot', live)
   validate('ProcessingSnapshot', processing)
+  const [job] = processing.jobs
+  // The header as the server projects it now (`intake-server/src/header/work.ts:20-54`): the
+  // runner holds the lane with this attempt (`processing/read.ts:586-600,688-690`), a rename keeps
+  // its input current (`processing/authority.ts:178-220`), and the batch's steps count it
+  // (`header/processing.ts:27-35`, `processing/steps.ts:88-121`). No import has run.
+  const idle = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+
+  const headerWork = () => ({
+    actor_id: fixture.actor_id,
+    target_id: 'a0000000-0000-4000-8000-00000000000a',
+    target_context_id: fixture.target_context_id,
+    observed_at: new Date().toISOString(),
+    work: [
+      {
+        kind: 'processing',
+        id: job.id,
+        batch_id: batchId,
+        attempt_id: job.attempt_id,
+        stage: job.stage,
+        state: job.state,
+        input_current: true,
+        occupies_lane: true,
+        blocked_code: null,
+        steps: [{ stage: job.stage, state: job.state }],
+        steps_complete: false,
+      },
+    ],
+    // A runner attempt has no agent session (`header/active-sessions.ts:24-37`).
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: idle,
+          research: { ...idle, jobs: 1, running: 1 },
+          images: idle,
+          inventory: idle,
+        },
+      },
+    ],
+    paused_batches: [],
+    paused_truncated: false,
+    work_truncated: false,
+    sessions_truncated: false,
+    lane_occupied: true,
+  })
+
+  validate('HeaderWork', headerWork())
   const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
   // The warm-up's earlier writes would otherwise hold these back behind the write throttle.
   snapshots.clear()
@@ -2821,6 +2903,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     }
     if (path.endsWith(`/batches/${batchId}/processing`)) {
       return new Promise<Response>(() => undefined)
+    }
+    if (path.endsWith('/header-work')) {
+      return response(headerWork())
     }
     return headerRead(path) ?? notFound()
   })

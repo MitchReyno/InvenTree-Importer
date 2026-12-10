@@ -37,6 +37,19 @@ const noteDigest = 'c552c7b1a3a5f03a6694b43da4bec51b42adfdf12e74d374086024d12f0c
 const streamId = 'b0000000-0000-4000-8000-000000000002'
 
 /**
+ * Creation always writes the batch's note, even empty (`capture/repository.ts:1835`), and it is
+ * immutable (0002:111). An attempt needs a nonempty note or media (`processing/model.ts:304-310`).
+ */
+const creationNote: CaptureSnapshotDto['notes'][number] = {
+  id: '81000000-0000-4000-8000-000000000008',
+  subject_id: null,
+  text: 'Resistor reels from the bench drawer.',
+  actor_id: fixtureScope.actorId,
+  created_at: '2026-11-01T00:00:00Z',
+  producer: 'human',
+}
+
+/**
  * The cursor is the stream head, which every committed event advances by one
  * (`capture/repository.ts:256,335`, `db/authority.ts:156`); Processing and Review read the same one.
  */
@@ -68,7 +81,7 @@ const batchBase = {
   target_context_id: fixtureScope.targetContextId,
   defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
   parts: [],
-  notes: [],
+  notes: [creationNote],
   observations: [],
 } satisfies Omit<CaptureSnapshotDto, 'lots' | 'cursor'>
 
@@ -89,7 +102,9 @@ const jobBase = {
 /** Revision 8 with the note the candidate cites; then queue, run, proposal and finish events. */
 const estimatedBatch: CaptureSnapshotDto = {
   ...batchBase,
+  // Notes are read oldest first (`capture/repository.ts:247`).
   notes: [
+    creationNote,
     {
       id: noteId,
       subject_id: lotId,
@@ -561,7 +576,9 @@ test('the Overview doesn’t list the previous revision’s attention items whil
     clients: { processing, attention },
   })
   const needsYou = await screen.findByRole('region', { name: 'Needs you' })
-  expect(await within(needsYou).findByText('How many are on Reel A?')).toBeInTheDocument()
+  // Only revision 8's attention read fills this section; Processing's fallback has no sections.
+  const asked = await within(needsYou).findByRole('region', { name: 'Questions · Processing' })
+  expect(within(asked).getByText('How many are on Reel A?')).toBeInTheDocument()
 
   view.rerender(ui(`${batchId}/processing/examine/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), '37')
@@ -598,7 +615,8 @@ test('the Overview doesn’t list the previous revision’s attention items whil
 
   await act(async () => nextAttention.resolve(attentionAfter))
   const landed = screen.getByRole('region', { name: 'Needs you' })
-  expect(await within(landed).findByText('Reel A')).toBeInTheDocument()
+  const changed = await within(landed).findByRole('region', { name: 'Lots · Review' })
+  expect(within(changed).getByText('Reel A')).toBeInTheDocument()
   expect(within(landed).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
 })
 
