@@ -172,3 +172,26 @@ Impact check of these fixes:
 - **`owned` reuse.** The readers of `owned-resources.ts` are its existing users (`grep -rln "ownedResources" intake-server/tests`). They move to the kit import in PR-D, and the old module is removed only once no importer remains.
 - **Legacy corpora kept.** The `ci` count table and the executed-tuple comparison now cover the legacy loops exactly as before, so they are unaffected. fast-check runs add CI time, which the budget report shows.
 - **Knip.** PR-B changes the contracts entry. `test-kit` and `e2e` are new workspaces whose entries are added in their own PRs. intake-server and media-decoder entries are already recursive.
+
+### Round 5 (2026-12-11, GPT-6.2 Sol, reviewed `d36ebf2a`)
+
+Four blocking findings and two minor. All were fixed in the next commit, which has not been reviewed. Per the review-loop stopping rule (about five rounds for a plan), the loop stops here and the remaining risk goes to Mitch.
+
+1. **PR-F required fast-check even if PR-D chose the fallback.**
+   - Fixed: PR-F's addition is conditional on PR-D's decision, and the legacy corpus and its tuples are kept on either path.
+2. **The move gates compared with PR-A's inventory, so tests landing on `main` in between would fail a correct move.**
+   - Fixed: each move PR compares its head with its own exact base, through the path map. PR-A's data only sets budgets.
+3. **The capability map missed the kit and frontend test support, and `unit-dom` had no I/O rules.**
+   - Fixed: the map covers `frontend/src/test/` and the kit's exports, and `unit-dom` gets the unit rules apart from the DOM. The kit separates pure and I/O exports, and tests cover both.
+4. **End-to-end cleanup wasn't owned during startup.**
+   - Fixed: signal handling is installed before allocation, disposers are registered on acquisition, and child reaping is bounded. A regression interrupts startup mid-way.
+5. **Minor: workspace registration had two owners.** Fixed: `test-kit` in PR-D, `e2e` in PR-H, with `lint:unused` in both.
+6. **Minor: new standalone tooling commands must be `.cjs`** (`CODE_GUIDELINES.md`). Renamed; the tests keep their convention.
+
+Impact check of these fixes:
+
+- **Base-relative comparison.** Its readers are tasks 2 and 3 and PR-B and PR-C's gates. Task 1's baseline is still used for budgets and the `ci` count table.
+- **Split kit exports.** The readers are every file migrated in task 4. Pure helpers come from the main export, and `freePort` and `until` from `/io`. Files using `/io` are already `integration` or above, because they listen or poll.
+- **`.cjs` rename.** Every mention in the plan files was rewritten. No code exists yet.
+
+Pattern across rounds: findings moved from structural (tiers, CI wiring) to implementation detail (teardown ordering, export boundaries, base selection). No round after round 2 found a flaw in the overall design.

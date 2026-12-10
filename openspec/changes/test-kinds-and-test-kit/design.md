@@ -20,7 +20,7 @@ Repository facts the design relies on:
   - The Test jobs typecheck and run the fast tests.
   - `lint.yml`'s `typecheck` job does the same checks only for static-only changes, where the Test jobs are skipped. It also runs three policy tests (`event-kinds`, `session-failures`, `capture-boundaries`).
 - **The intake server** serves the built UI from `FRONTEND_ASSETS` (`src/main.ts:289`, `src/api/frontend-assets.ts`).
-- **knip** (`knip.json`) declares test entries per package. intake-server and media-decoder use recursive `tests/**/*.ts` entries. contracts uses `tests/*.ts`, which misses nested files, so PR-B makes it recursive. `test-kit` and `e2e` get workspace entries when they are added.
+- **knip** (`knip.json`) declares test entries per package. intake-server and media-decoder use recursive `tests/**/*.ts` entries. contracts uses `tests/*.ts`, which misses nested files, so PR-B makes it recursive. Each new workspace is registered in one PR: `pnpm-workspace.yaml`, the lockfile and its knip entry, for `test-kit` in PR-D and for `e2e` in PR-H, with `lint:unused` passing in both.
 
 ## Goals and constraints
 
@@ -142,7 +142,7 @@ Tests stay colocated, because the frontend guidelines and existing structure put
   - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
-- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.mjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
+- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
   - The one-time migration comparisons are separate checks:
     - task 1 compares with the base commit's list;
     - task 3 compares with the base list through its old-to-new path map;
@@ -154,7 +154,7 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 
 Two mechanisms enforce placement. Both work from **capabilities**: what a test can start, rather than which module names it imports.
 
-**1. A capability map for support code.** `tooling/test-placement/capabilities.mjs` walks the import graph of `tests/support/` and `tests/fixtures/` for each package. It ignores `import type` and `export type`. Each module is tagged with the capabilities it uses directly or through other support modules:
+**1. A capability map for support code.** `tooling/test-placement/capabilities.cjs` walks the import graph of the support code tests can reach: `tests/support/` and `tests/fixtures/` in each package, `frontend/src/test/`, and the `test-kit` workspace through its exports. It ignores `import type` and `export type`. Each module is tagged with the capabilities it uses directly or through other support modules:
 
 | Capability | Direct sources |
 | --- | --- |
@@ -167,12 +167,12 @@ Two mechanisms enforce placement. Both work from **capabilities**: what a test c
 
 For example, `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. A test file has its own direct capabilities plus those of every support module it imports.
 
-**2. Rules per kind and tier.** `tooling/test-placement/check.mjs` applies the rules below, and runs in `pnpm lint` and the CI lint job:
+**2. Rules per kind and tier.** `tooling/test-placement/check.cjs` applies the rules below, and runs in `pnpm lint` and the CI lint job:
 
 | Location | Must not have | Must have |
 | --- | --- | --- |
 | `unit/`, `policy/` (intake-server, contracts, media-decoder) | `db`, `process`, `network`, `docker`, `timers`, `fs-write` | – |
-| frontend `unit` and `policy` projects | `db`, `process`, `network`, `docker`, `timers`, `fs-write`, and JSX | – |
+| frontend `unit`, `unit-dom` and `policy` projects | `db`, `process`, `network`, `docker`, `timers`, `fs-write`, and JSX (`unit-dom` may use the DOM, nothing else) | – |
 | `*/local/` | `db` | – |
 | `*/pg/` | – | `db` |
 
@@ -200,7 +200,7 @@ Rejected:
 
 **Budgets** are set from measurement, not guessed:
 
-- The first PR adds `tooling/test-budgets/report.mjs`. It prints each file's time against its kind's budget on the job summary.
+- The first PR adds `tooling/test-budgets/report.cjs`. It prints each file's time against its kind's budget on the job summary.
   - **Vitest:** the report reads each file's elapsed time from the JSON report's per-file `startTime` and `endTime`, which include collection and setup.
   - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
   - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each package. Import or startup cost spread across files shows up there.
@@ -245,7 +245,7 @@ Rejected:
 
 ### The shared test kit
 
-New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, contracts, media-decoder and frontend; its exports are plain ESM usable by both runners.
+New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, contracts, media-decoder and frontend; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
 
 **Image builds.** The deployment images install filtered workspaces from copied manifests, and the UI stage typechecks all of `frontend/src`, tests included (`tooling/deployment/images/app.Dockerfile:4–16`, its `.dockerignore`, `frontend/tsconfig.json`).
 - The PR that adds a workspace package a built package depends on also adds that package's manifest and sources to every affected Dockerfile stage and `.dockerignore`. That is `test-kit` in task 4, and `e2e` in task 8 if anything built depends on it.
@@ -255,7 +255,8 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | --- | --- | --- |
 | `profile` | `TEST_PROFILE` resolution and per-profile counts | Per-file seed knobs |
 | `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
-| `helpers` | `sha256Hex`, `freePort`, `until` (bounded polling with a named deadline), `deferred` | 8 `sha`, 4 `freePort`, 5 `until` copies |
+| `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
+| `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
 | `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. The existing regressions (`tests/owned-resources.test.ts`) move with it. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
@@ -295,7 +296,7 @@ Rejected:
 
 ### Moving the files
 
-A one-off script, `tooling/test-placement/move.mjs`, is committed with the move PRs and deleted in the final PR:
+A one-off script, `tooling/test-placement/move.cjs`, is committed with the move PRs and deleted in the final PR:
 
 1. It takes a reviewed classification table: `tooling/test-placement/classification.json`, one row per file with its kind, environment and area. The table is generated from the import signals the analysis used, then corrected by hand.
 2. It runs `git mv` for each row.
@@ -349,6 +350,10 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - starts the host test decoder's per-run dispatcher (`tests/support/host-decoder.ts`) and a bounded media consumer, with the start, wait and stop lifecycle of the worker in `tests/fixtures/media-browser.ts:54–64`;
   - seeds the data the journeys need. No agent runs; agent output such as Records is seeded.
   - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by answering on a fixture-owned readiness URL that Playwright's `webServer.url` waits on.
+  - **Startup ownership.**
+    - The fixture installs its `SIGTERM` and `SIGINT` handling before it allocates anything.
+    - It registers each disposer through `owned` as soon as that resource exists.
+    - It reaps each child with a deadline shorter than Playwright's shutdown timeout, so an interrupted startup is cleaned up as fully as a finished run. `manualProcess`'s unbounded wait for child exit is bounded for this use.
 - **Starting it.**
   - **CI:** the job's PostgreSQL service is configured as the test tiers' is.
   - **Locally:** `pnpm db:intake e2e` gains a route in `scripts/dev-services.cjs`. Like `test` and `test:process`, it ensures `bench-intake-test-pg` with `ensureTestPg` and passes its admin configuration on, but it starts the fixture instead of running a tier.
@@ -357,7 +362,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - Playwright's `webServer` uses `gracefulShutdown` with `SIGTERM` and a bounded timeout.
   - The fixture handles `SIGTERM` by stopping the consumer, runner and web child, confirming each has exited, and then disposing the decoder dispatcher and dropping the database, in reverse order, through the kit's `owned`.
   - The `pnpm db:intake e2e` route spawns the fixture asynchronously and forwards signals; it does not use `spawnSync`.
-  - A test in the package covers both a passing run and a deliberately failed journey: afterwards no fixture process remains, and the database is gone.
+  - A test in the package covers three cases: a passing run, a deliberately failed journey, and a startup interrupted after the database and the first child exist but before readiness. In each, afterwards no fixture process remains and the database is gone.
 - **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
 - **Journeys:**
   1. Bootstrap, then create a batch and capture a line.
@@ -431,7 +436,7 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 | A move keeps every test in its tier | Before and after each move PR, collect test names and pass/skip/todo counts per tier from the JUnit and Vitest JSON reports, summing PG and process shards, then diff them. The multisets must be identical per tier, and each project's collected files must equal its baseline with no file twice. | Fast tiers locally; PG and process tiers through CI's JUnit artifacts on the base and the PR |
 | Placement rules catch what they claim | `tooling/tests/test-placement.test.mjs` runs the capability map and the check against cases cut from real files, each breaking one rule, plus a valid control per location | The rules and the check, not the classification's accuracy |
 | The classification is right | The check passes on the moved tree; a reviewer reads `classification.json` | Grep-based and reviewed, so not proof that every file's kind is ideal |
-| Budgets and profiles | Unit tests of `report.mjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
+| Budgets and profiles | Unit tests of `report.cjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
 | Kit helpers | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL. | In-memory behaviour |
 | Builders produce real states | Each builder's output validates. A PG functional parity test checks the builders' event and revision model against the server: an ordinary Capture edit, a transaction raising several revisions with one event, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam |
 | Parity vectors | The server unit test over the vectors fails when one expected value is changed (mutation) | Server rule against the shared table |

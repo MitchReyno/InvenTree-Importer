@@ -73,11 +73,11 @@ Verification rows are numbered in the order of the design's verification table.
     - `AGENTS.md` (Testing, the guidelines-first list, the project map) and the three `CODE_GUIDELINES.md` files linking to them.
     - Each package file describes the layout its package will have after task 2 or 3, marked as the target until those tasks land.
   - Placement:
-    - `tooling/test-placement/capabilities.mjs` and `check.mjs`, plus the small ESLint block, as the design describes;
+    - `tooling/test-placement/capabilities.cjs` and `check.cjs`, plus the small ESLint block, as the design describes;
     - `pnpm lint:tests` in `pnpm lint` and the CI lint job;
     - rules apply only to the new path names, so the unmoved tree passes.
   - Budgets:
-    - `tooling/test-budgets/report.mjs` and an empty `allow.json`;
+    - `tooling/test-budgets/report.cjs` and an empty `allow.json`;
     - CI writes JUnit for the fast intake, contracts and media-decoder tiers and Vitest JSON for the frontend, and the report prints to the job summary.
   - Frontend:
     - the exclusive inline Vitest projects from the design, with the 9 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
@@ -118,9 +118,9 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
 - [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The capability map, type-only imports excluded.
+  - [ ] 1.3.1 The capability map, type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
   - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
-  - [ ] 1.3.3 `tooling/test-budgets/report.mjs` and `allow.json`.
+  - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
 - [ ] 1.4 Frontend Vitest projects and mock restoration.
   - [ ] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` list and setup scoped to jsdom.
@@ -159,7 +159,7 @@ Verification rows are numbered in the order of the design's verification table.
     - the tier copied from the current directory;
     - generated from the capability map and import signals, then corrected by hand;
     - files whose tier looks wrong are listed in its notes, not moved between tiers.
-  - `tooling/test-placement/move.mjs`. It runs `git mv` and rewrites support imports, `import.meta.url` paths and every non-archived reference listed in the design.
+  - `tooling/test-placement/move.cjs`. It runs `git mv` and rewrites support imports, `import.meta.url` paths and every non-archived reference listed in the design.
   - Package scripts rewritten to the design's globs, with every runner argument kept: timeout, global setup, concurrency, shard and JUnit.
   - `run-media-pg.cjs` updated, with its `all-*` commands discovering files recursively and serial files still last.
   - The contracts equivalence case extracted on its own into `validation-equivalence.deep.test.ts`. In the same PR, the `Test / Intake contracts and HTTP` job runs it with the other contracts tests, and the local `test` script leaves it out.
@@ -171,7 +171,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach: behaviour-preserving moves.
   - RED: switching enforcement on before the moves makes the check fail on the unmoved tree.
-  - GREEN: the per-tier test-name multisets and pass/skip counts are identical to task 1's baseline. PG and process counts are summed across shards.
+  - GREEN: the per-tier test-name multisets and pass/skip counts at the PR's head equal those at the PR's exact base, through the old-to-new path map. PG and process counts are summed across shards. Task 1's measurements set the budgets; they are not the migration inventory, because other changes add tests between PRs.
 
 - Verification:
   - `pnpm test:intake` locally;
@@ -186,13 +186,13 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 2.2 RED: switch on enforcement for the three packages and see the check fail on the unmoved tree.
 
 - [ ] 2.3 GREEN: move the files.
-  - [ ] 2.3.1 Run `move.mjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
+  - [ ] 2.3.1 Run `move.cjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
   - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline.
   - [ ] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
   - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
 
-- [ ] 2.4 Compare per-tier name multisets and counts with task 1's baseline; any difference is fixed, not explained away.
+- [ ] 2.4 Record per-tier name multisets and counts at the PR's exact base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
 
 - [ ] 2.5 Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
@@ -218,7 +218,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach: behaviour-preserving renames.
   - RED: switching enforcement on makes the check fail on the unrenamed tree.
-  - GREEN: the Vitest name multiset is unchanged, and the collected-file check passes.
+  - GREEN: the Vitest name multiset at the head equals the exact base's, through the path map, and the collected-file check passes.
 
 - Verification:
   - `pnpm test:frontend`
@@ -232,7 +232,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 3.2 GREEN: rename the files, remove the temporary list, run every project.
 
-- [ ] 3.3 Compare the Vitest name multisets with task 1's baseline, and the collected files through the old-to-new path map. The permanent collection check passes.
+- [ ] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
 
 - [ ] 3.4 Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
@@ -289,7 +289,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 4.2 RED: kit tests for `profile`, `helpers`, `owned` and `fake-pool`, and the #425 ordering regression.
 
-- [ ] 4.3 GREEN: the kit modules pass. Add `fast-check` pinned exactly, with its license and version in the PR body.
+- [ ] 4.3 GREEN: the kit modules pass, with pure and I/O helpers as separate exports. Add the two capability-check cases for the kit (pure export passes, `/io` export fails under `unit`). Register the `test-kit` workspace (`pnpm-workspace.yaml`, lockfile, knip entry) with `pnpm lint:unused` passing. Add `fast-check` pinned exactly, with its license and version in the PR body.
 
 - [ ] 4.4 fast-check proof of fit.
   - [ ] 4.4.1 Write a fast-check version of `raw-output-property.test.ts` beside its legacy loops, which keep running in `ci`.
@@ -378,7 +378,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `synthetic-lead.test.ts`:
     - split by behaviour area (retries, stale proposals, counts, removal and Undo, notes, checkpoints, the sequence test), with the shared world in `tests/support/`;
     - the `support/synthetic-lead-batch.ts` exports reused instead of redefined;
-    - a fast-check sequence test added beside the legacy harness, which keeps running in the `ci` profile; removing the legacy corpus is out of scope for this change.
+    - if task 4 adopted fast-check, a fast-check sequence test added beside the legacy harness; if it chose the fallback, the harness moves onto the kit's `sequence` module with the same generator. Either way, the legacy corpus keeps running in `ci` and its executed tuples equal the baseline. Removing the legacy corpus is out of scope for this change.
   - The stage-outputs test: split by stage, with the repeated "X stales what relied on it" variants as one table-driven test per stage.
 
 - Prerequisites: task 4.
@@ -462,7 +462,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Scope and approach:
   - New `e2e/` workspace package with `@playwright/test` pinned exactly.
-  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` and `test-kit` knip workspace entries are added. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
+  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` workspace is registered (`pnpm-workspace.yaml`, lockfile, knip entry) and `pnpm lint:unused` passes. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
   - The five journeys from the design.
   - `check-request-targets.cjs` serves a synthetic bootstrap, so every route mounts, and asserts that Settings and Agents mounted before auditing. It keeps its dev-client, CSS and modulepreload checks, and `chrome.cjs` stays.
   - The screenshot scripts stay unchanged (deferred; see the design's risks). Build the UI image if the new package changed any image input.
@@ -489,7 +489,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. The teardown test covers a passing run and a failed journey: no process left, database dropped.
+- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. The teardown test covers a passing run, a failed journey and an interrupted startup: no process left, database dropped.
 
 - [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
@@ -517,7 +517,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 9.2 Run `pnpm openspec:overlap --change test-kinds-and-test-kit`. The change declares `skip_specs: true`, so there is nothing to sync.
 
-- [ ] 9.3 Delete `tooling/test-placement/move.mjs` and `classification.json`, which were only used for the moves. The tier notes from 2.1 move to `notes.md`.
+- [ ] 9.3 Delete `tooling/test-placement/move.cjs` and `classification.json`, which were only used for the moves. The tier notes from 2.1 move to `notes.md`.
 
 - [ ] 9.4 Record the final open items in `notes.md`, archive the change, set BI-041 to Done with its evidence and update the index link to the archived path.
 
