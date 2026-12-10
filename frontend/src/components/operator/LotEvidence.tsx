@@ -111,6 +111,9 @@ export function LotEvidence({
     (observation) => members.has(observation.id) && observation.status === 'active',
   ).length
   const files = media ? `${evidence.length} file${evidence.length === 1 ? '' : 's'}` : null
+  const observationList = (
+    <LotObservations batch={batch} lot={lot} edit={edit} disabled={editDisabled} />
+  )
   return (
     <>
       <PaneTitle>
@@ -137,9 +140,10 @@ export function LotEvidence({
           groups={media.groups}
           labels={mediaDisplayLabels(media.evidence, media.removed)}
           unavailable={mediaUnavailable}
+          rail={observationList}
         />
       )}
-      <LotObservations batch={batch} lot={lot} edit={edit} disabled={editDisabled} />
+      {!media && observationList}
       {notes.map(({ note, source }) => (
         <Field key={note.id}>
           <strong>{source}</strong>

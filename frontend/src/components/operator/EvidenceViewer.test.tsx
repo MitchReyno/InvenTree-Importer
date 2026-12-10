@@ -398,15 +398,12 @@ test('the viewer loads the view size, then the full page once zoom and density n
     id: '70000000-0000-4000-8000-000000000007',
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 3024, preview_id: '80000000-0000-4000-8000-000000000008' },
+      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
     ],
   }
-  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
   const ratio = window.devicePixelRatio
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-    configurable: true,
-    get: () => 900,
-  })
+  // A 4:1 page on a 900 × 460 stage is fitted 900 px wide.
+  const restore = stubLayout(1200, { width: 900, height: 460 })
   const full = '/api/v1/batches/batch/media/previews/80000000-0000-4000-8000-000000000008'
   try {
     const user = userEvent.setup()
@@ -432,9 +429,7 @@ test('the viewer loads the view size, then the full page once zoom and density n
     expect(screen.getByRole('img')).toHaveAttribute('src', full)
   } finally {
     window.devicePixelRatio = ratio
-    if (width) {
-      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width)
-    }
+    restore()
   }
 })
 
@@ -444,10 +439,9 @@ test('the viewer re-decides when it moves to a denser display without resizing',
     id: '90000000-0000-4000-8000-000000000009',
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 3024, preview_id: 'a0000000-0000-4000-8000-00000000000a' },
+      { page: 1, width: 4032, height: 1008, preview_id: 'a0000000-0000-4000-8000-00000000000a' },
     ],
   }
-  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
   const ratio = window.devicePixelRatio
   const listeners: (() => void)[] = []
   const media = window.matchMedia
@@ -455,10 +449,7 @@ test('the viewer re-decides when it moves to a denser display without resizing',
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-    configurable: true,
-    get: () => 900,
-  })
+  const restore = stubLayout(1200, { width: 900, height: 460 })
   const full = '/api/v1/batches/batch/media/previews/a0000000-0000-4000-8000-00000000000a'
   try {
     window.devicePixelRatio = 1
@@ -470,8 +461,203 @@ test('the viewer re-decides when it moves to a denser display without resizing',
   } finally {
     window.matchMedia = media
     window.devicePixelRatio = ratio
+    restore()
+  }
+})
+
+/** Stubs the measured sizes: the viewer's root, the scroller's width and the sizer's height. */
+function stubLayout(root: number, stage: { width: number; height: number }) {
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.matches('[data-evidence-viewer]')) {
+        return root
+      }
+      if (this.matches('[data-viewer-scroller]')) {
+        return stage.width
+      }
+      return 0
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.matches('[data-stage-sizer]') ? stage.height : 0
+    },
+  })
+  return () => {
     if (width) {
       Object.defineProperty(HTMLElement.prototype, 'clientWidth', width)
     }
+    if (height) {
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', height)
+    }
   }
+}
+
+const photoPage = (width: number, height: number): MediaEvidenceDto => ({
+  ...evidence,
+  versions: [
+    {
+      ...original,
+      media_type: 'image/jpeg',
+      pages: [{ page: 1, width, height, preview_id: 'b0000000-0000-4000-8000-00000000000b' }],
+    },
+  ],
+})
+
+test('places the rail beside a portrait page in a wide viewer, and below otherwise', () => {
+  const rail = <section aria-label="Observations">rail</section>
+
+  const viewer = () => document.querySelector('[data-evidence-viewer]')
+
+  let restore = stubLayout(680, { width: 340, height: 460 })
+  try {
+    const view = render(
+      <EvidenceViewer batchId="b" evidence={[photoPage(900, 1200)]} rail={rail} />,
+    )
+    expect(viewer()).toHaveAttribute('data-rail', 'beside')
+    view.unmount()
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(4032, 3024)]} rail={rail} />)
+    expect(viewer()).toHaveAttribute('data-rail', 'below')
+    expect(screen.getByRole('region', { name: 'Observations' })).toBeInTheDocument()
+  } finally {
+    restore()
+  }
+  restore = stubLayout(480, { width: 480, height: 280 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(900, 1200)]} rail={rail} />)
+    expect(viewer()).toHaveAttribute('data-rail', 'below')
+  } finally {
+    restore()
+  }
+})
+
+test('fits a portrait page whole at Fit and asks for its fitted width', () => {
+  const restore = stubLayout(900, { width: 900, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(3024, 4032)]} />)
+    const image = screen.getByRole('img')
+    expect(image).toHaveStyle({ width: '345px', height: '460px' })
+    expect(image).toHaveAttribute('sizes', '345px')
+  } finally {
+    restore()
+  }
+})
+
+test('a fitted portrait page on a 3× screen still loads the view size', () => {
+  const ratio = window.devicePixelRatio
+  const restore = stubLayout(900, { width: 900, height: 460 })
+  try {
+    window.devicePixelRatio = 3
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(3024, 4032)]} />)
+    // 345 px at 3× is 1035 pixels, within the 2048 px view size.
+    expect(screen.getByRole('img').getAttribute('src')).toContain('size=view')
+  } finally {
+    window.devicePixelRatio = ratio
+    restore()
+  }
+})
+
+test('shortens the stage to a strip at full width', () => {
+  const restore = stubLayout(900, { width: 900, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(3600, 400)]} />)
+    expect(screen.getByRole('img')).toHaveStyle({ width: '900px', height: '100px' })
+    expect(document.querySelector('[data-viewer-stage]')).toHaveStyle({ height: '160px' })
+  } finally {
+    restore()
+  }
+})
+
+test('keeps the rail mounted and focused when a page change moves it', () => {
+  const restore = stubLayout(680, { width: 340, height: 460 })
+  const mixed: MediaEvidenceDto = {
+    ...evidence,
+    versions: [
+      {
+        ...original,
+        pages: [
+          { page: 1, width: 900, height: 1200, preview_id: original.pages[0].preview_id },
+          { page: 2, width: 1200, height: 900, preview_id: original.pages[1].preview_id },
+        ],
+      },
+    ],
+  }
+
+  const viewer = () => document.querySelector('[data-evidence-viewer]')
+
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[mixed]} rail={<button>Move</button>} />)
+    const move = screen.getByRole('button', { name: 'Move' })
+    move.focus()
+    expect(viewer()).toHaveAttribute('data-rail', 'beside')
+    fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
+    expect(viewer()).toHaveAttribute('data-rail', 'below')
+    expect(screen.getByRole('button', { name: 'Move' })).toBe(move)
+    expect(move).toHaveFocus()
+  } finally {
+    restore()
+  }
+})
+
+test('opens on a given version', () => {
+  const crop = { ...replacement, kind: 'derived' as const }
+  render(
+    <EvidenceViewer
+      batchId="b"
+      evidence={[{ ...evidence, versions: [original, crop] }]}
+      initialVersionId={crop.id}
+    />,
+  )
+  expect(screen.getByRole('img')).toHaveAttribute(
+    'src',
+    expect.stringContaining('60000000-0000-4000-8000-000000000006'),
+  )
+})
+
+test('opens another page at its top, not at the last page’s scroll position', () => {
+  const restore = stubLayout(680, { width: 340, height: 460 })
+
+  const scroller = () => document.querySelector<HTMLElement>('[data-viewer-scroller]')!
+
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
+    // jsdom doesn't scroll; the offset is pinned on this scroller, as the browser keeps it.
+    Object.defineProperty(scroller(), 'scrollTop', { value: 400, configurable: true })
+    fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
+    expect(scroller().scrollTop).toBe(0)
+  } finally {
+    restore()
+  }
+})
+
+test('the image area’s focus ring is the stage’s photo ring, drawn inside the stage', () => {
+  render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
+  const scroller = screen.getByRole('group', {
+    name: 'Evidence image; scroll to inspect when zoomed',
+  })
+  const stage = scroller.closest<HTMLElement>('[data-viewer-stage]')!
+  const rules = [...document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+  const focus = ':has([data-viewer-scroller]:focus-visible)::after'
+  const ring = rules.find(
+    (rule) =>
+      rule.selectorText.endsWith(focus) && stage.matches(rule.selectorText.slice(0, -focus.length)),
+  )
+
+  // Photo-fg between photo-stage bands reads on any picture; the stage clips anything outside.
+  expect(ring?.style.border).toContain('var(--photo-fg)')
+  expect(ring?.style.boxShadow).toContain('var(--photo-stage)')
+  expect(
+    rules.some(
+      (rule) =>
+        rule.selectorText.endsWith(':focus-visible') &&
+        scroller.matches(rule.selectorText.slice(0, -':focus-visible'.length)) &&
+        rule.style.outline === 'none',
+    ),
+  ).toBe(true)
 })
