@@ -358,7 +358,27 @@ test('uses an in-memory database', () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/dns-query.test.ts': `
+import test from 'node:test'
+import { resolve4 } from 'node:dns/promises'
+import dns from 'node:dns'
+
+test('looks up a host name', async () => {
+  await resolve4('example.invalid').catch(() => undefined)
+  await new Promise((resolve) => {
+    try {
+      dns.lookup('example.invalid', () => resolve(undefined))
+    } catch {
+      resolve(undefined)
+    }
+  })
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/dns-query.test.ts': 'network',
   'tests/unit/local/file-database.test.ts': 'fs-write',
   'tests/unit/local/deferred-database.test.ts': 'fs-write',
   'tests/unit/local/handle-metadata.test.ts': 'fs-write',
@@ -592,6 +612,16 @@ test('a support module that re-exports a file write passes it on', () => {
     'pkg/tests/support/save.ts': "export { writeFile as save } from 'node:fs/promises'\n",
     'pkg/tests/support/all-fs.ts': "export * from 'node:fs/promises'\n",
     'pkg/tests/support/read.ts': "export { readFile as load } from 'node:fs/promises'\n",
+    'pkg/tests/support/mode.ts': "export { chmod as setMode } from 'node:fs/promises'\n",
+    'pkg/tests/support/chain.ts':
+      "import fs from 'node:fs'\nexport const save = (path: string) => fs.promises.writeFile(path, '')\n",
+    'pkg/tests/support/binding.ts':
+      "import { promises as files } from 'node:fs'\nexport const save = (path: string) => files.writeFile(path, '')\n",
+    'pkg/tests/unit/local/mode.test.ts':
+      "import { setMode } from '../../support/mode.ts'\nsetMode\n",
+    'pkg/tests/unit/local/chain.test.ts': "import { save } from '../../support/chain.ts'\nsave\n",
+    'pkg/tests/unit/local/binding.test.ts':
+      "import { save } from '../../support/binding.ts'\nsave\n",
     'pkg/tests/unit/local/save.test.ts': "import { save } from '../../support/save.ts'\nsave\n",
     'pkg/tests/unit/local/all.test.ts':
       "import { writeFile } from '../../support/all-fs.ts'\nwriteFile\n",
@@ -599,6 +629,9 @@ test('a support module that re-exports a file write passes it on', () => {
   })
   assert.deepEqual(rules(result).sort(), [
     'unit-imports-effectful-support tests/unit/local/all.test.ts',
+    'unit-imports-effectful-support tests/unit/local/binding.test.ts',
+    'unit-imports-effectful-support tests/unit/local/chain.test.ts',
+    'unit-imports-effectful-support tests/unit/local/mode.test.ts',
     'unit-imports-effectful-support tests/unit/local/save.test.ts',
   ])
 })
@@ -691,6 +724,7 @@ test('a package test file no test script collects is reported', () => {
     }),
     'pkg/tests/policy/local/only-local.test.ts': 'export {}\n',
     'pkg/src/colocated.test.ts': 'export {}\n',
+    'pkg/tests/support/database.test.ts': 'export {}\n',
     'pkg/dist/built.test.js': 'export {}\n',
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
@@ -702,6 +736,7 @@ test('a package test file no test script collects is reported', () => {
   assert.deepEqual(rules(result).sort(), [
     'uncollected-test src/colocated.test.ts',
     'uncollected-test tests/policy/local/only-local.test.ts',
+    'uncollected-test tests/support/database.test.ts',
     'uncollected-test tests/unit/local/nested/deeper.test.ts',
     'uncollected-test tests/unit/local/renamed.spec.ts',
     'uncollected-test tests/unit/local/renamed.test.mts',
@@ -718,6 +753,31 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
         ? /pnpm --filter @invimport\/[\w-]+ test$/m.test(workflows)
         : workflows.includes(`script: '${script}'`)
     assert.ok(named, script)
+  }
+})
+
+test('concurrent cases in a frontend file are reported, directly or through support', () => {
+  const directory = fixture({
+    'frontend/package.json': '{}',
+    'frontend/src/test/parallel.ts':
+      "import { it } from 'vitest'\nexport const parallel = it.concurrent\n",
+    'frontend/src/direct.test.tsx':
+      "import { test } from 'vitest'\ntest.concurrent('a', () => {})\n",
+    'frontend/src/suite.test.ts':
+      "import { describe } from 'vitest'\ndescribe.concurrent('s', () => {})\n",
+    'frontend/src/through-support.test.ts':
+      "import { parallel } from '#/test/parallel.ts'\nparallel\n",
+    'frontend/src/serial.test.ts': "import { test } from 'vitest'\ntest('a', () => {})\n",
+  })
+  try {
+    const result = checkPackages([], { frontend: join(directory, 'frontend') })
+    assert.deepEqual(result.findings.map((finding) => `${finding.rule} ${finding.file}`).sort(), [
+      'concurrent-tests src/direct.test.tsx',
+      'concurrent-tests src/suite.test.ts',
+      'concurrent-tests src/through-support.test.ts',
+    ])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
 })
 

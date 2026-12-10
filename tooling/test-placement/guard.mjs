@@ -8,6 +8,7 @@
 import childProcess from 'node:child_process'
 import cluster from 'node:cluster'
 import dgram from 'node:dgram'
+import dns from 'node:dns'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
@@ -17,6 +18,7 @@ import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
 import allow from './allow.cjs'
+import coverage from './coverage.cjs'
 
 export const CAPABILITIES = allow.CAPABILITIES
 
@@ -25,275 +27,15 @@ const GUARD_STATE = Symbol.for('invimport.testPlacementGuard')
 const NODE_TEST_GUARDED = /[\\/]tests[\\/](?:unit|policy)[\\/]/
 const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
 
-// Every function export of the modules the guard watches, sorted into what the guard does with
-// it. `tooling/tests/test-placement-coverage.test.mjs` checks that each export on the running Node is listed
-// exactly once, so an API added by a Node upgrade, or one missed here, fails that test.
-//
-// - blocked: always blocked.
-// - openFlags: blocked when its open flags would write (`flags` gives where they are).
-// - descriptorWrite: blocked unless it writes to standard output or standard error.
-// - fileDatabase: blocked unless it opens an in-memory or read-only database.
-// - viaPrototype: reaches its effect only through a guarded prototype method, named here.
-// - readOnly: reviewed as unable to start a process, open a socket or change a file.
-// - platformOnly: listed above but exported only on some platforms (`lchmod` needs O_SYMLINK,
-//   which Linux lacks); when absent there is nothing to guard.
-//
-// Node's internal bindings (`process.binding`) and code that captured a function before the guard
-// loaded are out of reach: the guard places ordinary tests; it is not a sandbox.
-export const COVERAGE = {
-  'node:child_process': {
-    capability: 'process',
-    blocked: [
-      '_forkChild',
-      'exec',
-      'execFile',
-      'execFileSync',
-      'execSync',
-      'fork',
-      'spawn',
-      'spawnSync',
-    ],
-    viaPrototype: { ChildProcess: 'ChildProcess.prototype.spawn' },
-  },
-  'node:cluster': {
-    capability: 'process',
-    blocked: ['fork'],
-    readOnly: ['Worker', 'disconnect', 'setupMaster', 'setupPrimary'],
-  },
-  'node:worker_threads': {
-    capability: 'process',
-    blockedClasses: ['Worker'],
-    readOnly: [
-      'BroadcastChannel',
-      'MessageChannel',
-      'MessagePort',
-      'getEnvironmentData',
-      'isMarkedAsUntransferable',
-      'markAsUncloneable',
-      'markAsUntransferable',
-      'moveMessagePortToContext',
-      'postMessageToThread',
-      'receiveMessageOnPort',
-      'setEnvironmentData',
-    ],
-  },
-  'node:net': {
-    capability: 'network',
-    blocked: ['_createServerHandle'],
-    blockedClasses: ['BoundSocket', '_TransferredBoundSocket'],
-    viaPrototype: {
-      Server: 'Server.prototype.listen',
-      Socket: 'Socket.prototype.connect',
-      Stream: 'Socket.prototype.connect',
-      connect: 'Socket.prototype.connect',
-      createConnection: 'Socket.prototype.connect',
-      createServer: 'Server.prototype.listen',
-    },
-    readOnly: [
-      'BlockList',
-      'SocketAddress',
-      '_normalizeArgs',
-      'getDefaultAutoSelectFamily',
-      'getDefaultAutoSelectFamilyAttemptTimeout',
-      'isIP',
-      'isIPv4',
-      'isIPv6',
-      'setDefaultAutoSelectFamily',
-      'setDefaultAutoSelectFamilyAttemptTimeout',
-    ],
-  },
-  'node:dgram': {
-    capability: 'network',
-    blocked: ['_createSocketHandle', 'createSocket'],
-    viaPrototype: { Socket: 'Socket.prototype.bind, connect and send' },
-  },
-  'node:fs': {
-    capability: 'fs-write',
-    platformOnly: ['lchmod', 'lchmodSync'],
-    blocked: [
-      'appendFile',
-      'appendFileSync',
-      'chmod',
-      'chmodSync',
-      'chown',
-      'chownSync',
-      'copyFile',
-      'copyFileSync',
-      'cp',
-      'cpSync',
-      'createWriteStream',
-      'fchmod',
-      'fchmodSync',
-      'fchown',
-      'fchownSync',
-      'ftruncate',
-      'ftruncateSync',
-      'futimes',
-      'futimesSync',
-      'lchmod',
-      'lchmodSync',
-      'lchown',
-      'lchownSync',
-      'link',
-      'linkSync',
-      'lutimes',
-      'lutimesSync',
-      'mkdir',
-      'mkdirSync',
-      'mkdtemp',
-      'mkdtempDisposableSync',
-      'mkdtempSync',
-      'rename',
-      'renameSync',
-      'rm',
-      'rmSync',
-      'rmdir',
-      'rmdirSync',
-      'symlink',
-      'symlinkSync',
-      'truncate',
-      'truncateSync',
-      'unlink',
-      'unlinkSync',
-      'utimes',
-      'utimesSync',
-      'writeFile',
-      'writeFileSync',
-    ],
-    blockedClasses: ['FileWriteStream', 'Utf8Stream', 'WriteStream'],
-    openFlags: {
-      FileReadStream: 'options',
-      ReadStream: 'options',
-      createReadStream: 'options',
-      open: 'argument',
-      openSync: 'argument',
-      readFile: 'options',
-      readFileSync: 'options',
-    },
-    descriptorWrite: ['write', 'writeSync', 'writev', 'writevSync'],
-    readOnly: [
-      'Dir',
-      'Dirent',
-      'Stats',
-      '_toUnixTimestamp',
-      'access',
-      'accessSync',
-      'close',
-      'closeSync',
-      'exists',
-      'existsSync',
-      'fdatasync',
-      'fdatasyncSync',
-      'fstat',
-      'fstatSync',
-      'fsync',
-      'fsyncSync',
-      'glob',
-      'globSync',
-      'lstat',
-      'lstatSync',
-      'openAsBlob',
-      'opendir',
-      'opendirSync',
-      'read',
-      'readSync',
-      'readdir',
-      'readdirSync',
-      'readlink',
-      'readlinkSync',
-      'readv',
-      'readvSync',
-      'realpath',
-      'realpathSync',
-      'stat',
-      'statSync',
-      'statfs',
-      'statfsSync',
-      'unwatchFile',
-      'watch',
-      'watchFile',
-    ],
-  },
-  'node:fs/promises': {
-    capability: 'fs-write',
-    platformOnly: ['lchmod'],
-    blocked: [
-      'appendFile',
-      'chmod',
-      'chown',
-      'copyFile',
-      'cp',
-      'lchmod',
-      'lchown',
-      'link',
-      'lutimes',
-      'mkdir',
-      'mkdtemp',
-      'mkdtempDisposable',
-      'rename',
-      'rm',
-      'rmdir',
-      'symlink',
-      'truncate',
-      'unlink',
-      'utimes',
-      'writeFile',
-    ],
-    // A FileHandle can change a file only when `open` gave it write flags, which is blocked.
-    openFlags: { open: 'argument', readFile: 'options' },
-    readOnly: [
-      'access',
-      'glob',
-      'lstat',
-      'opendir',
-      'readdir',
-      'readlink',
-      'realpath',
-      'stat',
-      'statfs',
-      'watch',
-    ],
-  },
-  'node:sqlite': {
-    capability: 'fs-write',
-    blocked: ['backup'],
-    fileDatabase: ['DatabaseSync'],
-    // Built only through a database, which the guard has already checked.
-    readOnly: ['Session', 'StatementSync'],
-  },
-  // The prototype of the handles `fs/promises.open` returns; patched on the first open.
-  FileHandle: {
-    capability: 'fs-write',
-    blocked: [
-      'appendFile',
-      'chmod',
-      'chown',
-      'createWriteStream',
-      'truncate',
-      'utimes',
-      'write',
-      'writeFile',
-      'writev',
-    ],
-    readOnly: [
-      'createReadStream',
-      'datasync',
-      'getAsyncId',
-      'read',
-      'readFile',
-      'readLines',
-      'readableWebStream',
-      'readv',
-      'stat',
-      'sync',
-    ],
-  },
-}
+// What the guard does with each export of the modules it watches: see `coverage.cjs`.
+export const COVERAGE = coverage.COVERAGE
 
 const MODULES = {
   'node:child_process': childProcess,
   'node:cluster': cluster,
   'node:dgram': dgram,
+  'node:dns': dns,
+  'node:dns/promises': dns.promises,
   'node:fs': fs,
   'node:fs/promises': fs.promises,
   'node:net': net,

@@ -464,3 +464,20 @@ Three blocking findings and one Low:
 Findings 2 and 3 failed against `34b8ad92`'s static check.
 
 Impact check: the static check's inventory and its capability map are both read by `pnpm lint:tests` and the CI placement step, and the repository still passes. The re-export change touches only `export … from` declarations. Before this change, a value re-export of a non-`fs` module already counted as a runtime import; it still does.
+
+### PR-A round 7 (2026-12-11, GPT-6.2 Sol, reviewed `b54005b1`)
+
+Four blocking findings, all fixed:
+
+1. **A test under `tests/support/` went uncollected.** The inventory skipped support modules before checking collection. Fixed: every test-like file is checked for collection before any support filtering.
+2. **The static check's write list had drifted from the guard's.** `chmod` was missing, and so was `fs.promises.writeFile`. The two lists were kept separately, which is a one-rule-two-places defect. Fixed by design: the coverage table moved to `tooling/test-placement/coverage.cjs`. The guard reads it, and the static check builds its list from the table's always-writing entries for `fs` and `fs/promises`. Flag-dependent calls such as `readFile` are left to the guard. The static check now also follows `fs.promises.x` and a `promises` binding imported from `fs`.
+3. **`node:dns` was unguarded.** It reaches the native resolver without the patched `net` or `dgram` methods. Fixed: `dns` and `dns/promises` are in the table. Queries and `lookup` are blocked, constructing a `Resolver` is blocked, and resolver configuration is read-only. The static map counts `dns` and `cluster` too.
+4. **Concurrent cases could undo each other's stubs.** Fixed with a rule, not a concurrency-aware runner: the static check rejects `.concurrent` on `test`, `it`, `describe` and `suite` in frontend files, directly or through support code. No frontend test uses it. `frontend/TESTING.md` says tests in a file run one at a time.
+
+Each fix's regression failed against `b54005b1`'s guard and static check.
+
+Impact check:
+
+- **The shared table.** The guard's behaviour is unchanged apart from the DNS entries. The coverage test reads the same exported `COVERAGE`. The static write list grew from 26 names to every always-writing name, including `chmod`, `chown`, `link`, `utimes` and `writev`. The repository still passes.
+- **DNS.** Every guarded process now loads `node:dns`. `net.connect` already resolves through it inside guarded files, and those connects were already refused.
+- **The concurrency rule** reads the capability map, which folds support modules in, as the worker-fixture rule does.

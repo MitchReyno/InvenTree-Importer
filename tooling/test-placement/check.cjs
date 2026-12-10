@@ -10,6 +10,7 @@ const { dirname, extname, join, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
 const { headerAllowances } = require('./allow.cjs')
+const { COVERAGE } = require('./coverage.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -23,26 +24,20 @@ const CAPABILITY_MODULES = new Map([
   ['https', 'network'],
   ['http2', 'network'],
   ['dgram', 'network'],
+  ['dns', 'network'],
+  ['dns/promises', 'network'],
+  ['cluster', 'process'],
 ])
 
 const FS_MODULES = new Set(['fs', 'fs/promises'])
 
+// The calls that always write, from the runtime guard's table, so the two cannot drift apart.
+// Calls that write only with certain flags (`open`, `readFile`) are left to the guard.
 const FS_WRITE_NAMES = new Set(
-  [
-    'appendFile',
-    'copyFile',
-    'cp',
-    'createWriteStream',
-    'mkdir',
-    'mkdtemp',
-    'rename',
-    'rm',
-    'rmdir',
-    'symlink',
-    'truncate',
-    'unlink',
-    'writeFile',
-  ].flatMap((name) => [name, `${name}Sync`]),
+  ['node:fs', 'node:fs/promises'].flatMap((specifier) => {
+    const entry = COVERAGE[specifier]
+    return [...entry.blocked, ...(entry.blockedClasses ?? []), ...(entry.descriptorWrite ?? [])]
+  }),
 )
 
 // Capabilities a unit or policy file must not reach through support code.
@@ -161,6 +156,19 @@ function scanModule(file) {
     }
   }
 
+  // `fs`, `fs.promises`, or a `promises` binding imported from `fs`.
+  function isFsNamespace(expression) {
+    if (ts.isIdentifier(expression)) {
+      return fsNamespaces.has(expression.text)
+    }
+    return (
+      ts.isPropertyAccessExpression(expression) &&
+      expression.name.text === 'promises' &&
+      ts.isIdentifier(expression.expression) &&
+      fsNamespaces.has(expression.expression.text)
+    )
+  }
+
   function visit(node) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause
@@ -173,6 +181,18 @@ function scanModule(file) {
           : false
       if (!typeOnly && !onlyTypeSpecifiers) {
         addRuntimeImport(node.moduleSpecifier.text, names, namespace)
+        const bindings = clause?.namedBindings
+        if (
+          FS_MODULES.has(builtinName(node.moduleSpecifier.text)) &&
+          bindings &&
+          ts.isNamedImports(bindings)
+        ) {
+          for (const element of bindings.elements) {
+            if (!element.isTypeOnly && (element.propertyName ?? element.name).text === 'promises') {
+              fsNamespaces.add(element.name.text)
+            }
+          }
+        }
       }
     } else if (
       ts.isExportDeclaration(node) &&
@@ -204,9 +224,8 @@ function scanModule(file) {
       addRuntimeImport(node.arguments[0].text, [], null)
     } else if (
       ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      fsNamespaces.has(node.expression.text) &&
-      FS_WRITE_NAMES.has(node.name.text)
+      FS_WRITE_NAMES.has(node.name.text) &&
+      isFsNamespace(node.expression)
     ) {
       capabilities.add('fs-write')
     } else if (
@@ -215,6 +234,14 @@ function scanModule(file) {
       ts.isJsxFragment(node)
     ) {
       hasJsx = true
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === 'concurrent' &&
+      ts.isIdentifier(node.expression) &&
+      ['test', 'it', 'describe', 'suite'].includes(node.expression.text)
+    ) {
+      // Concurrent cases share the file's globals, so one's restoration would undo another's stubs.
+      capabilities.add('concurrent-tests')
     } else if (
       ts.isPropertyAssignment(node) &&
       ts.isIdentifier(node.name) &&
@@ -391,9 +418,6 @@ function checkPackage(pkg, capabilitiesOf, report) {
   const patterns = collectedPatterns(pkg.directory)
   const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS)
   for (const candidate of candidates) {
-    if (isSupportModule(candidate)) {
-      continue
-    }
     const path = relative(pkg.directory, candidate).split(sep).join('/')
     if (patterns && !patterns.some((pattern) => pattern.test(path))) {
       report.add('uncollected-test', path)
@@ -467,6 +491,9 @@ function checkFrontend(capabilitiesOf, report, frontend) {
       if (capabilitiesOf(file).capabilities.has('worker-fixture')) {
         report.add('worker-fixture-in-guarded-file', relativeFile)
       }
+    }
+    if (capabilitiesOf(file).capabilities.has('concurrent-tests')) {
+      report.add('concurrent-tests', relativeFile)
     }
   }
 }
