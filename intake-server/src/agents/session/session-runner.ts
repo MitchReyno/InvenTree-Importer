@@ -6,7 +6,7 @@ import type {
   SessionFailureDto,
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { retainRawOutput } from '#/agents/raw-output-storage.ts'
+import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
@@ -238,15 +238,15 @@ export interface SessionRunnerDeps {
   /** How many turns the agent VM holds, read at each claim; absent without a VM bridge. */
   turnCapacity?: () => number
   /**
-   * Given each turn's raw output record once its outcome is classified, or undefined when the
-   * turn has none. A capture runs when this is set or records are stored.
+   * For tests: given each turn's raw output record once it is finalized, or undefined when the
+   * turn has none; the turn waits for it. A capture runs when this or `rawOutputWriter` is set.
    */
   onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
   /**
-   * The pool settled turns' records are stored through, apart from `pool` so a store never holds
-   * a connection a claim or settlement needs. Absent, no record is stored.
+   * Takes settled turns' records and stores them apart from the turns, so a turn never waits on
+   * its store. Absent, no record is stored.
    */
-  rawOutputPool?: Pool
+  rawOutputWriter?: RawOutputWriter
 }
 
 /** The turn a raw output record belongs to, and how it settled. */
@@ -1428,9 +1428,9 @@ export async function runSessionTurn(
     expired = true
     turnControl.abort()
   }, turnDeadlineMs)
-  const rawOutputPool = deps.rawOutputPool
+  const rawOutputWriter = deps.rawOutputWriter
   const rawOutput =
-    deps.onRawOutput || rawOutputPool
+    deps.onRawOutput || rawOutputWriter
       ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
       : undefined
 
@@ -1772,29 +1772,23 @@ export async function runSessionTurn(
   const settled = settlement.state
   if (rawOutput) {
     // The outcome is settled; the capture can only be kept or lost, never change it. Its work
-    // starts only now, so nothing it does can move when settlement runs.
-    const capture = signal.aborted ? undefined : await rawOutput.take()
-    signal.removeEventListener('abort', discardRawOutput)
+    // starts only now, so nothing it does can move when settlement runs, and the writer stores
+    // it apart from the turn, which returns without waiting for either.
+    const capture = signal.aborted ? Promise.resolve(undefined) : takeRawOutput(rawOutput)
+    void capture.finally(() => signal.removeEventListener('abort', discardRawOutput))
     const turn = current.turnCount + 1n
-    if (rawOutputPool && capture && settlement.stores && rawOutput.provider) {
-      // Its own transaction, bounded and never throwing: a lost record leaves the turn as settled.
-      await retainRawOutput(
-        rawOutputPool,
-        {
-          attemptId,
-          turn,
-          provider: rawOutput.provider,
-          state: settled,
-          capture,
-        },
-        { signal },
-      )
+    if (rawOutputWriter && settlement.stores && rawOutput.provider) {
+      const row = { attemptId, turn, provider: rawOutput.provider, state: settled }
+      rawOutputWriter.enqueue({ row, capture })
     }
-    try {
-      // The observer sees the state settlement committed, not the one classified.
-      deps.onRawOutput?.(capture, { attemptId, turn, next: settled })
-    } catch {
-      // A failing observer loses only the record; the turn has settled.
+    if (deps.onRawOutput) {
+      const observed = await capture
+      try {
+        // The observer sees the state settlement committed, not the one classified.
+        deps.onRawOutput(observed, { attemptId, turn, next: settled })
+      } catch {
+        // A failing observer loses only the record; the turn has settled.
+      }
     }
   }
   return settled
@@ -1883,6 +1877,11 @@ async function lockMatchRows(
  * connections are all busy doesn't hold a free slot back from sessions of other routes. What only
  * a turn that ran changes (the wake's earlier state, acknowledgements, progress) is left as it was.
  */
+/** The turn's record, finalized; a failure there loses only the record. */
+function takeRawOutput(sink: RawOutputSink): Promise<RawOutputCaptureDto | undefined> {
+  return sink.take().catch(() => undefined)
+}
+
 async function requeueUnstartedTurn(
   client: PoolClient,
   current: { jobId: string; batchId: string; turnCount: bigint },

@@ -29,9 +29,12 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import {
+  PROCESSING_CONNECTION_LIMIT,
+  rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   retainRawOutput,
   startRawOutputSweep,
+  startRawOutputWriter,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.ts'
 
@@ -83,6 +86,10 @@ async function runTurn(
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'raw-output-storage-'))
+  const signal = options.signal ?? new AbortController().signal
+  // A test that brings its own writer waits for it itself.
+  const ownWriter = options.retention === false || options.deps?.rawOutputWriter !== undefined
+  const writer = ownWriter ? undefined : startRawOutputWriter(fixture.runner.pool, signal)
   try {
     return await runSessionTurn(
       {
@@ -91,13 +98,16 @@ async function runTurn(
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: 'http://127.0.0.1:1',
         drivers: { 'synthetic-session/1': driver },
-        rawOutputPool: options.retention === false ? undefined : fixture.runner.pool,
+        rawOutputWriter: writer,
         ...options.deps,
       },
       attempt,
-      options.signal ?? new AbortController().signal,
+      signal,
     )
   } finally {
+    // The turn has returned; its record is stored, or lost, once the writer is idle.
+    await writer?.idle()
+    await writer?.close()
     await rm(root, { recursive: true, force: true })
   }
 }
@@ -1015,7 +1025,18 @@ test('shutdown while a sweep waits for a connection runs no delete', async (t) =
   assert.equal((await turnsLeft(fixture, attempt)).length, 1)
 })
 
-test('a store held open never takes the connection a turn needs', async (t) => {
+/** Whether the store's insert is waiting on a lock, read outside any open transaction. */
+async function insertWaiting(fixture: Fixture) {
+  const found = await fixture.db.pool.query(
+    `SELECT 1 FROM pg_stat_activity
+      WHERE usename = $1 AND wait_event_type = 'Lock'
+        AND query LIKE 'INSERT INTO agent_session_raw_output%'`,
+    [fixture.runner.name],
+  )
+  return (found.rowCount ?? 0) > 0
+}
+
+test('a turn hands its record over and returns, and another turn runs while it is stored', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const first = await session(fixture)
@@ -1023,58 +1044,108 @@ test('a store held open never takes the connection a turn needs', async (t) => {
   // One connection each, as tight as the worker's pool gets once its long-lived holders are in.
   const turns = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
   const stores = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
+  const shutdown = new AbortController()
+  const writer = startRawOutputWriter(stores, shutdown.signal)
   const failing = frameDriver(() => {
     throw new NativeSessionError('agent_turn_failed')
   })
-  const pools = { deps: { pool: turns, rawOutputPool: stores } }
+  const deps = { deps: { pool: turns, rawOutputWriter: writer } }
   const blocker = await fixture.db.pool.connect()
   try {
     await blocker.query('BEGIN')
     await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
-    let firstDone = false
-    const firstTurn = runTurn(fixture, first, failing, pools).finally(() => {
-      firstDone = true
-    })
-    // The first turn has settled, and its store's insert is waiting on the table. Read outside the
-    // blocker's transaction, which would keep showing its first snapshot of the activity view.
-    let waiting = 0
+    // The turn returns once settled, before its store has even reached the table.
+    assert.equal(await runTurn(fixture, first, failing, deps), 'failed')
+    let waiting = false
     for (let tries = 0; tries < 100 && !waiting; tries += 1) {
-      const found = await fixture.db.pool.query(
-        `SELECT 1 FROM pg_stat_activity
-          WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO agent_session_raw_output%'`,
-        [fixture.runner.name],
-      )
-      waiting = found.rowCount ?? 0
+      waiting = await insertWaiting(fixture)
       if (!waiting) {
         await sleep(20)
       }
     }
-    assert.equal(waiting, 1)
-    // Another turn claims and settles on the turns' pool while that store still holds its own
-    // connection. Its own store then queues behind it, so the settlement is read from its row.
-    const secondTurn = runTurn(fixture, second, failing, pools)
-    let settled = false
-    for (let tries = 0; tries < 100 && !settled && !firstDone; tries += 1) {
-      const row = await fixture.db.pool.query<{ state: string }>(
-        'SELECT session_state AS state FROM agent_session WHERE attempt_id = $1',
-        [second],
-      )
-      settled = row.rows[0]?.state === 'failed'
-      if (!settled) {
-        await sleep(20)
-      }
-    }
-    assert.equal(settled, true)
-    assert.equal(firstDone, false)
+    assert.equal(waiting, true)
+    // Another turn claims and settles on the turns' pool while that store is still waiting.
+    assert.equal(await runTurn(fixture, second, failing, deps), 'failed')
+    assert.equal(await insertWaiting(fixture), true)
     await blocker.query('ROLLBACK')
-    assert.equal(await firstTurn, 'failed')
-    assert.equal(await secondTurn, 'failed')
+    await writer.idle()
+    // The first store gave up on the lock or got in as it was released; the second ran after it.
+    assert.equal((await storedRows(fixture, second)).length, 1)
   } finally {
     await blocker.query('ROLLBACK').catch(() => undefined)
     blocker.release()
+    shutdown.abort()
+    await writer.close()
     await turns.end()
     await stores.end()
   }
+})
+
+test('a full writer drops a record, and a closed one takes none', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempts = [await session(fixture), await session(fixture), await session(fixture)]
+  for (const attempt of attempts) {
+    await runTurn(
+      fixture,
+      attempt,
+      frameDriver(() => {
+        throw new NativeSessionError('agent_turn_failed')
+      }),
+      { retention: false },
+    )
+  }
+  const shutdown = new AbortController()
+  const writer = startRawOutputWriter(fixture.runner.pool, shutdown.signal, { capacity: 1 })
+  const row = (attemptId: string) =>
+    ({ attemptId, turn: 1n, provider: 'claude', state: 'failed' }) as const
+  let release: (value: RawOutputCaptureDto) => void = () => undefined
+  const held = new Promise<RawOutputCaptureDto>((resolve) => {
+    release = resolve
+  })
+  // The first is being stored, the second fills the queue, and the third has no room.
+  writer.enqueue({ row: row(attempts[0]!), capture: held })
+  writer.enqueue({ row: row(attempts[1]!), capture: Promise.resolve(capture('queued')) })
+  writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('dropped')) })
+  release(capture('held'))
+  await writer.idle()
+  assert.deepEqual(
+    await Promise.all(attempts.map(async (attempt) => (await storedRows(fixture, attempt)).length)),
+    [1, 1, 0],
+  )
+  await writer.close()
+  writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('late')) })
+  await writer.idle()
+  assert.equal((await storedRows(fixture, attempts[2]!)).length, 0)
+  shutdown.abort()
+})
+
+test('raw output work needs room beside a full turns pool in the role connection limit', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const results: Record<string, boolean> = {}
+  for (const limit of [PROCESSING_CONNECTION_LIMIT - 1, PROCESSING_CONNECTION_LIMIT, -1]) {
+    const name = `intake_${randomUUID().replaceAll('-', '')}`
+    const password = randomUUID()
+    await fixture.db.pool.query(
+      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' CONNECTION LIMIT ${limit}`,
+    )
+    const url = new URL(fixture.runner.url)
+    url.username = name
+    url.password = password
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 1 })
+    try {
+      results[String(limit)] = await rawOutputConnectionAvailable(pool)
+    } finally {
+      await pool.end()
+      await fixture.db.pool.query(`DROP ROLE ${name}`)
+    }
+  }
+  assert.deepEqual(results, {
+    [String(PROCESSING_CONNECTION_LIMIT - 1)]: false,
+    [String(PROCESSING_CONNECTION_LIMIT)]: true,
+    '-1': true,
+  })
 })
 
 test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {

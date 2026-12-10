@@ -1,8 +1,11 @@
 import {
   RAW_OUTPUT_CONNECTIONS,
   RAW_OUTPUT_RETENTION,
+  rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   startRawOutputSweep,
+  startRawOutputWriter,
+  type RawOutputWriter,
 } from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
@@ -177,10 +180,13 @@ async function main() {
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
   let settledRecheck: Promise<void> | undefined
   let rawOutputSweep: { close: () => Promise<void> } | undefined
+  let rawOutputWriter: RawOutputWriter | undefined
   try {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
+    // Raw output work runs only if the role has room for its connection beside a full turns' pool.
+    const rawOutputRoom = await rawOutputConnectionAvailable(db.pool)
     const lock = await lockAgentSupervisor(db.pool, config)
     owner = lock.owner
     owner.on('error', () => {
@@ -274,6 +280,14 @@ async function main() {
       store,
       imageOperations: configuredImageOperations(process.env),
     })
+    // Records are stored only while the store's connection can't log a bound value.
+    const storesRawOutput =
+      RAW_OUTPUT_RETENTION &&
+      rawOutputRoom &&
+      (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
+    if (storesRawOutput) {
+      rawOutputWriter = startRawOutputWriter(rawOutputDb.pool, shutdown.signal)
+    }
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,
@@ -296,11 +310,7 @@ async function main() {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
-      // Records are stored only while the store's connection can't log a bound value.
-      rawOutputPool:
-        RAW_OUTPUT_RETENTION && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
-          ? rawOutputDb.pool
-          : undefined,
+      rawOutputWriter,
     }
     DBOS.setConfig({
       name: processingApplication,
@@ -367,7 +377,9 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
-    rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
+    if (rawOutputRoom) {
+      rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
+    }
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
@@ -434,6 +446,8 @@ async function main() {
     await settledRecheck
     // Stops at its next batch once shutdown aborted, before the pool closes.
     await rawOutputSweep?.close()
+    // Turns have handed over their records; the ones still queued are dropped.
+    await rawOutputWriter?.close()
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
     await credentialCommands?.close()

@@ -5,7 +5,7 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { cancelRunningStatement } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, cancelRunningStatement } from '#/db/database.ts'
 
 /** Whether settled turns' records are stored. Off until the records can be read (PR-D). */
 export const RAW_OUTPUT_RETENTION = false
@@ -14,6 +14,10 @@ export const RAW_OUTPUT_RETENTION = false
  * the startup check and the sweep take turns on it, each within its own deadline.
  */
 export const RAW_OUTPUT_CONNECTIONS = 1
+/** The processing role's connections: the worker's turns' pool, and its raw output connection. */
+export const PROCESSING_CONNECTION_LIMIT = DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT_CONNECTIONS
+/** Settled turns' records waiting for the writer; past it, a record is dropped. */
+const RAW_OUTPUT_QUEUE_CAPACITY = 8
 /** Live rows kept at most; a store at the cap is skipped until the sweep frees room. */
 export const RAW_OUTPUT_ROW_CAP = 5000
 /** A store gives up this long after it starts, so it holds the worker's turn only briefly. */
@@ -442,6 +446,105 @@ export function startRawOutputSweep(
       closed = true
       stop()
       signal.removeEventListener('abort', stop)
+      await running
+    },
+  }
+}
+
+/**
+ * Whether the worker's role may open the raw output connection beside a full turns' pool. Its
+ * own connection limit is the one bound the deployment sets for it; the server's and database's
+ * are shared with other roles, so no check here can prove them. Refused, or unreadable, raw
+ * output work stays off.
+ */
+export async function rawOutputConnectionAvailable(pool: Pool) {
+  try {
+    const role = await pool.query<{ limit: number }>(
+      'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = current_user',
+    )
+    const limit = role.rows[0]?.limit
+    if (limit === -1 || (limit !== undefined && limit >= PROCESSING_CONNECTION_LIMIT)) {
+      return true
+    }
+    report('raw_output_connection_unavailable')
+  } catch (error) {
+    report('raw_output_connection_unavailable', error)
+  }
+  return false
+}
+
+/** A settled turn's record, handed to the writer while its capture is still being finalized. */
+export interface PendingRawOutput {
+  row: Omit<RawOutputRow, 'capture'>
+  /** Resolves to the record, or undefined once it is lost; never rejects. */
+  capture: Promise<RawOutputCaptureDto | undefined>
+}
+
+export interface RawOutputWriter {
+  /** Queues a record and returns at once; a full queue or a closed writer drops it. */
+  enqueue(pending: PendingRawOutput): void
+  /** Resolves once every queued record is stored or dropped. For tests. */
+  idle(): Promise<void>
+  /** Drops what is queued and waits for the store in progress, which shutdown cuts. */
+  close(): Promise<void>
+}
+
+/**
+ * Stores settled turns' records one at a time, apart from the turns: a turn hands its record over
+ * and returns, so no store, wait or lock behind it holds anything a turn needs.
+ */
+export function startRawOutputWriter(
+  pool: Pool,
+  signal: AbortSignal,
+  options: { capacity?: number } = {},
+): RawOutputWriter {
+  const queue: PendingRawOutput[] = []
+  const capacity = options.capacity ?? RAW_OUTPUT_QUEUE_CAPACITY
+  let running: Promise<void> | undefined
+  let closed = false
+
+  const stopped = () => closed || signal.aborted
+
+  const storeQueued = async () => {
+    for (let next = queue.shift(); next && !stopped(); next = queue.shift()) {
+      const capture = await next.capture
+      if (capture && !stopped()) {
+        await retainRawOutput(pool, { ...next.row, capture }, { signal })
+      }
+    }
+    queue.length = 0
+  }
+
+  const start = () => {
+    running ??= storeQueued().finally(() => {
+      running = undefined
+      // A record queued after the last one was taken, before this run ended.
+      if (queue.length && !stopped()) {
+        start()
+      }
+    })
+  }
+
+  return {
+    enqueue(pending) {
+      if (stopped()) {
+        return
+      }
+      if (queue.length >= capacity) {
+        report('raw_output_queue_full')
+        return
+      }
+      queue.push(pending)
+      start()
+    },
+    async idle() {
+      while (running) {
+        await running
+      }
+    },
+    async close() {
+      closed = true
+      queue.length = 0
       await running
     },
   }

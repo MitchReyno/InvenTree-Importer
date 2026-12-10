@@ -303,3 +303,19 @@ Round 5 (GPT-6.2 Sol, on `82618308`, the whole PR against `main`): two blocking 
 - Minor, fixed: `docs/agent-sessions.md` now tells a stale settlement (no record) apart from a settled turn whose store runs after the next claim (keeps its record).
 
 Both blocking findings are the class rounds 3 and 4 found: raw output work making a claim, settlement or dispatch wait. Three rounds in a row, so the loop is not converging case by case.
+
+Round-5 decision (Mitch, 2026-12-10): change the design rather than the case, under one rule: raw output work after settlement never runs on a turn's path and never competes for anything a turn needs, and drops the record rather than wait. Two changes follow it:
+
+- The runner hands the pending record (its capture still being finalized) to a bounded writer in the worker, `startRawOutputWriter`, and returns once settlement commits. The writer stores one record at a time on the raw output connection, holds at most 8 and drops the rest with `raw_output_queue_full`; shutdown drops what is queued. `SessionRunnerDeps.rawOutputPool` became `rawOutputWriter`. The test-only observer `onRawOutput` still waits for the finalized record, as no production path sets it.
+- At start the worker reads its role's connection limit (`rawOutputConnectionAvailable`); unless it is unlimited or at least five, it logs `raw_output_connection_unavailable` and starts neither the writer nor the sweep. `PROCESSING_CONNECTION_LIMIT` moved to `raw-output-storage.ts`, the one place dev setup, the fixture and the worker read it from.
+
+New tests: a turn returns while its store waits on a locked table, and another turn claims and settles on a one-connection turns' pool meanwhile (fails if the runner waits for the writer); a full writer drops a record and a closed one takes none; the connection-limit check at four, five and unlimited.
+
+Round-6 impact check:
+
+- Readers of the changed state: `rawOutputWriter` is read once per turn in `runSessionTurn`; its setters are the worker and the PG tests' `runTurn`, which now waits for its writer to go idle before returning so the existing row assertions still hold. Search `grep -rn "rawOutputPool\|rawOutputWriter\|PROCESSING_CONNECTION_LIMIT\|rawOutputConnectionAvailable"` over `intake-server`, `docs`, `tooling` and this change: the worker, runner, storage module, dev setup and `connection-limit.ts`, the fixture, the two PG test files and the docs updated here; the `rawOutputPool` matches left are earlier notes.
+- Siblings: other awaits after settlement in `runSessionTurn` (`grep -n "await" session-runner.ts` from the settlement to `return settled`): only the observer's, tests only. The DBOS workflows (`session-worker-main.ts`, `sessionCommandTurn`, `sessionResumeTurn`) await `runSessionTurn` and so no longer wait on storage.
+- What moved: the capture's `take()` now runs after the turn returns, alongside the next turns; its 500 ms wait and 4 ms slices are unchanged, and the shutdown listener that discards it is removed when it resolves. The sweep starts only when the role has room.
+- Set and cleared: a row is still set only by `retainRawOutput` and cleared only by the sweep. A record queued at shutdown is lost, as one in flight already was.
+
+Open from round 5, not fixed in PR-B: the seeded store test models the next claim with a direct `turn_count` update rather than the real claim (Minor; a test-fidelity gap, filed as a Low known issue when PR-B merges).
