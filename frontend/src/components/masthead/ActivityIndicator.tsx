@@ -10,7 +10,6 @@ import { serverQueryKey } from '#/queries/scope'
 import {
   batchPaused,
   batchStepCounts,
-  hasCountedWork,
   isMatchBatch,
   jobGroup,
   otherOpenJobs,
@@ -19,7 +18,8 @@ import {
   segmentSteps,
   slotHeld,
 } from '#/header/workSegments'
-import { workSummary, type WorkSummary } from '#/header/workSummary'
+import { type WorkSummary } from '#/header/workSummary'
+import { openBatchView } from '#/header/openBatch'
 import {
   AiMark,
   Skeleton,
@@ -82,20 +82,19 @@ export function ActivityIndicator({
   const countsFromAttention = !!cached.attention && (attentionNewer || !headerCounts)
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
-  // The open batch's counts, which draw its bars, also give the headline its Match work.
-  const openCounts = batchId
-    ? batchStepCounts(data, batchId, countsFromAttention ? cached.attention : undefined)
-    : undefined
-  const summary = workSummary({
+  // The open batch's display, decided once from its counts; the popover derives the same.
+  const view = openBatchView({
     data,
     batchId,
     batchTitle: cached.title,
-    counts: openCounts,
+    attention: cached.attention,
+    countsFromAttention,
     unavailable,
     fresh,
   })
+  const summary = view.summary
   // The open batch's counted Processing work, Match's or jobs awaiting a claim, is shown first.
-  const openMatch = !!batchId && hasCountedWork(openCounts)
+  const openMatch = !!batchId && view.listed
   const preferred = shownWork(data, batchId, summary, openMatch)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
@@ -117,23 +116,31 @@ export function ActivityIndicator({
   const matchOnly = !preferred && openMatch
   const barsBatch = matchOnly ? batchId : preferred?.batch_id
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
+  // The open batch's counted bars are the view's rows, the same as its headline's.
+  const ownCounted = barsBatch === batchId && !!view.counts
   const segments =
-    (preferred?.kind === 'processing' || matchOnly) && barsBatch
-      ? processingSegments(
-          jobs,
-          counts,
-          batchPaused(data, barsBatch, counts),
-          [],
-          isMatchBatch(data, barsBatch),
-        )
-      : preferred
-        ? segmentSteps(preferred)
-        : []
-  // Only steps actually running spin; Processing bars say so from the rows the headline reads.
+    ownCounted && (preferred?.kind === 'processing' || matchOnly)
+      ? view.rows
+      : (preferred?.kind === 'processing' || matchOnly) && barsBatch
+        ? processingSegments(
+            jobs,
+            counts,
+            batchPaused(data, barsBatch, counts),
+            [],
+            isMatchBatch(data, barsBatch),
+          )
+        : preferred
+          ? segmentSteps(preferred)
+          : []
+  // Only steps actually running spin, and only while the read is current; counted bars spin from
+  // the view's rows.
   const running =
-    preferred?.kind === 'processing' || matchOnly
-      ? segments.some((step) => step.state === 'working')
-      : jobs.some((item) => item.steps.some((step) => step.state === 'running'))
+    ownCounted && (preferred?.kind === 'processing' || matchOnly)
+      ? view.spinning
+      : fresh &&
+        (preferred?.kind === 'processing' || matchOnly
+          ? segments.some((step) => step.state === 'working')
+          : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress = fresh && preferred?.kind === 'processing' ? processingProgress(counts) : ''
   const more = fresh && data ? otherOpenJobs(data.work, preferred) : 0
   const compact = !fresh

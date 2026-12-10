@@ -86,22 +86,6 @@ function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch |
   return { own: ownMatch(stage, counts), held, archived: counts.match.archived_batch === true }
 }
 
-/** Whether a Match batch has any Match work for its rows to show. */
-export function hasMatchWork(counts: Pick<BatchCounts, 'match'> | undefined) {
-  const match = counts?.match
-  if (!match) {
-    return false
-  }
-  const own = [match.examine, match.research].some(
-    (stage) => stage.questions + stage.searching + stage.unavailable + stage.unsettled > 0,
-  )
-  const held = [match.held.research, match.held.images].some(
-    (stage) => stage.choice + stage.other > 0,
-  )
-
-  return own || held
-}
-
 export function capitalised(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
@@ -594,30 +578,6 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
  * A counted batch's pill state: its most pressing active row, so the pill and rows share one
  * cause. A batch with no active row reads its listed jobs.
  */
-/**
- * A counted batch's most pressing active row, from the same causes as its rows: a pause, Match
- * and jobs the work list leaves out (queued for a group claim) included.
- */
-export function countedStageWork(counts: BatchCounts | undefined, items: WorkItem[] = []) {
-  if (!counts) {
-    return undefined
-  }
-  const rows = processingSegments(items, counts, counts.paused)
-  for (const state of PRESSING) {
-    const row = ACTIVE.has(state) ? rows.find((candidate) => candidate.state === state) : undefined
-    if (row) {
-      return { label: row.label, state }
-    }
-  }
-
-  return undefined
-}
-
-/** Whether a counted batch has work to show: Match's or its stages' jobs. */
-export function hasCountedWork(counts: BatchCounts | undefined) {
-  return hasMatchWork(counts) || countedStageWork(counts) !== undefined
-}
-
 /** Whether a counted batch has a row with work to show, so its heading carries a pill. */
 export function hasActiveRow(rows: readonly ProgressStep[]) {
   return rows.some((row) => ACTIVE.has(row.state))

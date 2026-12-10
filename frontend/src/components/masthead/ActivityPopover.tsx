@@ -7,7 +7,6 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
   batchQuestions,
-  hasCountedWork,
   isMatchBatch,
   batchStages,
   batchPaused,
@@ -23,7 +22,7 @@ import {
   type BatchCounts,
   type RetainedState,
 } from '#/header/workSegments'
-import { workSummary } from '#/header/workSummary'
+import { openBatchView, type OpenBatchView } from '#/header/openBatch'
 import {
   EventTime,
   media,
@@ -71,6 +70,16 @@ export function ActivityPopover({
   countsFromAttention,
 }: Props) {
   const scope = useServerScope()
+  // The open batch's display, from the same function and reads as the chip's.
+  const view = openBatchView({
+    data,
+    batchId,
+    batchTitle,
+    attention,
+    countsFromAttention,
+    unavailable,
+    fresh,
+  })
   const work = data?.work ?? []
   const sessions = data?.active_sessions ?? []
   const processing = work.filter((item) => item.kind === 'processing')
@@ -86,10 +95,7 @@ export function ActivityPopover({
       ...sessions.map((session) => session.batch_id),
       // The open batch's counted work, Match's or jobs queued for a claim, is listed with or
       // without an agent job.
-      ...(batchId &&
-      hasCountedWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
-        ? [batchId]
-        : []),
+      ...(batchId && view.listed ? [batchId] : []),
     ]),
   ].sort((a, b) => Number(b === batchId) - Number(a === batchId))
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')
@@ -110,14 +116,7 @@ export function ActivityPopover({
 
   // Inside a batch only the proven idle summary says no agents work; outside one, other batches'
   // settled failures are not in the read, so it only says nothing active is listed.
-  const idle = workSummary({
-    data,
-    batchId,
-    batchTitle,
-    counts: batchStepCounts(data, batchId, countsFromAttention ? attention : undefined),
-    unavailable,
-    fresh,
-  }).idle
+  const idle = view.summary.idle
   const nothingListed =
     batchId === undefined &&
     fresh &&
@@ -152,6 +151,7 @@ export function ActivityPopover({
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
+            view={batch === batchId && view.counts ? view : undefined}
             workKey={workKey}
             resumeUnavailable={resumeUnavailable}
           />
@@ -209,6 +209,7 @@ function ProcessingJob({
   moving,
   workKey,
   resumeUnavailable,
+  view,
 }: {
   batch: string
   title: string
@@ -222,8 +223,10 @@ function ProcessingJob({
   moving: boolean
   workKey: QueryKey
   resumeUnavailable?: string
+  /** The open batch's counted display, whose rows and pill this job shows. */
+  view?: OpenBatchView
 }) {
-  const steps = processingSegments(jobs, counts, paused, sessions, matchBatch)
+  const steps = view?.rows ?? processingSegments(jobs, counts, paused, sessions, matchBatch)
   // From the same read as the rows' counts, so the heading never disagrees with them.
   let questions = attention?.processing.questions ?? 0
   if (!attention && counts) {
@@ -235,12 +238,14 @@ function ProcessingJob({
   } else if (questions === 0 && jobs.length === 0) {
     state = sessionsState(sessions)
   }
+  // The open batch's pill is its most pressing active row, with none when no row is active.
+  const pill = view ? view.pill : state
   // A slot held by a job that stopped working says so beside Working.
   const held = !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
   let detail: string | undefined
-  if (state === 'waiting_for_you' && questions > 0) {
+  if (pill === 'waiting_for_you' && questions > 0) {
     detail = String(questions)
-  } else if (state === 'working' && held) {
+  } else if (pill === 'working' && held) {
     detail = 'slot held'
   }
 
@@ -248,10 +253,12 @@ function ProcessingJob({
     <JobBody aria-label={`${title} · Processing`}>
       <Head>
         <b>{title}</b>
-        {(jobs.length > 0 ||
-          questions > 0 ||
-          sessions.length > 0 ||
-          (!!counts && hasActiveRow(steps))) && <StatePill state={state} detail={detail} />}
+        {view
+          ? pill && <StatePill state={pill} detail={detail} />
+          : (jobs.length > 0 ||
+              questions > 0 ||
+              sessions.length > 0 ||
+              (!!counts && hasActiveRow(steps))) && <StatePill state={state} detail={detail} />}
       </Head>
       {paused && (
         <PausedRow>

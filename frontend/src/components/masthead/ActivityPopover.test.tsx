@@ -408,6 +408,39 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
+  it('gives the heading no Working pill once the newer counts show every stage done', async () => {
+    // The older header read still lists Research running; attention since counts it done.
+    const data = workingBatch({ work: [job('research', 'running', 1)] })
+    const done = { ...none, jobs: 1, ready: 1, ready_lots: 12 }
+    await popover(data, {
+      attention: {
+        batch_id: batch,
+        revision: '4',
+        processing: {
+          questions: 0,
+          failed: 0,
+          running: 0,
+          lots: 12,
+          paused: false,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: done,
+            images: done,
+            inventory: done,
+          },
+        },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    // The heading holds the title alone: no pill beside it.
+    expect(group.firstElementChild).toHaveTextContent(/^Heyyy$/)
+  })
+
   it('takes a row’s pause and status line only from the read its counts came from', async () => {
     // The header read still says paused and Research is checking a reel; the newer attention
     // read has the batch resumed with Research running.

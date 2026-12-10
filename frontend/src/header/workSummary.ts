@@ -10,6 +10,7 @@ import {
   processingSegments,
   type Stage,
   type StageCause,
+  stageOf,
   type StageStep,
   workState,
 } from './workSegments'
@@ -39,6 +40,8 @@ export type WorkSummaryInput = {
   batchTitle?: string
   /** The open batch's counts, the same as its bars: its Match work and its stages' jobs. */
   counts?: BatchCounts
+  /** The read the counts came from; only the header read's sessions name its agents. */
+  countsRead?: 'header' | 'attention'
   unavailable: boolean
   fresh: boolean
 }
@@ -255,6 +258,7 @@ export function workSummary({
   counts,
   unavailable,
   fresh,
+  countsRead = 'header',
 }: WorkSummaryInput): WorkSummary {
   if (unavailable) {
     return UNAVAILABLE
@@ -272,7 +276,16 @@ export function workSummary({
     data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
   const active = working(work, sessions, data.sessions_truncated)
   if (inBatch && counts) {
-    return countedSummary({ counts, work, sessions, active, laneHeld, scope, batchTitle, data })
+    return countedSummary({
+      counts,
+      work,
+      // An attention read's rows can't be matched to an older header read's sessions.
+      sessions: countsRead === 'header' ? sessions : [],
+      laneHeld,
+      scope,
+      batchTitle,
+      data,
+    })
   }
   const counted = !data.work_truncated
   const needs = attention(work, sessions, counted, inBatch)
@@ -340,22 +353,20 @@ function countedSummary(input: {
   counts: BatchCounts
   work: WorkItem[]
   sessions: Session[]
-  active: string | undefined
   laneHeld: boolean
   scope: string | undefined
   batchTitle: string | undefined
   data: HeaderWorkDto
 }): WorkSummary {
   const { counts, scope } = input
-  const segments = processingSegments(input.work, counts, counts.paused, input.sessions)
+  const segments = processingSegments(input.work, counts, counts.paused)
   const rows = batchStages(counts).map((stage, index) => ({ stage, step: segments[index] }))
   const imports = listedImports(input.work, !input.data.work_truncated)
 
   const first = (cause: StageCause) => rows.find((row) => row.step.cause === cause)
 
   const running = first('agent_running')
-  // An older read's sessions can outlast the turn the newer counts show finished.
-  const active = running ? (input.active ?? `${running.step.label} working`) : undefined
+  const active = running && agentsWorking(rows, input.sessions, input.data.sessions_truncated)
   const needs = countedNeeds(rows, counts, imports)
   const waits = secondaryWaits(rows, counts)
   if (needs.length > 0) {
@@ -399,6 +410,30 @@ function countedSummary(input: {
   if (imports.queued) {
     return summary('Import queued', 'queued')
   }
+  // The counts don't cover imports, so a cut work list can't prove the batch idle.
+  if (input.data.work_truncated) {
+    return INCOMPLETE
+  }
 
   return idleSummary(input.data, input.batchTitle, scope)
+}
+
+/**
+ * A working row's headline: the agents the same read shows holding a slot for a working stage,
+ * else the first working row's label.
+ */
+function agentsWorking(rows: readonly CountedRow[], sessions: Session[], truncated: boolean) {
+  const working = new Set(
+    rows.filter((row) => row.step.cause === 'agent_running').map((row) => row.stage),
+  )
+  const holding = sessions.filter((session) => {
+    const stage = stageOf(session.stage)
+    return session.occupies_lane && !!stage && working.has(stage)
+  }).length
+  if (holding === 0) {
+    return `${rows.find((row) => working.has(row.stage))?.step.label ?? 'Processing'} working`
+  }
+  const more = truncated ? '+' : ''
+
+  return `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`
 }

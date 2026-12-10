@@ -1105,6 +1105,19 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
   - With `work_truncated`, a counted batch with no active row claims idle; the counts don't cover imports.
   - Non-blocking: the property test's generator produces states the server can't (more unsettled lots than lots, Match subcounts above unsettled) and never varies sessions, lane, truncation or read order.
 - Stopped after the authorised rounds; a design decision is put to Mitch.
+- **Decision (Mitch, 2026-12-11): one display function.** Build one function that decides the open batch's whole display from one consistent input, instead of patching each case.
+
+### PR-G2b design change after round 14
+
+- **`openBatchView` (`frontend/src/header/openBatch.ts`).** From the newer of the two reads' counts it returns the rows, heading pill, listed flag, summary and spinner; the chip and popover call it with the same reads. The header read adds only imports, the lane and coverage.
+- **Round 14 fixes that fall out of it:** the spinner needs a current read; the counted heading pill is the most pressing active row, with none when no row is active (no fallback to listed jobs); the header's sessions name agents only when the counts are its own (`countsRead`), otherwise the working row's label; a cut work list reads Status incomplete instead of idle.
+- **Tests.** A seeded sequence test (`openBatch.test.ts`, 600 seeds) builds the header and attention reads from per-lot outcomes, so counts can't exceed what the server counts (one Examine lead job, at most one job per lot per stage, Match subcounts within unsettled lots, holds only on queued successor jobs). It applies them in either order, with freshness, truncation, the lane, sessions and imports varied, and checks the pill, listed flag, spinner, headline state and idle proof. Each of five mutations (spinner ignoring freshness, agents named from the older read, truncation claiming idle, imports left out, pill ignoring the pause) fails it. Regressions: popover pill with newer done counts, import label under attention counts, truncated idle (red on `9556547a`). The earlier property test, which generated states the server can't, is removed.
+
+### PR-G2b pre-review impact check (round 15)
+
+- **Readers of the replaced helpers:** searched `hasCountedWork`, `countedBatchState`, `countedStageWork`, `workSummary(`. Chip and popover use `openBatchView`; `countedBatchState` remains only for other batches, whose counts and jobs come from the same header read; `hasCountedWork`, `countedStageWork` and `hasMatchWork` had no other reader and are removed.
+- **Uncounted open batch:** `view.counts` is absent, so the chip and popover use their existing paths.
+- **Agents in the headline:** the header's sessions are dropped when the counts are attention's, so a running row reads "Research working" rather than "2 agents working" until the header read is newer.
 
 ## Changes to the plan
 
