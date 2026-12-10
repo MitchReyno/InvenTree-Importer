@@ -38,7 +38,8 @@ function numberValue(node) {
   return Number(node.text)
 }
 
-// Stands in for Lima. A tool turn runs FAKE_LANE; removing a container succeeds; the status and
+// Stands in for Lima. A turn launch through the keeper's client runs FAKE_LANE; asking the keeper to
+// stop a run succeeds; the status and
 // catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
 // logged to FAKE_LIMACTL_LOG, when set, before it runs, and its exact arguments to
 // FAKE_LIMACTL_ARGS as one JSON array a line.
@@ -48,8 +49,8 @@ shift 3
 if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" >> "$FAKE_LIMACTL_LOG"; fi
 if [ -n "$FAKE_LIMACTL_ARGS" ]; then node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@" >> "$FAKE_LIMACTL_ARGS"; fi
 case "$1" in
-  sh) exec node -e "$FAKE_LANE" ;;
-  docker) [ "$2" = rm ] && exit 0; exit 1 ;;
+  bench-turn) case "$2" in launch) exec node -e "$FAKE_LANE" ;; stop) exit 0 ;; esac; exit 2 ;;
+  docker) exit 1 ;;
 esac
 exit 2
 `
@@ -256,7 +257,7 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
     .find((entry) => entry.event === 'guest_launch')
   assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
   assert.equal(launch.lane_port, server.sockets[0].remotePort)
-  // A tool route hands the turn to tool-turn.sh, which records its own containers.
+  // The turn keeper's launch client records each container it was given.
   assert.equal(launch.role, 'dispatch')
   assert.equal(launch.args, undefined)
   assert.equal(launch.image, undefined)
@@ -270,7 +271,7 @@ function launches(stderr) {
     .filter((entry) => entry.event === 'guest_launch')
 }
 
-test('a plain-route launch records the supervisor container the relay starts', async (t) => {
+test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
   const server = await coordinator(t, { autoStart: true, offer: 'bench-lane/1 claude plain\n' })
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -282,18 +283,8 @@ test('a plain-route launch records the supervisor container the relay starts', a
   })
   await until(() => launches(relayed.stderr()).length > 0, 'launch record')
   const [launch] = launches(relayed.stderr())
-  assert.equal(launch.role, 'supervisor')
-  assert.equal(launch.image, 'runner:test')
+  assert.equal(launch.role, 'dispatch')
   assert.equal(launch.lane_port, server.sockets[0].remotePort)
-  assert.deepEqual(launch.args.slice(-5), [
-    'runner:test',
-    'node',
-    '--no-experimental-strip-types',
-    '--enable-source-maps',
-    'dist/guest/guest-main.mjs',
-  ])
-  assert.ok(launch.args.includes('bench-turn-' + launch.run_id), launch.args.join(' '))
-  // The record is what the engine was handed: the guest command less `docker`.
   const deadline = Date.now() + 10_000
   let calls = []
   while (calls.length === 0) {
@@ -304,9 +295,10 @@ test('a plain-route launch records the supervisor container the relay starts', a
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-      .filter((call) => call[0] === 'docker' && call[1] === 'run')
+      .filter((call) => call[0] === 'bench-turn' && call[1] === 'launch')
   }
-  assert.deepEqual(calls[0].slice(1), launch.args)
+  assert.deepEqual(calls[0].slice(2, 5), [launch.run_id, 'claude', 'plain'])
+  assert.equal(calls[0].at(-1), 'runner:test')
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {
@@ -399,7 +391,7 @@ test('with status forwarding off, a relay carries turns and starts nothing in th
   // Longer than the first status retry, which a forwarding relay makes at once and after 1 s.
   await delay(2500)
   const logged = await commands.read()
-  assert.match(logged, /^sh -c /m, 'the turn ran')
+  assert.match(logged, /^bench-turn launch /m, 'the turn ran')
   assert.doesNotMatch(logged, /docker exec/, logged)
 })
 

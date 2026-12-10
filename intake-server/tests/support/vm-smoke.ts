@@ -357,7 +357,7 @@ export async function within(
   }
 }
 
-/** The containers `tool-turn.sh` starts for one launch: the worker, its peer and its egress. */
+/** The containers the turn keeper creates for one tool launch: the worker, its peer and its egress. */
 export function guestNames(runId: string) {
   return [`bench-tool-${runId}`, `bench-tool-${runId}-peer`, `bench-tool-${runId}-egress`]
 }

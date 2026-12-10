@@ -452,3 +452,390 @@ Mitch decided after round 11 to merge, then review the merged plan and register 
   - `openspec validate --strict` and the overlap check pass.
   - The three moved or modified requirements keep the main spec's scenario names.
   - A search for "saves it", "saves at once" and "choose Save" in the main app-settings spec finds no remaining unmodified immediate-save scenario in Settings › Agents. The InvenTree token rows are a separate, explicit Save.
+
+## 2026-12-10T19:00+11:00 — Implementation starts; PR-A's limits resolved and task 2 split
+
+Mitch authorised implementation on 2026-12-11. Task 2.0 resolved PR-A's deferred limits in the design:
+
+| Limit | Resolution |
+| --- | --- |
+| PM-1 | `vm:setup` and `pnpm dev` share a per-VM host lock. `vm:setup` refuses while any relay for the VM runs on the host, found by its `relay.mjs <vm>` command line, so an older release's `pnpm dev` is caught too. Only the managed launcher reopens the keeper, with its image digest, after `confirmChildren`. |
+| PM-2 | The keeper writes a `runs/<run_id>.removed` record for every removed run. The guest's greeting gives the coordinator the `run_id`, which it records in the command before sending, so the proof is bound to the exact command for plain and tool launches. |
+| PM-3 | The versions store keeps `epoch` and `generation`. Observations are kept only if newer by generation within an epoch, or by request order across epochs. Catalogue `/2` has one request shape with a concrete version. |
+| PM-5 | No import marker: legacy material is the trigger, and the version is found by content hash, so the import is idempotent across rollback and re-upgrade. |
+| PM-8 | The existing turn command, already recorded before sending, is the dispatch envelope; it gains a `credential` field, and the manifest is unchanged. |
+
+**Departure:** task 2 bundled the turn keeper, versions and lane selectors, which is too broad for one PR under the schema's one-task-one-PR rule. I split it:
+
+- **Task 13 (PR-A0, first):** the turn keeper and the refresh helper.
+- **Task 2 (PR-A):** versions, commands, the import, and default mounts through the keeper.
+- **Task 14 (PR-A2):** lanes per version, the command's credential field, and probes reading removal records.
+
+The moved checklist items are now 13.2.x and 14.2.x.
+
+**Task 1:**
+
+- The pinned CLI is 2.1.319.
+- The reader sends `anthropic-version: 2023-06-01` (`readers.ts:327`).
+- The malformed-token probe answered `401 authentication_error`, "Invalid bearer token".
+- The valid and revoked probes wait for Mitch's tokens.
+
+## 2026-12-10T19:10+11:00 — How the turn keeper runs
+
+Task 13 departs from the design's wording in three places. None of them changes what the design guarantees.
+
+- **The keeper runs on the VM's host.** It must restart the guest's Docker service after a crash, so it can't itself be a container. The Lima VM runs Alpine with OpenRC, not systemd. So the keeper is a dependency-free Node program under OpenRC, with Node from `apk`. The refresh helper installs and updates it. Its service is ordered after Docker but doesn't depend on it, so restarting Docker doesn't restart the keeper.
+- **Launchers attach; they don't create.** The keeper creates each turn container. The client, `bench-turn launch`, then attaches with `docker start -ai` and holds the keeper connection for the run. Attaching is neither a create nor a remove, so every create and remove call still comes from the keeper.
+- **The keeper owns the tool turn's directory.** The launcher doesn't pass the reap receipt's path in `start`. The keeper creates the tool turn's working directory, so it reads the receipt from there.
+
+## 2026-12-10T19:25+11:00 — Turn keeper built; smaller decisions
+
+The keeper, its client, the installer and the refresh changes are in place, with tests for 13.2.1 to 13.2.4.
+
+- **The host lock lives in Lima's home.** It is `$LIMA_HOME/_bench-intake/<vm>.lock` (default `~/.lima`). That makes it shared by every checkout, unlike `pnpm dev`'s supervisor lock, which is per state directory. A holder whose process is gone, or whose pid was reused, is taken over.
+- **`pnpm dev` checks for relays too.** The design asks only `vm:setup` to refuse while relays for the VM run. The managed launcher makes the same check before its refresh, because a `pnpm dev` from another checkout would otherwise keep launching through the old path while this one reinstalls.
+- **The keeper is refreshed only when something changes.** `vm:setup`'s Turn keeper step and `pnpm dev`'s refresh run the installer only when the keeper's code or config, or the guest image, isn't current. The installer closes and drains before it changes anything, and leaves admission closed. When nothing changes, admission is left as it was, and the managed launcher reopens it after `confirmChildren` in either case. No relay of an older release can run then (lock and relay check), so leaving it open admits only this launcher's relays.
+- **The fresh-boot sweep stays.** The main spec `development-launcher` has the launcher remove stopped turn containers left by a stopped VM. That sweep removes exited containers only, by ID and without force, so it can't race a run the keeper is creating. It stays as it is, and the keeper still confirms each of its runs gone.
+- **Other plans cite `tool-turn.sh`.** `faster-vm-agent-turns`, `prepared-vm-guests`, `automatic-qualification-cleanup` and `name-agent-failure-causes` describe launches through the retired `tool-turn.sh`. Their launch steps now belong in `tooling/deployment/keeper/` (container specs and the keeper). Those plans need updating before their delivery PRs; that is listed in PR-A0's body as an open item for them.
+
+## 2026-12-10T19:38+11:00 — Real-VM refresh; qualification runs through the keeper
+
+`bench-agent-m1-local` was refreshed from the current release. The first install ran `turn-keeper.sh` directly. Its later upgrade ran through `pnpm vm:setup`, which went through the close, drain and config path and left admission closed. `open` then refused the old digest and accepted the new one. The keeper was also exercised on the VM: real launches, a keeper `SIGKILL` with a tool run journaled, and a launcher `SIGKILL`. Results are on the PR.
+
+**Departure:** a start names its own guest directory and image. The first build refused any start whose directory or image differed from the managed installation's. That would have refused every `tests/dispatch/smoke.sh` run, since each one uses its own pairing directory and runner image. The keeper now checks only their shape, as the relay checks its arguments. Admission still gates every start, and `open` still takes only the installed digest. `smoke.sh` opens a closed keeper for its run and closes it again at cleanup only if it opened it.
+
+**Mistake, cleaned up:** a first `pnpm vm:setup` from the worktree ran without the root `.env`. It fell back to the default VM name and created a new `bench-agent` VM. I stopped it and deleted that VM and the three image tags the run had made; nothing else was touched. Later runs used `INTAKE_ENV_FILE` pointing at the root `.env`, after printing the resolved plan.
+
+## 2026-12-10T20:30+11:00 — PR-A0 review round 1 (GPT-6.2 Sol, 7d0aa114) and the merge of #549
+
+The scope, the bar and the checks already run were given to the reviewer, as the PR body lists them. It found four blocking findings and three non-blocking ones; all seven are fixed in this PR.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A create call killed by its timeout can still finish in the daemon after the run is cleared. | A call that ends without Docker's answer marks the entry `uncertain` in the journal. Its removal restarts Docker before trusting an empty list, as recovery does. A test with a daemon that registers the container after the CLI is given up on fails without the fix. |
+| 2 | A reap claim under `/run` is lost on a guest reboot, and a failed receipt write dropped a valid claim. | Tool run directories live under `/var/lib/bench-turn-keeper/turns`. A missing, malformed or mismatched claim (or a missing session file) is final and logged. Any other failure is retried, and the run stays journaled until the receipt is written; the receipt's directory is synced. |
+| 3 | Two refreshes can both take over a stale host lock. | The lock is a kernel `flock` held by a small `perl` child for the claimant's life. The kernel frees it when the claimant exits however it exits, and only one claim can hold it. This supersedes the stale-holder takeover in the 19:25 entry. |
+| 4 | An interrupted install wedges later refreshes. | `install.sh` starts an installed keeper that isn't running (it recovers its journal) before closing and draining it. It writes the client wrapper before the init script, and publishes the code marker only once the keeper answers. The host's probe takes the keeper as current only when `bench-turn status` answers. |
+| 5 | A `vm:setup` that only changes policy or services skips the fence. | `vm:setup`'s keeper step closes and drains a current keeper as well. This supersedes "the keeper is refreshed only when something changes" in the 19:25 entry, for `vm:setup`. `pnpm dev`'s refresh still installs (and so fences) whenever anything is stale. |
+| 6 | Smoke runs bypassed the keeper. | Smoke cleanup stops each of its runs with `bench-turn stop`. The keeper admits a run's own guest directory and image (19:38 entry). |
+| 7 | The branch predates #549 (prebuilt guest bundles, launch records). | Merged `main`. The keeper's containers start the bundles (`node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`). `bench-turn launch` writes a `guest_launch` record for each container the keeper created, from the keeper's answer, including a refused start's. The relay writes only its `dispatch` record. `relayLaunches` counts only `dispatch` records. `tool-turn.sh` and its Python test stay deleted, with #549's new checks ported to `turn-keeper-specs.test.cjs`, which runs the records through `check-launches.cjs`. |
+
+**Impact check before round 2:**
+
+- Readers of the changed state:
+  - `entry.uncertain` is set only by `launch()` and read only by `finishRemoval`. Recovery passes `dockerRestarted`, so a recovered uncertain run doesn't restart Docker twice.
+  - The new `turns` default is read by `createToolTurn`, `finishRemoval` (receipt, `rm`) and the init script's `checkpath`; `/run/bench-turn-keeper` is no longer made.
+  - A refused start's answer now carries `launches`, read only by `bench-turn launch`.
+  - The probe's third line is read only by `keeperCurrent`.
+- Sibling call sites: `rg "tool-turn|CREATE_TIMEOUT_MS|claimVmLock|run_guests|role === 'supervisor'"` across `tooling`, `intake-server/tests` and the deployment README.
+  - `claimVmLock` has two callers, `vm:setup` and the managed launcher; both now await it.
+  - `run_guests` is used in smoke cleanup and its post-mode check; the check still reads Docker's list, which is right.
+  - The remaining `tool-turn` hits are archived changes and other active plans (open item below).
+- Moved code: the fence now runs in `vm:setup` before the runner load and services; the marker is written after the keeper answers instead of before the restart.
+- Set and cleared:
+  - `uncertain` is cleared when the entry leaves the journal.
+  - The lock is cleared by the kernel on exit, or by `release()`.
+  - A turn directory is removed in `finishRemoval` after the receipt, never before.
+
+## 2026-12-10T21:30+11:00 — PR-A0 review round 2 (GPT-6.2 Sol, d469f7b5): two design decisions
+
+Round 2 found four blocking and three non-blocking findings. Two themes recur from round 1, so Mitch was asked rather than patching case by case.
+
+- **Who reopens admission (findings 4 and 6).** Mitch chose: `vm:setup` reopens when it finishes. The keeper is closed only while a refresh runs. `vm:setup` opens it for the loaded digest as its last step; `pnpm dev`'s refresh still reopens after `confirmChildren`. Unmanaged relays and every smoke mode then work without extra steps, and `smoke.sh` only refuses to start on a closed keeper. Given up: keeping an older release's relay from using the new image after a refresh, which is mixed-version and not supported. Decision 10 step 4, task 13.2.4 and the README now say this.
+- **Serialising refreshes (findings 2 and 3, and round 1 finding 3).**
+  - Mitch chose a guest lock plus a recheck. `install.sh` holds a `flock` in the VM for its whole run, and each install stages in its own `mktemp` directory. Two installs never overlap, even after a force-quit host process.
+  - Relays are checked again inside the keeper install and the fence, just before the VM changes.
+  - An older checkout's relay starting after that check is a mixed-version non-goal, now stated in decision 10.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | An upgrade interrupted between its two moves wedges later refreshes. | A keeper that can't be started or doesn't answer is fenced as on a first install (Docker restart, every turn container removed) and reinstalled. `install.sh` takes a scratch root, and `turn-keeper-install.test.cjs` covers a fresh install, a rerun, this interruption and a failed Docker listing. |
+| 2 | Force-quitting setup frees the host lock while the guest install continues. | The guest install lock (above). Image loads and service steps outside the installer are not covered, as before this change. |
+| 3 | A legacy relay can start after the only check. | Recheck before the VM changes; the remainder is a stated non-goal (above). |
+| 4 | Unmanaged mode can't launch after setup. | `vm:setup` reopens (above). |
+| 5 | A failed Docker listing read as none on first install. | Each listing's status is checked; a failure fails the install. |
+| 6 | Smoke didn't restore admission, and only scenario modes opened it. | Smoke no longer changes admission; every mode checks it is open first. |
+| 7 | Launch records could be lost with a launcher that died mid-start. | The keeper sends each record to the launcher, and writes it to its own log, just before the Docker call. A test sees the record while the create is still in flight. |
+
+**Impact check before round 3:**
+
+- **`openTurns`** is now called by `vm:setup`'s last step and by the managed launcher. Both pass the loaded image's digest.
+- **The fence** now leaves admission closed only until that last step. A failed later step leaves it closed, and the next `vm:setup` or `pnpm dev` reopens it.
+- **The relay check** now has four callers: `serialiseVm`, `installKeeper`, `fenceTurns` and the tests' injected check. `refreshRunner` and `runVmSetup` both pass it through their context.
+- **`install.sh`:**
+  - The lock file sits in the state directory, created before anything else.
+  - Staging directories are per install; ones over an hour old are removed under the lock.
+  - `turn-keeper.sh` checks the `mktemp` path it gets back.
+- **Smoke:** `rg "keeper_opened|open_keeper"` finds nothing left.
+- **`launches` in answers:** no readers are left; `rg "launches" tooling/deployment/keeper` finds only the keeper's log record.
+
+## 2026-12-10T22:10+11:00 — PR-A0 review round 3 (GPT-6.2 Sol, 97adcfd9)
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | Services the installer starts inherit the install lock's descriptor and hold it for their life, so the next install would wait forever. | Every `rc-service` call goes through `rc`, which closes descriptor 9. The installer test's fake `rc-service` reports an inherited descriptor; the test fails with the fix removed. |
+| 2 | The fallback for a keeper that doesn't answer could restart it with admission still open. | The fallback confirms no keeper process remains and writes closed admission to disk before any keeper starts. The marker is published only once `status` shows `open: false`. Test: an open keeper that stops answering is reinstalled closed. |
+| 3 | The keeper probe printed a blank line after each file's own newline, so a current keeper always read as stale. | The probe prints exactly one line per field. A test runs the real probe in `sh` over files written as the installer writes them. Every earlier real-VM `vm:setup` reinstalled the keeper because of this, which is why the 19:38 entry's upgrade ran the installer. |
+| 4 | The fresh-boot sweep still removes exited turn containers outside the keeper. | **Deferred, low.** The sweep is required by the `development-launcher` main spec (19:25 entry) and runs only on a VM this run just booted, by ID, on exited containers. A keeper recovering after it finds the containers gone and still writes receipts and records. Moving it behind the keeper belongs with task 14's lane work, which touches the same boot path. Open item for task 14. |
+
+**Impact check before round 4:**
+
+- `rc` is the only caller of `rc-service` in `install.sh`: `rg -n "rc-service" tooling/deployment/keeper/install.sh` finds only the wrapper.
+- `admission.json` is now written by the keeper (`setAdmission`) and by the installer's fallback, in the same format. It is read only by the keeper's `recover`.
+- The probe's only reader is `keeperCurrent`. The setup test's fake already printed the corrected layout.
+
+## 2026-12-10T21:30+11:00 — PR-A0 real-VM run on ee81fc8e, review round 4 (GPT-6.2 Sol, ee81fc8e)
+
+On `bench-agent-m1-local`, with `pnpm vm:setup` from this branch:
+
+- The upgrade ran every step, ending with "Turn admission: done" and admission open for the new digest.
+- A second run found every step already done (the probe fix), and no process held the install lock afterwards.
+- A plain launch printed its record and was removed with a record.
+- A tool launch with a reap claim, then SIGKILL of the keeper: recovery restarted Docker, removed every container, wrote the receipt and kept the record.
+- With the keeper stopped, its code moved aside and admission recorded open, `vm:setup` reported `turn_keeper_unanswered_fencing_docker`, fenced through Docker and reinstalled.
+- Seen once: the first SIGKILL of the keeper left OpenRC reporting it "unsupervised" until `rc-service bench-turn-keeper restart`. The second was respawned normally. Not reproduced; noted for the PR.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The host VM lock's holder shared the terminal's process group, so a Ctrl-C freed the lock while the refresh finished its step. | The holder runs in its own process group; its stdin closing is still its only end. Test: SIGINT to the refresh's group leaves the lock held. |
+| 2 | One run's uncertain create restarted Docker at once, ending other live turns. | `recoverDocker` makes it one VM-wide operation: new starts are refused with `docker_recovering`, and the restart waits until every other run has ended. The refused start answers at once; its removal continues in the background. Test: an attached turn survives another run's timed-out create, and the restart follows its end. |
+| 3 | The reap claim was written without a sync. | `writeNewDurably` in the guest's journal module syncs the file and its directory, sharing `syncDirectory` with `journalTurn`. The keeper syncs the run's turn directories and the turns directory before the peer starts. |
+| 4 | A failed turn-directory removal left a rejected removal, so drains failed until restart. | The removal is retried like the others. Test: a directory that can't be removed at first, with a drain started meanwhile that settles once it goes. |
+| 5 | The keeper socket was reachable before its chmod. | The socket is bound under umask 077. |
+
+Mutation checks: with fixes 1, 2 and 4 each undone, their tests fail.
+
+**Impact check before round 5:**
+
+- `runs.delete` has one call site, and it wakes the Docker restart's waiters, so no wait is missed. Startup recovery passes `dockerRestarted` and never enters `recoverDocker`.
+- `docker_recovering` reaches launchers as a refusal, exit 75, like `closed`; no reader matches on the code.
+- `writeNewDurably` has one caller, the reap claim. The claim's reader, the keeper's `reapReceiptAttempt`, is unchanged.
+- `detached` changes only the holder's process group. Its release is still stdin EOF, and the holder-death tests pass.
+
+## 2026-12-10T22:30+11:00 — PR-A0 review round 5 (GPT-6.2 Sol, 85c95697), real-VM smoke
+
+Real VM, `bench-agent-m1-local`, on 85c95697:
+
+- `vm:setup` upgraded the keeper; every step passed and admission was open for the new digest. The socket is `srw-------` root:root.
+- A SIGKILL of the keeper during a tool run: the supervisor respawned it, and recovery left no containers and wrote a removal record.
+- `tests/dispatch/smoke.sh bench-agent-m1-local bench-intake-runner:sast-a0-controlled`, with the controlled-provider runner built from this checkout, passed its sealed codex session and the synthetic session worker. The launch check found a bundle record for every container.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | Two overlapping create timeouts wedge the keeper: the Docker restart's wait rechecked only when a run was removed, not when a second run became uncertain. | See the rule below. |
+| 2 | A transient read error on a journal entry during recovery became a run-ID-only stand-in, which loses its paths and the receipt due. | `Journal.entries` rejects on read errors and keeps the stand-in only for malformed JSON; `recover` retries the read. Test: an unreadable entry is retried and recovered as written; it fails on the old journal. |
+| 3 | The README's fresh-VM smoke steps miss the keeper install, so smoke refuses before dispatch. | The README now installs the keeper with `bridge/turn-keeper.sh` and opens it before smoke on a dedicated VM. Not run on a fresh VM. |
+
+**Not converging: the run-lifecycle ordering class.** Round 4 finding 2 and round 5 finding 1 are both waits on run state in the keeper that missed an event. The shared rule: *every wait on the keeper's runs rechecks its condition after every change to them: a run admitted, a run becoming uncertain, a run removed.* Rather than patch the case:
+
+- One `runsChanged()` hook is called at each of those three points. One `untilRuns(check)` serves both waits: the Docker restart's, and `idle()` for drains, which replaced its own waiter set.
+- `tooling/tests/turn-keeper-sequence.test.cjs` checks the class directly. It drives the real keeper and journal in-process against a modelled engine and generates seeded sequences of starts, Docker answers, failures, timeouts, late registrations, stops, launcher deaths, `rm` failures, close-and-drain and reopen. Events land between the keeper's Docker calls, not only between runs. After every step it checks that Docker restarts only with every remaining run uncertain, and that no run settles while a timed-out create could still register. At the end: every start answered, runs and journal empty, no containers left, every admitted run recorded, the final drain settling.
+- On 85c95697's keeper it fails at seed 39 with this finding's deadlock. On the fix, the 40 seeds in `test:dev` and a search of seeds 41–340 (`KEEPER_SEQUENCE_SEED=41 KEEPER_SEQUENCE_SEEDS=300`) pass.
+
+**Impact check before round 6:**
+
+- Waiters: `rg -n "runWaiters|idleWaiters|notifyIdle|untilRuns|runsChanged" tooling/deployment/keeper` shows `untilRuns` used by `recoverDocker` and `idle`, `runsChanged` called from `start` (admitted), `launch` (uncertain), `removeRun` (removed) and the idle timer. `idleWaiters` and `notifyIdle` are gone.
+- `idle`'s timeout now wakes every waiter; each rechecks its own condition, so an early wake only costs a check.
+- `Journal.entries` has two callers: `recover` (now retried) and `drain`'s final check, where a read error rejects the drain as retryable rather than reporting drained.
+
+## 2026-12-11T00:30+11:00 — PR-A0 review round 6 (GPT-6.2 Sol, 048ee917), Docker restart decision
+
+Real VM, `bench-agent-m1-local`, on 048ee917: `vm:setup` upgraded the keeper. With runners built from this checkout, `tests/dispatch/smoke.sh` passed in two modes:
+
+- `capacity` with `controlled-lifecycle`: all four queueing and requeueing assertions, plus the launch check;
+- `controlled` with `controlled-lifecycle` and this checkout's app image: a cancelled browser tool worker's removal confirmed while its sibling stayed live, plus the launch check.
+
+The keeper refused no reap receipt and was idle and open afterwards.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A detached `docker run -d` forwards the timeout's SIGTERM to its container instead of exiting, so a stalled create waits forever. | `dockerCommand` kills with SIGKILL at the deadline and answers code null (uncertain) then, without waiting for the process to close. Test: a CLI that ignores SIGTERM answers at its deadline; on the old wrapper it hangs. |
+| 2 | A stopped sibling whose `rm`/`ps` fail during a Docker stall can't leave, and the restart waited for it. This is the third round running in this class (rounds 4–6). | **Mitch decided (2026-12-11): restart at once.** A create that loses its answer is handled like a keeper crash. Starts are refused, Docker restarts at once and ends every turn on the VM, and each settles through the exact-journal probe as interrupted. That takes away the wait on the other runs, which was what deadlocked. `recoverDocker` is now one shared restart. The task 13 risk line and the design's failure table record this, and so does the README. |
+| 3 | The sequence test didn't model tool launches, stalls, stops before attachment, out-of-order replies, or owner-death cleanup without forced stops. | Added to the model: tool launches (detached `run`, the worker's socket opening under `rpc`), any pending call answered, failed or timed out in any order, a stall that makes `rm` and `ps` time out until the restart, stops at any time, and restarts ending every attached launcher. The final phase stops nothing: every launcher exits, and while a restart is due the engine stays stalled, so only the keeper's restart can unstall it. Retries in the test run every 5 ms instead of backing off. |
+
+The sequence test now fails on 048ee917's keeper with finding 2 (seed 7, stuck) and on a keeper with the restart removed (a late create leaks). On the fix it passes the 40 seeds in `test:dev` and a search of seeds 41–340.
+
+One full `test:dev` run overlapped that search: `relay-turns.test.cjs` took 20 minutes and failed one test removing its temporary directory (`ENOTEMPTY`). Run alone, it passed 17 of 17 in 14 s; earlier full runs passed it too. Taken as load, not a defect, but noted in case it recurs.
+
+**Impact check before round 7:**
+
+- `recoverDocker` has one caller, `finishRemoval`, for uncertain entries outside startup recovery. `untilRuns` now serves only `idle`, and `runsChanged` is called where runs are added and removed and from `idle`'s timer. `rg -n "untilRuns|runsChanged|dockerRecovery" tooling/deployment/keeper` lists every use.
+- `dockerCommand` is used by every Docker call and by the Docker restart (`fixedCommand`). The restart's two-minute bound is now a hard SIGKILL as well. A killed `rc-service docker restart` leaves OpenRC to finish what it started, and the keeper retries.
+- The process test's fake restart now also ends attached `docker start` processes, as a real restart ends container processes. Only the rewritten restart test relies on that.
+
+## 2026-12-11T02:30+11:00 — PR-A0 review round 7 (GPT-6.2 Sol, 6ba3de00)
+
+Real VM on 6ba3de00: `vm:setup` upgraded the keeper, and the `controlled` smoke passed (a browser worker was cancelled while its sibling stayed live, and the launch check passed).
+
+After round 7, Mitch chose on 2026-12-11 to fix 1, 2 and 4, defer 3, run one more round, then open PR-A0.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A run whose create finished before a lost create's restart could still be answered and attached afterwards. A tool launch could also cross the restart. | When recovery starts, every run already admitted is fenced: `launch` refuses any further Docker call, `start` answers `stopped`, and each fenced run is stopped once the restart is done, so a container started late is removed. |
+| 2 | A Docker call left by a crashed keeper could reach Docker after recovery had confirmed its run gone. | Before recovery restarts Docker, it ends every `docker create`/`run` call for a turn container still running (`endOrphanCalls`: `pkill -9 -f`, then `pgrep` until none is left). Test: a call held before it reaches Docker across a keeper SIGKILL leaves no container; without the sweep, it leaks one. |
+| 3 | A force-quit refresh from one checkout can change the keeper under another checkout's relays. | **Deferred** (Mitch). Recorded in design "Refreshes across two checkouts" and task 14.2.5. PR-A0 opens its known issue. |
+| 4 | A failing seed may not replay under load. | Each step now waits until no file work is pending (`process.getActiveResourcesInfo`) and the model is unchanged. The test keeper waits for a worker's socket on the engine's word instead of polling. A printed sequence replays by name through `KEEPER_SEQUENCE_REPLAY`. Check: two concurrent 300-seed runs against 6ba3de00's keeper both failed at seed 56 with identical sequences. That sequence replayed through `KEEPER_SEQUENCE_REPLAY` fails on 6ba3de00 and passes on the fix. |
+
+New in the sequence model: a launcher attaching is its own event, after the keeper's answer; the worker's socket opens as its own event; and a removed or restarted worker never opens it. A new phase checks that every run admitted before a restart is ended by it, without its launcher.
+
+**Impact check before round 8:**
+
+- `run.fenced` is set in `recoverDocker` and read in `launch` and `start`. A fenced run's stop after the restart joins any removal already under way, because `stop` is idempotent.
+- `endOrphanCalls` runs only in startup recovery with entries journaled; its pattern names the keeper's own `--docker` binary and `--name bench-t`. pgrep exits 1 when nothing matches, which is the success case. BusyBox `pkill`/`pgrep` on Alpine take `-f`; this is to be checked on the VM.
+- The sequence test's `QuickKeeper` now overrides `waitForSocket` and `untilSucceeded`; the real polling and backoff are covered by the process tests.
+
+## 2026-12-11T05:30+11:00 — PR-A0 review round 8 (GPT-6.2 Sol, a639af2f)
+
+Round 8 was meant to confirm round 7's fixes; it found three more blocking cases, each narrow. On a639af2f the real VM passed `vm:setup`, the installed `endOrphanCalls` ended a fake call (BusyBox `pkill`/`pgrep -f` with the extended pattern) and the `controlled` smoke.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A Docker call already running when a shared restart began could reach the new engine and lose its reply, joining the restart under way. Its run could then settle before the new engine registered the container. | `recoverDocker` ends every create or run call still running (`endOrphanCalls`) after fencing and before the restart, as crash recovery does. Model: a restart takes time and returns on its own event, a call alive across it can reach the new engine, and only the keeper's kill ends one. Without the kill, seed 63 leaks a lost create; with it, 300 seeds pass. |
+| 2 | A first install fenced Docker but not a launch call that an old relay, dying mid-launch, left running in the guest. | `hard_fence` ends every `docker create`/`run` for a turn container first, with the same pattern as `endOrphanCalls`, and stops with `turn_launches_remain` if any survives. Test: the call is ended before Docker restarts; one that survives stops the install before the restart and before anything is published. |
+| 3 | `docker info` or a keeper call that never answers held the guest install lock past the host's timeout. | Every Docker, keeper and OpenRC call under the lock has an in-guest `timeout`, and both waits run on clock deadlines. Test: a `docker info` that never answers ends the install unpublished at its deadline, and the next install succeeds; without the timeout, it hangs. |
+| 4 | The model had no worker that starts and never opens its socket. | A `workerExits` event ends a started worker before its socket opens. The check: its peer is never created, and the run is still removed and recorded. |
+
+The final phase keeps a stall only while a lost create is unfenced. A stall that begins after the restart recovers on its own, as no further restart is due.
+
+**Impact check before the PR's review:**
+
+- `endOrphanCalls` now runs before both restarts, in startup recovery and in `recoverDocker`. Its kills land on calls whose runs are already fenced. Each killed call answers code null, so its run is marked uncertain and joins the restart under way.
+- The install test's fakes now include `timeout`, `date`, `pkill` and `pgrep`, so the installer never runs the Mac's own `pkill`.
+- `rc()` wraps every OpenRC call in `timeout 150` while still closing descriptor 9.
+
+## 2026-12-11T06:30+11:00 — PR-A0 open items
+
+- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns it; marked `TODO(#568)` in `vm-provision.cjs`.
+- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns it; marked `TODO(#569)` in `vm-setup.cjs`.
+- Both are set to In progress, as is every issue this change will fix: #402, #404, #475, #495, #496, #502.
+- Mixed-version non-goal (decision 10): relays from a checkout older than the keeper are not supported while a refresh runs.
+- Other plans that still cite the removed `tool-turn.sh` are updated by their own changes.
+
+## 2026-12-11T09:30+11:00 — PR-A0 review round 9 (GPT-6.2 Sol, 73f747d8), merge of main
+
+Mitch chose (2026-12-11): fix finding 2, merge main with #547's handshake ported, defer finding 1 as a known issue, then review once more and merge when clean.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The first install ends a legacy relay's Docker calls but not a `tool-turn.sh` shell paused between them, which can launch after the fence. | **Deferred** (Mitch): #575, Medium, `TODO(#575)` in `install.sh`. Only a VM's one-time upgrade to the keeper can reach it. |
+| 2 | A fenced run whose killed call's result is seen only after the restart finished started a second restart, ending a turn admitted in between. | `fencedBy` maps each fenced run to the restart that fenced it until the run is removed; its removal awaits that restart instead of starting another. Model: a killed call's result can be held past the restart (`killedCallReturns`), and every restart must have a create lost since the last one began. 73f747d8's keeper fails seed 8 with a second restart; the fix passes seeds 1–300. |
+| 3 | Merging main: #547 added the raw output handshake to `tool-turn.sh`, which this PR deletes. | Ported into the keeper. `inspectImage` makes one `docker image inspect` per tool launch, for the image ID and the `io.bench-intake.raw-output-handshake` label. Every tool container runs that ID; the worker and the peer get `INTAKE_VM_RAW_OUTPUT_HANDSHAKE` = 1 only for a label of `1`. Launch records name the ID. An image that can't be inspected starts nothing. Tests: ID and handshake for labels `1`, `0`, missing and `yes`; a failed inspection is refused. The `controlled-lifecycle` image's label `0` keeps it on the legacy sequence. |
+
+Merge: `tool-turn.sh` and `test_tool_turn.py` stay deleted. Live references to `tool-turn.sh` in `intake-server/src/agents/ARCHITECTURE.md` and `native-turn.ts` now name the keeper; other changes' plans still cite it.
+
+**Impact check before round 10:**
+
+- `fencedBy` is set where runs are fenced (`recoverDocker`), read in `finishRemoval`, and cleared in `removeRun`. A completed restart's promise resolves at once. Startup recovery passes `dockerRestarted` and doesn't read the map.
+- `inspectImage` is called only by `createToolTurn`, before any container. `launch` records take the image from the launch spec, which defaults to the entry's tag for plain turns. `check-launches.cjs` finds the record's image in its arguments, and both now name the ID.
+- Every test fake now answers `image inspect`: the process test's Docker and the sequence engine.
+
+## 2026-12-11T11:30+11:00 — PR-A0 review round 10 (GPT-6.2 Sol, 6734fd30)
+
+Round 10 confirmed round 9's `fencedBy` fix.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A Docker that stalls during an ordinary teardown, with no create lost, left removal retrying forever, so every refresh's drain timed out. | The same restart as a lost create: when a removal attempt gets no answer from either `rm` or `ps`, the keeper fences and restarts Docker (`docker_stalled_docker_restart`). The installer's drain may now take up to 300 s. Model: a stall now lasts until a restart (or a random `recover` event) and never clears in the final phase, and a restart needs a lost create or a stall. Without the stall restart, seed 5 leaves a run never ended; with it, seeds 1–300 pass. |
+| 2 | A create CLI that exits nonzero after its request reached Docker is taken as a definite rejection. | **Known issue #577** (Medium), with `TODO(#577)` in `launch`. Treating every nonzero create as uncertain would restart Docker for ordinary rejections such as a missing image, and no routine trigger is known on the local socket. |
+| 3 | The handshake port took the label's first word, so `1 preview` enabled it. | The inspection prints the label as JSON and compares the whole value; `1 ` and `1 preview` are added to the label tests. |
+| 4 | A listing cut at the 64 KiB output cap could pass as proof of removal. | `dockerCommand` reports `truncated`, and a truncated listing fails the attempt. Test: a removal retries past a truncated listing. |
+
+VM: the redeploy of 6734fd30 failed at "Runner image in the VM": the containerd error was `lease does not exist`. Another session's `pnpm dev` (the `capture-agent-raw-output` worktree, a `main` checkout without the keeper) started meanwhile and loaded images into the VM at the same time. Its relays launch through the old path and don't use the keeper. VM checks wait until it stops; until then the VM runs this branch's keeper with admission closed.
+
+**Impact check before round 11:**
+
+- `recoverDocker` now has two causes. Both fence every admitted run and kill running calls before the restart. The stall cause comes from inside a removal, whose own run is fenced too, and its stop after the restart joins that removal.
+- A stall restart is triggered only when both calls give no answer (code null). A refusal or an error code is retried as before.
+- `truncated` is set by `dockerCommand` and read only by `removeContainers`. The other callers ignore it.
+
+## 2026-12-11T13:30+11:00 — PR-A0 review round 11 (GPT-6.2 Sol, 2ea1a4b6), one removal deadline
+
+Round 11 confirmed the #547 port (the exact `"1"` label check, and one inspected image ID for all three tool containers). Its findings were in the same class as round 10's: a removal that can't confirm absence wedges drains and refreshes.
+
+| # | Finding |
+| --- | --- |
+| 1 | `rm` can hang while `ps` still answers; the round 10 stall check needed both silent, so removal retried forever. |
+| 2 | The keeper's drain gave forced removals 60 s, less than its own restart budget, so a refresh could fail with admission closed. |
+| 3 | A teardown result from before a restart could trigger a second restart after admission resumed. This is round 9's stale-result class, on the teardown path. |
+
+**Not converging: a class across rounds 10–11.** Mitch chose (2026-12-11) to replace the cases with one rule: *a removal that hasn't confirmed its containers gone within its deadline, for any reason, gets the shared Docker restart; a result from before a restart is never acted on; every wait above the drain is sized to outlast it.*
+
+- `removeContainers` has one deadline (`REMOVAL_DEADLINE_MS`, 60 s, on an injectable clock). It restarts after each Docker restart, and every escalation goes through `recoverDocker`. Each attempt notes `restartGeneration`, and a result from an attempt a restart overtook is retried, not escalated. Absence still needs an untruncated listing. The round 10 both-silent check is gone.
+- **The deadline chain:**
+  - `DRAIN_REMOVAL_MS` is derived from the removal deadline, two attempts with their retry waits, the call sweep and the restart: 335 s.
+  - The installer gives `bench-turn drain 60000` 480 s, and the host's install and fence timeout is 15 min.
+  - A spec test checks that each wait outlasts the one below it.
+- **Model:**
+  - `rm` and `ps` replies are events, and they can land after a restart.
+  - `wedgeRm` hangs `rm` while `ps` works.
+  - `timePasses` moves the keeper's clock past a deadline.
+  - A restart needs a cause since the last one: a lost create, a stall, a wedged `rm`, or a deadline's worth of time.
+
+  2ea1a4b6's keeper gets stuck at seed 11 (a wedged `rm`); the fix passes seeds 1–300.
+- **Hand-written regression for 3:** B's listing is held while its deadline passes, a lost create restarts Docker, C starts, then B's stale result lands. Exactly one restart, and C runs. Without the generation check it fails. The generator rarely holds a reply that long; 300 seeds don't reach it.
+
+**Impact check before round 12:**
+
+- `restartGeneration` is incremented only where a recovery begins (`recoverDocker`), and read only by `removeContainers`. Startup recovery restarts before any removal and doesn't need it.
+- `recoverDocker` has two causes now, `uncertain_create` and `removal_overdue`. Both fence, kill running calls, restart, then stop the fenced runs.
+- `now` is used only for the removal deadline; the retry waits still use real timers.
+
+## 2026-12-11T15:30+11:00 — PR-A0 review round 12 (GPT-6.2 Sol, b4ca5559), real VM on the merged head
+
+On b4ca5559 the real VM (`bench-agent-m1-local`) passed:
+
+- `vm:setup` on every step, ending with admission open for the new digest;
+- the `controlled` smoke, with a `controlled-lifecycle` runner built from the merged checkout. Its label is `0`, and every worker and peer got `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=0` and the inspected image ID;
+- the default smoke: sealed Claude and Codex sessions, the synthetic worker, and the launch check;
+- a direct tool launch with the personal runner (label `"1"`). Egress, worker and peer ran `sha256:8d8a6a9a…`, the worker and peer got `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1`, and the run was removed with a record.
+
+Round 12 confirmed the #547 port again.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A teardown that began during a restart took the new generation, and its deadline could pass during that recovery. Its late result then restarted Docker again and ended a turn started afterwards. | Each removal attempt first waits out any recovery under way. Its generation and deadline are taken after that, and a result is stale if a recovery is under way or has begun since. Regression: B stopped during a held restart, its deadline passing before the restart returns, then C started and B's late result arriving. One restart, and C runs. b4ca5559's keeper restarts twice. |
+| 2 | The drain budget doesn't count a start still creating its containers when the drain stops it. | **Known issue #583** (Bug, Medium), `TODO(#583)` at `DRAIN_REMOVAL_MS`. |
+| 3 | The sequence model computes a teardown result at delivery, not when the engine ran the call. | **Known issue #584** (Testing, Medium), `TODO(#584)` at `answerTeardown`; the two hand-written stale-result regressions cover the case meanwhile. |
+
+Both stale-result regressions now stop every run and wait for each removal to settle before their state directory goes. Without that, a removal still retrying after cleanup kept the test process alive.
+
+**Impact check before round 13:**
+
+- `removeContainers` is the only place an attempt waits on `dockerRecovery`. The recovery never waits on a removal (it fences, sweeps, restarts, then stops runs in the background), so the wait can't deadlock. Overdue escalation calls `recoverDocker` and returns; the next attempt waits for that recovery.
+- `finishRemoval` already awaited the covering restart before `removeContainers`, so uncertain runs are unchanged.
+
+## 2026-12-11T17:00+11:00 — PR-A0 review round 13 (GPT-6.2 Sol, c7109669)
+
+Round 13 confirmed round 12's fix and the handshake port.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The host's keeper probe ran `bench-turn status` with no deadline in the guest, so a keeper that accepts the connection but never answers failed the probe on the host. `pnpm dev` and `vm:setup` then stopped before the installer's fallback for exactly that keeper. | The probe gives `bench-turn status` 10 s in the guest and reads a timeout as not ready, so both reach the installer. The host's fence and open calls have guest deadlines too: close 30 s, drain 480 s (matching the installer), open 30 s. Test: a status call that never answers reads as not ready at the probe's deadline; without the timeout, it fails. |
+| 2 | In the sequence model, the first restart is free, and a restart's own sweep can supply its cause. | **Known issue #593** (Testing, Medium), `TODO(#593)`. |
+| 3 | The sequence model checks admission from a start's eventual outcome, not at its boundary. | **Known issue #594** (Testing, Medium), `TODO(#594)`. |
+
+**Impact check before round 14:**
+
+- `keeperProbe` has one caller, `keeperCurrent`. A timed-out status reads exactly as a keeper that isn't running, which already led to the installer.
+- `FENCE` and `openTurns` are the host's only other keeper calls. The setup test's fake now expects their `timeout` forms, and the probe tests stand in for the guest's `timeout`.
+
+## 2026-12-11T18:30+11:00 — PR-A0 review round 14 (GPT-6.2 Sol, d4d0433c)
+
+On d4d0433c the real VM passed `vm:setup` (upgrade, then a current rerun, so the bounded probe reads a healthy keeper as ready), the `controlled` smoke and the default smoke, each with the launch check.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | With the guest disk full, the `removing` phase write (and the `uncertain` write after a lost create) retried forever before the removal or restart, so cleanup never began. | The later phase writes are now single best-effort notes (`noteInJournal`, logged as `journal_note_skipped` on failure). Startup recovery removes every journaled entry whatever its phase, after a Docker restart, so nothing depends on them. The entry written before Docker is called, and the settle write after absence is confirmed, are still durable and retried. Regression: the disk fills as A's create is lost while B runs. The restart and the removals still go ahead, and both runs settle once space returns. On d4d0433c's keeper neither happens. |
+| 2 | The sequence model checks a drain's answer only after final cleanup. | **Known issue #595** (Testing, Medium), `TODO(#595)`. |
+
+**Impact check before round 15:** `noteInJournal` replaces the two `untilWritten` calls for later phases; `untilWritten` remains only for `settle`. Readers of `phase`: `status()` only. Readers of `uncertain`: `finishRemoval` in this keeper's lifetime, which holds it in memory; recovery passes `dockerRestarted` and ignores it.
+
+## 2026-12-11T20:00+11:00 — PR-A0 review round 15 (GPT-6.2 Sol, 61020614)
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | On a full disk the keeper's own log write to its OpenRC log file fails. The unhandled stream error ends the keeper, and its replacement can die the same way before recovery, so round 14's cleanup never ran. | The keeper logs through `service-log.mjs`, which ignores stream errors and write failures, so a log line that can't be written is dropped. The new file is in the install copy list and the marker's file list. Test: with the keeper's stderr destroyed, a launch runs and is removed and recorded, and the keeper still answers. With the old log it exits. |
+| 2 | The installer's 120 s readiness wait can cut short a slow but healthy startup recovery, which then gets fenced again. | **Known issue #597** (Bug, Medium), `TODO(#597)` in `install.sh`. |
+| 3 | The sequence model never crashes the keeper or writes reap claims. | **Known issue #598** (Testing, Medium), `TODO(#598)`. |
+
+**Impact check before the next round:** `log` was the keeper service's only writer to stderr; `keeper.mjs` logs only through the `log` it is given. The client `bench-turn.mjs` writes launch records to its own stderr and is unaffected. `turn-keeper.sh` and `KEEPER_FILES` list the same files.

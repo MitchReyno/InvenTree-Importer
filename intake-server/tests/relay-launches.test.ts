@@ -24,12 +24,9 @@ test("a tool turn's container records are not launches, and a record still being
   ])
 })
 
-test("the plain route's supervisor and an older relay's record are launches", () => {
+test("the keeper's plain supervisor record is not a launch; the relay's dispatch is", () => {
   const log =
-    record({ run_id: RUN, lane_port: 50001, role: 'supervisor', name: `bench-turn-${RUN}` }) +
-    record({ run_id: OTHER, lane_port: 50002 })
-  assert.deepEqual(relayLaunches(log), [
-    { runId: RUN, lanePort: 50001 },
-    { runId: OTHER, lanePort: 50002 },
-  ])
+    record({ run_id: RUN, lane_port: 50001, role: 'dispatch' }) +
+    record({ run_id: RUN, role: 'supervisor', name: `bench-turn-${RUN}` })
+  assert.deepEqual(relayLaunches(log), [{ runId: RUN, lanePort: 50001 }])
 })

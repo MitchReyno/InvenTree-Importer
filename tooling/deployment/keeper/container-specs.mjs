@@ -1,0 +1,222 @@
+// The Docker arguments for every container of a turn launch. Only the turn keeper uses them, so
+// no launcher can create or remove a turn container itself.
+
+/** The routes a launch may name: a provider's subscription, or neither (an API-key turn). */
+export const ROUTES = new Set(['claude', 'codex', 'none'])
+/** How a launch runs: one bounded guest container, or the tool worker with its peer and egress. */
+export const KINDS = new Set(['plain', 'tools'])
+export const DELIVERIES = new Set(['inline', 'file'])
+/** Run identities are the relay's random UUIDs; nothing else reaches a container name or path. */
+export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** A launch's private guest directory and runner image, as the relay checks its own arguments. */
+export const GUEST_DIR = /^\/[a-zA-Z0-9_./-]+$/
+export const IMAGE = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]+$/
+
+const NODE = ['node', '--no-experimental-strip-types', '--enable-source-maps']
+const GUEST_ENTRY = [...NODE, 'dist/guest/guest-main.mjs']
+const WORKER_ENTRY = [...NODE, 'dist/guest/tool-worker.mjs']
+const EGRESS_ENTRY = ['python3', '/opt/guest-tools/guest-egress.py']
+
+/** Every container name a launch can create, so removal never depends on how far a create got. */
+export function containerNames(runId, kind) {
+  if (kind === 'tools') {
+    const name = 'bench-tool-' + runId
+    return { worker: name, peer: name + '-peer', egress: name + '-egress' }
+  }
+  return { turn: 'bench-turn-' + runId }
+}
+
+function providerFlag(route) {
+  return route === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION=1' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION=1'
+}
+
+/** The plain launch: one container the launcher attaches to, created but not started. */
+export function plainTurn({ runId, route, guestDir, image }) {
+  const { turn } = containerNames(runId, 'plain')
+  const providerMounts = {
+    codex: [
+      '-e',
+      'INTAKE_VM_CODEX_SUBSCRIPTION=1',
+      '--mount',
+      `type=bind,src=${guestDir}/codex-state,dst=/run/codex-state`,
+      '--mount',
+      `type=bind,src=${guestDir}/codex-egress,dst=/run/egress,readonly`,
+    ],
+    claude: [
+      '-e',
+      'INTAKE_VM_CLAUDE_SUBSCRIPTION=1',
+      '--mount',
+      `type=bind,src=${guestDir}/claude-store,dst=/run/claude-store,readonly`,
+      '--mount',
+      `type=bind,src=${guestDir}/egress,dst=/run/egress,readonly`,
+      '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
+      '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
+    ],
+    none: [],
+  }
+  return {
+    attach: turn,
+    role: 'supervisor',
+    name: turn,
+    create: [
+      'create',
+      '-i',
+      '--name',
+      turn,
+      '--network=none',
+      '--read-only',
+      '--cap-drop=ALL',
+      '--security-opt=no-new-privileges',
+      '--pids-limit=64',
+      '--memory=384m',
+      '--tmpfs=/tmp:rw,nosuid,nodev,size=32m',
+      '--mount',
+      `type=bind,src=${guestDir}/guest,dst=/run/bench-pair,readonly`,
+      '--mount',
+      `type=bind,src=${guestDir}/sessions,dst=/home/node/sessions`,
+      ...providerMounts[route],
+      image,
+      ...GUEST_ENTRY,
+    ],
+  }
+}
+
+/** The directories a tool launch binds, under its own working directory `turnDir`. */
+export function toolTurnDirectories(turnDir) {
+  return {
+    rpc: `${turnDir}/rpc`,
+    reap: `${turnDir}/reap`,
+    egress: `${turnDir}/egress`,
+    policy: `${turnDir}/policy`,
+  }
+}
+
+const ISOLATED = [
+  '--network=none',
+  '--read-only',
+  '--cap-drop=ALL',
+  '--security-opt=no-new-privileges',
+  '--pids-limit=128',
+]
+
+/** The image label that says the guest and its tool worker speak the raw output handshake. */
+export const HANDSHAKE_LABEL = 'io.bench-intake.raw-output-handshake'
+
+/**
+ * The tool launch: the egress sidecar and the worker, started detached in that order, then the
+ * paired peer the launcher attaches to. `image` is the inspected image ID, so a tag moved during
+ * the turn changes no container; `handshake` is that image's label. `seccomp` is the browser
+ * profile's path when it exists.
+ */
+export function toolTurn({
+  runId,
+  route,
+  guestDir,
+  image,
+  handshake = false,
+  delivery,
+  turnDir,
+  seccomp,
+}) {
+  const names = containerNames(runId, 'tools')
+  const dirs = toolTurnDirectories(turnDir)
+  const flag = providerFlag(route)
+  const credentialMounts =
+    route === 'claude'
+      ? [
+          '--volume',
+          `${guestDir}/claude-store:/run/claude-store:ro`,
+          '--volume',
+          `${dirs.egress}:/run/egress:ro`,
+          '--tmpfs',
+          '/home/node/.claude:uid=1000,gid=1000,mode=700,size=32m',
+          '--tmpfs',
+          '/home/node/.config:uid=1000,gid=1000,mode=700,size=4m',
+        ]
+      : [
+          '--volume',
+          `${guestDir}/codex-state:/run/codex-state`,
+          '--volume',
+          `${dirs.egress}:/run/egress:ro`,
+        ]
+  const egress = [
+    'run',
+    '-d',
+    '--name',
+    names.egress,
+    '--read-only',
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
+    '--pids-limit=24',
+    '--memory=64m',
+    '--env',
+    flag,
+    '--volume',
+    `${dirs.egress}:/run/egress`,
+    '--volume',
+    `${dirs.policy}:/run/policy:ro`,
+    image,
+    ...EGRESS_ENTRY,
+  ]
+  const worker = [
+    'run',
+    ...ISOLATED,
+    '-d',
+    '--name',
+    names.worker,
+    '--memory=640m',
+    '--tmpfs',
+    '/tmp:rw,nosuid,nodev,size=64m',
+    '--env',
+    flag,
+    '--env',
+    `INTAKE_VM_EVIDENCE_DELIVERY=${delivery}`,
+    '--env',
+    `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
+    ...(seccomp ? ['--security-opt', `seccomp=${seccomp}`] : []),
+    ...credentialMounts,
+    '--volume',
+    `${dirs.rpc}:/run/turn`,
+    '--volume',
+    `${guestDir}/tool-sessions:/home/node/sessions`,
+    image,
+    ...WORKER_ENTRY,
+  ]
+  const peer = [
+    'create',
+    ...ISOLATED,
+    '-i',
+    '--name',
+    names.peer,
+    '--memory=256m',
+    '--tmpfs',
+    '/tmp:size=16m',
+    '--env',
+    flag,
+    '--env',
+    'INTAKE_VM_TOOL_WORKER=1',
+    '--env',
+    'INTAKE_VM_REAP_PROOF=1',
+    '--env',
+    `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
+    '--volume',
+    `${dirs.reap}:/run/reap`,
+    '--volume',
+    `${dirs.policy}:/run/policy`,
+    '--volume',
+    `${dirs.rpc}:/run/turn:ro`,
+    '--volume',
+    `${guestDir}/guest:/run/bench-pair:ro`,
+    '--volume',
+    `${guestDir}/sessions:/home/node/sessions`,
+    image,
+    ...GUEST_ENTRY,
+  ]
+  return {
+    attach: names.peer,
+    egress: { role: 'egress', name: names.egress, args: egress },
+    worker: { role: 'worker', name: names.worker, args: worker },
+    peer: { role: 'supervisor', name: names.peer, args: peer },
+    workerSocket: `${dirs.rpc}/worker.sock`,
+  }
+}

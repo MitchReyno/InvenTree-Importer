@@ -17,14 +17,14 @@ type Fixture = Awaited<ReturnType<typeof processingFixture>>
 const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
 const fakeGuest = resolve(import.meta.dirname, '../support/fake-vm-guest.ts')
 
-// Stands in for Lima: a tool turn runs the fake paired guest, removing a container succeeds and
+// Stands in for Lima: a launch through the turn keeper runs the fake paired guest, a stop succeeds and
 // the status and catalogue pumps fail, which the relay retries apart from its turns.
 const FAKE_LIMACTL = `#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
 case "$1" in
-  sh) exec node --import tsx "$FAKE_GUEST" ;;
-  docker) [ "$2" = rm ] && exit 0; exit 1 ;;
+  bench-turn) case "$2" in launch) exec node --import tsx "$FAKE_GUEST" ;; stop) exit 0 ;; esac; exit 2 ;;
+  docker) exit 1 ;;
 esac
 exit 2
 `
