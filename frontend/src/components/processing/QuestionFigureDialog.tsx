@@ -13,9 +13,11 @@ import {
   PlusIcon,
   ratioStyle,
   Switch,
+  VisuallyHidden,
 } from '#/components/ui'
 import type { QuestionFigureSize } from '#/media/types'
 import { usePanZoom } from '#/media/usePanZoom'
+import { useSettledZoom } from '#/media/useSettledZoom'
 import { stepZoom } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
 import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
@@ -83,6 +85,7 @@ export function QuestionFigureDialog({
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
   const percent = Math.round(zoom * 100)
+  const announced = Math.round(useSettledZoom(zoom) * 100)
   const holdStage = useCallback((element: HTMLElement | null) => {
     stage.current = element instanceof HTMLDivElement ? element : null
   }, [])
@@ -200,7 +203,8 @@ export function QuestionFigureDialog({
                 >
                   <MinusIcon />
                 </Tool>
-                <Level aria-live="polite">{percent}%</Level>
+                <Level>{percent}%</Level>
+                <VisuallyHidden aria-live="polite">Zoom {announced}%</VisuallyHidden>
                 <Tool
                   type="button"
                   aria-label="Zoom in"

@@ -85,7 +85,7 @@ The plan lands first on `docs/zoom-previews-by-wheel-and-drag-plan`, as `docs(zo
 - **Acceptance:** the task map's viewer scenarios.
 - **TDD approach:** viewer tests that fail first:
   - a wheel zoom changing the image size;
-  - wheel and drag still working after a page change;
+  - the wheel still working after a page change (drag on a replaced scroller is covered by the hook test);
   - + from 1.72 giving 2;
   - a rounded percentage;
   - 100.3 % settling to Fit;

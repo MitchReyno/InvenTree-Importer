@@ -229,8 +229,10 @@ function pointer(
   target: EventTarget,
   x: number,
   y: number,
-  init: { pointerType?: string; button?: number; pointerId?: number } = {},
+  init: { pointerType?: string; button?: number; pointerId?: number; buttons?: number } = {},
 ) {
+  // A browser reports the primary button held on presses and moves, and released on a release.
+  const held = type === 'pointerup' || type === 'pointercancel' ? 0 : 1
   const event = at(
     new PointerEvent(type, {
       bubbles: true,
@@ -238,6 +240,7 @@ function pointer(
       clientX: x,
       clientY: y,
       button: init.button ?? 0,
+      buttons: init.buttons ?? held,
       pointerType: init.pointerType ?? 'mouse',
       pointerId: init.pointerId ?? 1,
     }),
@@ -482,6 +485,44 @@ describe('wheel', () => {
     expect(event?.defaultPrevented).toBe(false)
   })
 
+  test('a still wheel event neither starts nor extends a gesture', () => {
+    render(<Harness />)
+    let forward: WheelEvent | undefined
+    act(() => {
+      wheel(document.body, { deltaY: 100 })
+      wheel(picture(), { gap: 300 })
+      forward = wheel(picture(), { deltaY: -100 })
+    })
+    expect(forward?.defaultPrevented).toBe(true)
+    expect(shownZoom()).toBeGreaterThan(1)
+  })
+
+  test('the window stops listening once an owned gesture ends', () => {
+    vi.useFakeTimers()
+    try {
+      const added = vi.spyOn(window, 'addEventListener')
+      const removed = vi.spyOn(window, 'removeEventListener')
+      render(<Harness initial={2} />)
+      act(() => {
+        wheel(picture(), { deltaY: -100 })
+      })
+      const owner = added.mock.calls.find(
+        ([type, , options]) =>
+          type === 'wheel' && typeof options === 'object' && options.passive === false,
+      )?.[1]
+      expect(owner).toBeDefined()
+      act(() => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(
+        removed.mock.calls.some(([type, listener]) => type === 'wheel' && listener === owner),
+      ).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  })
+
   test('a wheel-in at the ceiling is consumed and changes nothing', () => {
     render(<Harness initial={3} />)
     let event: WheelEvent | undefined
@@ -664,6 +705,39 @@ describe('drag', () => {
     expect(scroller().dataset.pan).toBeUndefined()
   })
 
+  test('a move with no button held ends the drag instead of panning', () => {
+    render(<Harness initial={2} />)
+    act(() => {
+      pointer('pointerdown', picture(), 300, 200)
+      // A context menu swallowed the release.
+      pointer('pointermove', picture(), 200, 200, { buttons: 0 })
+      pointer('pointermove', picture(), 100, 200)
+    })
+    expect(scroller().scrollLeft).toBe(0)
+    expect(scroller().dataset.pan).toBe('ready')
+  })
+
+  test('a context menu or leaving the window ends a pending drag', () => {
+    render(<Harness initial={2} />)
+    for (const end of [
+      () => picture().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })),
+      () => window.dispatchEvent(new Event('blur')),
+    ]) {
+      act(() => {
+        pointer('pointerdown', picture(), 300, 200)
+        end()
+        pointer('pointermove', picture(), 200, 200)
+      })
+      expect(scroller().scrollLeft).toBe(0)
+    }
+  })
+
+  test('a replaced scroller shows its hand before the pointer moves', () => {
+    const { rerender } = render(<Harness initial={2} generation={0} />)
+    rerender(<Harness initial={2} generation={1} />)
+    expect(scroller().dataset.pan).toBe('ready')
+  })
+
   test('no selection starts while a drag is pending', () => {
     render(<Harness initial={2} />)
     act(() => {
@@ -740,6 +814,14 @@ describe('drag', () => {
     })
     expect(shownZoom()).toBeGreaterThan(2)
   })
+})
+
+test('a composed ref without a cleanup is called with null when the scroller goes', () => {
+  const alsoRef = vi.fn<ScrollerRef>()
+  const { unmount } = render(<Harness alsoRef={alsoRef} />)
+  const element = scroller()
+  unmount()
+  expect(alsoRef.mock.calls).toEqual([[element], [null]])
 })
 
 test('a composed ref runs and cleans up with the hook', () => {
@@ -893,7 +975,7 @@ test('seeded random sequence keeps zoom, drag, anchor and click invariants', () 
       act(() => {
         rerender(harness())
       })
-      expect(scroller().dataset.pan).toBeUndefined()
+      expect(scroller().dataset.pan).not.toBe('dragging')
       pressed = false
       moved = false
     },

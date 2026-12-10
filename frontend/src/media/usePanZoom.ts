@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import {
   claimGesture,
+  GESTURE_GAP_MS,
   markHandled,
   ownsGesture,
   startsGesture,
@@ -266,17 +267,35 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
   // Identifies this scroller as a gesture's owner; replaced scrollers never inherit a gesture.
   const token = {}
   let safariPinch: { scale: number } | null = null
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined
 
   function pixels(delta: number, deltaMode: number) {
     return wheelDelta(delta, deltaMode, element.clientHeight)
   }
 
+  // While this scroller owns a gesture, a window listener carries it on after the pointer leaves
+  // the stage. It goes once the gesture ends, so page scrolling never waits on it otherwise.
+  function holdGesture() {
+    addEventListener('wheel', handleWindowWheel, { passive: false })
+    clearTimeout(releaseTimer)
+    releaseTimer = setTimeout(releaseGesture, GESTURE_GAP_MS)
+  }
+
+  function releaseGesture() {
+    clearTimeout(releaseTimer)
+    removeEventListener('wheel', handleWindowWheel)
+  }
+
   function applyWheel(event: WheelEvent) {
+    const options = session.options.current
+    if (options.disabled) {
+      return
+    }
     markHandled(event)
     if (event.cancelable) {
       event.preventDefault()
     }
-    const options = session.options.current
+    holdGesture()
     const deltaY = pixels(event.deltaY, event.deltaMode)
     const next = wheelZoom(session.target.current, deltaY, options.range)
     zoomAround(element, session, next, event.clientX, event.clientY)
@@ -301,11 +320,10 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
     return owner === 'preview'
   }
 
-  // While this scroller owns a gesture, carries it on after the pointer leaves the stage.
   function handleWindowWheel(event: WheelEvent) {
     startsGesture(event)
     if (!ownsGesture(token)) {
-      removeEventListener('wheel', handleWindowWheel)
+      releaseGesture()
       return
     }
     if (!wasHandled(event)) {
@@ -326,10 +344,8 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
       }
       return
     }
-    const still = event.deltaX === 0 && event.deltaY === 0
-    if (isNew && !still && choosesPreview(event)) {
+    if (isNew && choosesPreview(event)) {
       claimGesture(token)
-      addEventListener('wheel', handleWindowWheel, { passive: false })
     }
     if (ownsGesture(token)) {
       applyWheel(event)
@@ -369,7 +385,7 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
     element.removeEventListener('gesturestart', handleGestureStart)
     element.removeEventListener('gesturechange', handleGestureChange)
     element.removeEventListener('gestureend', handleGestureEnd)
-    removeEventListener('wheel', handleWindowWheel)
+    releaseGesture()
   }
 }
 
@@ -420,6 +436,13 @@ function bindDrag(element: HTMLElement, session: Session): () => void {
       return
     }
     if (event.pointerId !== drag.pointerId) {
+      return
+    }
+    // A release the page never saw (a context menu, another window) or a preview with nothing
+    // left to show ends the drag rather than panning with no button held.
+    const released = (event.buttons & 1) === 0
+    if (released || session.options.current.disabled) {
+      endDrag()
       return
     }
     const dx = event.clientX - drag.startX
@@ -475,7 +498,13 @@ function bindDrag(element: HTMLElement, session: Session): () => void {
   element.addEventListener('lostpointercapture', handlePointerCancel)
   element.addEventListener('selectstart', handleSelectStart)
   element.addEventListener('click', handleClick, { capture: true })
+  element.addEventListener('contextmenu', endDrag)
+  addEventListener('blur', endDrag)
+  // A replaced scroller shows its hand at once, not at the pointer's next move.
+  showCursor()
   return () => {
+    element.removeEventListener('contextmenu', endDrag)
+    removeEventListener('blur', endDrag)
     endDrag()
     delete element.dataset.pan
     element.removeEventListener('pointerdown', handlePointerDown)

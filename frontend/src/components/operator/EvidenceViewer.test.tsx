@@ -743,7 +743,7 @@ test('a wheel zoom within half a percent of Fit settles at Fit', () => {
   }
 })
 
-test('the image is never dragged as an image, and the stage shows a hand when it can pan', () => {
+test('the image is never dragged as an image', () => {
   const restore = stubLayout(1200, { width: 900, height: 460 })
   try {
     render(<EvidenceViewer batchId="b" evidence={[evidence]} />)

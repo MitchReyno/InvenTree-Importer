@@ -6,7 +6,7 @@
  */
 
 /** Wheel events further apart than this start a new gesture. */
-const GESTURE_GAP_MS = 200
+export const GESTURE_GAP_MS = 200
 
 let lastTime = Number.NEGATIVE_INFINITY
 let lastCtrl = false
@@ -23,6 +23,11 @@ export function startsGesture(event: WheelEvent): boolean {
   const known = starts.get(event)
   if (known !== undefined) {
     return known
+  }
+  // A still event, such as a trackpad's phase marker, neither starts nor extends a gesture.
+  if (event.deltaX === 0 && event.deltaY === 0) {
+    starts.set(event, false)
+    return false
   }
   const gap = event.timeStamp - lastTime
   const isNew = gap < 0 || gap >= GESTURE_GAP_MS || event.ctrlKey !== lastCtrl

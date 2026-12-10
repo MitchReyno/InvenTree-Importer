@@ -8,6 +8,7 @@ import {
   PhotoBackdrop,
   panCursor,
   photoFocusRing,
+  VisuallyHidden,
 } from '#/components/ui'
 import { ChoicePicker, Label, Select } from '#/forms'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
@@ -28,6 +29,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
 import { usePanZoom } from '#/media/usePanZoom'
+import { useSettledZoom } from '#/media/useSettledZoom'
 import { requestZoom, stepZoom } from '#/media/zoom'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
@@ -175,6 +177,7 @@ export function EvidenceViewer({
   }
   // The browser picks its source by a stepped zoom, so a smooth zoom refetches only at a step.
   const requested = requestZoom(zoom)
+  const announced = useSettledZoom(zoom)
   const panZoom = usePanZoom({
     zoom,
     onZoom: setZoom,
@@ -417,22 +420,29 @@ export function EvidenceViewer({
             <Zoom aria-label="Evidence zoom">
               <Button
                 type="button"
-                disabled={!available || zoom <= 1}
+                disabled={!available || zoom <= ZOOM_RANGE.min}
                 onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, -1))}
                 aria-label="Zoom out"
               >
                 −
               </Button>
-              <Small aria-live="polite">{Math.round(zoom * 100)}%</Small>
+              <Small>{Math.round(zoom * 100)}%</Small>
+              <VisuallyHidden aria-live="polite">
+                Zoom {Math.round(announced * 100)}%
+              </VisuallyHidden>
               <Button
                 type="button"
-                disabled={!available || zoom >= 3}
+                disabled={!available || zoom >= ZOOM_RANGE.max}
                 onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, 1))}
                 aria-label="Zoom in"
               >
                 +
               </Button>
-              <Button type="button" disabled={!available || zoom === 1} onClick={() => setZoom(1)}>
+              <Button
+                type="button"
+                disabled={!available || zoom === ZOOM_RANGE.min}
+                onClick={() => setZoom(ZOOM_RANGE.min)}
+              >
                 Fit
               </Button>
             </Zoom>
