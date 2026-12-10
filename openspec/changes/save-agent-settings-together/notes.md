@@ -1,0 +1,454 @@
+# Notes
+
+## 2026-12-10T13:34+11:00 — Plan review: scope and bar
+
+**Decision folded in before review.** On 2026-12-10, Mitch decided to use a Claude subscription token against Anthropic's `GET /v1/models`. It serves both as the token check and as the source of the shared VM's Claude subscription model list, in this change. He confirmed that a `claude setup-token` token gets the full list. His fallbacks apply only when Anthropic refuses OAuth on that endpoint: the list falls back to the CLI `initialize` read, and the check to a shape-only hold. Task 1 became a confirmation probe. #404 and #405 are now claimed fixed.
+
+**Scope.** The plan artifacts: proposal, design, tasks, the three delta specs, and the BI-040 index entry. It covers:
+
+- the page save, with validation and outcome states;
+- held credentials and the ordered save with undo and resume (as first scoped; now credential versions chosen in one transaction, see the 21:30 entry);
+- API keys in the guest;
+- the Claude models-endpoint check and list, with their fallbacks;
+- the readiness strip;
+- the PR map.
+
+**Non-goals.** These are settled decisions, not open for review:
+
+- the approved S3 design;
+- including API keys;
+- the subscription-token terms decision;
+- autosave on the other Settings pages.
+
+Wording style is below the bar unless it makes a requirement ambiguous.
+
+**Blocking bar.** A finding blocks when, if built as written, it leads to one of these:
+
+- a user-visible wrong outcome in normal use;
+- a secret leak;
+- a credential or settings state the plan can't recover;
+- a spec scenario that contradicts the design or the code it cites;
+- a sync conflict;
+- a task or PR map gap that leaves required behaviour unowned.
+
+The plan is unmerged, so fixture and test detail warrants a lower bar.
+
+**Checks run on the round 1 commit:**
+
+| Check | Result |
+| --- | --- |
+| `openspec validate save-agent-settings-together --strict` | Passed |
+| `pnpm openspec:overlap --change save-agent-settings-together` | Passed. It warns only that four active changes touch the same capabilities |
+| `npx remark docs/PLANNED_FUNCTIONALITY.md openspec/changes/save-agent-settings-together --frail --no-stdout` | Passed |
+
+No code tests apply.
+
+## 2026-12-10T14:20+11:00 — Plan review round 1 (f3b1720b)
+
+GPT-6.2 Sol, read-only. It found 1 critical and 10 important issues, all fixed in the plan.
+
+**Findings and fixes:**
+
+1. **Critical. Turns could read holds.** Turns mount `claude-store` read-only and `codex-state` read-write.
+   - Fix: holds, journals and restore points move to `claude-holds` and `codex-holds`, mounted only into the management containers.
+   - Fix: API keys go in `claude-key` and `codex-key`.
+   - Fix: `tool-turn.sh` mounts only the turn's route credential, including only its own Codex generation.
+2. **Lost commit answers and outages beyond an hour could lose recovery.**
+   - Fix: a guest journal keyed by save ID and step; restore points kept until finish or undo is confirmed.
+   - Fix: the intent's `direction` goes forward → undo once and never back.
+   - Fix: a save journalled undone refuses late commits.
+3. **The xact advisory lock doesn't span guest calls.** Fix: the intent row has an owner and a lease, every write checks the owner, and a busy scope answers 409 `save_in_progress` (new app-settings scenario).
+4. **Catalogue reply versions.** Exact-key decoders on both sides, and the publisher overwrote the source. Fix: the greeting advertises `catalogReply: 2`, a version 2 request is sent only to such guests, and `read.source ?? reader.source` is stored. Both mixed-version directions are tested.
+5. **Classifier evidence.** Fix: the OAuth-refusal discriminator is pinned only from a recorded live answer. Otherwise the fallback ships disabled as a deferred limit, and no other endpoint is called to provoke one.
+6. **Credential-use clauses.** Fix: the token, key and egress requirements name the check and list-read uses. Codex egress no longer has a widen-for-all-turns option; task 3 stops and asks instead.
+7. **#404's closure.** Fix: the Codex API-key exception is stated in "Models listed from each provider", the guest Codex API-key list is specified, and #404 closes in PR-Z when the wording syncs.
+8. **#405's closure.** Fix: no longer claimed. The fallback still ships without a live check, so #405 stays open with its text updated.
+9. **Readiness.** Fix: a session's sign-in refusal counts only if that session started after the credential in place was saved. A saved replacement clears the strip at once.
+10. **Holds dropped by a second check.** Fix: holds are independent, with at most four per kind, a fifth refused, and Use releasing only the hold it replaces.
+11. **Rollback.** Fix: the Claude store is unchanged (keys and holds go in new directories), and a Codex conversion script turns the generation layout back into a plain `account` before the old image starts.
+
+**Self-found before round 2:**
+
+- The guest trims models-endpoint entries to the fields the normaliser reads, to fit `CATALOG_FRAME_BYTES` (64 KiB).
+- The design's mixed-version direction was backwards; now covered by fix 4.
+
+**Impact check of these fixes:**
+
+| Area | Searched for | Matches and result |
+| --- | --- | --- |
+| Hold clearing | `newer hold`, `one hold per`, `at most one per` | Only the rejected-alternative line remains. The state table, guest spec and server hold record are updated. The dialog's Use releases the replaced hold (app-settings body). |
+| Restore points | `one-hour expiry` | None left. The state table merges restore point and journal. Codex generation retirement now waits for finish and the last turn's exit. |
+| Ownership | `scope lock`, `under the existing per-scope` | Decision 4 and the state table use the lease. The failure table and app-settings gain "Another save in progress"; task 7's outcome lists it. |
+| Mounts | `gains an api_key`, `gains columns`, `private /run` | Task 2's stale store line is fixed. The catalogue container gains `claude-key` read-only for Claude's API-key list (task 3). Status and catalogue still read only credentials in place. |
+| Catalogue | `source` readers | `guestReader`, the publisher and the stored row are covered by task 2.2.6. The frame trim applies to Claude's subscription and both API-key guest reads. |
+| Readiness | Who reads the failure | The readiness read only. The card line stays historical; task 6 tests the replacement case. |
+
+## 2026-12-10T14:55+11:00 — Plan review round 2 (946feb6e)
+
+GPT-6.2 Sol found 10 important issues and no critical ones. It confirmed that round 1's other fixes hold. Nothing is fixed yet: the loop paused for Mitch's decision.
+
+**The class that isn't converging: recovery and ownership of the cross-system save.** Round 1 found 2, 3 and 11 in it; round 2 found five more:
+
+| # | Finding |
+| --- | --- |
+| 1 | A lost Postgres `COMMIT` reply is treated as failure, which undoes credentials whose settings did save. |
+| 2 | A guest crash between the live write and the journal write is unrecoverable. |
+| 3 | The finish work is lost once the intent is deleted, and a confirmed undo drops its own replay fence. |
+| 4 | The lease fences the settings scope, but the guest credential is shared across scopes and legacy commands. |
+| 10 | Codex rollback can delete the only restore point. |
+
+The shared rule: the save is a distributed transaction with no durable decision record. Each case is a crash or lost reply at a boundary where neither side can work out the outcome.
+
+**Other findings, outside the class:**
+
+| # | Finding |
+| --- | --- |
+| 5 | A confirmed undo leaves the draft naming a consumed hold. |
+| 6 | PR-B doesn't own the coordinator, relay and launcher route contract for VM API-key turns. Codex subscription egress must deny `api.openai.com`, even on the public branch. |
+| 7 | The versioned catalogue request must name the authentication method; PR-D must own catalogue invalidation on page save. |
+| 8 | Readiness needs a projection keyed by route and credential generation, plus status-cache invalidation on save. |
+| 9 | PR-C changes the live validator before its client exists. PR-D removes guest commands an app-only rollback needs. |
+
+## 2026-12-10T15:40+11:00 — Round 2 fixes: the save becomes a two-phase commit
+
+Mitch approved replacing apply-then-undo with a two-phase commit. Design decision 4 is rewritten: prepare locks the credential resource and changes nothing live; the settings transaction writes the decision row; apply is forward-only and idempotent; abort is presumed when there is no decision; tombstones fence late commands for 7 days. This settles round 2 findings 1–4 and 10 by construction, and finding 5 too, because holds aren't consumed until apply.
+
+**The other findings:**
+
+| # | Fix |
+| --- | --- |
+| 6 | Task 3 owns the VM API-key route end to end: `guestRoute`, `bench-lane/2` offers, the relay passing the route before the container starts, and the worker's manifest check. Codex subscription turns treat `api.openai.com` as a protected host, so the public branch refuses it too. |
+| 7 | Version 2 catalogue requests name the authentication method, with a generation per method and negotiation per connection, and API-key reads never go as version 1. The decision transaction marks changed sign-ins' lists. "Model list states" is modified, and task 9 removes the dialog-owned marking. |
+| 8 | Readiness has its own projection keyed by route and credential identity, which each VM turn now reports. A confirmed save invalidates the status cache. |
+| 9 | Page rules and `credentials` apply only to requests marked `page_save: 1` until PR-D makes the marker required. The guest keeps fenced legacy commands until a new task 12 in PR-E. Decision 10 has a version-pairing table. Sync and archive is now task 13. |
+
+**Impact check of these fixes:**
+
+| Area | Searched for | Matches and result |
+| --- | --- | --- |
+| Save protocol | `undo`, `journal`, `restore point`, `finish`, `direction` | Only rejected alternatives and unrelated phrases remain. The state table replaces journal and restore point with prepared step, tombstone and save decision. The failure table, verification, risks, specs (now "Committing held credentials" with prepare, apply and abort) and tasks 2, 5 and 11 all follow. |
+| Holds | Where a hold's lifetime is read | The guest state row: a prepared hold doesn't expire. Server validation: the hold must be unexpired at prepare. The draft reference stays valid after an abort. The "Held credential expired" app-settings scenario still holds, since expiry is checked at prepare. |
+| Resource lock | Every writer of a guest credential | Prepare from any scope; legacy `save`, `remove` and `disconnect`; Codex status promotion. All are refused as busy while a resource is prepared, in task 2.2.3 and the spec scenario "Another writer while prepared". |
+| Recovery drivers | Who reads the intent or decision | Save, retry, the settings read and the readiness read, each with a single-flight claim under the scope lock. Readiness now writes, through recovery, so task 6 depends on task 5's recovery helper; it already does. |
+| Codex generations | Who deletes a generation | Only after replacement and the last turn's exit. The rollback conversion refuses while a save is unsettled and handles the signed-out case. |
+| Rollout | The PR map against decision 10 | PR-C is gated by the marker. PR-D removes intake routes only. Task 12 in PR-E removes the guest legacy commands, after task 11's qualification. |
+
+**Adversarial pass before round 3:** for each gap between the intent write, each prepare, the decision, each apply and the decision's deletion, I listed what can land there: lease takeover, hold expiry, other-scope prepares, a guest outage, dialog releases, concurrent recovery and a guest restart. Each is handled except one: a release of a prepared hold. That is now refused as busy (design decision 3; the spec scenario "Another writer while prepared").
+
+## 2026-12-10T16:30+11:00 — Plan review round 3 (799e239a)
+
+GPT-6.2 Sol found 1 critical and 9 important issues, all fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** The Codex rename mount spanned Claude's directories. | Codex holds live in `codex-state/holds`, inside the one directory Codex management mounts. Turns mount only their own generation. |
+| 2 | A lost apply reply couldn't be answered once another save replaced the credential. | Each step's outcome is recorded before unlock and kept until a `forget` sent after the server settles the save, then kept as a 7-day tombstone. Abort names every step, prepared or not. |
+| 3 | The dispatch-key guard would suppress recovery deliveries. | The guest dedupes by save ID, step and phase, and every delivery gets a fresh dispatch key. |
+| 4 | Try again and reconciliation lacked server outcomes. | Abort outcomes are bound to the payload digest, a receipt alone means saved, and outcomes are kept while anything is pending. Try again after a confirmed outcome is a new save ID. |
+| 5 | A Codex crash between the rename and the link swap. | Two replayable sub-steps, recognised by a marker written at prepare. |
+| 6 | An old list could become current during the apply window. | The decision records the target generation, and publication keeps the mark until a read under it lands. The page marks its own queries before confirming. |
+| 7 | Readiness during apply, and late outcomes. | Outcomes are keyed by route and identity, the target identity counts while applying, and status is invalidated again on apply. |
+| 8 | The plain launcher was missing from the API-key route. | Both launchers choose mounts and egress by route; the tool peer never gets a credential. |
+| 9 | Rollback can't cross the exact migration ledger. | Settle, restore the database, then roll the guest back. The pairing table is limited to same-ledger releases. |
+| 10 | Task 12 removed the cancel the new dialog needs. | Hold-flow `start`, `poll` and `cancel` commands are separate from the legacy ones, and the regression runs on the post-removal image. |
+
+**Class note.** Findings 2–5 continue the cross-system recovery class, now as details of the two-phase commit: participant outcome retention, `forget`, delivery identity and replayable sub-steps. These are the protocol's standard parts, not new design cases.
+
+**Impact check of these fixes:**
+
+- **`forget` needed its own tracking.** The first draft deleted the decision before `forget`. The decision is now kept until `forget` is confirmed, and abort outcomes carry a forget-pending mark that recovery drives.
+- **Readers of the target identity:** catalogue publication, readiness and phase 2 all read it from the decision row.
+- **`codex-holds` references:** all replaced; the search found tasks 2 and design decision 7.
+- **Launchers:** both are named in decisions 6 and 7, the state table and task 3.
+
+## 2026-12-10T17:20+11:00 — Plan review round 4 (def14600)
+
+GPT-6.2 Sol found 1 critical and 9 important issues. I checked each against the code (`relay.mjs:323-330`, `coordinator.ts:391-401`, `shared-vm/credential-command.ts:71-80`, `environment.ts:84-90`, main app-settings "Sign-in failures shown apart from the status"), and all are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** Holds inside `codex-state` were visible to turns from an older relay, which mounts it whole. | Codex holds move to `codex-holds`, mounted by name only into Codex management. Apply copies the held home into `codex-state` and renames it there, because the two are separate mounts. |
+| 2 | An older guest closes the connection on an unknown action, so abort could never be acknowledged. | The guest advertises `heldCredentials: 1` in its subscription greeting. No step is sent without it, each step is marked sent before dispatch, and abort fences sent steps only. |
+| 3 | A crash between recording a step's outcome and its cleanup. | One store transaction for Claude; for Codex, the outcome is written with cleanup pending, which every later command finishes, and `forget` is refused until then. |
+| 4 | Forget-pending abort outcomes had no recovery selector. | Recovery selects them, and rollback requires none left. |
+| 5 | The catalogue greeting change broke older workers. | Catalogue greetings stay unchanged; version 2 is advertised in the subscription greeting, which older workers tolerate. |
+| 6 | The catalogue mark could wait forever for a superseded generation. | Keep it marked until apply is confirmed, then clear it for the target or any later generation. |
+| 7 | Readiness used status facts about the old identity during apply. | Every status fact carries its identity, and a decided save's target state is used while applying. |
+| 8 | Host API-key saves had no presence source. | Validation reads a per-profile presence: a worker-environment boolean on the host profile. Unknown never blocks. New scenario and task 5.2.9. |
+| 9 | Lane offers across versions. | Subscription lanes keep `/1`; API-key lanes offer `/2` from their own relays, started by the managed launcher. |
+| 10 | The main spec's separate failure line contradicted the fixed-height card. | "Sign-in failures shown apart from the status" is modified so the failure sits behind the credential row's help button. |
+
+**The loop is not converging on one class.** Findings 2–4 are more cross-system recovery cases, the third round running. I wrote down the rule they share, as four invariants in design decision 4: atomic or replayable writes, a recovery selector for every pending record, forgetting only after settlement and cleanup, and fencing exactly the steps that may have been delivered. Tasks 2.2.8 and 5.2.8 make the guest crash tests and the sequence test check these after every step, rather than patching one case at a time. I'm telling Mitch this at the round 5 report.
+
+**Impact check of these fixes:**
+
+- **Readers of the Codex hold location:** decisions 3 and 7, the state table, and tasks 2 scope, 2.2.4 and 2.2.8. A search for `codex-state/holds` now returns nothing.
+- **`sent` step state:** read by abort, recovery and the sequence test; written only by phase 1.
+- **The greeting flags:** both new flags go in the subscription greeting, which `coordinator.ts:302-312` already reads optionally; catalogue and command greetings are unchanged.
+- **Presence per profile:** the validator in decision 2 and tasks 5 and 5.2.9. Readiness still uses the guest status only on VM profiles; it already handles the host profile through the provider status.
+
+## 2026-12-10T18:05+11:00 — Plan review round 5 (89d9e2ca): stopped for a decision
+
+GPT-6.2 Sol found 1 critical and 7 important issues. These are not fixed yet: the review loop reached its stopping point (about five rounds for a plan), so I'm asking Mitch how to go on.
+
+| # | Finding | Class |
+| --- | --- | --- |
+| 1 | **Critical.** Turns from an older launcher still mount `codex-state` whole, so they can see a copied generation before the link swap. | Mixed versions during rollout |
+| 2 | Capability flags ride on a turn guest's greeting, which may not exist yet; this would refuse an up-to-date VM. | Mixed versions (invariant 4) |
+| 3 | An abort deletes the only record of which participants must get `forget`. | Recovery (invariants 2 and 4) |
+| 4 | The guest replay identity is the client's `save_id`, not a server-owned operation ID bound to scope and payload. | Recovery |
+| 5 | The catalogue fence compares opaque identities (a Claude revision is a UUID); it needs an ordered epoch. | Recovery |
+| 6 | Readiness status facts with identities have no mixed-version wire contract. | Mixed versions |
+| 7 | Plain Codex API-key turns have no defined path to `api.openai.com`. | Route contract |
+| 8 | "Save the rest" after an expired hold can offer a save that validation would refuse. | Page rules |
+
+**Two classes recur.** Cross-system recovery has come up in rounds 2–5, and support for mixed app and guest versions in rounds 3–5 (catalogue greetings, lane offers, old launchers' mounts, status decoders, capability negotiation). Most of the second class comes from promising rolling upgrades and app-only rollbacks between any app release and any guest image.
+
+## 2026-12-10T18:40+11:00 — Round 5 fixes: the app and agent VM move together
+
+Mitch decided on 2026-12-10 that this change doesn't need mixed-version compatibility. This applies only to this change; later changes keep their own rules once both sides include it. Design decision 10 is rewritten:
+
+- The command, catalogue, status and lane-offer protocols take new version names, and a mismatched pair refuses the new behaviour.
+- `vm:setup` drains turns before installing the image.
+- Rollback across the change moves both sides: settle saves, run the Codex conversion, restore the database, then install both older builds.
+- Today's guest commands stay only until PR-D removes their last caller in the same commit, so old task 12 (removal in PR-E) is gone. Sync and archive is task 12 again.
+
+**The fixes:**
+
+| # | Fix |
+| --- | --- |
+| 1 | No turn from the older launcher runs after the draining refresh. Holds stay in `codex-holds`. |
+| 2 | Support is decided by the version 2 connection that carries the operation, not by another peer's greeting. |
+| 3 | The abort outcome records the providers it sent steps to and each `forget` acknowledgement; with nothing sent, it settles at once. |
+| 4 | Each intent gets a server-owned operation ID bound to scope, base revision and digest; the guest dedupes by it, and a reused `save_id` with another digest is refused first. |
+| 5 | Every guest credential resource has an epoch that rises on every write, including today's commands. The catalogue fence and identities compare epochs. |
+| 6 | The status protocol `/2` carries identity and epoch, and the worker's projection to the API keeps them; a mismatch is unknown status. |
+| 7 | Plain API-key turns get their own per-turn egress proxy and policy; plain subscription turns keep the shared socket. |
+| 8 | Save the rest is offered only if the page is valid without the expired hold; a new fresh-setup scenario covers the refusal. |
+
+**Impact check:** a search for `heldCredentials`, `modelCatalogVersion`, `legacy`, `older`, `version 1`, `task 13` and `/1` across the change found these:
+
+- design decisions 3, 4, 6 and 10, and its compatibility, verification and rollback sections;
+- tasks 2, 3, 5, 9 and 12, and the PR map;
+- the proposal's reuse table and dependencies;
+- two spec scenarios.
+
+All are updated. The remaining "older" hits are about model groups. The epoch is read by prepare, status, turn records, the catalogue fence and readiness, all named in its state row.
+
+## 2026-12-10T19:30+11:00 — Plan review round 6 (572709ae): no critical findings; stopped for a decision
+
+GPT-6.2 Sol found no critical issues and 8 important ones. They are not fixed yet: the loop has passed its stopping point, so I'm asking Mitch.
+
+| # | Finding | Class |
+| --- | --- | --- |
+| 1 | Codex turns still open `/run/codex-state/use.lock` (`session-adapters.ts:457-463`), which the generation-only mount drops; a generation needs a pin from path resolution to teardown. | Delivery ownership |
+| 2 | `pnpm dev` also refreshes a stale image (`vm-setup.cjs:225-279,360-388`), and Pause all is per scope; the drain needs a VM-wide admission fence on both refresh paths. | Lock-step cutover |
+| 3 | `guest-turn.ts:111-128` refuses API-key attempts before the worker, and the API-key child gets no loopback proxy (`environment.ts:84-91`). | Route contract (round 2's class) |
+| 4 | A removal or sign-out leaves bare absence, so a crash before the epoch write can't be replayed. | Recovery, invariant 1 |
+| 5 | Recovery reaches an intent only through its own scope; a restart against another target context can't drain it. Claims after a driver dies, and `forget` after the tombstone expires, are unspecified. | Recovery, invariant 2 |
+| 6 | The spec still dedupes guest commands by `save_id`, and receipts are global (`settings.ts:244-268`); one reconciliation lookup across intent, receipt and abort outcome is needed. | Recovery, stable identity |
+| 7 | Validation and readiness can read opposite credential states during a delayed apply; a settings-only save in that scope isn't refused as busy. | Recovery, epoch projection |
+| 8 | API-key "Check again" has no request path; today only Codex has `refresh` (`coordinator.ts:655-666`). | Task coverage |
+
+Round 6 also confirmed that the two-phase commit is viable, and that the `page_save` gate, PR-D's removal ordering and the archive ordering hold.
+
+## 2026-12-10T20:10+11:00 — Round 6 fixes, part 1 (findings 1, 2, 3, 8)
+
+Mitch asked to fix all eight findings and continue rounds until one is clean, checking in after five more rounds without a clean review, or sooner if a wider design change might address the recurring themes.
+
+| # | Fix |
+| --- | --- |
+| 1 | Launchers pin a Codex generation with `codex-state/pins/<n>.lock`, taken under `link.lock` (which apply also takes), until confirmed teardown. The adapter drops its `use.lock` `flock` in PR-A. |
+| 2 | One refresh helper serves `vm:setup` and `pnpm dev`'s auto-refresh: a VM-wide admission fence, a verified drain, then admission reopened once the matching relays are active. |
+| 3 | The API-key route goes through `guest-turn.ts`'s route check, `guest-main.ts`'s loopback proxy, `environment.ts`'s child environment, the tool supervisor and terminal probes. Verified through real admission. |
+| 8 | Check again for a key: a method-aware status refresh checks the key in place, and results are stored by epoch. |
+
+Findings 4–7 are held: they are all the recurring recovery class, and I'm proposing a wider design change to Mitch first.
+
+## 2026-12-10T21:30+11:00 — Redesign: credential versions with the in-use choice in Postgres
+
+Mitch's instruction on 2026-12-10: fix all of round 6's findings and keep running rounds until one is clean. Check in with him if five more rounds (through round 11) end without a clean one, or if a wider design change might settle recurring themes. One such change was proposed, and he approved it.
+
+**The change.** The guest keeps each checked credential as an immutable version, deleted only when the server asks. Postgres holds an in-use row per paired VM and credential kind, written in the settings transaction. Each turn mounts only the version its start line names, pinned until teardown. Clean-up deletes versions nothing uses. Gone: prepare, apply, abort, `forget`, tombstones, epochs, intents, decisions, the recovery drivers and the Codex link swap.
+
+**Round 6 findings, settled:**
+
+| # | Settled by |
+| --- | --- |
+| 1 | Pins are per version and taken by the launcher; the adapter drops its `flock` (decision 7). |
+| 2 | The refresh helper's admission fence (decision 10, kept). |
+| 3 | The API-key route through `guest-turn.ts`, `guest-main.ts` and `environment.ts` (decision 6, kept). |
+| 4 | Removal sets an in-use row to `none`; nothing on the guest changes. |
+| 5 | There is no pending save state to recover. Clean-up runs on any read for the paired VM, and a delete of an unknown ID answers deleted. |
+| 6 | The guest has no save operations. Replay is today's receipt. |
+| 7 | Validation and readiness read the same in-use rows, and validation reads them in the save's transaction under a VM credential lock. |
+| 8 | Check again names the version (decision 6, kept). |
+
+**Impact check:**
+
+- **Search.** I searched for `prepar`, `apply`, `abort`, `forget`, `epoch`, `tombstone`, `generation`, `intent`, `applying`, `lease`, `in progress`, `didn't finish`, `claude-holds` and `codex-holds` in the proposal, design, tasks and specs. The hits are rewritten or deliberately historical: rejected alternatives, and today's code in the context section.
+- **Readers of the in-use row:** dispatch, validation, readiness, status requests, the catalogue's current-list rule and clean-up. All are named in its state row and in tasks 5 and 6.
+- **The guest default:** read through `go default`, status, catalogue and validation until a row exists.
+- **Adversarial pass.** For the gaps between `has` and the transaction, clean-up's list, mark and delete, and dispatch and mount, these can land: a release, a save adopting a hold, a check answer arriving late, today's commands moving the default, and a turn pinning. Each is handled by:
+  - the marking transaction re-reading records;
+  - the one-hour rule for unknown versions;
+  - the pin;
+  - the attempt retry.
+
+  One gap was fixed: the old default had no retirement time, so clean-up could delete it the moment the first row was written. It now counts as retired from that write.
+- **Cross-change:** BI-036 (prepared VM guests) starts guests before a turn is known. The limit is recorded on its plan and in design risks.
+
+## 2026-12-10T22:20+11:00 — Plan review round 7 (e7730961)
+
+GPT-6.2 Sol found no critical issues, 6 important and 1 minor, and confirmed that the one-transaction design should stay. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The `has` preflight could hide a committed save after a lost answer. | The receipt is checked before any guest call and again under the locks. |
+| 2 | Expired holds stayed `held` forever. | "Held" means `state = held` and unexpired, read under the VM credential lock, for the limit, for saves and for clean-up. |
+| 3 | Lanes were claimed by route only, and probes needed a credential. | A lane is started for one attempt's version, an attempt claims only a peer of its route and version, probes start with `go probe`, and a failed mount greets `credential_missing`. |
+| 4 | The fence and the pin stopped short of Docker's lifecycle. | Launchers hold `admission.lock` from the fence check through confirmed creation, and label containers with their version. Delete refuses while a labelled container remains, even if its launcher died. |
+| 5 | The replacement list read wasn't durable. | A version mismatch makes a read due on the worker's own schedule, for every scope; publication rechecks the version; the outside-app scenario is rewritten. |
+| 6 | Removal vs. the offline-refusal scenario. | A removal needs no guest; a new scenario covers removing while offline; the Management refusal scenario says so; provider-runtime wording now uses "in use". |
+| 7 | Stale wording. | The proposal migration, PR-B's checklist, and the attempt version in its own table `agent_attempt_credential`. |
+
+**Impact check:**
+
+- **The lane-per-version change** touches the coordinator in PR-A (task 2). Task 5's dispatch now reads the in-use row and starts no lane for `none`, and the verification table covers it.
+- **Readers of "held"** (search for `held`): the four-hold limit (decision 3), save validation (decision 2), clean-up (decision 4) and the state table row. All use the same definition.
+- **Removal without a guest:** the failure table, the spec scenario and task 5.2.6.
+
+## 2026-12-10T23:10+11:00 — Plan review round 8 (3b34b6cd)
+
+GPT-6.2 Sol found 1 critical, 7 important and 1 minor issue. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** Codex threads live under `CODEX_HOME`, so replacing a credential version, or a fresh API-key home, lost them. | Durable `codex-threads/<route>` stores are bind-mounted over the thread paths. The import moves existing threads; rollback copies them back. Task 2.1 confirms the paths from the pinned Codex source. |
+| 2 | `go default` had no match rule. | Three selectors (`<version_id>`, `default`, `probe`); `default` resolves once under the pin; a greeting binds to its offer; the per-turn command carries the resolved version; the relay's 16-byte start line grows. |
+| 3 | An unconfirmed Docker create escaped the label. | A `pending/<run_id>` record from before the create, reconciled with Docker by name; delete and the drain fail closed until then. |
+| 4 | Nothing triggered clean-up when the VM returned unattended. | The session worker runs clean-up on start, on reconnect and every ten minutes. |
+| 5 | A lost Codex completion reply stranded the sign-in. | The guest keeps `login_id → version_id` until the login's deadline, with no device code; hold records are idempotent by version. |
+| 6 | The `has` failure could hide a conflict or an unprovable outcome. | It is reported after the replay, pruning-watermark and revision checks; an unprovable outcome offers Reload. |
+| 7 | PR-C had two credential authorities. | PR-C refuses `credentials` and writes no in-use row; PR-D turns them on in the commit that removes today's commands. |
+| 8 | Two main requirements contradicted the change. | "Provider default sealed at queue time" is modified, so page saves refuse all-off while stored rows still load. Check again moves to a `recheck` command, leaving the status read read-only. |
+| 9 | Stale summaries. | The notes' original scope is labelled; the BI-040 size line is updated. |
+
+**Impact check:**
+
+- **Thread store:** touches the launchers (task 2), the import, rollback, and API-key turns (the `codex-api` home now holds threads only). A search for `codex-api` found decisions 6 and 7; both are updated.
+- **`recheck`:** added to the command table in decision 10 and to task 3; the status protocol stays read-only.
+- **Activation gate:** affects the PR-C and PR-D rows, task 5.2.5 and decision 10.
+
+**Classes:** findings 2 and 3 continue round 7's route-contract and Docker-lifecycle threads, and 4–6 continue its post-commit recovery thread, each narrower than before. The critical finding is new: a credential home also held durable state. I'm not proposing another design change.
+
+## 2026-12-10T23:50+11:00 — Plan review round 9 (f67ea6cd)
+
+GPT-6.2 Sol found no critical issues and 8 important ones.
+
+**Fixed now (one-off contract gaps):**
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 6 | Codex background checks still followed the old sign-in lifecycle. | MODIFIED "Codex checks stop and are forgotten": checks and results are per version, and a read naming another version or a delete stops the old check. Task 2.2.15. |
+| 7 | PR-C's activation criteria contradicted each other. | PR-C's credential writes are built but off, in the task map, the task text and 5.2.5; PR-D turns them on. |
+| 8 | Queue-time settings and dispatch-time credentials weren't distinguished. | The app-settings requirement and the proposal say that settings are sealed at queue time and credentials are resolved at each dispatch. Task 5.2.7 adds a queued-before, dispatched-after test. |
+
+**Held for a design decision (recurring classes):** findings 1–5 are the third round in a row for three classes:
+
+- **Docker lifecycle fencing** (round 7 #4, round 8 #3, round 9 #1). The shared rule: a credential version and the refresh drain must stay protected until Docker has proven every create and remove settled.
+- **Guest preflight versus the authoritative outcome** (round 7 #1, round 8 #6, round 9 #2 and #3). The shared rule: a save's answer comes only from server records, and no guest result may come before or mask it.
+- **Catalogue identity** (round 7 #5, round 9 #4 and #5). The shared rule: every asynchronous list outcome is stored under the identity it observed and is never compared later against a moving pointer.
+
+Per the review-loop rule, I stopped patching case by case and proposed design changes that remove each class. They are listed in the next entry once Mitch decides.
+
+## 2026-12-11T00:40+11:00 — Design change for the recurring classes
+
+On 2026-12-10, Mitch chose all three proposed changes ("All three") for round 9's findings 1–5.
+
+| Class | Change | Settles |
+| --- | --- | --- |
+| Docker lifecycle | `bench-turn-keeper`, one guest service, makes every create and remove call for every container of a launch and journals each run with `fsync` before calling Docker. Delete asks it to `retire` a version; the refresh helper's `close` and `drain` go through it. A keeper restart with a create in flight restarts Docker before answering. Pins, labels, pending records, the fence file and `admission.lock` are gone. | Round 9 #1; rounds 7 #4 and 8 #3 by construction |
+| Save outcome | A save makes no guest call; `has` is dropped. Expired hold records are kept as `deleted` for seven days, so Save still says "wasn't saved in time". A version lost after its check shows as missing at its first turn and status read. | Round 9 #2 and #3; round 7 #1 and round 8 #6 by construction |
+| Model lists | VM list rows are keyed by paired VM, provider, method and version. Every read outcome goes only to its own version's row. The worker works out the reads due from the in-use rows and hold records, not its scope. | Round 9 #4 and #5; round 7 #5 by construction |
+
+**Impact check:**
+
+- **Searches** for `has`, `pin`, `pinned`, `label`, `pending`, `admission.lock`, `fence`, `held key lost`, `confirm it still`, `publishing transaction` and `scope-keyed` across the proposal, design, tasks, specs and the BI-036 README. The remaining hits are unrelated: the pinned CLI and OAuth refusal, role and label tests, and the bar pinned to the window.
+- **Readers of the keeper's journal:** delete (`retire`), the refresh drain, the keeper's restart, and dispatch resolving `default`. All are in the state table and tasks 2.2.3, 2.2.10, 2.2.12 and 2.2.13. The rollback conversion still runs while admission is closed.
+- **Readers of the hold record's `deleted` state:** save validation and pruning, both covered in the state table and task 5.2.6.
+- **Readers of VM list rows:** the settings and pickers, through the scope's version in use, and the worker's due-read set. The migration now re-keys VM rows. Task 5.2.7 and the Current list verification row cover them.
+- **Specs:**
+  - The shared-vm command requirement and its scenarios say a save needs no guest.
+  - app-settings' "can't confirm the key" scenario became "Saved while the agent VM is offline".
+  - The "outside the app" list scenario is updated.
+  - A new "A launcher dies while its turn starts" scenario is added.
+
+## 2026-12-11T01:30+11:00 — Plan review round 10 (a82eacd2)
+
+GPT-6.2 Sol found no critical issues and 8 important ones, and said the one-transaction design should stay. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The refresh fence couldn't protect the keeper's first install. | Step 0: stop the old relays and launchers, remove every turn container, install the keeper closed. Task 2.2.16. |
+| 2 | Keeper recovery gaps. | A launcher's closed connection counts as a stop. A restart in any phase restarts Docker and writes receipts. Retirements are journaled. The keeper writes the digest-checked reap receipt. Interrupted turns settle through the exact-journal probe, never retried blindly. Task 2.2.17. |
+| 3 | Tasks still had the save preflight. | Tasks 5.1, 5.4 and the verification row now have no guest call. The answer is sent on commit with after-commit work in the background. Clean-up's `list` holds no lock. |
+| 4 | Clean-up had no recovery selector independent of the guest's list. | `deleting`, released, retired and expired records are selected whether or not they are listed, and an idempotent delete settles them. Task 5.2.10. |
+| 5 | Catalogue v2 couldn't learn the default's ID. | A `default` selector whose answer names the concrete version; the scope shows the newest row read as default. |
+| 6 | The projection contradicted the hold, `not_listed` and failure scenarios. | Held versions are never read. Projection states are spelled out. The earlier list is kept after its version is deleted until a later list lands. |
+| 7 | Check again had no version-bound route. | `POST …/providers/{provider}/check` with method and version, 409 `credential_changed` on a mismatch, and the status GET loses `refresh`. Task 5.2.11. |
+| 8 | Two UI outcomes were lost. | MODIFIED "Effort beside every model picker" (changes go to the draft). Added the "Outcome no longer provable" scenario with Reload. |
+
+**Impact check:**
+
+- **Searches:** `fail and retry` (none left), `Deleted with its version` (state row updated), `refresh=true` / `refresh` (design Check again and task 5.2.11), `confirm` in tasks (5.1 and 5.4 updated), `default` in catalogue text (decision 6 and decision 10's table).
+- **Readers of the kept list rows:** the scope projection and clean-up's delete settlement, which removes a row only once a later list exists.
+- **Keeper restart vs. resume:** interrupted turns go through the existing exact-journal probe, and the main "Fenced resumes" requirement is unchanged.
+
+**Classes:** findings 1–2 extend the keeper's ownership to its install and crash edges. Findings 5–7 are identity at the catalogue and Check again boundaries. Findings 3 and 8 are propagation. No finding reopens a class the round 9 design removed.
+
+## 2026-12-11T02:15+11:00 — Plan review round 11 (6cb7e95d)
+
+GPT-6.2 Sol found no critical issues and 7 important ones, and kept the one-transaction save. These are recorded here, not yet fixed. Rounds 7–11 ended without a clean review, so I checked in with Mitch as he asked.
+
+1. First install can miss a legacy `docker run` that outlives its launcher. Fence legacy launches and quiesce Docker before installing the keeper.
+2. After a keeper restart, a turn with no terminal record keeps its slot, because the probe reads the outcome journal, not the reap receipt. Use the removal proof to release the slot as interrupted.
+3. The clean-up recovery selector takes every `retired` record, which bypasses the ten-minute grace. Use one eligibility predicate, and retry `deleting` records separately.
+4. The newest `default` list isn't proof of the current default. Track the observed default, or `none`, apart from list reads; keep an unresolved failure on the selector; drop `held` from the proposal's due set.
+5. Editing after a lost Save answer gives a new save ID before the first save is settled. Freeze the original payload and ID until it is settled, and read the settings after a confirmed replay.
+6. The import leaves the legacy secret-bearing `claude-store` and Codex `account` behind with no retirement. Scrub them after verifying the import, and rebuild them only on rollback.
+7. Two API-key isolation scenarios contradict each other for Codex's own key.
+
+**Trend:** none is critical, and none reopens a class removed in round 9. The keeper findings are at its upgrade and crash edges, the catalogue finding is the default's identity, and findings 5–7 are new and narrow.
+
+## 2026-12-11T02:50+11:00 — Round 11 fixes, and the decision to merge
+
+On 2026-12-11, Mitch decided: fix round 11's seven findings, merge the plan PR, then review the merged plan and register its findings for follow-up.
+
+| # | Fix |
+| --- | --- |
+| 1 | First install stops the old launchers, then restarts the guest's Docker so a create that outlived its launcher settles, before removing every turn container. Task 2.2.16. |
+| 2 | With no terminal record but a digest-bound reap receipt, the probe settles the attempt as interrupted with its worker removed and releases the slot, never as succeeded or replayed. Task 2.2.17. |
+| 3 | One eligibility rule for listed and unlisted records: no version retired less than ten minutes ago is chosen; `deleting` records are retried as they are. Task 5.2.10. |
+| 4 | New `agent_credential_observed_default` (a state-table row) is recorded from guest `list`, status and legacy command answers, including `none`. List reads are always bound to a concrete ID, and a failure before naming a version changes no row. `held` is dropped from the proposal's due set. |
+| 5 | An unconfirmed save stays frozen, later edits are kept apart, and Save is disabled until it is settled. A confirmed replay reads the settings. Task 10. |
+| 6 | The import is resumable and scrubs the legacy `claude-store` secret and Codex `account` sign-in after verifying. Rollback rebuilds them. Task 2.2.5. |
+| 7 | The isolation scenario is split: subscription turns mount no key, and a Codex API-key turn mounts only its OpenAI key version. |
+
+**Impact check:**
+
+- Searched for `default` in the catalogue text. The protocol rows now name concrete versions; dispatch's `go default` lane selector is unchanged and separate.
+- Searched for `left as they were`; none left.
+- Searched for `retired`; clean-up's steps 2 and 4 share one rule.
+- The observed default is read by the catalogue due set and the scope's projection, and is listed in the state table and migration.
+
+## 2026-12-11T03:40+11:00 — Post-merge review of the merged plan (caeb6839)
+
+Mitch decided after round 11 to merge, then review the merged plan and register its findings. GPT-6.2 Sol confirmed round 11's clean-up predicate and the guest-free transaction. It found 10 important issues and no critical ones.
+
+- **Fixed here (finding 10):** the rewritten "Effort beside every model picker" sat under `## REMOVED Requirements`, so sync would have deleted it. It is moved under MODIFIED. "One searchable model picker" and "Instructions for each step" are modified too, so no main scenario still saves a picker choice or step text at once.
+- **Registered (findings 1–9):** deferred limits PM-1 to PM-9 in design.md "Risks and open decisions", each with its owning PR and a priority. Tasks 2.0, 3.0, 5.0, 7.0 and 8.0 make each one block its delivery PR. These are limits of unbuilt behaviour, not known issues, per AGENTS.md.
+- **Impact check:**
+  - `openspec validate --strict` and the overlap check pass.
+  - The three moved or modified requirements keep the main spec's scenario names.
+  - A search for "saves it", "saves at once" and "choose Save" in the main app-settings spec finds no remaining unmodified immediate-save scenario in Settings › Agents. The InvenTree token rows are a separate, explicit Save.
