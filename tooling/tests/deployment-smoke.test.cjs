@@ -6,7 +6,7 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const test = require('node:test')
 
-const { checkScripts, shellFor } = require('../deployment/smoke-check.cjs')
+const { checkScripts, shellFor, smokeScripts } = require('../deployment/smoke-check.cjs')
 
 test('every deployment smoke script parses', () => {
   const { scripts, failures } = checkScripts(join(__dirname, '../deployment/tests'))
@@ -23,4 +23,23 @@ test('a script that does not parse is reported, with the shell its shebang names
   const { failures } = checkScripts(directory)
   assert.equal(failures.length, 1)
   assert.match(failures[0], /^broken\.sh: /)
+})
+
+// A library with no shebang runs in the shell of the scripts that source it. Asserted on the
+// shell chosen, not on a parse failure, because macOS's `sh` is bash and would hide the error.
+test('a sourced library is parsed with the shell of the scripts that source it', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'smoke-check-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'library.sh'), 'for ((i = 0; i < 2; i++)); do :; done\n')
+  writeFileSync(join(directory, 'main.sh'), '#!/bin/bash\nsource "$root/library.sh"\n')
+  writeFileSync(join(directory, 'lone.sh'), 'echo alone\n')
+  const scripts = ['library.sh', 'main.sh', 'lone.sh'].map((name) => join(directory, name))
+  assert.equal(shellFor(scripts[0], scripts), 'bash')
+  assert.equal(shellFor(scripts[2], scripts), 'sh')
+})
+
+test("the repository's sourced dispatch library is parsed as bash", () => {
+  const tests = join(__dirname, '../deployment/tests')
+  const scripts = smokeScripts(tests)
+  assert.equal(shellFor(join(tests, 'dispatch/witness.sh'), scripts), 'bash')
 })

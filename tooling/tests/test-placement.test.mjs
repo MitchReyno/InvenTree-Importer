@@ -490,7 +490,26 @@ test('starts a process under a structured stack formatter', () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  // \`readFile\` with a path ignores \`fd\` and still truncates with \`flag: 'w'\`.
+  'tests/unit/local/read-file-with-fd-option.test.ts': `
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+
+test('reads a path with a write flag beside an fd option', async () => {
+  await readFile(${TARGET}, { fd: 0, flag: 'w' } as never).catch(() => undefined)
+  try {
+    readFileSync(${TARGET}, { encoding: 'utf8', fd: 0, flag: 'w' } as never)
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/read-file-with-fd-option.test.ts': 'fs-write',
   'tests/unit/local/structured-stack.test.ts': 'process',
   'tests/unit/local/esbuild-transform.test.ts': 'process',
   'tests/unit/local/sharp-to-file.test.ts': 'fs-write',
@@ -619,6 +638,7 @@ test('blocked writes left their target unchanged', () => {
     'tests/unit/local/handle-metadata.test.ts',
     'tests/unit/local/truncating-open.test.ts',
     'tests/unit/local/callable-write-stream.test.ts',
+    'tests/unit/local/read-file-with-fd-option.test.ts',
   ]) {
     runControl(file)
     assert.equal(readFileSync(WRITE_TARGET, 'utf8'), 'original', file)

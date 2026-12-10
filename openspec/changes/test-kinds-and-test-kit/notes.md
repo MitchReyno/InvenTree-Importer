@@ -589,3 +589,15 @@ Three blocking findings, all fixed:
 3. **The Python hook toolchain selected no Formatting run.** `backend/pyproject.toml`, `backend/uv.lock` and `backend/.python-version` install the Ruff and pre-commit hooks that `pnpm test:formatting` runs. Fixed: they select Formatting, each with a selector case. This is the same routing class as round 14's `.pre-commit-config.yaml`.
 
 Findings 1 and 2 failed against `1bdeac52`.
+
+
+### PR-A round 17 (2026-12-11, GPT-6.2 Sol, reviewed `f6d462fc`, after merging `main`)
+
+Two blocking findings, both fixed:
+
+1. **Round 16's descriptor exemption also covered `readFile`.** With a path, `readFile` and `readFileSync` ignore `fd` and still honour `flag: 'w'`, so a truncating read got past the guard. Fixed: only streams (`flags`) skip the check when given a descriptor. A control refuses both path-based reads and leaves the target unchanged.
+2. **The tooling suite's coverage test shared the runner's flat scan.** A nested or `.js` tooling test was skipped by both, with CI green. Fixed: the coverage test inventories test-like files under `tooling/tests` recursively, on its own, and fails on any file the runner does not see. A temporary nested `.test.js` failed it, and was then removed.
+
+The merge of `main` (`f6d462fc`) resolved one conflict, in `tooling/deployment/README.md`. Both sides had added a section, and both are kept. The full local checks passed on the merged tree; collection found main's new frontend files (unit 48, component 207).
+
+**Found by CI on `f6d462fc`, not by review: the smoke check parsed a sourced library with `dash`.** `tooling/deployment/tests/dispatch/witness.sh` has no shebang, because `smoke.sh` and `live-tools.sh` source it from bash. The check parsed any file without a shebang as `sh`. That is bash on macOS, where it passed, and `dash` on Ubuntu, where it failed on a `for ((…))` loop. Fixed: a file with no shebang is parsed with the shell of the scripts that source it, and `sh` when none do. The regressions assert the shell chosen, not a parse failure, since macOS's `sh` would hide one. The same CI run's `Intake PostgreSQL 3/4` failure was the known flaky #426 (`provider-status.test.ts`), unrelated to this change.

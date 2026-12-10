@@ -8,7 +8,7 @@
 
 const { spawnSync } = require('node:child_process')
 const { existsSync, readdirSync, readFileSync } = require('node:fs')
-const { join, relative } = require('node:path')
+const { basename, join, relative } = require('node:path')
 
 const TESTS = join(__dirname, 'tests')
 
@@ -25,17 +25,36 @@ function smokeScripts(directory) {
   return scripts.sort()
 }
 
-/** The shell a script names in its shebang; `sh` when it names none. */
-function shellFor(script) {
+function shebangShell(script) {
   const firstLine = readFileSync(script, 'utf8').split('\n', 1)[0]
-  return firstLine.startsWith('#!') && firstLine.includes('bash') ? 'bash' : 'sh'
+  if (!firstLine.startsWith('#!')) {
+    return null
+  }
+  return firstLine.includes('bash') ? 'bash' : 'sh'
+}
+
+/**
+ * The shell a script runs in: the one its shebang names. A file with no shebang is a library
+ * that other scripts source, so it runs in theirs; `sh` when none of `scripts` sources it.
+ */
+function shellFor(script, scripts = []) {
+  const own = shebangShell(script)
+  if (own) {
+    return own
+  }
+  const name = basename(script).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const sources = new RegExp(`^\\s*(?:source|\\.)\\s+\\S*${name}\\b`, 'm')
+  const sourcing = scripts.filter(
+    (other) => other !== script && sources.test(readFileSync(other, 'utf8')),
+  )
+  return sourcing.some((other) => shebangShell(other) === 'bash') ? 'bash' : 'sh'
 }
 
 function checkScripts(directory) {
   const failures = []
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
-    const check = spawnSync(shellFor(script), ['-n', script], { encoding: 'utf8' })
+    const check = spawnSync(shellFor(script, scripts), ['-n', script], { encoding: 'utf8' })
     if (check.status !== 0) {
       failures.push(`${relative(directory, script)}: ${check.stderr.trim()}`)
     }
@@ -43,7 +62,7 @@ function checkScripts(directory) {
   return { scripts, failures }
 }
 
-module.exports = { checkScripts, shellFor }
+module.exports = { checkScripts, shellFor, smokeScripts }
 
 if (require.main === module) {
   const directory = process.argv[2] ?? TESTS

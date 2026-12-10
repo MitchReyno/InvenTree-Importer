@@ -68,3 +68,26 @@ test('every own-step entry names a tooling test that exists', () => {
     assert.ok(files.has(name), name)
   }
 })
+
+// Every file named like a test, at any depth, so one the runner's flat scan would skip fails here.
+function testLikeFiles(directory, prefix = '') {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const name = `${prefix}${entry.name}`
+    if (entry.isDirectory()) {
+      return entry.name === 'node_modules'
+        ? []
+        : testLikeFiles(join(directory, entry.name), `${name}/`)
+    }
+    return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name) ? [name] : []
+  })
+}
+
+test('every test-like file in tooling/tests is one the runner sees', () => {
+  const seen = new Set(toolingTests())
+  const missed = testLikeFiles(join(root, 'tooling/tests')).filter((name) => !seen.has(name))
+  assert.deepEqual(
+    missed,
+    [],
+    'name tooling tests *.test.cjs or *.test.mjs, directly in tooling/tests',
+  )
+})

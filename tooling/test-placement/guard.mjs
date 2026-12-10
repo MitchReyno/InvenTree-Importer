@@ -248,8 +248,11 @@ function openFlagsOf(where, args) {
   if (!options || typeof options !== 'object') {
     return undefined
   }
-  // A stream given a descriptor or FileHandle opens nothing; Node ignores its flags.
-  if (typeof options.fd === 'number' || (options.fd && typeof options.fd === 'object')) {
+  // A stream given a descriptor or FileHandle opens nothing, so Node ignores its `flags`.
+  // `readFile` ignores `fd` instead and honours `flag`.
+  const descriptor =
+    typeof options.fd === 'number' || (options.fd && typeof options.fd === 'object')
+  if (where === 'flags' && descriptor) {
     return undefined
   }
   return options[where]
