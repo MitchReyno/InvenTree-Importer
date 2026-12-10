@@ -37,7 +37,8 @@ const RESOLVE_CHECK = '.resolve-check.mjs'
 // How esbuild defines its require shim in an ESM output.
 const REQUIRE_SHIM = 'var __require = '
 // Run from the output directory: resolves each external as Node will when a bundle loads it.
-// import.meta.resolve doesn't check the file exists, so the check stats what it returns.
+// import.meta.resolve doesn't check the file exists, so the check stats what it returns, and a
+// package can export TypeScript under a bare name, so it also refuses a TypeScript file.
 const RESOLVE_CHECK_SOURCE = `import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 const failed = []
@@ -46,6 +47,9 @@ for (const specifier of JSON.parse(process.argv[2])) {
     const found = new URL(import.meta.resolve(specifier))
     if (found.protocol === 'file:' && !statSync(fileURLToPath(found)).isFile()) {
       throw new Error('not a file')
+    }
+    if (/\\.(c|m)?tsx?$/.test(found.pathname)) {
+      throw new Error('TypeScript')
     }
   } catch {
     failed.push(specifier)

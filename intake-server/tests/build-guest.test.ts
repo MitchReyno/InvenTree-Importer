@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -104,6 +104,23 @@ test('a computed require fails the build', (t) => {
   const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
   assert.equal(result.status, 1)
   assert.match(result.stderr, /guest_bundle_require_shim:\n.*entry\.mjs/)
+})
+
+test('a package that exports TypeScript under a bare name fails the build', (t) => {
+  const root = workspace(t)
+  writeFileSync(join(root, 'entry.mjs'), 'import "ts-only-package"\n')
+  const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-ts-export-${process.pid}`)
+  t.after(() => rmSync(outdir, { recursive: true, force: true }))
+  const pkg = join(outdir, 'node_modules', 'ts-only-package')
+  mkdirSync(pkg, { recursive: true })
+  writeFileSync(
+    join(pkg, 'package.json'),
+    JSON.stringify({ name: 'ts-only-package', type: 'module', exports: './index.ts' }),
+  )
+  writeFileSync(join(pkg, 'index.ts'), 'export const value: string = "typed"\n')
+  const result = build('--entry', join(root, 'entry.mjs'), '--name', 'entry', '--outdir', outdir)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /guest_bundle_external_unresolved:\nts-only-package/)
 })
 
 test('incomplete or unknown options are refused', () => {

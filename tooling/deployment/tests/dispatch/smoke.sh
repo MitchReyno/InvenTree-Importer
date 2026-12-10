@@ -281,12 +281,32 @@ start_witness() {
   since=$(guest date +%s)
   guest docker events --since "$since" --filter type=container --filter event=start \
     --format '{{.Actor.Attributes.name}}' > "$state/started.log" &
+  witness=$!
 }
 
-# Fails unless every guest container Docker saw start has its own launch record with its bundle
-# command; see check-launches.cjs.
+# Stops the relays, then fails unless every guest container Docker saw start has its own launch
+# record with its bundle command; see check-launches.cjs. A container named as the end marker,
+# started last, proves the witness still captured events at the end of the run.
 check_launches() {
-  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log"
+  local marker="bench-witness-end-$id" waited
+  stop_relay
+  if [[ -n $sibling ]]; then
+    kill "$sibling" 2>/dev/null || true
+    wait "$sibling" 2>/dev/null || true
+    sibling=''
+  fi
+  if ! kill -0 "$witness" 2>/dev/null; then
+    echo 'smoke: the Docker event witness stopped before the run ended' >&2
+    return 1
+  fi
+  guest docker run --rm --network=none --entrypoint true --name "$marker" "$image" >/dev/null
+  for ((waited = 0; waited < 30; waited++)); do
+    grep -qxF "$marker" "$state/started.log" && break
+    sleep 1
+  done
+  kill "$witness" 2>/dev/null || true
+  wait "$witness" 2>/dev/null || true
+  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
 }
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
 # was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
@@ -372,6 +392,7 @@ run_body() {
   set +m
   relay=''
   sibling=''
+  witness=''
   guard_vm
   # Status and catalogue forwarding starts processes in the provider's containers. A VM that
   # already holds containers (a personal installation's services) gets none: forwarding is off,

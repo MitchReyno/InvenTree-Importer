@@ -25,19 +25,41 @@ launch_log=$(mktemp)
 started_log=$(mktemp)
 # The relay's own teardown: a guest-exit timer of up to 60 s already armed, then 10 s for removal.
 RELAY_EXIT_S=90
+# Signals the relay and waits for it to exit; fails if it is still running after RELAY_EXIT_S.
+stop_relay() {
+  local pid=$relay
+  relay=''
+  kill "$pid" 2>/dev/null || true
+  for ((waited = 0; waited < RELAY_EXIT_S; waited++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 1
+  done
+  # The next case must not start beside it.
+  echo "live-tools: relay $pid still running ${RELAY_EXIT_S}s after it was stopped" >&2
+  return 1
+}
+# Checks the turn's launches once the relay has stopped. A container named as the end marker,
+# started last, proves the Docker witness still captured events at the end of the run.
+check_launches() {
+  local marker="bench-witness-end-$(openssl rand -hex 6)" waited
+  stop_relay
+  if ! kill -0 "$witness" 2>/dev/null; then
+    echo 'live-tools: the Docker event witness stopped before the run ended' >&2
+    return 1
+  fi
+  guest docker run --rm --network=none --entrypoint true --name "$marker" "$image" >/dev/null
+  for ((waited = 0; waited < 30; waited++)); do
+    grep -qxF "$marker" "$started_log" && break
+    sleep 1
+  done
+  kill "$witness" 2>/dev/null || true
+  witness=''
+  node "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$launch_log" "$started_log" "$marker"
+}
 cleanup() {
   local status=$?
-  if [[ -n $relay ]]; then
-    kill "$relay" 2>/dev/null || true
-    for ((waited = 0; waited < RELAY_EXIT_S; waited++)); do
-      kill -0 "$relay" 2>/dev/null || break
-      sleep 1
-    done
-    # The next case must not start beside it.
-    if kill -0 "$relay" 2>/dev/null; then
-      echo "live-tools: relay $relay still running ${RELAY_EXIT_S}s after it was stopped" >&2
-      status=1
-    fi
+  if [[ -n $relay ]] && ! stop_relay; then
+    status=1
   fi
   if [[ -n $witness ]]; then kill "$witness" 2>/dev/null || true; fi
   docker rm -f "$db" >/dev/null 2>&1 || true
@@ -92,7 +114,7 @@ witness=$!
 node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" 2> >(tee -a "$launch_log" >&2) &
 relay=$!
 (cd "$root/intake-server" && node --import tsx --test tests/process/shared-vm-tools.test.ts)
-node "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$launch_log" "$started_log"
+check_launches
 inspect_fixture python3 - "$INTAKE_TEST_TOOL_WEB" "$pdf_sha256" "$INTAKE_TEST_TOOL_PROVIDER" "$INTAKE_TEST_FETCH_TITLE" <<'PY'
 import hashlib
 import sys
