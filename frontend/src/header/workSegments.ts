@@ -413,8 +413,9 @@ function stageCause(
     ['match_held', (match?.held.other ?? 0) > 0],
     ['match_question_waiting', (own?.waiting_questions ?? 0) > 0],
     ['agent_queued', counts.queued > 0],
-    ['done', done],
+    // A finished stage whose lot was rebound waits for Match again before it is done.
     ['match_unsettled', (own?.unsettled ?? 0) > 0],
+    ['done', done],
   ]
 
   return ordered.find(([, applies]) => applies)?.[0] ?? 'not_started'

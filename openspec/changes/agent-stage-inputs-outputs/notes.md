@@ -1082,6 +1082,20 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`workSummary`:** the counted path reads `processingSegments` with the counts' pause and the sessions, the same call the popover and chip make; the uncounted path is unchanged.
 - **`StageCause` readers:** searched `StageCause`/`stageCause` and the `match_` prefix: `matchReason`, `matchDecides` (links to Match), `stageStatus` (agent causes), `countedSummary`. `match_archived` is a Match cause, so it links to Match and shows no agent line.
 
+### PR-G2b review round 13 (Codex gpt-6.2-sol, `a57ea0f8`, 2026-12-11)
+
+- **Four blocking, the one-cause class again.** Two rounds running found cases of it, so this round tests the rule directly: inside a counted batch, the headline's state is the most pressing state among the resolved rows and listed imports, and it is idle only when none is active. A seeded property test (400 seeds of random counts, pause, Match work, archive and imports) checks it.
+  - **Fixed — a failed import read idle once the batch had counts.** Listed imports join the counted headline.
+  - **Fixed — an older read's session said an agent was working after the counts showed it done.** Sessions name agents only for a working row; the chip spins from the rows.
+  - **Fixed — a pause with a retained question led with the wait.** Waits come from row causes; one behind a pause or running turn follows as detail.
+  - **Fixed — a finished stage whose lot was rebound read Done.** `match_unsettled` comes before `done`.
+  - Tests: one regression each plus the property test, all red on `a57ea0f8`. The spinner fix has no test of its own: it reads the same segments the bars draw.
+
+### PR-G2b pre-review impact check (round 14)
+
+- **`stageCause` order:** `match_unsettled` before `done` affects every reader of row state (bars, popover pill, headline). Examine's lots still to be matched now read queued rather than done; held successors are unchanged.
+- **Chip spinner:** Processing and Match-only chips spin from segments; import chips still from the import's steps.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

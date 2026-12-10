@@ -1,6 +1,6 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
-import type { BatchCounts } from './workSegments'
+import { type BatchCounts, processingSegments, workState } from './workSegments'
 import { workSummary } from './workSummary'
 
 type Work = HeaderWorkDto['work'][number]
@@ -289,6 +289,76 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
     })
 
+    const failedImport = {
+      kind: 'import',
+      id: 'd0000000-0000-4000-8000-0000000000f1',
+      batch_id: batch,
+      stage: 'inventory',
+      state: 'recovery_required',
+      steps: [{ name: 'approval', state: 'confirmed' }],
+      steps_complete: false,
+    } as Work
+
+    it('names a failed import after Processing finished, never idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({ work: [failedImport] }),
+        counts: counted(match({})),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
+    })
+
+    it('says no agent working once the newer counts show the turn finished', () => {
+      // The older header read still has Research's session holding the lane.
+      const stale = read({
+        work: [job('research', 'running')],
+        active_sessions: [session('research', { occupies_lane: false })],
+      })
+      const summary = workSummary({
+        ...inBatch,
+        data: stale,
+        counts: counted(match({}), { research: { ...step, jobs: 1, ready: 1, ready_lots: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Bench bag · no agents working', idle: true })
+    })
+
+    it('says paused over a retained question, which follows as detail', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: {
+          ...counted(match({}), { research: { ...step, jobs: 1, waiting: 1, questions: 1 } }),
+          paused: true,
+        },
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Research paused',
+        state: 'paused',
+        detail: 'Research waiting for you · 1',
+      })
+    })
+
+    it('queues a finished Research whose lot was rebound before its search is requested', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: {
+          ...counted(
+            { ...match({}), research: { ...none, unsettled: 1 } },
+            {
+              research: { ...step, jobs: 1, ready: 1, ready_lots: 1 },
+              images: { ...step, jobs: 1, ready: 1, ready_lots: 1 },
+            },
+          ),
+        },
+      })
+
+      expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
+    })
+
     it('says paused when the batch is paused after Research was claimed and queued', () => {
       const listed = read({ work: [job('examine', 'ready'), job('research', 'queued')] })
       const summary = workSummary({
@@ -428,5 +498,90 @@ describe('workSummary outside a batch', () => {
     })
 
     expect(summary).toMatchObject({ headline: '1 agent working', batchId: other })
+  })
+})
+
+describe('workSummary inside a counted batch, over random counts', () => {
+  const RANK = ['failed', 'waiting_for_you', 'working', 'paused', 'queued'] as const
+  const stages = ['examine', 'research', 'images', 'inventory'] as const
+
+  function random(seed: number) {
+    let state = seed
+    return (chance = 0.3) => {
+      state = (state * 1103515245 + 12345) % 2 ** 31
+      return state / 2 ** 31 < chance ? 1 : 0
+    }
+  }
+
+  function countsFrom(bit: ReturnType<typeof random>): BatchCounts {
+    const steps = Object.fromEntries(
+      stages.map((stage) => {
+        const own = {
+          ready: bit(0.5),
+          running: bit(0.15),
+          waiting: bit(0.15),
+          queued: bit(0.2),
+          failed: bit(0.1),
+        }
+        const jobs = own.ready + own.running + own.waiting + own.queued + own.failed
+        return [stage, { ...own, jobs, questions: own.waiting, ready_lots: own.ready }]
+      }),
+    ) as BatchCounts['steps']
+
+    const stage = () => ({
+      questions: bit(0.1),
+      waiting_questions: bit(0.1),
+      searching: bit(0.1),
+      unavailable: bit(0.1),
+      unsettled: bit(0.2),
+    })
+
+    const examine = stage()
+    const research = stage()
+    const match: MatchWorkDto = {
+      examine,
+      research,
+      open_questions: examine.questions + research.questions,
+      held: {
+        research: { choice: bit(0.1), other: bit(0.1) },
+        images: { choice: bit(0.1), other: bit(0.1) },
+      },
+      ...(bit(0.2) ? { archived_batch: true as const } : {}),
+    }
+
+    return { paused: bit(0.2) === 1, lots: 1, steps, match }
+  }
+
+  it('takes its state from the most pressing row or listed import, and is idle only with none', () => {
+    const imports = ['recovery_required', 'settled_complete', 'running', 'queued'] as const
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const bit = random(seed)
+      const counts = countsFrom(bit)
+      const work = imports
+        .filter(() => bit(0.15))
+        .map(
+          (state, index) =>
+            ({
+              kind: 'import',
+              id: `d0000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+              batch_id: batch,
+              stage: 'inventory',
+              state,
+              steps: [],
+              steps_complete: true,
+            }) as Work,
+        )
+      const summary = workSummary({ ...inBatch, data: read({ work }), counts })
+      const states = [
+        ...processingSegments(work, counts, counts.paused).map((step) => step.state),
+        ...work.map((item) => workState(item.state)),
+      ]
+      const expected = RANK.find((state) => states.includes(state))
+
+      expect(
+        { state: summary.state, idle: summary.idle },
+        `seed ${seed}: ${JSON.stringify({ counts, imports: work.map((item) => item.state) })}`,
+      ).toEqual({ state: expected, idle: expected === undefined })
+    }
   })
 })

@@ -107,8 +107,6 @@ export function ActivityIndicator({
     fresh && data && preferred
       ? data.work.filter((item) => jobGroup(item) === jobGroup(preferred))
       : []
-  // Only steps actually running spin; queued and waiting steps do not.
-  const running = jobs.some((item) => item.steps.some((step) => step.state === 'running'))
   const idle = summary.idle
   const headline = summary.headline
   const name = summaryName(summary, batchId, preferred && !ownBatch ? shown.title : undefined)
@@ -131,6 +129,11 @@ export function ActivityIndicator({
       : preferred
         ? segmentSteps(preferred)
         : []
+  // Only steps actually running spin; Processing bars say so from the rows the headline reads.
+  const running =
+    preferred?.kind === 'processing' || matchOnly
+      ? segments.some((step) => step.state === 'working')
+      : jobs.some((item) => item.steps.some((step) => step.state === 'running'))
   const progress = fresh && preferred?.kind === 'processing' ? processingProgress(counts) : ''
   const more = fresh && data ? otherOpenJobs(data.work, preferred) : 0
   const compact = !fresh
