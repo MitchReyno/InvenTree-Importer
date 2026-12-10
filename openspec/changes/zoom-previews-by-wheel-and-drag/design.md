@@ -100,8 +100,8 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
   - the scroller's wheel listener is added with `{ passive: false }`;
   - a passive window listener follows every wheel event, so a gesture that began elsewhere is known as such;
   - `wheel-gesture.ts` caches each event's "starts a gesture" answer, so every listener that sees an event agrees on it, in whatever order they run, and a new gesture clears the owner;
-  - while a preview owns a gesture, a non-passive window listener carries it on after the pointer leaves. It is removed 200 ms after the owner's last event, so page scrolling never waits on it otherwise. The scroller marks the events it handles and the window listener skips them, so each event is applied once.
-- **Outside the table:** a `disabled` hook keeps its listeners bound but they return at once, so every wheel passes through; an owned gesture stops applying events too. A wheel event with zero delta on both axes neither starts nor extends a gesture.
+  - while a preview owns a gesture, a non-passive window listener carries it on after the pointer leaves. It is removed 200 ms after the owner's last moving event, so page scrolling never waits on it otherwise. The scroller marks the events it handles and the window listener skips them, so each event is applied once.
+- **Outside the table:** a `disabled` hook keeps its listeners bound but they return at once, so every wheel passes through; an owned gesture stops applying events too. A wheel event with zero delta on both axes neither starts nor extends a gesture, but one 200 ms or more after the last moving event leaves the gesture with no owner.
 - **Overlays:** controls laid over the dialog's stage (previous and next buttons, page badge, zoom bar) are outside the scroller, so a gesture starting on them is not over the stage. Radix lets a pinch there zoom the page, as it does today.
 
 - **Zoom per event:** `exp(-deltaY × k)` after normalising `deltaMode` lines and pages to pixels, with `k` chosen so one mouse notch (about 100 px) is about 1.2×. A pinch's smaller deltas zoom smoothly by the same rule.

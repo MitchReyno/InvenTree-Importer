@@ -228,6 +228,8 @@ The design (D1, D2, D4, D7 and the state table) was amended to match each of the
   - **`holdGesture`:** reached only from `applyWheel`, now only for moving events.
   - **`showPanCursor` callers:** bind, the zoom effect, moves and `endDrag`. All get the write-on-change behaviour.
 
+- **2026-12-11T08:31+11:00, PR-A review round 3 (2f432bb4):** nothing blocking. The reviewer checked F1's fix by mutation: putting back e7c1f1a1's `wheel-gesture.ts` failed both the new regression test and the seeded test. Its adversarial pass between `startsGesture`, the cache, `applyWheel` and the release timer found nothing beyond the accepted F3. The one minor point was D2's prose lagging the state table on still events; it now says "last moving event" and that a late still event ends ownership.
+
 ## Open items
 
 - Touch pinch, touch pan and pen drag are out of scope (design D4 and risks).
