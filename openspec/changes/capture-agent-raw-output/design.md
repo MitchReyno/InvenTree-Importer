@@ -306,6 +306,18 @@ The dialog:
 - has Copy, and Download as `turn-<n>-stdout.txt` or `turn-<n>-stderr.txt`. The stdout text mixes JSON lines with markers, so it is not offered as JSON Lines;
 - has a note line covering omitted, redacted and withheld output.
 
+### Turning retention on safely (PR-E)
+
+Retention is switched on only after the four limits below and #533 are closed. #532 and #534, the redaction gaps, are fixed in their own PRs first. Decisions are Mitch's, 2026-12-11.
+
+- **No raw output work on the event loop during a turn (#533).** The live tap only copies and counts bytes: the head keeps raw lines, as the ring already does, up to its byte budget. Every line is parsed and redacted in `finalize`, after settlement, in the same yielding slices the tail uses, with the final token already learned. This drops `liveWalkBytes` and the head rescan. A turn's success can no longer be delayed by capture work before it settles. Rejected: a worker thread for parsing and redaction, which adds a thread, message passing and a new failure mode.
+- **Checks run on a connection that is already open.** Every check below runs on an idle connection of the worker's turn pool (`pool.idleCount > 0`), borrowed for one query and returned at once. A check never opens a connection. With no idle connection, raw output work waits for the next store or sweep batch, which may lose a record.
+- **Database and server headroom.** Before the raw output connection is opened (at startup, and after a cut), a check reads the spare connections at three levels: the server (`max_connections` less the reserved slots and `pg_stat_activity`'s count), the database (`datconnlimit`) and the login role (`rolconnlimit`). It opens the connection only if each has at least two spare: its own and one for a dispatch. Otherwise raw output work is skipped and `raw_output_connection_unavailable` is logged. Once open, the raw output connection is kept for the worker's life, so later stores need no check.
+- **A cut store's backend.** A store cut at its deadline records its backend's PID (`pg_backend_pid()`, read when the connection opens). Before a replacement opens, the check also requires that PID to be gone from `pg_stat_activity`. Until then, raw output work waits, so the two never count against the role's limit together.
+- **Events off the event loop's critical path.** Raw output events (storage reports, `raw_output_queue_full`, `raw_output_dropped`) go to a bounded event sink. It writes asynchronously, honours backpressure, holds at most 64 events, and drops and counts the rest. A slow stderr can delay only the sink.
+
+Rejected: a separate login role for raw output, with its own connection limit. It closes the cut-backend case outright, but every deployment would need a new role, password and grants, and the server-wide cap would still need a headroom check.
+
 ## State, authority and failure behavior
 
 ```text
@@ -375,7 +387,7 @@ Storage is bounded by the 5,000-row cap, and the sweep normally keeps it far low
 
 ## Risks and open decisions
 
-- **Raw output work while retention is on (deferred to PR-E).** While `RAW_OUTPUT_RETENTION` is off, the worker runs no raw output work and opens no raw output connection: no connection-limit check, no writer, no sweep. Four limits remain for when it is switched on, and task 6.4.1 settles them first: the role-limit check can't see the database's or server's connection limits, so on a connection-capped deployment the writer or sweep could take the last server connection a dispatch needs; an admitted record's parsing and redaction run on the worker's event loop, where a synchronous frame walk can't yield (the class #533 tracks); and a store cut at its deadline discards its client, so the pool may open a replacement before PostgreSQL has removed the old backend, and both count against the login role's limit of five while a turn needs its fourth connection (a separate diagnostic login with its own limit, or no raw work until the old backend is gone, would close it); and the writer's drop report and the store's other events write to stderr on the worker's event loop, which a slow terminal or file can block (a bounded, nonblocking event sink would close it). Deferred because none of them can happen until retention is on, and their fixes belong with turning it on, in PR-E (task 7.1; split from PR-D on 2026-12-11).
+- **Raw output work while retention is on (deferred to PR-E).** While `RAW_OUTPUT_RETENTION` is off, the worker runs no raw output work and opens no raw output connection. Four limits remain for when it is on: the database's and server's connection limits, finalization on the worker's event loop (#533), a cut store's replacement connection, and raw output events written to stderr on the event loop. They are closed in PR-E, as "Turning retention on safely (PR-E)" decides, before retention is switched on.
 - **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
 - **A known value printed in pieces shorter than 10 characters, in separate strings or with other text between them.** Matching is by whole value, and the record's last check by any 10-character run of one, so a tool that reformats a secret into short groups can't be caught. Recorded as #431. Accepted.
 - **Typical turn sizes are unmeasured.** The budgets and the cap are constants in one module.

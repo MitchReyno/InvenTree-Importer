@@ -33,7 +33,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 | PR-B   | Records are stored just after host turns settle, in a transaction of their own, swept after 14 days, and left out of archives, behind `RAW_OUTPUT_RETENTION`, which stays off until PR-E. Architecture and docs describe the dormant storage; the main specs are synced only in PR-E. | Task 3                  | The migration, grants, settlement, retention and archive form one storage decision.                                                   | PR-A merged                                                 | Base `main`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days`          | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database.                 |
 | PR-C   | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. Retention stays off, so its manual evidence comes from a labelled test build.                                                         | Task 4                  | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged                                                 | Base `main`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns`            | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
 | PR-D   | Operators can open raw output from any failed session, and from any session page in debug mode. Retention stays off, so a deployed build shows every turn as unavailable until PR-E.                                                                                              | Tasks 5 and 6           | The reads have one consumer, and reviewing them with the dialog shows the contract in use.                                            | PR-C merged, so the dialog can be shown with real VM output | Base `main`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions`         | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI.                |
-| PR-E   | Retention is switched on, after #532, #533 and #534 are fixed and the four retention-on limits are settled, and the main specs are synced in this PR. | Task 7 | Split from PR-D on 2026-12-11 (Mitch's decision): the fixes are about as large as the reads and UI, and they are what makes keeping records safe. | PR-D merged | Base `main`. Branch `feat/capture-agent-raw-output-retention`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days once it is safe to` | As PR-B, plus finished and failed Claude and Codex VM turns on the shipped build, with their rows shown in the dialog. Independent review. Green CI. |
+| PR-E   | Retention is switched on, after #533 and the four retention-on limits are fixed here and #532 and #534 in their own PRs, and the main specs are synced in this PR. | Task 7 | Split from PR-D on 2026-12-11 (Mitch's decision): the fixes are about as large as the reads and UI, and they are what makes keeping records safe. | PR-D merged | Base `main`. Branch `feat/capture-agent-raw-output-retention`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days once it is safe to` | As PR-B, plus finished and failed Claude and Codex VM turns on the shipped build, with their rows shown in the dialog. Independent review. Green CI. |
 
 ## 1. Recorder, redaction and credentials
 
@@ -237,11 +237,22 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 ## 7. Retention on
 
-- PR delivery: PR-E (split from PR-D on 2026-12-11, Mitch's decision, so PR-D ships the reads and UI with retention still off).
-- Outcome: retention is switched on only after the defects and limits that matter once records are kept are closed.
-- Prerequisites: PR-D merged.
+- PR delivery: PR-E (split from PR-D on 2026-12-11, Mitch's decision, so PR-D shipped the reads and UI with retention still off).
+- Outcome: retention is switched on only once capture work can't delay a turn, raw output can't take a connection a dispatch needs, and its events can't block the worker. The main specs are synced in the same PR.
+- Scope and approach: `design.md`, "Turning retention on safely (PR-E)".
+- Prerequisites: PR-D merged (#572). #532 and #534 merged, from their own PRs.
+- Acceptance: the change's delta specs, all synced into the main specs.
+- TDD approach: each subtask's tests come first, as listed.
+- Verification: intake unit, PG and process files for the changed code; `pnpm test:intake:pg` and the process tier in CI; real finished and failed Claude and Codex VM turns on the merged build, checked in the dialog.
+- Risks and decisions: none open; Mitch decided both design choices on 2026-12-11.
 
-- [ ] 7.1 Once #532, #533 and #534 are fixed, and the four retention-on limits in design.md's "Risks and open decisions" (database and server connection limits; finalization on the worker's event loop; a cut store's replacement connection; raw output events written to stderr on the event loop) are settled, switch `RAW_OUTPUT_RETENTION` on and sync this change's deltas into the main specs in this PR. On the shipped build, run finished and failed Claude and Codex VM turns and check their rows in the dialog.
+- [ ] 7.1 #533: the live tap keeps raw bytes only. RED: a controlled-clock regression where a success frame arrives just before the deadline while the head is open, and the turn settles the success. Also a test that no frame is parsed before settlement (a counting `frameText` stub), and that the record's text is unchanged for the existing fixtures. GREEN: head lines are kept raw within the head's byte budget and walked in `finalize`'s slices. `liveWalkBytes` and the head rescan are removed.
+- [ ] 7.2 Checks on an idle turn-pool connection. RED: with no idle turn connection, no check runs and no raw output connection opens. With one, it is borrowed for one query and returned. GREEN: a helper that borrows only an idle connection.
+- [ ] 7.3 Headroom. RED: PG tests with lowered server (`max_connections` via a test database setting where possible, else a stubbed reading), database (`ALTER DATABASE … CONNECTION LIMIT`) and role limits. Each leaves raw output skipped and logged when fewer than two are spare, and allowed at two. GREEN: the headroom check before the raw output connection opens; the connection is kept for the worker's life.
+- [ ] 7.4 A cut store's backend. RED: a store cut at its deadline, then a replacement attempted while the old PID is still in `pg_stat_activity` (held by a stalled statement), which waits; and attempted once it's gone, which opens. GREEN: the PID recorded at open and checked before a replacement.
+- [ ] 7.5 The bounded event sink. RED: a stderr stand-in that never drains, where raw output events neither block a turn nor grow past 64, and the dropped count is reported once it drains. GREEN: the sink, used by every raw output event.
+- [ ] 7.6 Switch `RAW_OUTPUT_RETENTION` to `true`, sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
+- [ ] 7.7 After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog and searched for the guest-local capability. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -250,7 +261,7 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [ ] PR-A reviewed independently at its exact head, CI green, merged.
 - [x] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [x] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged (#547).
-- [ ] PR-D reviewed independently at its exact head, CI green, demo attached, merged.
+- [x] PR-D reviewed independently at its exact head, CI green, demo attached, merged (#572).
 - [ ] PR-E reviewed independently at its exact head, CI green, merged with task 7.1, so retention starts in the same delivery that makes it allowed.
 - [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all five have merged with their acceptance evidence.
 - [ ] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.

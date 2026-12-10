@@ -526,3 +526,9 @@ Tasks 6.4 and 6.5 (2026-12-11, on `pnpm dev` from this branch with a local, unco
 - Real turn: one message to the only session of a paused one-session batch, after resuming that batch's agents and pausing them again once the turn settled. The turn settled `resume_unavailable` (the provider couldn't resume the older conversation), which the app shows as failed, and its record was kept: 800 bytes of Claude's error result frame, with no 64-hex capability and no `sk-ant` token in it. An earlier message sent to a session in another paused batch stays queued until that batch is resumed.
 - 6.4: in light and dark themes, Enter on a row's Raw output button opens the dialog with focus inside it, and Escape closes it with focus back on the button. A 256 KiB stdout, served for the real turn through a browser route override, took 855 ms from the click to the whole text drawn in the dialog's `<pre>` (both reads included), so no virtualization is needed.
 - 6.5: a 35-second demo and screenshots of the Agents row, the drawer, the session page header and an earlier failed attempt's divider are on PR #572. The headless browser blocks the app's live WebSocket as local-network access, so the film's header shows "Updating…" and a stale InvenTree status; nothing else is staged.
+
+## PR-E
+
+Plan (2026-12-11), with Mitch's two decisions: close the connection limits with runtime checks on the one runner role (no new login role), and move all parsing and redaction after settlement, in yielding slices (no worker thread). #533 is set to In progress. #532 and #534 are being fixed in their own PRs by another agent and are prerequisites for task 7.6.
+
+A constraint that shaped the plan: a check needs a connection, and opening one is the very thing that can take the last slot. So every check borrows an idle connection from the worker's turn pool and never opens one; with none idle, raw output work waits.
