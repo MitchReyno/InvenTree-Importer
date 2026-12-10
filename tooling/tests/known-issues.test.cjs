@@ -342,16 +342,16 @@ test('the closing check reads the pull request references and fails a docs-only 
   assert.match(passed.stdout, /Checked 1 closing reference/)
 })
 
-test('the closing check fails a docs-only change whose closing keywords are not linked yet', () => {
+test('the closing check fails a docs-only change with a closing keyword in its title only', () => {
   const failed = runClosingCheck({
     event: 'pull_request',
     changesCode: 'false',
     reply: referencesReply([]),
     title: 'docs: plan the work that fixes #999998',
-    body: 'The delivery PRs will resolve #999997.',
+    body: 'Fenced output is not a reference:\n\n```\nresolves #999997\n```',
   })
 
   assert.equal(failed.status, 1, failed.stderr)
   assert.match(failed.stderr, /#999998: this pull request changes only docs, plans or comments/)
-  assert.match(failed.stderr, /#999997: this pull request changes only docs, plans or comments/)
+  assert.doesNotMatch(failed.stderr, /#999997/)
 })

@@ -9,14 +9,14 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from changes_code import changes_code
-from ci_paths import select_checks
+from comment_changes import may_be_comment_only
 
 CI = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
 
 
 class ChangesCodeTests(unittest.TestCase):
     def counts_as_code(self, paths, comment_only=()):
-        return changes_code(select_checks(paths, frozenset(comment_only)))
+        return changes_code(paths, frozenset(comment_only))
 
     def test_docs_and_plans_are_not_code(self):
         plan = [
@@ -28,12 +28,21 @@ class ChangesCodeTests(unittest.TestCase):
         self.assertFalse(self.counts_as_code([".github/PULL_REQUEST_TEMPLATE.md"]))
 
     def test_comment_only_scripts_are_not_code(self):
-        for path in ("intake-server/src/server.ts", "frontend/src/App.tsx"):
+        skill = (
+            ".claude/skills/inventree-stock-import/browser-scripts/alldatasheet/"
+            "01-hide-adblock-wall.js"
+        )
+        for path in ("intake-server/src/server.ts", "frontend/src/App.tsx", skill):
             with self.subTest(path=path):
                 self.assertFalse(self.counts_as_code([path], [path]))
-        # ci_paths does not classify Python comments, so a Python change is always code.
+        # CI still runs the skill mirror check for it; the closing check sets it aside.
+        self.assertTrue(may_be_comment_only(skill))
+        plan = "openspec/changes/plan/design.md"
+        self.assertFalse(self.counts_as_code([plan, skill], [skill]))
+        # ci_paths never treats a Python change as comment-only, so it is always code.
         python = "backend/src/invimport/cli.py"
-        self.assertTrue(self.counts_as_code([python], [python]))
+        self.assertFalse(may_be_comment_only(python))
+        self.assertTrue(self.counts_as_code([python]))
 
     def test_code_skills_ci_and_an_unknown_base_are_code(self):
         for paths in (

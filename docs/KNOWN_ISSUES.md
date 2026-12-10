@@ -155,7 +155,7 @@ The check looks at the issues as they are now, not at a copy stored in the commi
 - a `TODO(#n)` names an issue that is missing from that list, or is not open;
 - a `TODO(KI-…)` still uses the old file id.
 
-On a pull request, CI also lists the issues it would close (GitHub's closing references, which cover body keywords and manual links, plus closing keywords it finds in the PR title, body and commit messages) and fails when:
+On a pull request, CI also lists the issues it would close (GitHub's closing references, which cover body keywords and manual links, plus closing keywords it finds in the PR title and commit messages) and fails when:
 
 - the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`;
 - a `TODO(#n)` for an issue it closes is still in the tree.

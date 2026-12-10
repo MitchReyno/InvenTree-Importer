@@ -2,8 +2,8 @@
 // Closing-reference check: a pull request may close an issue only when it delivers the fix.
 // It fails when the PR closes an issue while it changes no code, or while a `TODO(#n)` for that
 // issue is still in the tree. The issues it closes are GitHub's closing references (body keywords
-// and manual links) plus closing keywords in its title, body and commit messages, which a squash
-// or merge commit carries onto `main`. On any event other than `pull_request` it does nothing.
+// and manual links) plus closing keywords in its title and commit messages, which a squash or
+// merge commit carries onto `main`. On any event other than `pull_request` it does nothing.
 //
 // Usage: CHANGES_CODE=true|false node tooling/known-issues/closing-references.cjs
 'use strict'
@@ -160,12 +160,8 @@ function main() {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const repo = repository()
   const root = resolve(__dirname, '../..')
-  // The body is read here too, in case GitHub has not yet relinked an edited body.
-  const texts = [
-    String(event.pull_request.title || ''),
-    String(event.pull_request.body || ''),
-    ...commitMessages(root, event),
-  ]
+  // GitHub parses the body as Markdown, skipping code blocks, so its links stand for the body.
+  const texts = [String(event.pull_request.title || ''), ...commitMessages(root, event)]
   const references = uniqueReferences([
     ...fetchClosingReferences(repo, pullRequestNumber(event)),
     ...keywordReferences(texts, repo),
