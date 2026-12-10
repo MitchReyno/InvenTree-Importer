@@ -1406,3 +1406,24 @@ test('reach spans over long padding after many Bearer words are found in one pas
   assert.ok(performance.now() - started < 1000)
   assert.equal(spans.at(-1)![1], text.length)
 })
+
+test('padding escaped more than once past the reach of Bearer does not end its span', async () => {
+  const rec = recorder({ secrets: [] })
+  const tokens = ['V', 'W', 'X', 'Y', 'Z'].map((letter) => letter.repeat(30))
+  const quotedTwice = JSON.stringify(
+    JSON.stringify(`Authorization: Bearer${'\t'.repeat(40)}${tokens[0]}, kept`),
+  )
+  line(rec, toolResult(quotedTwice))
+  err(rec, `Bearer${'\\\\t'.repeat(40)}${tokens[1]} kept\n`)
+  // The reach counts unescaped characters, so the padding must outrun 64 of them.
+  err(rec, `Bearer${'\\\\\\\\n'.repeat(70)}${tokens[2]} kept\n`)
+  err(rec, `Bearer${'\\\\u0009'.repeat(20)}${tokens[3]} kept\n`)
+  err(rec, `Bearer ${'\\\\u001b[0m'.repeat(10)}${tokens[4]} kept\n`)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  const text = record.stdout.text + record.stderr.text
+  for (const letter of ['V', 'W', 'X', 'Y', 'Z']) {
+    assert.ok(!text.includes(letter.repeat(8)), letter)
+  }
+  assert.ok(record.stdout.text.includes('kept'))
+  assert.equal(record.stderr.text.match(/kept/g)?.length, 4)
+})

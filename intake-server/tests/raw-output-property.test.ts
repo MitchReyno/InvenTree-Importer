@@ -257,3 +257,86 @@ test('the redaction steps hold the rule without the final check withholding a li
     )
   }
 })
+
+/** A formatting character written behind `depth` layers of JSON string escaping. */
+function escapedLayers(random: Random, character: string, depth: number) {
+  let text = character
+  for (let layer = 0; layer < depth; layer += 1) {
+    const unicode = layer === 0 && random.int(2) === 0
+    text = unicode ? unicodeEscaped(text) : JSON.stringify(text).slice(1, -1)
+  }
+  return text
+}
+
+/** Padding a tool could print between `Bearer` and its token, at mixed escape depths. */
+function bearerPadding(random: Random, units: number) {
+  const parts: string[] = []
+  for (let n = 0; n < units; n += 1) {
+    if (random.int(5) === 0) {
+      // A colour code, with its escape character written at some depth.
+      parts.push(`${escapedLayers(random, '\u001b', random.int(5))}[${random.int(40)}m`)
+      continue
+    }
+    const character = random.pick([' ', '\t', '\n', '\r', '\f', '\b'])
+    parts.push(escapedLayers(random, character, random.int(5)))
+  }
+  return parts.join('')
+}
+
+/** A Claude tool result carrying `content`, fed as `AgentChild` reports an accepted line. */
+function toolResultLine(rec: RawOutputRecorder, content: string) {
+  const frame = {
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content }] },
+  }
+  const raw = Buffer.from(JSON.stringify(frame))
+  rec.stdoutChunk(raw.length + 1)
+  rec.stdoutLine(raw, JSON.parse(raw.toString()))
+}
+
+test('a token after Bearer is redacted whatever escape layers its padding is behind', async () => {
+  const tail = 'TAILWORD'
+  let tailsChecked = 0
+  for (let seed = 1; seed <= SEEDS; seed += 1) {
+    const random = generator(seed)
+    const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
+    const units = random.int(120)
+    const token = `${random.word(4)}q${random.word(random.int(20) + 20)}`
+    const ending = random.pick([` ${tail}`, `, ${tail}`, `\t${tail}`, `" ${tail}`])
+    const text = `header: ${word}${bearerPadding(random, units)}${token}${ending}`
+    const quoted = random.int(4)
+    let content = text
+    for (let layer = 0; layer < quoted; layer += 1) {
+      content = JSON.stringify(content)
+    }
+    const input = `seed ${seed}, quoted ${quoted}: ${JSON.stringify(text)}`
+
+    const rec = new RawOutputRecorder({ provider: 'claude', route: { kind: 'text' }, secrets: [] })
+    rec.providerStarted()
+    if (random.int(2) === 0) {
+      rec.stderrChunk(Buffer.from(`${content}\n`), true)
+    } else {
+      toolResultLine(rec, content)
+    }
+    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    assert.ok(record, `${input}: no record`)
+
+    const texts = views(record)
+    for (const piece of pieces(token)) {
+      assert.ok(!texts.some((kept) => kept.includes(piece)), `${input}: the token was kept`)
+    }
+    assert.ok(!texts.some((kept) => /bearer/i.test(kept)), `${input}: a Bearer word was kept`)
+    // Every padding unit is at least one character, so after 64 of them the token starts past
+    // the reach, and only the token may go. Tool output whose colour codes leave too many
+    // brackets unclosed is kept only as its size, which the walker decides before redaction.
+    const withheld = record.stdout.text.includes('too much embedded JSON to inspect')
+    if (units >= 64 && !withheld) {
+      tailsChecked += 1
+      assert.ok(
+        texts.some((kept) => kept.includes(tail)),
+        `${input}: the tail was redacted too`,
+      )
+    }
+  }
+  assert.ok(tailsChecked >= SEEDS / 10, `only ${tailsChecked} seeds checked the tail`)
+})

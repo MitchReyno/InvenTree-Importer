@@ -48,7 +48,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 - **GIVEN** a turn whose output prints `Bearer`, in any letter case, followed by colour codes, escapes or other formatting and then a token not known to the app
 - **WHEN** its raw output record is read
-- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to are replaced by one placeholder, and no `bearer` remains in the record.
+- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to are replaced by one placeholder, however many layers of JSON escaping the formatting is behind, and no `bearer` remains in the record.
 
 #### Scenario: Secrets and images are redacted
 

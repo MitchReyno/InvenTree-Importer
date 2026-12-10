@@ -37,17 +37,69 @@ const BEARER_TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
 const BEARER_LABEL = 'authorization'
 
 /**
- * One formatting unit that can sit between `Bearer` and its token: whitespace, a JSON whitespace
- * escape, or an ANSI control sequence, raw or JSON-escaped.
+ * One formatting unit that can sit between `Bearer` and its token, read in the unescaped view:
+ * whitespace, a backspace, an ANSI control sequence, or a backslash left over from an escape.
  */
-// TODO(#534): one escape layer only; doubly escaped padding ends the span early.
-const BEARER_SEPARATOR = /\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
+const BEARER_SEPARATOR = /[\s\u0008\\]|\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
+
+/** What each JSON string escape other than `\uXXXX` stands for. */
+const STRING_ESCAPES: Readonly<Record<string, string>> = {
+  '\\': '\\',
+  '"': '"',
+  '/': '/',
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+}
+
+/** Text with escapes undone, and where each of its characters starts in the text it came from. */
+interface UnescapedView {
+  text: string
+  starts: number[]
+}
+
+/** One layer of JSON string escapes undone; anything that isn't an escape is kept as it is. */
+function unescapeLayer(view: UnescapedView): UnescapedView {
+  let text = ''
+  const starts: number[] = []
+  let at = 0
+  while (at < view.text.length) {
+    const escaped = view.text[at] === '\\' ? STRING_ESCAPES[view.text[at + 1] ?? ''] : undefined
+    starts.push(view.starts[at]!)
+    if (escaped === undefined) {
+      text += view.text[at]
+      at += 1
+      continue
+    }
+    text += escaped
+    at += 2
+  }
+  return { text, starts }
+}
 
 /**
- * Where a span begun at `from`, just after a `Bearer` word, ends. The first `BEARER_REACH`
- * characters always go, whatever they are. Past them the span runs on through formatting units
- * to the end of the next token, so padding can't push a token out of reach. Text is read a unit
- * at a time, so the reach never ends inside an escape.
+ * Text kept in the record's form with every JSON string escape undone, layer after layer, so
+ * padding reads as the formatting it stands for however deeply it was quoted. The kept form has
+ * no `\uXXXX` left, so each layer can only halve a backslash run: the layers stop after at most
+ * the logarithm of the longest run.
+ */
+function unescapedView(text: string): UnescapedView {
+  let view: UnescapedView = { text, starts: Array.from({ length: text.length }, (_, at) => at) }
+  for (;;) {
+    const next = unescapeLayer(view)
+    if (next.text.length === view.text.length) {
+      return view
+    }
+    view = next
+  }
+}
+
+/**
+ * Where, in the unescaped view, a span begun at `from` just after a `Bearer` word ends. The first
+ * `BEARER_REACH` characters always go, whatever they are. Past them the span runs on through
+ * formatting units to the end of the next token, so padding can't push a token out of reach.
  */
 function bearerEnd(text: string, from: number) {
   const limit = from + BEARER_REACH
@@ -74,22 +126,46 @@ function bearerEnd(text: string, from: number) {
   return at
 }
 
+/** The first view position whose character starts at or after `offset` in the kept text. */
+function viewPosition(view: UnescapedView, offset: number) {
+  let low = 0
+  let high = view.starts.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (view.starts[middle]! < offset) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return low
+}
+
 /**
- * Each `Bearer` and what `bearerEnd` reaches after it. Nothing within the reach is parsed, so no
- * formatting there can hide a token. Linear: a word whose reach ends inside an earlier span takes
- * that span's end, so no stretch past the reach is read twice.
+ * Each `Bearer` word in the kept text and what `bearerEnd` reaches after it. The reach and the
+ * padding are read in the unescaped view, so no number of escape layers can end a span before
+ * its token; each span is mapped back to the kept text, which is what gets replaced. Nothing
+ * within the reach is parsed, so no formatting there can hide a token. Linear in the view: a word
+ * whose reach ends inside an earlier span takes that span's end, so no stretch is read twice.
  */
 export function bearerSpans(text: string): Array<[number, number]> {
+  const words = [...text.matchAll(BEARER_WORD)]
+  if (!words.length) {
+    return []
+  }
+  const view = unescapedView(text)
+
+  const keptOffset = (position: number) =>
+    position < view.starts.length ? view.starts[position]! : text.length
+
   const spans: Array<[number, number]> = []
   let reached = 0
-  for (const match of text.matchAll(BEARER_WORD)) {
-    const from = match.index + match[0].length
-    if (from + BEARER_REACH < reached) {
-      spans.push([match.index, reached])
-      continue
+  for (const match of words) {
+    const from = viewPosition(view, match.index + match[0].length)
+    if (from + BEARER_REACH >= reached) {
+      reached = Math.max(reached, bearerEnd(view.text, from))
     }
-    reached = Math.max(reached, bearerEnd(text, from))
-    spans.push([match.index, reached])
+    spans.push([match.index, keptOffset(reached)])
   }
   return spans
 }
