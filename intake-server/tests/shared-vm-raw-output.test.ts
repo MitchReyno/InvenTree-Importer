@@ -470,3 +470,56 @@ test('a turn settled from the journal has no record', async (t) => {
   assert.equal(await running, undefined)
   assert.equal(await sink.take(), undefined)
 })
+
+test('text from a Codex subscription turn is dropped at both receivers, the outcome unchanged', async (t) => {
+  handshake(t, '1')
+  const worker = await toolWorkerListening(
+    t,
+    () => leaves(capture(), new NativeSessionError('agent_turn_failed'), 100),
+    'codex',
+    true,
+  )
+  const atGuest = new RawOutputSink(performance.now() + 10_000)
+  const guestEvents = await dropEvents(async () => {
+    const ended = await isolatedToolTurnAt(worker.socketPath)(
+      {
+        manifest: guestManifest('shared-vm-agent/3', 'codex'),
+        identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+        cwd: '/unused',
+        signal: AbortSignal.timeout(10_000),
+        rawOutput: atGuest,
+      },
+      { text: 'Opening', instructions: 'Rules', tools: [] },
+      async () => ({}),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    assert.ok(ended instanceof NativeSessionError)
+    assert.equal(await atGuest.take(), undefined)
+  })
+  await worker.running
+  assert.deepEqual(
+    guestEvents.map(({ hop, reason }) => ({ hop, reason })),
+    [{ hop: 'worker', reason: 'withheld_route' }],
+  )
+
+  const fixture = await bridgeFixture(t)
+  const peer = await fixture.guest(false, 'codex', { raw_output: true })
+  const atCoordinator = new RawOutputSink(performance.now() + 10_000)
+  const coordinatorEvents = await dropEvents(async () => {
+    const running = fixture.bridge.driver(coordinatorTurn, {
+      ...coordinatorContext('codex'),
+      rawOutput: atCoordinator,
+    })
+    await peer.frames.read()
+    await peer.frames.send({ done: true })
+    await running
+    await peer.frames.send({ raw_output: capture() })
+    assert.equal(await atCoordinator.take(), undefined)
+  })
+  assert.deepEqual(
+    coordinatorEvents.map(({ hop, reason }) => ({ hop, reason })),
+    [{ hop: 'final', reason: 'withheld_route' }],
+  )
+})
