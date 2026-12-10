@@ -30,7 +30,7 @@ A lot with candidates SHALL get one app-owned question, listed in Needs you, quo
 
 ### Requirement: Validation compares the resolved target
 
-Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an outcome that recorded manufacturer and supplier Part levels, pass 3 SHALL also read them again, with the company and code the outcome pinned, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails. A level recorded as not applicable or unresolved, and an outcome without levels, such as an operator-chosen Part or a clear verdict, SHALL get no level reads or level findings.
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an outcome that recorded manufacturer and supplier Part levels, pass 3 SHALL also read them again, with the company and code the outcome pinned, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails. A level recorded as ambiguous SHALL block the lot whatever the read finds, until Match decides the lot again. A level recorded as not applicable or unresolved, and an outcome without levels, such as an operator-chosen Part or a clear verdict, SHALL get no level reads or level findings.
 
 #### Scenario: New Part against an earlier run's Part
 
@@ -43,6 +43,12 @@ Preparation and approval SHALL compare a lot's Match outcome with the Part its s
 - **GIVEN** packet B's outcome names its Mouser supplier Part as to be created under RES-0144
 - **WHEN** someone adds that supplier Part in InvenTree before preparation
 - **THEN** pass 3 blocks packet B as changed, and Check again asks packet B's question again with the supplier Part as existing
+
+#### Scenario: An ambiguous supplier Part becomes one
+
+- **GIVEN** packet B's outcome records its supplier Part as ambiguous, with two Mouser supplier Parts of RES-0144 under its SKU
+- **WHEN** someone deletes one of them, or both, in InvenTree and packet B is prepared
+- **THEN** pass 3 blocks packet B, and it stays blocked until Match decides packet B again
 
 #### Scenario: A Part the operator chose
 
@@ -64,13 +70,13 @@ A decision that adds stock to a Part candidate the question showed SHALL name th
 
 #### Scenario: A missing supplier Part under an existing Part
 
-- **GIVEN** packet B decided as new stock of RES-0144, whose manufacturer Part exists and which has no Mouser supplier Part
+- **GIVEN** packet B, whose draft names Mouser by its InvenTree key with SKU 603-RC0603FR-0710KL, decided as new stock of RES-0144, whose manufacturer Part exists and which has no Mouser supplier Part
 - **WHEN** the outcome is recorded and packet B is prepared
 - **THEN** the outcome names the manufacturer Part as existing and the supplier Part 603-RC0603FR-0710KL as to be created, the preparation tree says this import doesn't create that supplier Part, and packet B's stock is planned under RES-0144 as before
 
 ### Requirement: Each level settles one company and one code
 
-Each level SHALL settle one company and one code: the operator's confirmed identifiers first, then a key a row of the candidate Part confirms. A level whose keys name no confirmed company, or give competing codes or companies, SHALL be unresolved, SHALL NOT be read as to be created, and SHALL be shown as not settled. The settled company and code SHALL be pinned with the level.
+Each level SHALL settle one company and one code: the operator's confirmed identifiers first, then a key a row of the candidate Part confirms. A level SHALL be to be created only when its company is confirmed by its InvenTree key. A level whose keys name no confirmed company, or give competing codes or companies, SHALL be unresolved, SHALL NOT be read as to be created, and SHALL be shown as not settled. The settled company and code SHALL be pinned with the level.
 
 #### Scenario: A part number with no maker
 
@@ -84,15 +90,21 @@ Each level SHALL settle one company and one code: the operator's confirmed ident
 - **WHEN** packet G is decided as new stock of RES-0144
 - **THEN** the manufacturer Part is unresolved as competing, and neither manufacturer Part is chosen
 
+#### Scenario: A supplier named only on the label
+
+- **GIVEN** packet H, photographed with SKU 603-RC0603FR-0710KL and a label naming Mouser, with no supplier chosen by key, decided as new stock of RES-0144, which has no Mouser supplier Part
+- **WHEN** the outcome is recorded
+- **THEN** the supplier Part is unresolved, not to be created, and the preparation tree says Match couldn't tell which supplier Part the lot means
+
 ### Requirement: A preparation shows the levels it validated
 
-The preparation tree SHALL show each lot's manufacturer and supplier Part levels, and their findings, as pass 3 validated them for that preparation, never as Match holds them later. A level to be created or unresolved SHALL show as not created by this import and SHALL NOT count as a record the preparation creates.
+The preparation tree SHALL show each lot's manufacturer and supplier Part levels as pass 3 validated them for that preparation, never as Match holds them later. A level finding SHALL block the preparation and SHALL show on that preparation command's issues, since no tree exists for it. A level to be created or unresolved SHALL show as not created by this import and SHALL NOT count as a record the preparation creates.
 
 #### Scenario: Match changes after preparation
 
 - **GIVEN** packet B prepared with its Mouser supplier Part to be created
 - **WHEN** someone adds that supplier Part in InvenTree and Check again asks packet B's question again
-- **THEN** the earlier preparation's tree still shows the supplier Part as not created by this import, with the findings it was prepared with
+- **THEN** the earlier preparation's tree still shows the supplier Part as not created by this import
 
 ### Requirement: One rule for equal MPNs and SKUs
 
@@ -100,7 +112,7 @@ An MPN or SKU SHALL equal another when the two are the same after Unicode compat
 
 #### Scenario: A supplier Part under another spelling
 
-- **GIVEN** packet B with SKU 603-RC0603FR-0710KL, and RES-0144 has a Mouser supplier Part stored as `603-rc0603fr-07 10kl`
+- **GIVEN** packet B, whose draft names Mouser by its InvenTree key with SKU 603-RC0603FR-0710KL, and RES-0144 has a Mouser supplier Part stored as `603-rc0603fr-07 10kl`
 - **WHEN** packet B is decided as new stock of RES-0144
 - **THEN** the outcome names that supplier Part as existing, and the preparation tree shows no supplier Part to be created
 

@@ -81,6 +81,20 @@ The review covered all four changes and found 8 blocking findings and two non-bl
 - Search: `git grep -n -e ambiguous` → `design.md:37`, `spec.md:75`, the two readers of BI-049's level facts here; both now name `unresolved`.
 - Set and clear: the provisional row gains two columns, set once at insert and never cleared; the triggers read them only in the same transaction.
 
+### Round 4 (2026-12-11, gpt-6.2-sol on 9058cb38)
+
+The review covered all four changes and found 8 blocking findings and one non-blocking one; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others, Claude's decision to fold findings into their owning tasks, and the review bar for round 5. This change's:
+
+- **Finding 6 (blocking): the guard checked the answer but not the outcome that drives the stages.** Verified: the agent writer gains `INSERT` on `processing_match_outcome`, and the outcome's own `basis.decision` and modes, in `outcome_bytes`, drive downstream work (`processing/match/settle.ts:247–270`, `recordOutcome`; `answers.ts:458–483`, `settleAnswer`), while the deferred check compared only `target_part_pk`. Folded: the guard covers agent-written outcomes too: an outcome row the agent writer inserts needs a provisional row in the transaction, and its lot, question, revision, decision, target Part and permitted modes agree with the provisional authority (design, "Outcome rows too", state table, verification). Task 1 states the requirement, leaves how the guard derives the permitted modes to the delivery PR, and names the production-role commit tests for an unpaired outcome and a paired outcome with different modes in `tests/pg/match-provisional.test.ts`.
+
+**Pre-review impact check.** Line numbers are at 9058cb38, before the fixes.
+
+- Search: `git grep -n -e target_part_pk -e outcome_bytes` over the four changes → only this change's `design.md:57`, the deferred check, now followed by the outcome bullet; the state table's provisional row and task 1's scope and tests now name the outcome check.
+- Sibling call sites, in `intake-server/src`: `grep -rn "insert(processingMatchOutcomes)"` → `processing/match/settle.ts:259` (`recordOutcome`) only, which every outcome path calls, so one guard on the table covers the provisional entry; the operator's path runs as the API role (`processing/grants.ts:35`), which the guard doesn't touch. BI-051's reply inserts no outcome.
+- Ordering: the outcome row is inserted after the provisional row in the same transaction, and the outcome check is deferred to commit like the answer check, so it sees both.
+- Set and clear: no new stored field; the provisional row's existing `decision` and `part_pk` are the authority the outcome is compared with, set once at insert.
+
 ## Open items
 
 - PM-4 and PM-7 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
+- Task 1 decides how the database guard derives an outcome's permitted modes (round 4, finding 6) and records it here.

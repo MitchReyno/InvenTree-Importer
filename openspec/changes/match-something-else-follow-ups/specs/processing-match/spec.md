@@ -26,7 +26,7 @@ Answering Something else on a question Examine owns SHALL send the operator's te
 
 ### Requirement: When a follow-up ends
 
-Any new search of the lot, including Check again, SHALL end its follow-up, as SHALL Change, a split or retirement of the lot, or the lead being replaced. An answer to a question Examine asked for an ended follow-up SHALL reach Examine without changing the lot's Match. A reply or ask SHALL name its follow-up, and SHALL be refused once it has ended; a follow-up reply SHALL be pinned and refused as an answer to a match question is.
+Any new search of the lot, including Check again, SHALL end its follow-up, as SHALL Change, a split or retirement of the lot, or the lead being replaced. A reply or ask SHALL name its follow-up, and SHALL be refused once it has ended; a follow-up reply SHALL be pinned and refused as an answer to a match question is.
 
 #### Scenario: A late reply
 
@@ -39,6 +39,22 @@ Any new search of the lot, including Check again, SHALL end its follow-up, as SH
 - **GIVEN** a Something else sent to Examine on packet B
 - **WHEN** the operator selects Change on packet B, and Examine then replies
 - **THEN** the reply is refused, and packet B's new question waits for the operator
+
+### Requirement: Answers to a follow-up's questions after it ends
+
+An answer to a question Examine asked for a follow-up that has ended SHALL reach Examine without changing the lot's Match, while the session attempt that asked it is current. Once that attempt is replaced, the question SHALL close and its answer SHALL be refused; nothing SHALL pass to the new attempt.
+
+#### Scenario: A late answer after Check again
+
+- **GIVEN** Examine asked the operator about packet B for its follow-up, and the operator then selects Check again
+- **WHEN** the operator answers that question
+- **THEN** the answer reaches Examine, and packet B's Match is unchanged by it
+
+#### Scenario: A late answer after Start fresh
+
+- **GIVEN** Examine asked the operator about packet B for its follow-up, and the operator then selects Start fresh for Examine
+- **WHEN** the operator answers that question
+- **THEN** the answer is refused as stale, nothing reaches the new session, and packet B no longer waits for the operator on it
 
 ### Requirement: Follow-up actions are checked against the lot
 

@@ -44,13 +44,13 @@ When a match question opens on a lot whose Match belongs to Examine, and the bat
 
 ### Requirement: The lead reads the question it was told of
 
-The notice that tells the lead of a question SHALL stay within the inbox's limit for any valid question, so it never stops the question opening. The lead SHALL read the question's stored candidate facts through a read the app allows only to the lead it told.
+The notice that tells the lead of a question SHALL stay within the inbox's limit for any valid question, so it never stops the question opening. The lead SHALL read the whole stored question, in pages each within the read's limit for any valid question, through a read the app allows only to the lead it told.
 
 #### Scenario: A question at the largest size the contract allows
 
-- **GIVEN** a search that opens packet B's question with five candidates, each with every missing field and label at its largest
+- **GIVEN** a search that opens packet B's question with its steps, keys and notes at their largest and five candidates, each with every missing field and label at its largest
 - **WHEN** the question opens on a lot Examine owns
-- **THEN** the question opens, the lead is told of it, and the lead can read every candidate's stored facts
+- **THEN** the question opens, the lead is told of it, and the lead can read the whole stored question page by page, with every page within the read's limit
 
 #### Scenario: Another session reads the question
 

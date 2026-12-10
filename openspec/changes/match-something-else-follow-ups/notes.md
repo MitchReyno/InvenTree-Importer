@@ -77,6 +77,21 @@ The review covered all four changes and found 8 blocking findings and two non-bl
 - Set and clear: link rows are inserted under the follow-up context check and never cleared; the waiting state is derived, so no stored field can go stale when a linked question is answered or superseded.
 - Siblings: BI-050's popover line counts `decided` lots, which never have a follow-up, so the two counts still can't overlap.
 
+### Round 4 (2026-12-11, gpt-6.2-sol on 9058cb38)
+
+The review covered all four changes and found 8 blocking findings and one non-blocking one; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others, Claude's decision to fold findings into their owning tasks, and the review bar for round 5. Findings 7 and 8 are this change's:
+
+- **Finding 7 (blocking): an ordinary `ask` could replace a linked ask and drop the link.** Verified: a same-lot `ask` with `replaces` and no `follow_up_id` supersedes the replaced question (`agents/tools/handlers.ts:1967–1996`, `requireReplaceable`; `2080–2097`, `replaceQuestion`), leaving an open but unlinked replacement. Folded: replacing a question linked to an open follow-up either inherits and validates the active link or is refused without the follow-up ID; the delivery PR picks one and records it (design, "A replacement through ordinary `ask`", state table). Task 1 names a PG regression, and task 2's generator adds the omitted-ID replacement.
+- **Finding 8 (blocking): the spec promised a late answer the answer path refuses.** Verified: `answerSessionQuestion` refuses `stale_question` unless the question's attempt is the job's current one (`processing/session-answers.ts:239–258`), and a replaced attempt's open questions are superseded (`processing/supersede.ts:67–72`; `staleOpenQuestion`, `processing/job-state.ts:157–167`). Fixed in the spec: the late-answer sentence moves from "When a follow-up ends", which strict validation then flagged as too long, to a new added requirement, "Answers to a follow-up's questions after it ends": delivery only while the asking attempt is current; once it is replaced, the old ask closes, with no transfer. Scenarios: "A late answer after Check again" and "A late answer after Start fresh". The design's "A linked ask after the end" splits the two cases, and Projection's "open now" uses `staleOpenQuestion`. Task 1 names the Start-fresh regression.
+
+**Pre-review impact check.** Line numbers are at 9058cb38, before the fixes.
+
+- Search: `git grep -n -e "late answer" -e "replacement ask" -e "open now" -e "after the end"` over the four changes → this change's `design.md:44,55,57,76,96,101`, `tasks.md:49,51,63`. `design.md:44` gains the ordinary-`ask` rule; `55` splits current and replaced attempts; `57` and `76` name `staleOpenQuestion`; `96,101` and `tasks.md:51,63` gain the Start-fresh test and the omitted-ID replacement; `tasks.md:49` (the projection) still holds.
+- Sibling call sites, in `intake-server/src`: `grep -n "requireReplaceable(\|replaceQuestion(" agents/tools/handlers.ts` → `3342`, `3432`, the one replacement path. Other paths that supersede session questions: `processing/supersede.ts:67–72` (job supersession) and `processing/lot-groups.ts:146–150` (a lot leaving its group); both close the question as a replaced attempt does, so the derived waiting state follows them, and a split also ends the follow-up with `retired`.
+- Readers of the linked question's state: `matchWork` and the popover read "open now" through the one predicate; the generator's invariant (the lot waits for you exactly when some linked ask is open) uses the same predicate.
+- Set and clear: link rows are still inserted only under the context check; if the delivery PR chooses inheritance, the ordinary-`ask` replacement inserts one under the same checks, and nothing is cleared.
+
 ## Open items
 
 - PM-1 and PM-5 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
+- The delivery PR picks whether an ordinary `ask` replacing a linked question inherits the link or is refused (round 4, finding 7) and records it here.

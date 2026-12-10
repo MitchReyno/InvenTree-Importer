@@ -83,6 +83,22 @@ The review covered all four changes and found 8 blocking findings and two non-bl
 - Search in `intake-server/src`: `grep -n "32768\|32_768"` → `processing/session-answers.ts:43` (`requireInboxPayloadFits`, the measurement the item bound reuses), `agents/tools/handlers.ts:2101` (session envelopes, not inbox items), `processing/currentness.ts:194` and others unrelated to the inbox. Only migration `0030`'s constraint bounds the item.
 - Set and clear: the item's fields shrink; nothing new is stored. The read is derived from the stored question and the delivered item, both immutable, so it adds no state to the table beyond the item row's changed fields.
 
+### Round 4 (2026-12-11, gpt-6.2-sol on 9058cb38)
+
+The review covered all four changes and found 8 blocking findings and one non-blocking one. Finding 1 is this change's; 2–5 and the non-blocking one are `match-outcome-levels`', 6 is `match-provisional-answers`', 7 and 8 are `match-something-else-follow-ups`'; each change's notes record its own.
+
+**Decision (Claude, 2026-12-11): fold, don't design.** Rounds 1–4 each found about eight new mechanism-level gaps in code not yet written, and fixing each in the plan opened new ones. So each round-4 finding is folded into its owning task as a stated requirement and a named test, and the delivery PR designs the mechanism under its own review. The plan's spec or scenario text changes only where it promised something that couldn't be met as written (BI-048 finding 1's design claim, BI-049 findings 2–4, BI-051 finding 8).
+
+- **Finding 1 (blocking): the question read's first page could exceed the entry bound.** Verified: the design put keys, notes and steps on page one under `BRIEF_ENTRY_MAX_BYTES` (192 KiB, `processing/brief-pages.ts:19`), and the reviewer measured 220,165 bytes for that page with no candidate; `MatchQuestion` carries steps, up to `MAX_MATCH_KEYS` keys, 32 notes and five candidates (`contracts/src/match.ts:264–280`). Folded: the design's claim is replaced (design, "The full facts come from an authorised read"): every section is paged by serialised byte size and none is assumed to fit one page. Task 1 states the requirement, decides how items split (including one item larger than the bound) and names the regression, every section at its maximum at once in `tests/pg/match-advice.test.ts`; the design's fast test and the spec's maximum-size scenario now cover every section.
+
+**Pre-review impact check.** Line numbers are at 9058cb38, before the fixes.
+
+- Search: `git grep -n -e "first page" -e "one per candidate" -e "candidate's stored facts"` over the four changes → this change's `design.md:62,78`, `specs/processing-match/spec.md:53`, `tasks.md:51`; `match-outcome-levels/design.md:92,150` and `tasks.md:56` (InvenTree stock pages, unrelated). `design.md:78`, `spec.md:53` and `tasks.md:51` now page by size; `design.md:62` (advice compares stored facts) still holds.
+- Readers of the pages: the lead's turn in task 4's generator reads the question by page and needs no change; advice's `candidate_fact` references resolve against the stored bytes, not pages, so paging doesn't move them.
+- Set and clear: nothing stored changes; pages are derived from the immutable question bytes on each read.
+
+**Review bar for round 5.** Round 5 judges only plan-level matters: contradictions within or between the four changes; ownership of requirements and deltas; dependencies and order; whether each planned approach can meet its spec against current code; and whether the state tables and seeded sequence tests are present. Gaps in how a mechanism works are recorded in the owning task as a requirement and a named test, for its delivery PR's own review, not fixed in the plan.
+
 ### Combined plan round 1 (b70ca6ac, 10 blocking)
 
 - **Classes:** a gate on a shared preparation and approval helper; no transition contract between answers, Change and Confirm; advice evidence the agent can't reach and too few pins; Research-owned Something else routed to a lead that can't run; follow-up state without an identity; level reads that can't settle levels; new apply writes without contracts; a rollout that broke sealed `/7` sessions; a task split across PRs; additive specs that left BI-022's contracts in force.
