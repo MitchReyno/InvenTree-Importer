@@ -636,3 +636,17 @@ One blocking finding, fixed as a class. One non-blocking finding is recorded bel
 The reviewer agreed that round 19's Vite and esbuild decision fits the bar.
 
 Impact check: `restore()` runs at the same three points as before. A spy on an inherited method had no own property, so its own property is deleted, which leaves the object as it was. A test that assigns to a property it spied on now has that property reset after the test, which matches the rule. A stub made in a setup file is still undone before the first test.
+
+
+### PR-A round 21 (2026-12-11, GPT-6.2 Sol, reviewed `d106a3ee`)
+
+Three blocking findings, all in the restoration class, plus one out-of-scope Low finding. This is the third round in a row to find restoration cases (rounds 19, 20 and 21), so the loop was not converging on this class. Decided under the 2026-12-11 bar: fix the case an ordinary test can reach, and document the rest as limits.
+
+1. **Fixed: one property under two spellings was recorded twice.** `vi.spyOn(items, 0, 'get')` and `vi.spyOn(items, '0', 'set')` touch one property, and the second record put the getter spy back. The runner now records string keys as strings and keeps symbols as they are. The regression failed against `d106a3ee`.
+2. **Documented limit, Low: a spy on a method inherited from a frozen prototype stays installed.** Vitest installs a non-configurable own property that nothing can delete. Nothing in the suite spies on a frozen prototype's method.
+3. **Documented limit, Low: `vi.stubEnv` while `process` is stubbed can write to the real environment.** Restoring the real `process` first lets Vitest's env restore write the fake's earlier value onto `process.env`. No test stubs `process` itself.
+4. **Out of scope, Low: `process.execve` is not guarded.** Only the host decoder bootstrap uses it, behind a supervisor.
+
+`frontend/TESTING.md` now states the restoration rule and names limits 2 and 3, with guidance to avoid both. Vitest's own `restoreMocks` and `unstubGlobals` options, which this change replaced, behave the same in those cases. Items 2, 3 and 4 are to be filed as Low known issues after merge.
+
+Impact check: the key normalisation changes only how the runner records a property, not what Vitest is given.

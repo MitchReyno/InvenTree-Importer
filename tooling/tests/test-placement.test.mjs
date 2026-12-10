@@ -1479,6 +1479,37 @@ afterAll(() => {
   assert.equal(report.numPassedTests, 1, output)
 })
 
+test('Vitest: a property spied on under two spellings is restored once', () => {
+  const { status, report, output } = runVitestProbe(`
+import { afterAll, test, vi } from 'vitest'
+
+let stored = 'real'
+const items = []
+Object.defineProperty(items, 0, {
+  configurable: true,
+  get: () => stored,
+  set: (next) => {
+    stored = next
+  },
+})
+const original = Object.getOwnPropertyDescriptor(items, 0)
+
+test('spies on the getter by number, then the setter by string', () => {
+  vi.spyOn(items, 0, 'get').mockReturnValue('stubbed')
+  vi.spyOn(items, '0', 'set')
+})
+
+afterAll(() => {
+  const now = Object.getOwnPropertyDescriptor(items, 0)
+  if (now.get !== original.get || now.set !== original.set || items[0] !== 'real') {
+    throw new Error('an accessor spy outlived its test')
+  }
+})
+`)
+  assert.equal(status, 0, output)
+  assert.equal(report.numPassedTests, 1, output)
+})
+
 test('Vitest: cases asking to run concurrently fail the file, whatever the syntax', () => {
   const { status, output } = runVitestProbe(`
 import { test } from 'vitest'

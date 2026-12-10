@@ -18,8 +18,10 @@ function remember(target, key) {
   }
   const keys = originals.get(target) ?? new Map()
   originals.set(target, keys)
-  if (!keys.has(key)) {
-    keys.set(key, Object.getOwnPropertyDescriptor(target, key))
+  // `0` and `'0'` name one property.
+  const name = typeof key === 'symbol' ? key : String(key)
+  if (!keys.has(name)) {
+    keys.set(name, Object.getOwnPropertyDescriptor(target, name))
   }
 }
 
