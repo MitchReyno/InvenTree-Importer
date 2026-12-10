@@ -953,3 +953,55 @@ The reads, the gates and the projection run in one transaction, so events land o
 - **Set and cleared.** Nothing new is stored; the field and the read level are derived per request.
 
 The runner's own PG files showed one change of advice, kept: an interrupted session whose inbox already holds a message, in a paused or archived batch, now reads `queued` ("…then the queued session continues") instead of telling the operator to send another message, because `resumeOwed` says the sweep queues it once the steps clear. `session-failures.test.ts` checks the archived case both with and without a message taken, and the spec's pause-and-archive scenario says so.
+
+## 2026-12-10T17:47+11:00 — #490 review round 4 (at cb02328f)
+
+Round 4 found five blockers. Mitch's decision: a finding that is already a problem on `main` is out of scope and becomes a known issue; this branch fixes only what it introduced or made worse.
+
+### Classification
+
+| # | Finding | Class | Evidence |
+| --- | --- | --- | --- |
+| 1 | A queued group's unread answer says a Resume reads it, though a Capture edit took the lot out of delivery | Pre-existing | `main`'s note promises the same: "Research will read it when it resumes" (`frontend/src/processing/answered-line.ts:59` on `origin/main`), and the runner delivers the same way on both. The branch's `queuedGroup` keeps only the claim's waits, so its "reads it once you resume the batch's agents" is the same promise. Draft known issue 1. |
+| 2 | A retained `shared-vm-agent/2` session reads as resumable by message, but its claim fails it | Pre-existing | On `main` the send confirms "Queued. The session resumes to answer." (`SessionChatPanel.tsx:131`), and the claim settles it `failed` with `agent_profile_retired` (`session-runner.ts:1039–1061`), the same as the branch. Draft known issue 2. |
+| 3 | The failure details read gives the anchor lot's advice while the history gives the viewing lot's, and reads outside one snapshot | Introduced | `main`'s details read returns the stored diagnostic (`failures.ts:109–127` on `origin/main`), the same as its history, so they agree. Projecting the recovery per view, and reading the gates in a plain `BEGIN`, are this branch's. Fixed. |
+| 4 | A new tab on an old server shows "Interrupted. Start a new attempt to continue." on the step card | Pre-existing | `main` shows the same text on every interrupted card (`ProcessingJobCard.tsx:25,91` on `origin/main`), and on an older server the branch's card falls back to it. The branch's spec and architecture claimed no advice is shown without the field; those claims are narrowed to the session page, the drawer and answer notes. Draft known issue 3. |
+| 5 | The seeded test can't tell an autonomous wake from one its own probe caused, and doesn't check Start fresh for `none` | Introduced | The generator is this branch's. Fixed. |
+
+The three drafts wait to be filed. Once they have numbers, the `TODO(issue-490-1)` marks in `tests/pg/session-continuation-groups.test.ts` become `TODO(#n)`, and the open items list them.
+
+### Fixes
+
+- **Finding 3.** The details read takes an optional `job_id`: the lot whose view of the session the recovery is for. By default it is the attempt's own job, and another lot of its group may be named; any other job is not found. The read now runs in one repeatable-read snapshot, as the history and the list do. The contracts add the query parameter, and both clients' `failure` take an optional `jobId`. `SessionFailureDetails` passes the lot it is shown for, from the drawer (`SessionPanel`), the session rows (`SessionRowItem`), the conversation's dividers (`ConversationRow` → `AttemptDivider`) and the Agents table (`AgentSessionCell`). A PG test holds a group's anchor lot on Match. It checks that the details for the peer and for the anchor each match that lot's history, and that a job outside the group is not found.
+- **Finding 5.** The generator now probes each case on separate copies, so no probe sees another's effects:
+  - one copy with no message (the sweep, then a claim), to see what happens by itself;
+  - one copy for each lot's send (for a one-lot session, the viewer's);
+  - the replacement copy, as before.
+
+  Each probe sweeps with a recording scheduler and then claims with a driver that drains the runner's deliveries. It records the inbox's answer, whether the sweep enqueued the attempt, the claim's outcome, whether a turn started, and whether the turn read the probe's own message. Each assertion then uses one of these observations:
+  - **any action but `queued`:** no turn starts with no message;
+  - **`queued`:** the no-message copy turns once the steps clear and nothing waits, and the sweep enqueued it;
+  - **`message`:** the named lot's send turns exactly when nothing waits, the sweep enqueued it, and the turn reads that message;
+  - **the viewer's own message:** for a queued session it goes in with the turn, except where a Capture edit broke the viewer's identity (known issue 1);
+  - **`none`, `replaced` and `history`:** Start fresh is refused;
+  - **`none`:** no lot's send starts a turn.
+
+  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/pg/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
+  - "a peer's turn after Resume leaves an answer unread on a lot a Capture edit took out of delivery", which records the runner behaviour behind known issue 1;
+  - the details test above.
+
+### Pre-review impact check
+
+- **Readers of changed code.**
+  - `readSessionFailure`: the details route only.
+  - The details route: both contracts clients.
+  - `FailureLoader` and `SessionFailureDetails`: `SessionPanel`, `SessionRowItem`, `AttemptDivider` (through `ConversationRow`), `AgentSessionCell` (through `AgentSessionTable` and `AgentSessions`), and `ProcessingWorkspace` and `SessionPage`, which pass `client.failure` through.
+
+  Search: `grep -rln "readSessionFailure\|FailureLoader\|loadFailure\|load={client.failure}\|failure: client.failure" intake-server/src frontend/src contracts/src`, outside tests: the 12 files named. Each loader now forwards the third argument or ignores it, and test loaders with two parameters still type-check.
+- **Siblings.** The summary read (`latestSessionFailures`) already projects per view inside the list's and the history's repeatable-read transactions. The details read was the only failure read outside one.
+- **What moved.** The details read's viewing job is now its caller's, not always the attempt's job. The default keeps the old behaviour for a caller that names none, including an older tab.
+- **Set and cleared.** Nothing is stored.
+
+### Adversarial pass
+
+The details read now reads the failure, the group's lots and the gates in one snapshot. A pause, a Match hold, a send or Start fresh landing during the read is either wholly before it or wholly after. The pause-then-message case the review named can no longer mix two states. A `job_id` that names a lot which has left the group is still one of its lots (`groupMembers` keeps departed lots), so it gets that lot's `departed` advice, as its history does. The generator's copies are arranged alike. Each copy is read before it is probed and must read alike, with peer IDs normalised to whether a peer is named. Any difference between copies fails the case instead of being blamed on the gates.

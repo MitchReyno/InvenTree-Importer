@@ -140,7 +140,7 @@ Every surface that says how a session continues SHALL render only the continuati
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
 - **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server shows no advice the read doesn't carry
+- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
 
 #### Scenario: A pill kept as history
 
