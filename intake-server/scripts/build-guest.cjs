@@ -85,7 +85,12 @@ function requestedBuild(argv) {
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index]
     const value = argv[index + 1]
-    if (!['--entry', '--name', '--outdir'].includes(flag) || !value || flag.slice(2) in options) {
+    const missingValue = !value || value.startsWith('--')
+    if (
+      !['--entry', '--name', '--outdir'].includes(flag) ||
+      missingValue ||
+      flag.slice(2) in options
+    ) {
       throw usage()
     }
     options[flag.slice(2)] = value

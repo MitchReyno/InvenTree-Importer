@@ -157,6 +157,11 @@ None yet.
     - Every module that imports a moved helper compiles against its new path (`pnpm typecheck:intake`), and no test mocks any of the moved modules (searched for `mock.module` and `mock.method`).
     - `build-guest.cjs` callers: the runner image's `guest-build` stage and the `controlled-lifecycle` fixture both pass the arguments they did before, and the no-argument and `--entry` forms are unchanged.
   - **Checks after the fixes:** the fast suite passed 1267 of 1268. The one failure is the known intermittent [#392](https://github.com/MitchReyno/InvenTree-Importer/issues/392) in `shared-vm-codex-catalog.test.ts`, which passed three times alone. `pnpm typecheck:intake`, `pnpm lint:readability` and `pnpm lint:unused` pass.
+- **2026-12-10T20:37+11:00, PR-2 review round 2 (GPT-6.2 Sol, 705e5b6b).** Nothing blocking. Three non-blocking findings, all fixed:
+  - **The guard read only each bundle's contributing inputs.** A database file the build resolved but tree-shook out of the output passed, though the design says "any resolved input". The guard now reads the build-wide `inputs` for `src/db/` sources and keeps the per-bundle check for emitted `pg`/`drizzle-orm` imports. A negative control builds an entry that imports `src/db/storable-text.ts` without using it and expects the guard to see it.
+  - **`--outdir --entry` was accepted,** with `--entry` taken as the directory. The parser now refuses an option whose value starts with `--`; the usage test covers `--outdir --entry` and `--outdir --name`.
+  - **The task's verification list still said every row ran,** and left the VM evidence's commit implicit. Both places now name L3's exception, and 2.4 says the VM rows ran on ffbbe47f and the review fixes were not requalified there.
+  - **Impact check.** `databaseImports` has one caller, the guard; the shipped-build test still checks every bundle's emitted imports. The value check applies to all three flags; the runner image and fixture pass ordinary values. Checks: `guest-bundle-imports` and `build-guest` (9 passed), `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tooling`.
 
 ## Plan review
 

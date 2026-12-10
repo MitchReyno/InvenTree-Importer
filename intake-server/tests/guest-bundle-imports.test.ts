@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,15 +14,16 @@ const DATABASE_PACKAGE = /^(pg|drizzle-orm)(\/|$)/
 const DATABASE_SOURCE = /(^|\/)src\/db\//
 
 interface Metafile {
+  inputs: Record<string, unknown>
   outputs: Record<
     string,
     { imports?: { path: string; external?: boolean }[]; inputs: Record<string, unknown> }
   >
 }
 
-/** Builds every guest entry the image ships, as its build stage does, and returns the metafile. */
-function buildGuest(outdir: string): Metafile {
-  const result = spawnSync(process.execPath, [SCRIPT, '--outdir', outdir], {
+/** Runs the guest build with `args` (none: every entry the image ships) and returns its metafile. */
+function build(outdir: string, ...args: string[]): Metafile {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args, '--outdir', outdir], {
     cwd: PACKAGE_ROOT,
     encoding: 'utf8',
     timeout: BUILD_MS,
@@ -30,35 +32,56 @@ function buildGuest(outdir: string): Metafile {
   return JSON.parse(readFileSync(join(outdir, 'metafile.json'), 'utf8')) as Metafile
 }
 
-/** Each bundle's database package imports and the database sources it was built from. */
+/**
+ * Each bundle's emitted database package imports, and the database sources the build resolved.
+ * Sources come from the whole build, so one that tree-shaking drops from a bundle still counts.
+ */
 function databaseImports(metafile: Metafile) {
-  const found: Record<string, { packages: string[]; sources: string[] }> = {}
+  const packages: Record<string, string[]> = {}
   for (const [output, bundle] of Object.entries(metafile.outputs)) {
     if (!output.endsWith('.mjs')) {
       continue
     }
-    const packages = new Set<string>()
+    const found = new Set<string>()
     for (const imported of bundle.imports ?? []) {
       if (imported.external && DATABASE_PACKAGE.test(imported.path)) {
-        packages.add(imported.path)
+        found.add(imported.path)
       }
     }
-    const sources = Object.keys(bundle.inputs).filter((input) => DATABASE_SOURCE.test(input))
-    found[output.slice(output.lastIndexOf('/') + 1)] = {
-      packages: [...packages].sort(),
-      sources: sources.sort(),
-    }
+    packages[output.slice(output.lastIndexOf('/') + 1)] = [...found].sort()
   }
-  return found
+  const sources = Object.keys(metafile.inputs)
+    .filter((input) => DATABASE_SOURCE.test(input))
+    .sort()
+  return { packages, sources }
+}
+
+function buildOutdir(t: { after: (cleanup: () => void) => void }, name: string) {
+  // Under the package, so the build's resolution check finds its dependencies.
+  const outdir = join(PACKAGE_ROOT, 'dist', `guest-imports-${process.pid}-${name}`)
+  t.after(() => rmSync(outdir, { recursive: true, force: true }))
+  return outdir
 }
 
 test('no guest bundle loads database code', (t) => {
-  // Under the package, so the build's resolution check finds its dependencies.
-  const outdir = join(PACKAGE_ROOT, 'dist', `guest-imports-${process.pid}`)
-  t.after(() => rmSync(outdir, { recursive: true, force: true }))
-  const found = databaseImports(buildGuest(outdir))
-  assert.ok(Object.keys(found).length > 0, 'the build produced no bundle')
-  for (const [bundle, imports] of Object.entries(found)) {
-    assert.deepEqual(imports, { packages: [], sources: [] }, bundle)
+  const found = databaseImports(build(buildOutdir(t, 'shipped')))
+  const bundles = Object.keys(found.packages)
+  assert.ok(bundles.length > 0, 'the build produced no bundle')
+  for (const bundle of bundles) {
+    assert.deepEqual(found.packages[bundle], [], bundle)
   }
+  assert.deepEqual(found.sources, [])
+})
+
+test('the guard sees a database source that tree-shaking drops from the bundle', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'guest-imports-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const entry = join(root, 'entry.mjs')
+  const unused = join(PACKAGE_ROOT, 'src/db/storable-text.ts')
+  writeFileSync(
+    entry,
+    `import { storableText } from ${JSON.stringify(unused)}\nconsole.log('guest')\n`,
+  )
+  const metafile = build(buildOutdir(t, 'control'), '--entry', entry, '--name', 'control')
+  assert.deepEqual(databaseImports(metafile).sources, ['src/db/storable-text.ts'])
 })

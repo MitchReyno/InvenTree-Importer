@@ -132,6 +132,8 @@ test('incomplete or unknown options are refused', () => {
     ['--entry', 'x.ts', '--entry', 'y.ts', '--name', 'x', '--outdir', 'out'],
     ['--outdir', 'out', '--name', 'x'],
     ['--outdir'],
+    ['--outdir', '--entry'],
+    ['--outdir', '--name'],
   ]) {
     const result = build(...args)
     assert.equal(result.status, 1, args.join(' '))
