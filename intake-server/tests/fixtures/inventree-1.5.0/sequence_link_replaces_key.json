@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read the new item (no key); link key A; read (hash of A); link key B to the same item; read (hash of B); scan key A (no longer found).",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read the new item (no key); link key A; read (hash of A); link key B to the same item; read (hash of B); scan key A (no longer found). Read replies are trimmed to the fields shown; link and scan replies are whole.",
   "name": "sequence_link_replaces_key",
   "steps": [
     {

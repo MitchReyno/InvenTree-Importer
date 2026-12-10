@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create with tags (no query); read it with ?tags=true; create with tags and ?tags=true; read it; PATCH tags (no query) on an untagged item; read it; PATCH the same tags with ?tags=true; read it.",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create with tags (no query); read it with ?tags=true; create with tags and ?tags=true; read it; PATCH tags (no query) on an untagged item; read it; PATCH tags with ?tags=true on another untagged item; read it. Reply bodies are trimmed to the fields shown; a create reply stays a one-element list.",
   "name": "sequence_stock_tag_writes",
   "steps": [
     {
@@ -8,9 +8,9 @@
         "path": "/api/stock/",
         "token": "writer",
         "body": {
-          "part": 7,
+          "part": 11,
           "quantity": "1",
-          "location": 6,
+          "location": 8,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"
@@ -19,25 +19,27 @@
       },
       "response": {
         "status": 201,
-        "body": {
-          "pk": 12,
-          "tags": [
-            "NOS",
-            "nsn:5961-00-123-4567"
-          ]
-        }
+        "body": [
+          {
+            "pk": 16,
+            "tags": [
+              "NOS",
+              "nsn:5961-00-123-4567"
+            ]
+          }
+        ]
       }
     },
     {
       "request": {
         "method": "GET",
-        "path": "/api/stock/12/?tags=true",
+        "path": "/api/stock/16/?tags=true",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 12,
+          "pk": 16,
           "tags": []
         }
       }
@@ -48,9 +50,9 @@
         "path": "/api/stock/?tags=true",
         "token": "writer",
         "body": {
-          "part": 7,
+          "part": 11,
           "quantity": "1",
-          "location": 6,
+          "location": 8,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"
@@ -59,25 +61,27 @@
       },
       "response": {
         "status": 201,
-        "body": {
-          "pk": 13,
-          "tags": [
-            "NOS",
-            "nsn:5961-00-123-4567"
-          ]
-        }
+        "body": [
+          {
+            "pk": 17,
+            "tags": [
+              "NOS",
+              "nsn:5961-00-123-4567"
+            ]
+          }
+        ]
       }
     },
     {
       "request": {
         "method": "GET",
-        "path": "/api/stock/13/?tags=true",
+        "path": "/api/stock/17/?tags=true",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 13,
+          "pk": 17,
           "tags": []
         }
       }
@@ -85,7 +89,7 @@
     {
       "request": {
         "method": "PATCH",
-        "path": "/api/stock/14/",
+        "path": "/api/stock/18/",
         "token": "writer",
         "body": {
           "tags": [
@@ -97,7 +101,7 @@
       "response": {
         "status": 200,
         "body": {
-          "pk": 14,
+          "pk": 18,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"
@@ -108,13 +112,13 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/stock/14/?tags=true",
+        "path": "/api/stock/18/?tags=true",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 14,
+          "pk": 18,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"
@@ -125,7 +129,7 @@
     {
       "request": {
         "method": "PATCH",
-        "path": "/api/stock/14/?tags=true",
+        "path": "/api/stock/19/?tags=true",
         "token": "writer",
         "body": {
           "tags": [
@@ -137,7 +141,7 @@
       "response": {
         "status": 200,
         "body": {
-          "pk": 14,
+          "pk": 19,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"
@@ -148,13 +152,13 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/stock/14/?tags=true",
+        "path": "/api/stock/19/?tags=true",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 14,
+          "pk": 19,
           "tags": [
             "NOS",
             "nsn:5961-00-123-4567"

@@ -88,6 +88,15 @@ function barcodeHash(data: string): string {
   return createHash('md5').update(data).digest('hex')
 }
 
+function assertMiss(step: RecordedStep): void {
+  const body = objectBody(step)
+  assert.equal(step.response.status, 400)
+  assert.deepEqual(Object.keys(body).sort(), ['barcode_data', 'barcode_hash', 'error', 'plugin'])
+  assert.equal(body.error, 'No match found for barcode data')
+  assert.equal(body.plugin, 'None')
+  assert.equal(body.barcode_hash, barcodeHash(String(body.barcode_data)))
+}
+
 /** The schema path for a recorded request: no query, numeric segments as `{id}`. */
 function schemaPath(path: string): string {
   const withoutQuery = path.split('?')[0] ?? path
@@ -218,11 +227,12 @@ test('a stock create echoes tags it does not store; a PATCH stores them; a read 
   ] = sequenceNamed('sequence_stock_tag_writes').steps
   assert.ok(plainCreate && plainRead && queryCreate && queryRead)
   assert.ok(patch && patchRead && queryPatch && queryPatchRead)
-  assert.deepEqual(objectBody(plainCreate).tags, tags)
+  assert.deepEqual(firstRow(plainCreate).tags, tags)
   assert.deepEqual(objectBody(plainRead).tags, [])
-  assert.deepEqual(objectBody(queryCreate).tags, tags)
+  assert.deepEqual(firstRow(queryCreate).tags, tags)
   assert.deepEqual(objectBody(queryRead).tags, [])
   assert.deepEqual(objectBody(patchRead).tags, tags)
+  assert.notEqual(objectBody(queryPatch).pk, objectBody(patch).pk)
   assert.deepEqual(objectBody(queryPatchRead).tags, tags)
   assert.equal('tags' in objectBody(caseNamed('stock_read')), false)
 })
@@ -241,13 +251,7 @@ test('a barcode miss is 400 with the exact error, plugin "None" and no model key
     'barcode_scan_miss_reader',
     'barcode_scan_after_unlink',
   ]) {
-    const entry = caseNamed(name)
-    const body = objectBody(entry)
-    assert.equal(entry.response.status, 400)
-    assert.deepEqual(Object.keys(body).sort(), ['barcode_data', 'barcode_hash', 'error', 'plugin'])
-    assert.equal(body.error, 'No match found for barcode data')
-    assert.equal(body.plugin, 'None')
-    assert.equal(body.barcode_hash, barcodeHash(String(body.barcode_data)))
+    assertMiss(caseNamed(name))
   }
 })
 
@@ -285,7 +289,7 @@ test('linking a second key to a keyed item replaces its key', () => {
   assert.equal(objectBody(afterA).barcode_hash, barcodeHash(keyA))
   assert.equal(linkB.response.status, 200)
   assert.equal(objectBody(afterB).barcode_hash, barcodeHash(keyB))
-  assert.equal(scanA.response.status, 400)
+  assertMiss(scanA)
 })
 
 test('scan history is off by default, so a scan stores nothing', () => {
