@@ -2759,26 +2759,35 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 }, 30_000)
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
-  // What the tab stored one save before the live batch: an older revision, title and cursor.
-  const earlierCursor = { ...fixture.cursor, sequence: '2' }
+  // The cursor is the stream head: one per committed event (`intake-server/src/db/authority.ts:156`).
+  const cursorAt = (sequence: number) => ({ ...fixture.cursor, sequence: String(sequence) })
+
+  // What the tab stored: revision 8 (creation and seven edits, each one event), then the Research
+  // job's queue and claim (`processing/commands.ts:149`, `processing/runner.ts:148`).
   const restored: CaptureSnapshotDto = {
     ...fixture,
     title: 'Packets before renaming',
-    revision: '9007199254740992',
-    cursor: earlierCursor,
+    revision: '8',
+    updated_at: '2026-11-01T11:00:00Z',
+    cursor: cursorAt(10),
   }
+  // The live batch, one rename later: an edit publishes one event (`capture/repository.ts:1843-1875`).
+  const live: CaptureSnapshotDto = { ...fixture, revision: '9', cursor: cursorAt(11) }
   const processing: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: restored.revision,
     runner_status: 'fixture_only',
-    cursor: earlierCursor,
+    cursor: restored.cursor,
     jobs: [
       {
         id: 'c0000000-0000-4000-8000-00000000000c',
         subject_id: lotId,
         stage: 'research',
-        revision: '1',
+        // Inserted at 1 (migration 0006:28), +1 when claimed (`processing/state.ts:162`).
+        revision: '2',
         state: 'running',
+        // A running job can be cancelled (`processing/state.ts:15-46`, `processing/read.ts:495`).
+        can_cancel: true,
         attempt_id: 'd0000000-0000-4000-8000-00000000000d',
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',
@@ -2789,6 +2798,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     ],
   }
   validate('CaptureSnapshot', restored)
+  validate('CaptureSnapshot', live)
   validate('ProcessingSnapshot', processing)
   const scope = { ...fixtureScope, origin: location.origin, historyId: fixtureHistory }
   // The warm-up's earlier writes would otherwise hold these back behind the write throttle.
@@ -2807,7 +2817,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       return bootstrap.promise.then(bootstrapRead)
     }
     if (path.endsWith(`/batches/${batchId}`)) {
-      return batchRead.promise.then(() => response(fixture))
+      return batchRead.promise.then(() => response(live))
     }
     if (path.endsWith(`/batches/${batchId}/processing`)) {
       return new Promise<Response>(() => undefined)
@@ -2840,7 +2850,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
 
   await act(async () => batchRead.resolve())
   expect(
-    await screen.findByRole('heading', { name: fixture.title }, { timeout: 8000 }),
+    await screen.findByRole('heading', { name: live.title }, { timeout: 8000 }),
   ).toBeInTheDocument()
   expect(document.querySelector('[data-display-only]')).toBeNull()
   // The live page, still waiting for Processing's own read before its commands open.

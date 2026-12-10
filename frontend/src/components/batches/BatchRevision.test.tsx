@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import {
+  projectRecords,
   validate,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
@@ -22,18 +23,41 @@ import { Batch } from './Batch'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const lotId = '20000000-0000-4000-8000-000000000002'
+const reelBId = '21000000-0000-4000-8000-000000000002'
+const partId = '22000000-0000-4000-8000-000000000002'
+const observationId = '23000000-0000-4000-8000-000000000002'
 const jobId = '30000000-0000-4000-8000-000000000003'
 const attemptId = '40000000-0000-4000-8000-000000000004'
+const continuationAttemptId = '41000000-0000-4000-8000-000000000004'
 const questionId = '50000000-0000-4000-8000-000000000005'
 const noteId = '80000000-0000-4000-8000-000000000008'
 const noteText = 'Reel label says 40 pcs.'
-/** SHA-256 of the note's UTF-8 text, as the server checks it (`processing/provenance.ts`). */
+/** SHA-256 of the note's UTF-8 text, as the server checks it (`processing/provenance.ts:45`). */
 const noteDigest = 'c552c7b1a3a5f03a6694b43da4bec51b42adfdf12e74d374086024d12f0c675c'
-const continuationAttemptId = '41000000-0000-4000-8000-000000000004'
-const reelBId = '21000000-0000-4000-8000-000000000002'
-const cursor = { stream_id: 'b0000000-0000-4000-8000-000000000002', sequence: '8' }
+const streamId = 'b0000000-0000-4000-8000-000000000002'
 
-const saved: CaptureSnapshotDto = {
+/**
+ * The cursor is the stream head, which every committed event advances by one
+ * (`capture/repository.ts:256,335`, `db/authority.ts:156`); Processing and Review read the same one.
+ */
+function cursorAt(sequence: number) {
+  return { stream_id: streamId, sequence: String(sequence) }
+}
+
+/** Revision 8: creation and seven edits, each publishing `capture_changed` (`capture/repository.ts:359,1272`). */
+const CAPTURE_EVENTS_AT_8 = 8
+
+const reelA: CaptureSnapshotDto['lots'][number] = {
+  id: lotId,
+  label: 'Reel A',
+  revision: '3',
+  contribution_key: 'a0000000-0000-4000-8000-000000000001',
+  part_subject_id: null,
+  quantity: { mode: 'inherit' },
+  location: { mode: 'inherit' },
+}
+
+const batchBase = {
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Counted reels',
@@ -44,6 +68,27 @@ const saved: CaptureSnapshotDto = {
   target_context_id: fixtureScope.targetContextId,
   defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
   parts: [],
+  notes: [],
+  observations: [],
+} satisfies Omit<CaptureSnapshotDto, 'lots' | 'cursor'>
+
+/** A job the deterministic runner holds: `fixture_only` (`processing/read.ts:494,797-810`). */
+const jobBase = {
+  id: jobId,
+  subject_id: lotId,
+  attempt_id: attemptId,
+  input_sha256: 'a'.repeat(64),
+  attempt_number: '1',
+  qualification: 'fixture_only',
+  proposals: [],
+  questions: [],
+} satisfies Partial<ProcessingSnapshotDto['jobs'][number]>
+
+// Review acceptance: a Research job queued, run and finished with a candidate for Reel A.
+
+/** Revision 8 with the note the candidate cites; then queue, run, proposal and finish events. */
+const estimatedBatch: CaptureSnapshotDto = {
+  ...batchBase,
   notes: [
     {
       id: noteId,
@@ -54,54 +99,29 @@ const saved: CaptureSnapshotDto = {
       producer: 'human',
     },
   ],
-  observations: [],
-  lots: [
-    {
-      id: lotId,
-      label: 'Reel A',
-      revision: '3',
-      contribution_key: 'a0000000-0000-4000-8000-000000000001',
-      part_subject_id: null,
-      quantity: { mode: 'inherit' },
-      location: { mode: 'inherit' },
-    },
-  ],
-  cursor,
-}
-const answered: CaptureSnapshotDto = {
-  ...saved,
-  revision: '9',
-  cursor: { ...cursor, sequence: '9' },
-  lots: [{ ...saved.lots[0], revision: '4', quantity: { mode: 'set', value: '37' } }],
+  lots: [reelA],
+  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 4),
 }
 
-const job: ProcessingSnapshotDto['jobs'][number] = {
-  id: jobId,
-  subject_id: lotId,
-  stage: 'research',
-  revision: '2',
-  state: 'ready',
-  attempt_id: attemptId,
-  input_sha256: 'a'.repeat(64),
-  attempt_number: '1',
-  qualification: 'fixture_only',
-  proposals: [],
-  questions: [],
-}
-
-/** A finished Research job whose candidate estimates Reel A's quantity. */
 const estimated: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
-  cursor,
+  cursor: estimatedBatch.cursor,
   jobs: [
     {
-      ...job,
+      ...jobBase,
+      stage: 'research',
+      // Inserted at 1 (0006:28), then +1 to running and +1 to ready (`processing/state.ts:162`).
+      revision: '3',
+      state: 'ready',
+      // Only a queued, running, waiting or interrupted job can be cancelled (`processing/state.ts:15-46`).
+      can_cancel: false,
       proposals: [
         {
           id: '60000000-0000-4000-8000-000000000006',
           message_id: '70000000-0000-4000-8000-000000000007',
+          // `/4` quantity estimates come from the deterministic runner (`processing/messages.ts:87`).
           value: {
             schema_version: 'bench-intake-proposal/4',
             subject_id: lotId,
@@ -115,89 +135,177 @@ const estimated: ProcessingSnapshotDto = {
   ],
 }
 
-const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
-  id: questionId,
-  job_id: jobId,
-  attempt_id: attemptId,
-  input_sha256: 'a'.repeat(64),
-  revision: '1',
-  state: 'open',
-  subject_id: lotId,
-  spec: { kind: 'quantity', prompt: 'How many are on Reel A?', reason: 'Label is torn.' },
-}
-
-/** An Examine job asking how many Reel A holds. */
-const asking: ProcessingSnapshotDto = {
-  batch_id: batchId,
-  capture_revision: '8',
-  runner_status: 'fixture_only',
-  cursor,
-  jobs: [{ ...job, stage: 'examine', state: 'waiting_for_user', questions: [question] }],
-}
-
-/** After the answer: the question answered and the job queued on a new attempt (`processing/answers.ts`). */
-const continuing: ProcessingSnapshotDto = {
-  ...asking,
-  capture_revision: '9',
-  cursor: { ...cursor, sequence: '9' },
-  jobs: [
-    {
-      ...asking.jobs[0],
-      state: 'queued',
-      revision: '3',
-      attempt_id: continuationAttemptId,
-      attempt_number: '2',
-      input_sha256: 'c'.repeat(64),
-      questions: [{ ...question, state: 'answered', revision: '2' }],
-    },
-  ],
-}
-
-/** Two reels, so a focus that ignored the address and took the first lot would show. */
-const twoReels: CaptureSnapshotDto = {
-  ...saved,
-  notes: [],
-  lots: [
-    ...saved.lots,
-    {
-      id: reelBId,
-      label: 'Reel B',
-      revision: '1',
-      contribution_key: 'a0000000-0000-4000-8000-000000000002',
-      part_subject_id: null,
-      quantity: { mode: 'inherit' },
-      location: { mode: 'inherit' },
-    },
-  ],
-}
-
-/** A finished Research job for each reel, as the session snapshot keeps them. */
-const researched: ProcessingSnapshotDto = {
-  batch_id: batchId,
-  capture_revision: '8',
-  runner_status: 'fixture_only',
-  cursor,
-  jobs: [
-    job,
-    {
-      ...job,
-      id: '31000000-0000-4000-8000-000000000003',
-      subject_id: reelBId,
-      attempt_id: '42000000-0000-4000-8000-000000000004',
-    },
-  ],
-}
-
+/** No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`). */
 const workspace: ManualWorkspaceDto = {
   batch_id: batchId,
   revision: '8',
   supported: true,
+  // The one qualified executor (`execution/plan.ts:6`).
   capability: 'owned-fake-stock/1',
-  lots: [{ lot_id: lotId, reviewed: false, issues: [] }],
+  lots: [
+    {
+      lot_id: lotId,
+      reviewed: false,
+      issues: [
+        {
+          code: 'part_choice_required',
+          message: 'Explicitly choose a new Part or an observed existing Part for this lot.',
+          lot_id: lotId,
+          run_id: null,
+        },
+        {
+          code: 'quantity_required',
+          message: 'Choose an exact positive quantity for this lot.',
+          lot_id: lotId,
+          run_id: null,
+        },
+      ],
+    },
+  ],
   runs: [],
   preparations: [],
   preparations_truncated: false,
-  cursor,
+  cursor: estimatedBatch.cursor,
+}
+
+// The Overview: a reviewed lot with an existing Part and 40 pieces, then a Reading question
+// answered 37.
+
+/**
+ * Revision 8, plus the Part observation (`capture/repository.ts:1914`), the review
+ * (`review/mark-reviewed.ts:40`), and queue, run and question (`processing/commands.ts:149`,
+ * `runner.ts:148`, `messages.ts:286`).
+ */
+const reviewedBatch: CaptureSnapshotDto = {
+  ...batchBase,
+  observations: [
+    {
+      id: observationId,
+      model: 'part',
+      pk: '29',
+      target_context_id: fixtureScope.targetContextId,
+      label: '10 kΩ 0603 resistor',
+      observed_at: '2026-11-02T00:00:00Z',
+    },
+  ],
+  parts: [
+    {
+      id: partId,
+      label: '10 kΩ resistors',
+      revision: '2',
+      choice: {
+        mode: 'set',
+        value: {
+          observation_id: observationId,
+          target_context_id: fixtureScope.targetContextId,
+          model: 'part',
+          pk: '29',
+        },
+      },
+    },
+  ],
+  lots: [{ ...reelA, part_subject_id: partId, quantity: { mode: 'set', value: '40' } }],
+  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 5),
+}
+
+/**
+ * The answer's lot edit bumps the batch and the lot (`processing/answers.ts:181-186`), and
+ * publishes `capture_changed` and `processing_changed` (`answers.ts:334-335`).
+ */
+const answeredBatch: CaptureSnapshotDto = {
+  ...reviewedBatch,
+  revision: '9',
+  updated_at: '2026-11-02T00:10:00Z',
+  lots: [{ ...reviewedBatch.lots[0], revision: '4', quantity: { mode: 'set', value: '37' } }],
+  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 7),
+}
+
+/** A runner question on a lot's Reading job; only the batch's Examine lead has no subject (0018:24). */
+const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
+  id: questionId,
+  job_id: jobId,
+  attempt_id: attemptId,
+  input_sha256: jobBase.input_sha256,
+  // Inserted at 1 (0006:88); `asked_at` defaults to now (`processing/schema.ts:148`).
+  revision: '1',
+  state: 'open',
+  subject_id: lotId,
+  spec: { kind: 'quantity', prompt: 'How many are on Reel A?', reason: 'Label is torn.' },
+  asked_at: '2026-11-02T00:05:00Z',
+  // A runner job has no session history (`processing/answered-questions.ts:93`).
+  session_history: false,
+}
+
+const asking: ProcessingSnapshotDto = {
+  batch_id: batchId,
+  capture_revision: '8',
+  runner_status: 'fixture_only',
+  cursor: reviewedBatch.cursor,
+  jobs: [
+    {
+      ...jobBase,
+      stage: 'reading',
+      // 1 queued, 2 running, 3 waiting on the question (`processing/messages.ts:281-282`).
+      revision: '3',
+      state: 'waiting_for_user',
+      can_cancel: true,
+      questions: [question],
+    },
+  ],
+}
+
+/** The answer's basis, as the answer form sends it. */
+const ANSWER_BASIS = 'counted'
+
+/**
+ * After the answer: the question answered at revision 2, the job queued on a numbered-on attempt
+ * at revision 4 (`processing/answers.ts:282-320`), and the answer summarised
+ * (`answered-questions.ts:102-117`, `answer-summary.ts:24-26,111-127`).
+ */
+const continuing: ProcessingSnapshotDto = {
+  ...asking,
+  capture_revision: '9',
+  cursor: answeredBatch.cursor,
+  jobs: [
+    {
+      ...asking.jobs[0],
+      revision: '4',
+      state: 'queued',
+      attempt_id: continuationAttemptId,
+      attempt_number: '2',
+      input_sha256: 'c'.repeat(64),
+      can_cancel: true,
+      questions: [
+        {
+          ...question,
+          state: 'answered',
+          revision: '2',
+          answer: {
+            answer_id: 'c0000000-0000-4000-8000-000000000003',
+            answered_at: '2026-11-02T00:10:00Z',
+            values: [
+              {
+                step_id: null,
+                prompt: 'How many are on Reel A?',
+                text: `37 · ${ANSWER_BASIS}`,
+                truncated: false,
+              },
+            ],
+            effects: [{ kind: 'quantity', lot_id: lotId, value: '37', basis: ANSWER_BASIS }],
+          },
+        },
+      ],
+    },
+  ],
+}
+
+/** The receipt names the continuation attempt and the edit's revision (`processing/answers.ts:336-342`). */
+const receipt = {
+  answer_id: 'c0000000-0000-4000-8000-000000000003',
+  question_id: questionId,
+  attempt_id: continuationAttemptId,
+  capture_revision: '9',
+  command_id: 'd0000000-0000-4000-8000-000000000004',
 }
 
 const idleStep = {
@@ -211,9 +319,9 @@ const idleStep = {
   ready_lots: 0,
 }
 
-// Shaped as `intake-server/src/attention/projection.ts` projects them: a question item's title is
-// its prompt, and a changed lot's item is titled with the lot's label.
-/** Revision 8: the open question, on a lot that was reviewed. */
+// Counted as `attention/projection.ts:185-235` and `processing/steps.ts:39-121` count them: the
+// question item is titled with its prompt (:38-58), a changed lot's with its label (:102-113).
+/** Revision 8: the open question, on a lot reviewed and ready to add. */
 const attentionBefore: BatchAttentionDto = {
   batch_id: batchId,
   revision: '8',
@@ -230,8 +338,8 @@ const attentionBefore: BatchAttentionDto = {
       inventory: idleStep,
     },
   },
-  review: { to_check: 0, changed_after_review: 0, needs_answer: 1, to_decide: 0, records: 0 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  review: { to_check: 0, changed_after_review: 0, needs_answer: 1, to_decide: 0, records: 2 },
+  changes: { ready: 1, failed: 0, uncertain: 0, runs: 0 },
   items: [
     {
       key: `question:${questionId}`,
@@ -246,7 +354,7 @@ const attentionBefore: BatchAttentionDto = {
   items_truncated: false,
 }
 
-/** Revision 9: the answer set the quantity, so the reviewed lot changed after review. */
+/** Revision 9: the new quantity left the lot's review behind (`operator-review/review-state.ts:73-95`). */
 const attentionAfter: BatchAttentionDto = {
   ...attentionBefore,
   revision: '9',
@@ -255,7 +363,8 @@ const attentionAfter: BatchAttentionDto = {
     questions: 0,
     steps: { ...attentionBefore.processing.steps, examine: { ...idleStep, jobs: 1, queued: 1 } },
   },
-  review: { to_check: 1, changed_after_review: 1, needs_answer: 0, to_decide: 0, records: 0 },
+  review: { to_check: 1, changed_after_review: 1, needs_answer: 0, to_decide: 0, records: 2 },
+  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
   items: [
     {
       key: `changed:${lotId}`,
@@ -264,6 +373,43 @@ const attentionAfter: BatchAttentionDto = {
       title: 'Reel A',
       detail: 'Changed since it was reviewed',
       route: `${batchId}/review/lots/${lotId}`,
+    },
+  ],
+}
+
+// The `?lot=` focus: two reels, each with a finished Research job.
+
+/** Revision 8; one queue command for both, then each run and finish in the one lane. */
+const twoReels: CaptureSnapshotDto = {
+  ...batchBase,
+  lots: [
+    reelA,
+    {
+      ...reelA,
+      id: reelBId,
+      label: 'Reel B',
+      contribution_key: 'a0000000-0000-4000-8000-000000000002',
+    },
+  ],
+  cursor: cursorAt(CAPTURE_EVENTS_AT_8 + 5),
+}
+
+const researched: ProcessingSnapshotDto = {
+  batch_id: batchId,
+  capture_revision: '8',
+  runner_status: 'fixture_only',
+  cursor: twoReels.cursor,
+  jobs: [
+    { ...jobBase, stage: 'research', revision: '3', state: 'ready', can_cancel: false },
+    {
+      ...jobBase,
+      id: '31000000-0000-4000-8000-000000000003',
+      subject_id: reelBId,
+      attempt_id: '42000000-0000-4000-8000-000000000004',
+      stage: 'research',
+      revision: '3',
+      state: 'ready',
+      can_cancel: false,
     },
   ],
 }
@@ -278,13 +424,7 @@ function processingClient(read: ProcessingClient['read'], onAnswer = () => {}) {
     cancel: vi.fn(),
     answer: vi.fn(async () => {
       onAnswer()
-      return {
-        answer_id: 'c0000000-0000-4000-8000-000000000003',
-        question_id: questionId,
-        attempt_id: continuationAttemptId,
-        capture_revision: '9',
-        command_id: 'd0000000-0000-4000-8000-000000000004',
-      }
+      return receipt
     }),
   } satisfies ProcessingClient
 }
@@ -317,16 +457,27 @@ beforeAll(async () => {
   expect(
     Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''),
   ).toBe(noteDigest)
-  validate('CaptureSnapshot', saved)
-  validate('CaptureSnapshot', answered)
-  validate('CaptureSnapshot', twoReels)
-  validate('ProcessingSnapshot', estimated)
-  validate('ProcessingSnapshot', asking)
-  validate('ProcessingSnapshot', continuing)
-  validate('ProcessingSnapshot', researched)
+  for (const capture of [estimatedBatch, reviewedBatch, answeredBatch, twoReels]) {
+    validate('CaptureSnapshot', capture)
+  }
+  for (const processing of [estimated, asking, continuing, researched]) {
+    validate('ProcessingSnapshot', processing)
+  }
   validate('ManualWorkspace', workspace)
+  validate('ProcessingAnswerReceipt', receipt)
   validate('BatchAttention', attentionBefore)
   validate('BatchAttention', attentionAfter)
+  // The records count and decisions come from the same projection the server's attention reads.
+  for (const [capture, processing, attention] of [
+    [reviewedBatch, asking, attentionBefore],
+    [answeredBatch, continuing, attentionAfter],
+  ] as const) {
+    const { records } = projectRecords({ capture, processing, lotGroups: null })
+    expect(records).toHaveLength(Number(attention.review.records))
+    expect(
+      records.filter((record) => record.state === 'choose' || record.state === 'unsupported'),
+    ).toEqual([])
+  }
 })
 
 beforeEach(() => {
@@ -345,14 +496,17 @@ test('Review’s candidate can’t be accepted while Processing is read again, a
   // Every read after the first is held until the test lets the refresh land.
   const processing = processingClient(async () => estimated)
   processing.read.mockResolvedValueOnce(estimated).mockImplementation(() => refresh.promise)
+  // No polling, so the only refresh is the one the test starts.
   render(
-    <Batch
-      id={batchId}
-      client={{ read: vi.fn(async () => saved) } as unknown as Client}
-      manual={manualClient()}
-      route={`${batchId}/review/lots/${lotId}`}
-      onDirtyChange={vi.fn()}
-    />,
+    <RetainedPollIntervalContext.Provider value={false}>
+      <Batch
+        id={batchId}
+        client={{ read: vi.fn(async () => estimatedBatch) } as unknown as Client}
+        manual={manualClient()}
+        route={`${batchId}/review/lots/${lotId}`}
+        onDirtyChange={vi.fn()}
+      />
+    </RetainedPollIntervalContext.Provider>,
     { cache, clients: { processing } },
   )
   await waitFor(() => expect(acceptanceAvailable()).toBe(true))
@@ -360,8 +514,10 @@ test('Review’s candidate can’t be accepted while Processing is read again, a
   await act(async () => {
     void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batchId) })
   })
-  await waitFor(() => expect(processing.read.mock.calls.length).toBeGreaterThan(1))
-  expect(acceptanceAvailable()).toBe(false)
+  await waitFor(() => {
+    expect(processing.read).toHaveBeenCalledTimes(2)
+    expect(acceptanceAvailable()).toBe(false)
+  })
 
   await act(async () => refresh.resolve(estimated))
   await waitFor(() => expect(acceptanceAvailable()).toBe(true))
@@ -373,7 +529,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   let answeredOnServer = false
   const nextAttention = deferred<BatchAttentionDto>()
   const client = {
-    read: vi.fn(async () => (answeredOnServer ? answered : saved)),
+    read: vi.fn(async () => (answeredOnServer ? answeredBatch : reviewedBatch)),
   } as unknown as Client
   const processing = processingClient(
     async () => (answeredOnServer ? continuing : asking),
@@ -410,8 +566,24 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   view.rerender(ui(`${batchId}/processing/examine/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), '37')
   await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  // The summary in `continuing` follows the value the form sent.
   await waitFor(() =>
-    expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(answered),
+    expect(processing.answer).toHaveBeenCalledWith(
+      batchId,
+      questionId,
+      expect.objectContaining({
+        value: { kind: 'quantity', value: '37', basis: ANSWER_BASIS },
+        attempt_id: attemptId,
+        expected_capture_revision: '8',
+        expected_question_revision: '1',
+      }),
+      expect.any(String),
+    ),
+  )
+  await waitFor(() =>
+    expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(
+      answeredBatch,
+    ),
   )
   await waitFor(() =>
     expect(
