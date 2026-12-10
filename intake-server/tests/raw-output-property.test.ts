@@ -297,16 +297,13 @@ function quotedLayers(random: Random, text: string, depth: number) {
   return quoted
 }
 
-/**
- * An ANSI control sequence: parameters, perhaps an intermediate byte, and a final byte. No
- * sequence ends in `\`, which as raw text pairs with whatever quoting follows it.
- */
+/** An ANSI control sequence: parameters, perhaps an intermediate byte, and any final byte. */
 function controlSequence(random: Random) {
   const parameters = Array.from({ length: random.int(4) }, () =>
     random.pick([...'0123456789;:?']),
   ).join('')
   const intermediate = random.int(4) === 0 ? random.pick([...' !"#$%&\'()*+,-./']) : ''
-  const finals = [...'@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~']
+  const finals = [...'@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~']
   return `\u001b[${parameters}${intermediate}${random.pick(finals)}`
 }
 

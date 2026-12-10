@@ -1451,6 +1451,29 @@ test('a unicode-escaped control sequence quoted again keeps its final letter', a
   }
 })
 
+test('a control sequence ending in a backslash does not end a Bearer span', async () => {
+  // Read as quoting, the final `\` pairs with the token's first letter and cuts the sequence short.
+  const token = 'tJ'.repeat(15)
+  for (const sequence of ['\u001b[0\\', JSON.stringify('\u001b[0\\').slice(1, -1)]) {
+    const text = `prefix Bearer${' '.repeat(65)}${sequence}${token} diagnostic tail`
+    for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+      const rec = recorder({ secrets: [] })
+      if (route === 'stdout') {
+        line(rec, toolResult(text))
+      } else if (route === 'stderr') {
+        err(rec, `${text}\n`)
+      } else {
+        err(rec, text)
+        rec.endedEarly()
+      }
+      const record = (await finish(rec)) as RawOutputCaptureDto
+      const kept = record.stdout.text + record.stderr.text
+      assert.ok(!kept.includes('tJtJtJtJ'), `${route}, ${JSON.stringify(sequence)}`)
+      assert.ok(kept.includes('diagnostic'), `${route}, ${JSON.stringify(sequence)}`)
+    }
+  }
+})
+
 test('a colour code escaped as unicode and quoted again does not end a Bearer span', async () => {
   const rec = recorder({ secrets: [] })
   const token = 'G'.repeat(30)

@@ -38,9 +38,12 @@ const BEARER_LABEL = 'authorization'
 
 /**
  * One formatting unit that can sit between `Bearer` and its token, read in the unquoted view:
- * whitespace, a backspace, or an ANSI control sequence.
+ * whitespace, a backspace, or an escape character with the control sequence it starts, complete
+ * or cut short. The view can't tell a sequence's final `\` from quoting, and may pair it with what
+ * follows; that takes only the backslash, never a token character, so a cut-short sequence is
+ * still formatting.
  */
-const BEARER_SEPARATOR = /[\s\u0008]|\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
+const BEARER_SEPARATOR = /[\s\u0008]|\u001b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]?)?/y
 
 /** What each JSON string escape other than `\uXXXX` stands for. */
 const STRING_ESCAPES: Readonly<Record<string, string>> = {
