@@ -6,7 +6,8 @@ import {
   MEDIA_INPUT_MAX_SUBJECTS,
   MEDIA_INPUT_MAX_VERSIONS,
 } from '@invimport/contracts/media'
-import { canonicalMedia, type MediaInputs, type MediaInputVersion } from './input-manifest.ts'
+import { canonicalMedia } from './canonical.ts'
+import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
 import { sha256 } from '#/digest.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'

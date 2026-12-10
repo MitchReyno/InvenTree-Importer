@@ -2,9 +2,9 @@ import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import { idempotent, type CommandScope } from '#/db/authority.ts'
-import { canonicalMedia } from './input-manifest.ts'
+import { canonicalMedia } from './canonical.ts'
 
-export { canonicalMedia } from './input-manifest.ts'
+export { canonicalMedia } from './canonical.ts'
 
 /** Existing command authority retains exact media JSON strings; callers validate parsed outputs. */
 export async function idempotentMedia(

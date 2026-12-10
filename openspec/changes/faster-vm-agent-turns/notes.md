@@ -146,16 +146,17 @@ None yet.
   - **O rows:** O1, O2, O3-capacity, O3-admission and O3-greeting-cancel passed on this branch's fixtures. O3-gate-cancel passed its normal half, then failed its control half once: the cancel landed just after the bypassed guest started, both probes for the turn's end answered `guest_turn_refused`, and the turn failed with `research_reap_unconfirmed`. The row passed on rerun. PR-2 touches neither path, so this is filed as [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554) (Medium), linked to #441 and #443.
   - **L1 and L2:** each case ran on main's image and then on this branch's, alternately, so both saw the same VM load. All passed with launch checks and no leftovers. One L2 Codex web-off case on main's image got a wrong image answer from the model; the pair was rerun and both passed, and the failed run is left out of the timings.
   - **L3 not rerun (departure).** The management and catalogue services run `credential-main` and `catalog-main`. Their bundles' code is identical before and after PR-2: only path comments differ, from the local copy's linked `node_modules`. So L3 would retest PR-1's services. `guest-main` and `tool-worker`, the bundles that changed, are what L1 and L2 run.
-  - **Timings** (milliseconds, from the coordinator's `at_ms` events; three runs per route and side):
-
-    | Route | go→greeted before | after | acquiring→admitted before | after |
-    | --- | --- | --- | --- | --- |
-    | Claude plain | 1050–2188 | 367–938 | 3311–6016 | 2806–5750 |
-    | Codex plain | 1076–1735 | 469–1231 | 3955–5148 | 2809–4655 |
-    | Claude tools | 1992–2078 | 808–1127 | 5071–5584 | 3817–4448 |
-    | Codex tools | 1871–2109 | 823–2120 | 4533–5812 | 3521–5308 |
-
-    Guest start-up fell by about 1 s on every route; one Codex tools run after the move (2120) was as slow as before. Admission moved less and overlaps, because it also includes the provider CLI's own start. The VM was busier than during PR-1's measurements: main's plain routes greeted in 1.05–2.19 s here, against 0.77–0.88 s then.
+  - **Timings:** both intervals, before and after, for all four routes are in the PR description. Guest start-up (go→greeted) fell by about 1 s on most runs; admission moved less and the ranges overlap, because it also includes the provider CLI's own start.
+- **2026-12-10T21:05+11:00, PR-2 review round 1 (GPT-6.2 Sol, bde42191).** One blocking and three non-blocking findings, all fixed:
+  - **Blocking: `encoding.ts` now ran contract registration at import.** Its `canonicalMedia` re-export loaded `input-manifest.ts`, which imports `@invimport/contracts/media` and so registers the `int64` format. `canonicalMedia` now has its own module, `media/canonical.ts`, which imports only `@invimport/contracts/json`. `encoding.ts`, `inputs.ts` and `input-manifest.ts` import it from there.
+  - **The guard copied the build's entry list.** `build-guest.cjs` now accepts `--outdir` alone, building the entries the image ships into that directory. The guard runs that build once and checks every bundle it produces, so a new or renamed entry is covered. The usage test refuses `--outdir` with only `--name`, and a bare `--outdir`. Mutation check: pointing `synthetic-turn.ts`'s `sha256` back at `db/authority.ts` fails the guard on `guest-main.mjs`.
+  - **Task 2.4 claimed every matrix row.** It now names L3's exception, which the notes already gave.
+  - **The timing table was evidence in the notes.** It is on the PR now.
+  - **Impact check.**
+    - The other re-exports: `db/authority.ts` re-exports from `src/digest.ts`, which imports only `node:crypto`. `inputs.ts` re-exports from `input-manifest.ts` but already imported `@invimport/contracts/media` itself, so its import-time work is unchanged.
+    - Every module that imports a moved helper compiles against its new path (`pnpm typecheck:intake`), and no test mocks any of the moved modules (searched for `mock.module` and `mock.method`).
+    - `build-guest.cjs` callers: the runner image's `guest-build` stage and the `controlled-lifecycle` fixture both pass the arguments they did before, and the no-argument and `--entry` forms are unchanged.
+  - **Checks after the fixes:** the fast suite passed 1267 of 1268. The one failure is the known intermittent [#392](https://github.com/MitchReyno/InvenTree-Importer/issues/392) in `shared-vm-codex-catalog.test.ts`, which passed three times alone. `pnpm typecheck:intake`, `pnpm lint:readability` and `pnpm lint:unused` pass.
 
 ## Plan review
 

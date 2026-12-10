@@ -62,17 +62,24 @@ if (failed.length > 0) {
 `
 
 function usage() {
-  return new Error('usage: build-guest.cjs [--entry <file> --name <basename> --outdir <dir>]')
+  return new Error(
+    'usage: build-guest.cjs [--outdir <dir>] | [--entry <file> --name <basename> --outdir <dir>]',
+  )
+}
+
+/** The guest entries the image ships, keyed by output basename. */
+function defaultEntries() {
+  const entries = {}
+  for (const entry of GUEST_ENTRIES) {
+    entries[basename(entry, extname(entry))] = entry
+  }
+  return entries
 }
 
 /** The entries to build, keyed by output basename, and the output directory. */
 function requestedBuild(argv) {
   if (argv.length === 0) {
-    const entries = {}
-    for (const entry of GUEST_ENTRIES) {
-      entries[basename(entry, extname(entry))] = entry
-    }
-    return { entries, outdir: resolve(PACKAGE_ROOT, DEFAULT_OUTDIR) }
+    return { entries: defaultEntries(), outdir: resolve(PACKAGE_ROOT, DEFAULT_OUTDIR) }
   }
   const options = {}
   for (let index = 0; index < argv.length; index += 2) {
@@ -82,6 +89,9 @@ function requestedBuild(argv) {
       throw usage()
     }
     options[flag.slice(2)] = value
+  }
+  if (options.outdir && !options.entry && !options.name) {
+    return { entries: defaultEntries(), outdir: resolve(PACKAGE_ROOT, options.outdir) }
   }
   if (
     !options.entry ||
