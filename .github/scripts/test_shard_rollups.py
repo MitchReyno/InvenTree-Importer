@@ -73,7 +73,12 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         package = PACKAGE.read_text(encoding="utf-8")
-        for script in ("test", "test:pg", "test:process:parallel", "test:process:serial"):
+        for script in (
+            "test",
+            "test:pg",
+            "test:process:parallel",
+            "test:process:serial",
+        ):
             with self.subTest(script=script):
                 self.assertIn("INTAKE_TEST_JUNIT", package)
                 self.assertIn(f'"{script}":', package)

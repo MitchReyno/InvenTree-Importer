@@ -6,6 +6,11 @@ on:
       intake:
         type: boolean
         required: true
+      # A commit to test instead of the triggering ref; tier-baseline.yml measures a PR's base.
+      ref:
+        type: string
+        required: false
+        default: ''
 
 jobs:
   # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
@@ -41,6 +46,8 @@ jobs:
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
     steps: &intake-shard-steps
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -67,6 +74,8 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
         run: |
           mkdir -p "$REPORT_DIR"
+          TESTED_SHA=$(git rev-parse HEAD)
+          export TESTED_SHA
           python3 - <<'PY'
           import json
           import os
@@ -79,6 +88,7 @@ jobs:
                       "name": os.environ["SHARD_NAME"],
                       "script": os.environ["TIER_SCRIPT"],
                       "shard": os.environ["SHARD_KEY"],
+                      "sha": os.environ["TESTED_SHA"],
                   },
                   indent=2,
               )
@@ -131,6 +141,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v7
         continue-on-error: true
         with:
@@ -152,6 +164,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v7
         continue-on-error: true
         with:

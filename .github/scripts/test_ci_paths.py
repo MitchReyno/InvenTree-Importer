@@ -239,7 +239,10 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")
-        for path in ("tooling/test-budgets/budgets.json", "tooling/test-budgets/allow.json"):
+        for path in (
+            "tooling/test-budgets/budgets.json",
+            "tooling/test-budgets/allow.json",
+        ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
@@ -473,8 +476,14 @@ class CommentClassifierTests(unittest.TestCase):
     def test_placement_exceptions_are_code(self):
         # The placement guard reads this comment, so adding or removing one changes a test run.
         allow = "// test-placement-allow: network binds one loopback port\n"
-        for path in ("intake-server/tests/unit/local/a.test.ts", "frontend/src/a.test.ts"):
-            for before, after in (("x()\n", allow + "x()\n"), (allow + "x()\n", "x()\n")):
+        for path in (
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            for before, after in (
+                ("x()\n", allow + "x()\n"),
+                (allow + "x()\n", "x()\n"),
+            ):
                 with self.subTest(path=path, adding=before == "x()\n"):
                     self.assert_comment_only(path, before, after, False)
 
@@ -828,7 +837,9 @@ def audit_inventory(script, package=ROOT / "intake-server"):
             continue
         if any(character in token for character in "*?["):
             files.update(
-                path.relative_to(package).as_posix() for path in package.glob(token) if path.is_file()
+                path.relative_to(package).as_posix()
+                for path in package.glob(token)
+                if path.is_file()
             )
         elif (package / token).is_file():
             files.add(token)
@@ -837,8 +848,12 @@ def audit_inventory(script, package=ROOT / "intake-server"):
 
 def missing_audits(script, package=ROOT / "intake-server"):
     return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
+
+
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
-FRONTEND_TESTS = 'node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"'
+FRONTEND_TESTS = (
+    'node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"'
+)
 TEST_COMMANDS = (
     "uv run pytest",
     FRONTEND_TESTS,
@@ -930,7 +945,9 @@ class WorkflowRouteTests(unittest.TestCase):
                 self.assertTrue(caller_runs(caller))
 
     def test_policy_script_collects_every_source_audit(self):
-        scripts = json.loads((ROOT / "intake-server" / "package.json").read_text(encoding="utf-8"))
+        scripts = json.loads(
+            (ROOT / "intake-server" / "package.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
