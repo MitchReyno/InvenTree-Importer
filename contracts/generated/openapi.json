@@ -30333,12 +30333,18 @@
                       "type": "object",
                       "required": [
                         "questions",
+                        "waiting_questions",
                         "searching",
                         "unavailable",
                         "unsettled"
                       ],
                       "properties": {
                         "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "waiting_questions": {
                           "minimum": 0,
                           "maximum": 100000,
                           "type": "integer"
@@ -30365,12 +30371,18 @@
                       "type": "object",
                       "required": [
                         "questions",
+                        "waiting_questions",
                         "searching",
                         "unavailable",
                         "unsettled"
                       ],
                       "properties": {
                         "questions": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "waiting_questions": {
                           "minimum": 0,
                           "maximum": 100000,
                           "type": "integer"
@@ -30477,6 +30489,14 @@
           },
           "paused_truncated": {
             "type": "boolean"
+          },
+          "match_batches": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+              "type": "string"
+            }
           },
           "work_truncated": {
             "type": "boolean"
@@ -30767,12 +30787,18 @@
                     "type": "object",
                     "required": [
                       "questions",
+                      "waiting_questions",
                       "searching",
                       "unavailable",
                       "unsettled"
                     ],
                     "properties": {
                       "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "waiting_questions": {
                         "minimum": 0,
                         "maximum": 100000,
                         "type": "integer"
@@ -30799,12 +30825,18 @@
                     "type": "object",
                     "required": [
                       "questions",
+                      "waiting_questions",
                       "searching",
                       "unavailable",
                       "unsettled"
                     ],
                     "properties": {
                       "questions": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      },
+                      "waiting_questions": {
                         "minimum": 0,
                         "maximum": 100000,
                         "type": "integer"
@@ -350197,12 +350229,18 @@
             "type": "object",
             "required": [
               "questions",
+              "waiting_questions",
               "searching",
               "unavailable",
               "unsettled"
             ],
             "properties": {
               "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "waiting_questions": {
                 "minimum": 0,
                 "maximum": 100000,
                 "type": "integer"
@@ -350229,12 +350267,18 @@
             "type": "object",
             "required": [
               "questions",
+              "waiting_questions",
               "searching",
               "unavailable",
               "unsettled"
             ],
             "properties": {
               "questions": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "waiting_questions": {
                 "minimum": 0,
                 "maximum": 100000,
                 "type": "integer"

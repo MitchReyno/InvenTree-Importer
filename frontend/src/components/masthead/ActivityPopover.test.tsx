@@ -180,8 +180,29 @@ function rows(group: HTMLElement) {
 }
 
 describe('ActivityPopover stage rows', () => {
+  it('gives an uncounted Match batch three rows, never Inventory', async () => {
+    // Paused, with no count in the read: the header still says it goes through Match.
+    await popover(
+      workingBatch({
+        work: [],
+        active_sessions: [],
+        lane_occupied: false,
+        batch_steps: [],
+        paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
+        match_batches: [batch],
+      }),
+    )
+    const links = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))
+
+    expect(links.map((link) => link.querySelector('b')?.textContent)).toEqual([
+      'Examine',
+      'Research',
+      'Images',
+    ])
+  })
+
   it('shows the open batch’s rows from its Match work alone, with no agent job or session', async () => {
-    const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     const hold = { choice: 1, other: 0 }
     await popover(
       workingBatch({
@@ -211,7 +232,7 @@ describe('ActivityPopover stage rows', () => {
   })
 
   it('shows a Match batch’s Match work within Examine and Research, with no Match or Inventory row', async () => {
-    const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     await popover(
       workingBatch({
         work: [job('research', 'running', 1)],
@@ -387,6 +408,37 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
+  it('takes a row’s pause and status line only from the read its counts came from', async () => {
+    // The header read still says paused and Research is checking a reel; the newer attention
+    // read has the batch resumed with Research running.
+    const data = workingBatch({
+      paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
+    })
+    data.batch_steps![0].paused = true
+    const steps = {
+      examine: { ...none, jobs: 1, ready: 1 },
+      research: { ...none, jobs: 12, running: 1, ready_lots: 7 },
+      images: none,
+      inventory: none,
+    }
+    await popover(data, {
+      attention: {
+        batch_id: batch,
+        revision: '4',
+        processing: { questions: 0, failed: 0, running: 1, lots: 12, paused: false, steps },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+    const research = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))[1]
+
+    expect(research).toHaveTextContent('1 working')
+    expect(research).toHaveTextContent('An agent is working on this step')
+    expect(research).not.toHaveTextContent('Checking the reel label')
+  })
+
   it('gives a stage the counts call done its reason, not an older session line', async () => {
     const data = workingBatch()
     data.batch_steps![0].steps.research = { ...none, jobs: 12, ready: 12, ready_lots: 12 }

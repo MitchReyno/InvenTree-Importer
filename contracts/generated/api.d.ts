@@ -10604,12 +10604,14 @@ export interface components {
                 match_work?: {
                     examine: {
                         questions: number;
+                        waiting_questions: number;
                         searching: number;
                         unavailable: number;
                         unsettled: number;
                     };
                     research: {
                         questions: number;
+                        waiting_questions: number;
                         searching: number;
                         unavailable: number;
                         unsettled: number;
@@ -10632,6 +10634,7 @@ export interface components {
                 title: string;
             }[];
             paused_truncated: boolean;
+            match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
             lane_occupied: boolean;
@@ -10675,12 +10678,14 @@ export interface components {
                 match_work?: {
                     examine: {
                         questions: number;
+                        waiting_questions: number;
                         searching: number;
                         unavailable: number;
                         unsettled: number;
                     };
                     research: {
                         questions: number;
+                        waiting_questions: number;
                         searching: number;
                         unavailable: number;
                         unsettled: number;
@@ -66675,12 +66680,14 @@ export interface components {
         MatchWork: {
             examine: {
                 questions: number;
+                waiting_questions: number;
                 searching: number;
                 unavailable: number;
                 unsettled: number;
             };
             research: {
                 questions: number;
+                waiting_questions: number;
                 searching: number;
                 unavailable: number;
                 unsettled: number;

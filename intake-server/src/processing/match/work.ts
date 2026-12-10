@@ -1,4 +1,8 @@
 import type { PoolClient } from 'pg'
+import { and, eq } from 'drizzle-orm'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { answerRefusal } from './answers.ts'
+import { processingMatches, processingMatchQuestions } from './schema.ts'
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
 
 /** The stages a lot's Match work can belong to. */
@@ -7,7 +11,8 @@ export type MatchOwningStage = 'examine' | 'research'
 /** A job as both reads list it: its subject, stage and current state. */
 export type MatchWorkJob = { subject_id: string | null; stage: string; state: string }
 
-type MatchWorkLot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'>
+type MatchWorkLot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'> &
+  Partial<Pick<MatchLotDto, 'question_id'>>
 
 type MatchWorkQuestion = Pick<MatchQuestionDto, 'lot_id' | 'state'>
 
@@ -57,7 +62,7 @@ export function matchOwningStage(
 }
 
 function emptyStageWork(): MatchWorkDto['examine'] {
-  return { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  return { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
 }
 
 const SUCCESSORS = ['research', 'images'] as const
@@ -78,9 +83,12 @@ function holdsStage(lot: MatchWorkLot | undefined, stage: (typeof SUCCESSORS)[nu
   return !matchSettled(lot.state) || lot.waits.includes(stage)
 }
 
-/** Whether a lot's Match waits on the operator's choice: an open question or Something else. */
-function waitsOnChoice(lot: MatchWorkLot | undefined) {
-  return lot?.state === 'question' || lot?.state === 'held'
+/**
+ * Whether a lot's Match waits on the operator's choice: a question they can answer now, or
+ * Something else. A question Match can't take an answer for yet waits on Match, not on them.
+ */
+function waitsOnChoice(lot: MatchWorkLot | undefined, answerable: ReadonlySet<string>) {
+  return (lot?.state === 'question' && answerable.has(lot.lot_id)) || lot?.state === 'held'
 }
 
 /**
@@ -95,6 +103,8 @@ export function matchWork(sources: {
   questions: readonly MatchWorkQuestion[]
   jobs: readonly MatchWorkJob[]
   researchOwned: ReadonlySet<string>
+  /** The lots whose open question the operator can answer now, as the answer command checks. */
+  answerable: ReadonlySet<string>
   liveLotIds: ReadonlySet<string>
 }): MatchWorkDto {
   const work: MatchWorkDto = {
@@ -114,7 +124,7 @@ export function matchWork(sources: {
     const lot = lotById.get(lotId)
     for (const stage of SUCCESSORS) {
       if (holdsStage(lot, stage) && !finished(lotId, stage)) {
-        work.held[stage][waitsOnChoice(lot) ? 'choice' : 'other'] += 1
+        work.held[stage][waitsOnChoice(lot, sources.answerable) ? 'choice' : 'other'] += 1
       }
     }
     if (!lot) {
@@ -141,9 +151,15 @@ export function matchWork(sources: {
     }
     work.open_questions += 1
     // A question kept through a new search, or one that couldn't run, can't be answered until it
-    // settles, so the row shows the search, not the question.
+    // settles, so the row shows the search, not the question. One asked of an identity or binding
+    // that has since changed waits for Match to search again.
     if (lot.state === 'question') {
-      work[matchOwningStage(lot, sources.researchOwned)].questions += 1
+      const own = work[matchOwningStage(lot, sources.researchOwned)]
+      if (sources.answerable.has(lot.lot_id)) {
+        own.questions += 1
+      } else {
+        own.waiting_questions += 1
+      }
     }
   }
 
@@ -157,7 +173,49 @@ export function matchWork(sources: {
 export async function readMatchWork(
   client: PoolClient,
   batchId: string,
-  sources: Omit<Parameters<typeof matchWork>[0], 'researchOwned'>,
+  sources: Omit<Parameters<typeof matchWork>[0], 'researchOwned' | 'answerable'>,
 ) {
-  return matchWork({ ...sources, researchOwned: await researchOwnedLots(client, batchId) })
+  return matchWork({
+    ...sources,
+    researchOwned: await researchOwnedLots(client, batchId),
+    answerable: await answerableLots(client, batchId, sources.lots),
+  })
+}
+
+/** The asking lots whose open question the answer command would take an answer for now. */
+async function answerableLots(
+  client: PoolClient,
+  batchId: string,
+  lots: readonly Pick<MatchLotDto, 'lot_id' | 'state' | 'question_id'>[],
+) {
+  const answerable = new Set<string>()
+  for (const lot of lots) {
+    if (lot.state !== 'question' || !lot.question_id) {
+      continue
+    }
+    const [question] = await executeDatabaseQuery(
+      queryDatabase(client)
+        .select()
+        .from(processingMatchQuestions)
+        .where(
+          and(
+            eq(processingMatchQuestions.id, lot.question_id),
+            eq(processingMatchQuestions.batchId, batchId),
+          ),
+        ),
+    )
+    const [row] = await executeDatabaseQuery(
+      queryDatabase(client)
+        .select()
+        .from(processingMatches)
+        .where(eq(processingMatches.lotId, lot.lot_id)),
+    )
+    if (
+      question &&
+      !(await answerRefusal(client, row, question, question.generation.toString(), false))
+    ) {
+      answerable.add(lot.lot_id)
+    }
+  }
+  return answerable
 }

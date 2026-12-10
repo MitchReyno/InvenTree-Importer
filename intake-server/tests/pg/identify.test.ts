@@ -14,7 +14,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { validationStanding } from '#/processing/match/validation.ts'
-import { matchOwningStage, researchOwnedLots } from '#/processing/match/work.ts'
+import { matchOwningStage, readMatchWork, researchOwnedLots } from '#/processing/match/work.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
@@ -383,6 +383,19 @@ test('a replacing amendment opens a conflict question and searches nothing, even
   assert.equal((checked.value as { code: string }).code, 'match_waiting')
   assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), [])
   assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
+  const work = async () => {
+    const read = await matchOf(fixture, batchId)
+    return transaction(fixture.db.pool, (client) =>
+      readMatchWork(client, batchId, {
+        lots: read.lots,
+        questions: read.questions,
+        jobs: [],
+        liveLotIds: new Set([lot.id]),
+      }),
+    )
+  }
+  // The conflict waits on the operator, under Research, which is identifying the lot.
+  assert.equal((await work()).research.questions, 1)
   const gate = await transaction(fixture.db.pool, (client) =>
     matchGate(
       client,
@@ -409,6 +422,12 @@ test('a replacing amendment opens a conflict question and searches nothing, even
     steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
   })
   assert.equal((refused.value as { code: string }).code, 'match_waiting')
+  // The rows say so too: the question waits on Match, though it is still open.
+  const waiting = await work()
+  assert.deepEqual(
+    [waiting.research.questions, waiting.research.waiting_questions, waiting.open_questions],
+    [0, 1, 1],
+  )
   const again = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
   assert.equal(again.status, 202, JSON.stringify(again.value))
   const held = match.lots.find((item) => item.lot_id === lot.id)!

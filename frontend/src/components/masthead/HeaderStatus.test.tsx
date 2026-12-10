@@ -904,7 +904,7 @@ test('inside a Match batch with no agent work, the pill draws its bars from Matc
     failed: 0,
     ready_lots: 0,
   }
-  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
   const hold = { choice: 1, other: 0 }
   vi.mocked(api.work).mockResolvedValue({
     ...processingWork(),
@@ -952,7 +952,7 @@ test('another batch’s running job doesn’t take the pill from the open batch�
     failed: 0,
     ready_lots: 0,
   }
-  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
   const hold = { choice: 1, other: 0 }
   vi.mocked(api.work).mockResolvedValue({
     ...processingWork(),
@@ -962,6 +962,68 @@ test('another batch’s running job doesn’t take the pill from the open batch�
       ...session,
       batch_id: otherBatch,
     })),
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+          inventory: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          open_questions: 1,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
+test('an import of some of the open batch’s lots doesn’t take the pill from its Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // Some of the batch's lots were imported; the rest wait on a match choice.
+    work: [
+      {
+        kind: 'import',
+        id: '30000000-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        stage: 'inventory',
+        state: 'settled_complete',
+        steps: [
+          { name: 'approval', state: 'confirmed' },
+          { name: 'inventory', state: 'confirmed' },
+        ],
+        steps_complete: true,
+      },
+    ],
+    active_sessions: [],
+    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,

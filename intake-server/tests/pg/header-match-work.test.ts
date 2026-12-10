@@ -8,6 +8,7 @@ import type {
   MatchWorkDto,
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { setBatchPause } from '#/agents/pause.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { matchSearch } from '#/processing/match/search.ts'
@@ -31,7 +32,7 @@ const RES_0144: MatchFakeRecords = {
   categoryParameters: [{ pk: 311, category: 90, template: 201 }],
 }
 
-const zero = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+const zero = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
 
 function processing(fixture: Fixture) {
   return fixture.config as unknown as ProcessingConfig
@@ -177,6 +178,11 @@ test('a Match batch’s searches, questions and holds count within Examine until
     },
     'packet A asks, packet B is clear',
   )
+  // Before a group claims them, the jobs Match queued count as queued in both reads alike.
+  const header = await headerEntry(fixture, batchId)
+  const attention = (await attentionOf(fixture, batchId)).processing
+  assert.deepEqual(header.steps, attention.steps, 'both reads count unclaimed jobs alike')
+  assert.ok(header.steps.research.queued >= 1, JSON.stringify(header.steps.research))
 
   // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
   // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
@@ -251,4 +257,20 @@ test('an earlier batch has no Match work in either read', async (t) => {
   const capture = await fixture.seedCapture()
   assert.equal((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
   assert.equal((await attentionOf(fixture, capture.batch.id)).processing.match_work, undefined)
+})
+
+test('outside its batch, a paused Match batch is counted and listed as going through Match', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await operatorLots(fixture)
+  const batchId = capture.batch.id
+  await settle(fixture)
+  await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
+
+  const header = await headerWork(fixture.api.pool, fixture.config as unknown as HeaderReadConfig)
+  assert.ok(header.paused_batches.some((entry) => entry.batch_id === batchId))
+  assert.deepEqual(header.match_batches, [batchId])
+  const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
+  assert.ok(entry, 'a paused batch the popover lists is counted')
+  assert.equal(entry.paused, true)
+  assert.equal(entry.match_work?.open_questions, 1)
 })

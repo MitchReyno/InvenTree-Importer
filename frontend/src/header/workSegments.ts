@@ -46,9 +46,17 @@ export type BatchCounts = {
   match?: MatchWorkDto
 }
 
-/** A batch's stages in plan order: three for a Match batch, else the four with Inventory. */
-export function batchStages(counts: BatchCounts | undefined): readonly Stage[] {
-  return counts?.match ? MATCH_PLANNED : PLANNED
+/**
+ * A batch's stages in plan order: three for a Match batch, else the four with Inventory. Counts
+ * say which it is; an uncounted batch goes by the header's list of Match batches.
+ */
+export function batchStages(counts: BatchCounts | undefined, matchBatch = false): readonly Stage[] {
+  return counts?.match || (!counts && matchBatch) ? MATCH_PLANNED : PLANNED
+}
+
+/** Whether the header read lists a batch as going through Match. */
+export function isMatchBatch(data: HeaderWorkDto | undefined, batch: string | undefined) {
+  return !!batch && (data?.match_batches?.includes(batch) ?? false)
 }
 
 /** The Match work a stage owns, for a Match batch's Examine and Research. */
@@ -283,8 +291,9 @@ export function batchStepCounts(
 }
 
 /**
- * Whether a batch is paused. The header read is polled and lists every scoped paused batch, so it
- * decides whenever it has the batch; a cached attention read's flag is used only without it.
+ * Whether a batch is paused. Counted rows take it from the read their counts came from, so a row's
+ * state and its pause agree; otherwise the polled header read, which lists every scoped paused
+ * batch, decides.
  */
 export function batchPaused(
   data: HeaderWorkDto | undefined,
@@ -294,16 +303,11 @@ export function batchPaused(
   if (!batch) {
     return false
   }
-  const listed = data?.paused_batches.some((entry) => entry.batch_id === batch) ?? false
-  const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
-  if (listed || entry) {
-    return listed || entry!.paused
-  }
-  if (data && !data.paused_truncated) {
-    return false
+  if (counts) {
+    return counts.paused
   }
 
-  return counts?.paused ?? false
+  return data?.paused_batches.some((entry) => entry.batch_id === batch) ?? false
 }
 
 /**
@@ -333,6 +337,7 @@ export type StageCause =
   | 'agent_waiting'
   | 'match_held_choice'
   | 'match_held'
+  | 'match_question_waiting'
   | 'agent_queued'
   | 'done'
   | 'match_unsettled'
@@ -356,6 +361,7 @@ const CAUSE_STATE: Record<StageCause, WorkState> = {
   agent_waiting: 'waiting_for_you',
   match_held_choice: 'queued',
   match_held: 'queued',
+  match_question_waiting: 'queued',
   agent_queued: 'queued',
   done: 'done',
   match_unsettled: 'queued',
@@ -387,6 +393,7 @@ function stageCause(
     ['agent_waiting', counts.waiting > 0 || counts.questions > 0],
     ['match_held_choice', (match?.held.choice ?? 0) > 0],
     ['match_held', (match?.held.other ?? 0) > 0],
+    ['match_question_waiting', (own?.waiting_questions ?? 0) > 0],
     ['agent_queued', counts.queued > 0],
     ['done', done],
     ['match_unsettled', (own?.unsettled ?? 0) > 0],
@@ -470,6 +477,8 @@ export function processingSegments(
   counts: BatchCounts | undefined,
   paused: boolean,
   sessions: readonly Session[] = [],
+  /** An uncounted batch the header lists as going through Match. */
+  matchBatch = false,
 ): StageStep[] {
   const retained = items.flatMap((item) => (item.kind === 'processing' ? item.steps : []))
   // A session whose job was cut from the bounded work list still says what its stage is doing.
@@ -477,7 +486,7 @@ export function processingSegments(
     items.flatMap((item) => (item.kind === 'processing' ? [item.attempt_id] : [])),
   )
   const unlisted = sessions.filter((session) => session.current && !listed.has(session.attempt_id))
-  return batchStages(counts).map((stage) => {
+  return batchStages(counts, matchBatch).map((stage) => {
     const states: RetainedState[] = [
       ...retained
         .filter((own) => 'stage' in own && stageOf(own.stage) === stage)
@@ -638,6 +647,11 @@ function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchC
       return match && `${plural(match.held.choice, 'lot')} held for a match choice`
     case 'match_held':
       return match && `${plural(match.held.other, 'lot')} waiting for Match`
+    case 'match_question_waiting':
+      return (
+        own &&
+        `${plural(own.waiting_questions, 'match question')} wait${own.waiting_questions === 1 ? 's' : ''} for Match to search again`
+      )
     case 'match_unsettled':
       return own && `${plural(own.unsettled, 'lot')} still to be matched`
     case 'failed':

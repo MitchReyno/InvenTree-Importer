@@ -49,7 +49,7 @@ import {
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
-type QuestionRow = typeof processingMatchQuestions.$inferSelect
+export type QuestionRow = typeof processingMatchQuestions.$inferSelect
 
 /** The one option a batch answer may choose: add stock to the question's only candidate. */
 const BATCH_OPTION = 'add_stock_1'
@@ -108,70 +108,101 @@ function plan(question: QuestionRow, choice: Choice): Planned {
  * Whether the question can still be answered: it is the lot's open question, asked from the
  * search the answer names. A newer search that found the same keeps it answerable once settled.
  */
-function stillAnswerable(row: MatchRow | undefined, planned: Planned) {
+function stillAnswerable(
+  row: MatchRow | undefined,
+  question: QuestionRow,
+  expectedRevision: string,
+) {
   return (
     row !== undefined &&
-    planned.question.state === 'open' &&
-    row.questionId === planned.question.id &&
-    planned.question.generation.toString() === planned.choice.expectedRevision
+    question.state === 'open' &&
+    row.questionId === question.id &&
+    question.generation.toString() === expectedRevision
   )
 }
 
+/** Why Match can't take an answer now; `match_waiting` clears once a search settles again. */
+export type AnswerRefusal = 'stale_question' | 'match_waiting'
+
 /**
- * Refuses an answer Match can't take now: a question replaced or closed is stale for good, while
- * one whose lot has a newer search pending, or whose last search couldn't run, can be answered
- * again once a search settles.
+ * Why Match can't take an answer to the question now, or undefined when it can. The answer command
+ * refuses with it; reads use it to say whether a question waits on the operator. A question
+ * replaced or closed is stale for good, while one whose lot has a newer search pending, or whose
+ * last search couldn't run, can be answered again once a search settles.
  */
-async function requireAnswerable(
+export async function answerRefusal(
   client: PoolClient,
   row: MatchRow | undefined,
-  planned: Planned,
+  question: QuestionRow,
+  expectedRevision: string,
   retired: boolean,
   /** False once the answer itself has rebound the lot in this transaction. */
   checkBinding = true,
-) {
-  if (retired || !stillAnswerable(row, planned)) {
-    fail('stale_question', 409)
+): Promise<AnswerRefusal | undefined> {
+  if (retired || !row || !stillAnswerable(row, question, expectedRevision)) {
+    return 'stale_question'
   }
   // A newer search pending, or one that couldn't read InvenTree, leaves the question's candidates
   // unconfirmed: it can be answered once a search settles them again.
-  if (searchPending(row!) || row!.state !== 'question') {
-    fail('match_waiting', 409)
+  if (searchPending(row) || row.state !== 'question') {
+    return 'match_waiting'
   }
   // Asked of an Examine identity no longer current (its lot regrouped, say): the next identity
   // is searched again before anything is decided for the lot.
   // Every proposal the identity rests on, Research's amendments and notes included, since they
   // supplied keys the question's candidates were found by.
-  const identity = decodeIdentity(row!)
+  const identity = decodeIdentity(row)
   if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
-    fail('match_waiting', 409)
+    return 'match_waiting'
   }
   // Its candidates may have come from a note published under another identity or binding.
-  if (!(await notesCurrent(client, row!, identity.notes ?? []))) {
-    fail('stale_question', 409)
+  if (!(await notesCurrent(client, row, identity.notes ?? []))) {
+    return 'stale_question'
   }
   // Asked for another identity or key set than the lot's now: answered from that one, it would
   // stamp a decision with the new identity's pin.
-  if (!(await questionPinned(client, row!, planned.question.generation, row!.settledGeneration))) {
-    fail('stale_question', 409)
+  if (!(await questionPinned(client, row, question.generation, row.settledGeneration))) {
+    return 'stale_question'
   }
   // The amendment that opened the question went stale, or Capture rebound the lot since it was
   // asked: a search asks afresh.
-  if (!(await questionAmendmentCurrent(client, planned.question.id))) {
-    fail('match_waiting', 409)
+  if (!(await questionAmendmentCurrent(client, question.id))) {
+    return 'match_waiting'
   }
-  const askedUnder = planned.question.binding
+  const askedUnder = question.binding
   if (
     checkBinding &&
     askedUnder &&
-    !sameBinding(askedUnder, await currentBinding(client, row!.lotId))
+    !sameBinding(askedUnder, await currentBinding(client, row.lotId))
   ) {
-    fail('match_waiting', 409)
+    return 'match_waiting'
   }
   // Capture has bound the lot otherwise since the question was asked: the Match sweep searches it
   // again before anything is decided.
-  if (checkBinding && !sameBinding(await currentBinding(client, row!.lotId), row!.binding)) {
-    fail('match_waiting', 409)
+  if (checkBinding && !sameBinding(await currentBinding(client, row.lotId), row.binding)) {
+    return 'match_waiting'
+  }
+  return undefined
+}
+
+/** Refuses an answer Match can't take now, as `answerRefusal` says. */
+async function requireAnswerable(
+  client: PoolClient,
+  row: MatchRow | undefined,
+  planned: Planned,
+  retired: boolean,
+  checkBinding = true,
+) {
+  const refusal = await answerRefusal(
+    client,
+    row,
+    planned.question,
+    planned.choice.expectedRevision,
+    retired,
+    checkBinding,
+  )
+  if (refusal) {
+    fail(refusal, 409)
   }
 }
 

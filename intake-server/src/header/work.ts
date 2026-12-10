@@ -1,4 +1,4 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { MAX_HEADER_PAUSED_BATCHES, validate, type HeaderWorkDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
@@ -10,8 +10,21 @@ import { activeHeaderSessions } from './active-sessions.ts'
 import { processingHeaderWork } from './processing.ts'
 import { importHeaderWork } from './imports.ts'
 import { pausedBatches } from '#/agents/pause.ts'
+import { batchInputVersion } from '#/processing/stage-policy.ts'
 
 export type HeaderReadConfig = ProcessingConfig & ManualConfig
+
+/** Of the batches the header lists, those whose input version is `/7`, so they go through Match. */
+async function matchBatches(client: PoolClient, config: HeaderReadConfig, ids: readonly string[]) {
+  const listed = [...new Set(ids)].sort()
+  const match: string[] = []
+  for (const id of listed) {
+    if ((await batchInputVersion(client, config, id)) === 'bench-intake-input/7') {
+      match.push(id)
+    }
+  }
+  return match
+}
 
 export async function headerWork(
   pool: Pool,
@@ -24,9 +37,15 @@ export async function headerWork(
     await prepareMediaTransaction(client)
     const activity = await processingActivity(client, config)
     const sessions = await activeHeaderSessions(client, config, batchId)
-    const processing = await processingHeaderWork(client, config, activity, batchId)
-    const imports = await importHeaderWork(client, config, batchId)
     const paused = await pausedBatches(client, config, MAX_HEADER_PAUSED_BATCHES, batchId)
+    const processing = await processingHeaderWork(
+      client,
+      config,
+      activity,
+      batchId,
+      paused.batches.map((entry) => entry.batch_id),
+    )
+    const imports = await importHeaderWork(client, config, batchId)
     const work = [...processing.work, ...imports.work]
     work.sort(
       (left, right) =>
@@ -45,6 +64,12 @@ export async function headerWork(
       batch_steps: processing.batchSteps,
       paused_batches: paused.batches,
       paused_truncated: paused.truncated,
+      match_batches: await matchBatches(client, config, [
+        ...work.map((item) => item.batch_id),
+        ...sessions.sessions.map((session) => session.batch_id),
+        ...paused.batches.map((entry) => entry.batch_id),
+        ...processing.batchSteps.map((entry) => entry.batch_id),
+      ]),
       work_truncated: activity.truncated || imports.truncated || work.length > 100,
       sessions_truncated: sessions.truncated,
       lane_occupied: activity.lane_occupied,

@@ -212,6 +212,11 @@ export const HeaderWork = object({
     maxItems: MAX_HEADER_PAUSED_BATCHES,
   }),
   paused_truncated: Type.Boolean(),
+  /**
+   * The listed batches (with work, a session or a pause) that go through Match, so one the read
+   * doesn't count still shows Examine, Research and Images, never Inventory.
+   */
+  match_batches: Type.Optional(Type.Array(Id, { maxItems: 200 })),
   work_truncated: Type.Boolean(),
   sessions_truncated: Type.Boolean(),
   lane_occupied: Type.Boolean(),

@@ -676,7 +676,7 @@ test('lots and stage counts come from the Match work’s snapshot, not a Review 
     images: noWork,
     inventory: noWork,
   }
-  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
   const hold = { choice: 0, other: 0 }
   const attention = projectAttention({
     batchId: batch,

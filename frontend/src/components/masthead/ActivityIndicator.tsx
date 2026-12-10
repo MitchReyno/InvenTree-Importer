@@ -11,6 +11,7 @@ import {
   batchPaused,
   batchStepCounts,
   hasMatchWork,
+  isMatchBatch,
   jobGroup,
   otherOpenJobs,
   processingProgress,
@@ -111,7 +112,13 @@ export function ActivityIndicator({
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
   const segments =
     (preferred?.kind === 'processing' || matchOnly) && barsBatch
-      ? processingSegments(jobs, counts, batchPaused(data, barsBatch, counts))
+      ? processingSegments(
+          jobs,
+          counts,
+          batchPaused(data, barsBatch, counts),
+          [],
+          isMatchBatch(data, barsBatch),
+        )
       : preferred
         ? segmentSteps(preferred)
         : []
@@ -229,8 +236,13 @@ function shownWork(
   summary: WorkSummary,
   openMatch = false,
 ) {
-  // An open batch with Match work but no job of its own listed keeps the pill on itself.
-  if (batchId && openMatch && !data?.work.some((item) => item.batch_id === batchId)) {
+  // An open batch with Match work but no Processing job of its own listed keeps the pill on its
+  // Processing stages; an import of some of its lots doesn't take it.
+  if (
+    batchId &&
+    openMatch &&
+    !data?.work.some((item) => item.batch_id === batchId && item.kind === 'processing')
+  ) {
     return undefined
   }
   if (batchId || !data) {

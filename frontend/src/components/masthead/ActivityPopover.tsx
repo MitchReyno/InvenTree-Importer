@@ -8,6 +8,7 @@ import { serverQueryKey } from '#/queries/scope'
 import {
   batchQuestions,
   hasMatchWork,
+  isMatchBatch,
   batchStages,
   batchPaused,
   batchState,
@@ -137,6 +138,7 @@ export function ActivityPopover({
             jobs={processing.filter((item) => item.batch_id === batch)}
             attention={ownCounts}
             counts={counts}
+            matchBatch={isMatchBatch(data, batch)}
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
@@ -191,6 +193,7 @@ function ProcessingJob({
   jobs,
   attention,
   counts,
+  matchBatch,
   paused,
   sessions,
   moving,
@@ -202,13 +205,15 @@ function ProcessingJob({
   jobs: WorkItem[]
   attention?: BatchAttentionDto
   counts: BatchCounts | undefined
+  /** The header lists the batch as going through Match, for when it is uncounted. */
+  matchBatch: boolean
   paused: boolean
   sessions: Session[]
   moving: boolean
   workKey: QueryKey
   resumeUnavailable?: string
 }) {
-  const steps = processingSegments(jobs, counts, paused, sessions)
+  const steps = processingSegments(jobs, counts, paused, sessions, matchBatch)
   // From the same read as the rows' counts, so the heading never disagrees with them.
   let questions = attention?.processing.questions ?? 0
   if (!attention && counts) {
@@ -244,14 +249,15 @@ function ProcessingJob({
       )}
       <ProgressSegments steps={steps} size="lg" still={!moving} />
       <StageRows aria-label="Stages">
-        {batchStages(counts).map((stage, index) => (
+        {batchStages(counts, matchBatch).map((stage, index) => (
           <StageRow
             key={stage}
             batch={batch}
             stage={stage}
             step={steps[index]}
             counts={counts}
-            sessions={sessions}
+            // A status line explains a row only from the read its counts came from.
+            sessions={attention ? [] : sessions}
           />
         ))}
       </StageRows>

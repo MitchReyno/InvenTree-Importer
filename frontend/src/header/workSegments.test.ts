@@ -160,7 +160,7 @@ describe('processingSegments', () => {
     expect(steps[1].state).toBe('paused')
   })
 
-  it('takes the pause from the header read over a cached attention read, both ways', () => {
+  it('takes the pause from the read the counts came from, else from the header’s paused list', () => {
     const header = (paused: boolean) =>
       ({
         paused_batches: paused ? [{ batch_id: batch, title: 'Heyyy' }] : [],
@@ -168,10 +168,12 @@ describe('processingSegments', () => {
         batch_steps: [],
       }) as unknown as HeaderWorkDto
 
-    expect(batchPaused(header(true), batch, counts({}, 12, false))).toBe(true)
-    expect(batchPaused(header(false), batch, counts({}, 12, true))).toBe(false)
-    // Without the header read, the attention read's flag is all there is.
-    expect(batchPaused(undefined, batch, counts({}, 12, true))).toBe(true)
+    // A row's state and its pause come from one read, whichever the counts are from.
+    expect(batchPaused(header(true), batch, counts({}, 12, false))).toBe(false)
+    expect(batchPaused(header(false), batch, counts({}, 12, true))).toBe(true)
+    // Uncounted, the header's paused list decides.
+    expect(batchPaused(header(true), batch, undefined)).toBe(true)
+    expect(batchPaused(header(false), batch, undefined)).toBe(false)
   })
 })
 
@@ -353,7 +355,7 @@ describe('mostPressing', () => {
 })
 
 describe('Match within Examine and Research', () => {
-  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
   type Held = MatchWorkDto['held']['research']
 
   function matchCounts(
@@ -558,6 +560,23 @@ describe('Match within Examine and Research', () => {
     }
   })
 
+  it('says a question asked of a changed identity waits for Match, not for a choice', () => {
+    const waiting = matchCounts(
+      {
+        research: { waiting_questions: 1, unsettled: 1 },
+        held: { images: { other: 1 } },
+        open_questions: 1,
+      },
+      { ...readyLead, research: { jobs: 1, ready: 1, ready_lots: 1 } },
+    )
+    expect(row(waiting, 1)).toMatchObject({
+      state: 'queued',
+      reason: '1 match question waits for Match to search again',
+      link: 'match',
+    })
+    expect(batchQuestions(waiting)).toBe(1)
+  })
+
   it('keeps every row’s state, pill, reason and link on one cause, for any mix', () => {
     let state = 7
 
@@ -583,10 +602,12 @@ describe('Match within Examine and Research', () => {
       const unsettled = n(4)
       const questions = Math.min(n(2), unsettled)
       const searching = Math.min(n(2), unsettled - questions)
+      const unavailable = Math.min(n(1), unsettled - questions - searching)
       return {
         questions,
+        waiting_questions: Math.min(n(1), unsettled - questions - searching - unavailable),
         searching,
-        unavailable: Math.min(n(1), unsettled - questions - searching),
+        unavailable,
         unsettled,
       }
     }

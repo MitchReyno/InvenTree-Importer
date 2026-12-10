@@ -295,6 +295,11 @@ const workCount = Type.Integer({ minimum: 0, maximum: 100000 })
 const MatchStageWork = object({
   /** Open match questions the operator can answer now: their lot isn't searching again or unavailable. */
   questions: workCount,
+  /**
+   * Open match questions Match can't take an answer for until it searches again: asked of an
+   * identity, note or binding that has since changed.
+   */
+  waiting_questions: workCount,
   /** Lots being searched. */
   searching: workCount,
   /** Lots whose search couldn't reach InvenTree. */

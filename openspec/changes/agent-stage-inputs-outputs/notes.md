@@ -966,6 +966,23 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`stageStatus` callers:** searched `stageStatus(` in `frontend/src`: `StageRow` only. An uncounted row (no cause) keeps the newest line, as before.
 - **`shownWork` callers:** the chip only; the popover lists the open batch from `hasMatchWork` already.
 
+### PR-G2b review round 4 (Codex gpt-6.2-sol, `83d293c5`, 2026-12-10)
+
+- **Five blocking, the same rule at its edges.**
+  - **Fixed — the popover mixed reads:** a row took counts from a newer attention read but its pause and status lines from the header read. `batchPaused` now takes the pause from the counts' read, and an attention-counted row shows no header session line. Test: a resumed batch the header still lists as paused (red without the fix).
+  - **Fixed — a question asked of an identity that has since gone stale counted as answerable.** The answer command's checks are now `answerRefusal` (`processing/match/answers.ts`), which the answer command fails on and the work count calls read-only; such a question counts in `waiting_questions`, with the reason "N match questions wait for Match to search again". PG: the conflict question after its amendment goes stale (red without the check).
+  - **Fixed — unclaimed jobs read as not started.** `unclaimed` counts as queued, and the header counts unclaimed jobs (`unclaimedSummary`) as the attention read does. PG: both reads' steps agree before the claim (red without the fix).
+  - **Fixed — a paused Match batch outside it fell back to four rows.** The header counts the paused batches it lists, after active ones, within `MAX_HEADER_BATCH_STEPS`, and `match_batches` names every listed batch whose input version is `/7`, so an uncounted one still has three rows. PG: a paused batch read from outside it (red without the fix); popover: an uncounted Match batch.
+  - **Fixed — a completed import took the chip from the open batch's Match work.** Only a Processing job of its own keeps the chip off the open batch's Match work. Test (red without the fix).
+
+### PR-G2b pre-review impact check (round 5)
+
+- **`answerRefusal` callers:** searched `requireAnswerable\|answerRefusal` in `intake-server/src`: the answer command (through `requireAnswerable`, with the same codes and order as before) and `answerableLots` in `work.ts`, read-only, with `retired` false because the Match read lists only live lots.
+- **`batchPaused` callers:** the popover, the chip and `ResumeBatch` (which passes no counts and still reads the header's paused list).
+- **`QUEUED` readers:** `countStageWork` only; Match holds still outrank queued agent work, so a held job reads as held.
+- **Header counting order:** the open batch, then batches with active jobs, then paused ones, sorted, up to the cap. `match_batches` reads each listed batch's input version once, inside the header's transaction.
+- **`shownWork`:** imports no longer keep the chip off the open batch's Match work; another batch's work still yields to it.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

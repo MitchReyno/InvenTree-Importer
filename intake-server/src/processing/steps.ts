@@ -55,8 +55,8 @@ export function countSteps(jobs: readonly { stage: string; state: string }[]) {
 /** Jobs waiting for the operator: an answer, or a sign-in only they can give. */
 const WAITING_FOR_OPERATOR = new Set(['waiting_for_user', 'waiting_for_login'])
 
-/** Jobs waiting for a slot to run in. */
-const QUEUED = new Set(['queued', 'waiting_for_capacity'])
+/** Jobs waiting to run: for a group claim, or for a slot. */
+const QUEUED = new Set(['unclaimed', 'queued', 'waiting_for_capacity'])
 
 const FAILED = new Set(['failed', 'interrupted'])
 
