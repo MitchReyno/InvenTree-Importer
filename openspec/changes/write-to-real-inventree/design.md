@@ -70,15 +70,15 @@ The proposal's reuse assessment stands. The work extends the existing TypeScript
 ### D2. Designation is an operator command that provisions the deployment
 
 **Decision:**
-- Add `pnpm apply:designate` (intake-server `src/operations/designate-main.ts`). It takes the target, origin, writer-token file and label.
+- Add `pnpm apply:designate` (intake-server `src/operations/designate-main.ts`). It takes the target, origin, writer-token file, reader-token file and label. The reader token is the deployment's existing read credential, needed to show the writer is a different user.
 - **Reads:** it makes only identity reads: `GET /api/` for the API version, and `GET /api/user/me/` and `GET /api/user/me/roles/` for the writer.
 - **Checks:**
   - the version is in the capability manifest;
   - the writer differs from the read token's user;
   - the roles grant add and change on the InvenTree rulesets that cover parts and parameters (`part`), stock items (`stock`), stock locations (`stock_location`), and companies with their manufacturer and supplier parts (`purchase_order`), plus view on `part_category`. Attachments follow their parent's ruleset. Task 1 confirms these names and the reply shape on the local stack.
 - **Writes:** then, in one database transaction plus filesystem steps ordered like the test fixture `tests/support/manual.ts`, it:
-  1. inserts the `executor_deployment` row and a `deployment_designation` row;
-  2. writes the private gate directory and `witnesses/`;
+  1. creates the empty private gate directory and `witnesses/`, which grant nothing alone;
+  2. in one transaction, marks the target designated and inserts the `executor_deployment` row, the `deployment_designation` row and the gate's claim location;
   3. writes `activation.json` last.
 - **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation detects it and finishes or reports it.
 - **Launcher:** `pnpm dev` with the local stack writable calls the same module for `127.0.0.1:4320`.
@@ -220,7 +220,7 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 | `target.profile = 'designated-inventree'` | The target may gain a designated deployment | Designation (new value admitted by migration) | Never; a target's profile is immutable once a deployment exists | `checkDeployment`, source readers, readiness, header | The web transport stays `protected-read-only` whatever this says |
 | `executor_deployment` row with build `bench-effects/4` and capability `owned-fake-effects/4` or `inventree-effects/1` | One writer authority for a target | Dev setup (fake) or designation | Never (immutable); disabling is by activation | Runner, reservation, cutover | One deployment per (target, build); one origin per target |
 | `deployment_designation` (deployment, kind local or external, label, writer username and user ID, API version, designated_at) | Who and what was designated | Designation, same transaction as the deployment | Never (append-only) | Runner identity check, readiness `apply_target`, header sentence, Settings row | Exists exactly for designated deployments; holds no secret |
-| `activation.json` with existing fields plus `target_class` | External gate for the deployment | Designation, written last | Operator disables (`enabled: false`) | `ExternalGate.check` | Must match the deployment row and designation exactly |
+| `activation.json` with existing fields plus `targetClass` | External gate for the deployment | Designation, written last | Operator disables (`enabled: false`) | `ExternalGate.check` | Must match the deployment row and designation exactly |
 | `executor_supported_operation.kind` gains `link_stock_barcode` and `stock_attachment`; journal results gain `attribution_key_taken`, `attribution_conflict` and `attribution_unreadable` | Per-step authority and outcome | Reservation and apply | Never | Apply, recovery, Added view | A link step exists only after its create, depending on it; a key-taken outcome blocks the create |
 
 ### Authority

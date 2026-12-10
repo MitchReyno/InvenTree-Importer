@@ -1,12 +1,29 @@
-import { EFFECTS_VERSIONS } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_BUILD, EFFECTS_VERSIONS } from '#/execution/effects/effects-plan.ts'
+import { bindDesignatedProfile } from '#/execution/designation.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { database } from '#/db/database.ts'
 import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
-import { dispatchManualCommands, executeManualDispatch } from './runner.ts'
+import { dispatchManualCommands, executeManualDispatch, type ManualRunnerConfig } from './runner.ts'
 import { readRunnerConfig } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from './cutover.ts'
+
+/** A runner serves one build: a designated server's, its effects version's, else media or stock. */
+function runnerBuild(config: ManualRunnerConfig) {
+  if (config.profile.kind === 'designated-inventree') {
+    return DESIGNATED_EFFECTS_BUILD
+  }
+  const effectsVersion = Object.values(EFFECTS_VERSIONS).find(
+    (version) => version.capability === config.profile.effectsCapability,
+  )
+  if (effectsVersion) {
+    return effectsVersion.build
+  }
+  return config.profile.attachmentCapability === MEDIA_CAPABILITY
+    ? MEDIA_EXECUTOR_BUILD
+    : EXECUTOR_BUILD
+}
 
 /** Explicit process entry point. The web process never imports this module. */
 async function main() {
@@ -14,20 +31,17 @@ async function main() {
   if (!path) {
     throw new Error('manual_runner_configuration_required')
   }
-  const config = await readRunnerConfig(path)
-  const db = database(config.runnerDatabaseUrl)
+  const configured = await readRunnerConfig(path)
+  const db = database(configured.runnerDatabaseUrl)
+  // A designated profile writes only once it names its deployment's designation exactly.
+  const config = {
+    ...configured,
+    profile: await bindDesignatedProfile(db.pool, configured.deploymentId, configured.profile),
+  }
   if (config.verifyOnly) {
     await requireVerifyOnlySwitched(db.pool, config)
   }
-  // A runner serves one build: its effects version's, else media or stock.
-  const effectsVersion = Object.values(EFFECTS_VERSIONS).find(
-    (version) => version.capability === config.profile.effectsCapability,
-  )
-  const build =
-    effectsVersion?.build ??
-    (config.profile.attachmentCapability === MEDIA_CAPABILITY
-      ? MEDIA_EXECUTOR_BUILD
-      : EXECUTOR_BUILD)
+  const build = runnerBuild(config)
   DBOS.setConfig({
     name: 'bench-intake-apply',
     systemDatabaseUrl: config.schedulerDatabaseUrl,

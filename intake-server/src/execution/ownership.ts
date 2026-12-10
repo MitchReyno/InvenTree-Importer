@@ -47,6 +47,8 @@ export interface Activation {
   continuity: string
   build: string
   capability: string
+  /** Present only on a designated server's activation. */
+  targetClass?: 'designated'
 }
 /** Trusted deployment provisioning creates this private external state. Runtime never activates it.
  * Witnesses are NEVER deleted/overwritten, including after results and across later rounds.
@@ -82,6 +84,8 @@ export class ExternalGate {
       continuity: plan.continuity,
       build: plan.build,
       capability: plan.capability,
+      // Designation marks its activation, so an owned fake's activation can't stand in for it.
+      ...(deployment.profile === 'designated-inventree' ? { targetClass: 'designated' } : {}),
     }
     if (canonical(active) !== canonical(expected)) {
       throw new Error('external_epoch_mismatch')

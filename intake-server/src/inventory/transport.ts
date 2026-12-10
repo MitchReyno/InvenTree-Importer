@@ -611,6 +611,16 @@ export function inventoryTransport(
       assertBinding(binding)
       return request('/api/', 'GET', undefined, {}, CONNECTION_PROBE_TIMEOUT_MS, signal)
     },
+    /** The user this profile's token authenticates as, for designation and the writer check. */
+    async currentUser(binding: TargetBinding) {
+      assertBinding(binding)
+      return request('/api/user/me/', 'GET')
+    },
+    /** The role map of this profile's token's user, read once when designating a server. */
+    async currentUserRoles(binding: TargetBinding) {
+      assertBinding(binding)
+      return request('/api/user/me/roles/', 'GET')
+    },
     async read(binding: TargetBinding, operation: ReadOperation) {
       assertBinding(binding)
       if (

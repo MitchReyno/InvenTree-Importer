@@ -122,14 +122,14 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - not the full intake PG or process tiers locally (AGENTS testing rule).
 - Risks and decisions: the token file path must never be logged; add a test that asserts error output contains no token.
 
-- [ ] 3.1 Baseline: run the deployment and gate tests in `tests/pg`.
-- [ ] 3.2 RED: add the designation refusal, success, crash-before-activation and identity-change tests against the fake's identity endpoints (identity endpoints from task 4 may be stubbed in a test server until PR-C merges).
-- [ ] 3.3 GREEN: write the migration, the designation command and module, and the runner identity check.
-  - [ ] 3.3.1 Migration with the widened CHECKs, the origin trigger and `deployment_designation`, and its grants.
-  - [ ] 3.3.2 The designation command, ordered as in D2, refusing before any write.
-  - [ ] 3.3.3 The runner's `GET /api/user/me/` check before the first mutation of a run.
-- [ ] 3.4 Refactor and verify that no secret reaches logs, readiness or errors.
-- [ ] 3.5 Update `intake-server/src/execution/ARCHITECTURE.md` (provisioning and designated targets) and `tooling/deployment/README.md` (designation procedure).
+- [x] 3.1 Baseline: run the deployment and gate tests in `tests/pg`.
+- [x] 3.2 RED: add the designation refusal, success, crash-before-activation and identity-change tests against the fake's identity endpoints (identity endpoints from task 4 may be stubbed in a test server until PR-C merges).
+- [x] 3.3 GREEN: write the migration, the designation command and module, and the runner identity check.
+  - [x] 3.3.1 Migration with the widened CHECKs, the origin trigger and `deployment_designation`, and its grants.
+  - [x] 3.3.2 The designation command, ordered as in D2, refusing before any write.
+  - [x] 3.3.3 The runner's `GET /api/user/me/` check before the first mutation of a run.
+- [x] 3.4 Refactor and verify that no secret reaches logs, readiness or errors.
+- [x] 3.5 Update `intake-server/src/execution/ARCHITECTURE.md` (provisioning and designated targets) and `tooling/deployment/README.md` (designation procedure).
 - [ ] 3.6 PR-B: independent review of the exact head covering tasks 2 and 3, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 4. The fake follows InvenTree 1.5.0 for `/4`
@@ -141,6 +141,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - New faults: link-lost, scan-unreadable, key-taken, and a list stock reply with two rows.
   - `/1`–`/3` behaviour stays.
   - `tests/support/manual.ts` gains a `/4` provisioning option.
+  - A migration adds `owned-fake-effects/4` to the deployment capability CHECK, paired with build `bench-effects/4`; PR-B's migration admits only `inventree-effects/1`.
 - Prerequisites: task 1.
 - Acceptance: D10. Each modelled behaviour cites a task 1 fixture, the API yaml or upstream source.
 - TDD approach: RED with contract tests that replay task 1's recorded requests against the fake in `/4` mode and compare statuses and shapes; they fail on today's fake. GREEN when they match, with documented deviations only where the fixture says so.
