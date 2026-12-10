@@ -8,6 +8,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '../src/index.ts'
+import { UNDECIDED } from '../src/records-stock.ts'
 
 const context = '1c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
 const id = (n: number) => `1c6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
@@ -503,4 +504,19 @@ test('a stock item says its stock details are not applied until the deployment a
     stockDetails: true,
   }).records.find((record) => record.type === 'stock_item')
   assert.equal(applied?.stock_details_unapplied, undefined)
+})
+
+test('a detail merged lots disagreed on says it is still to be chosen, not taken from the batch', () => {
+  const record = stockRecord({
+    capture: capture({
+      stock: {
+        defaults: { tags: { mode: 'set', value: ['spares'] } },
+        lots: [{ lot_id: lot, tags: { mode: 'unknown' }, price: { mode: 'unknown' } }],
+      },
+    }),
+  })
+  for (const name of ['tags', 'unit_price']) {
+    assert.equal(record.fields.find((field) => field.name === name)?.value, UNDECIDED)
+  }
+  assert.ok(!record.fields.some((field) => field.value?.includes('spares')))
 })

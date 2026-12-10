@@ -13,6 +13,7 @@ import {
   CHANGED_SINCE,
   NO_STOCK_EDITS,
   editStock,
+  emptiedStockField,
   keepStockEdit,
   settledStockEdits,
   stockChange,
@@ -20,6 +21,7 @@ import {
   stockDefaultHints,
   stockDraft,
   stockDraftWith,
+  stockFieldModes,
   takeSavedStock,
   type StockConflict,
   type StockDraft,
@@ -28,6 +30,7 @@ import {
 import { space, type } from '#/theme/generated/tokens'
 import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import { SaveRow, useRecordSave, type Save } from './draft'
+import { StockFieldUndecided } from './StockFieldUndecided'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -46,6 +49,8 @@ const CONDITION_LABELS: Record<string, string> = {
   damaged: 'Damaged',
   quarantined: 'Quarantined',
 }
+
+type Field = StockConflict['field']
 
 const isDirty = (edits: StockEdits) => Object.keys(edits.bases).length > 0
 
@@ -113,17 +118,45 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
     }
   }
 
-  const fromBatch = (value: string | undefined) => (value ? `From the batch: ${value}` : undefined)
+  const modes = stockFieldModes(edits, batch, lotId)
 
-  const changed = (field: StockConflict['field'], label: string) => {
+  // Only an inherited field takes the default; an unknown or cleared one shows empty but doesn't.
+  const fromBatch = (field: Field, value: string | undefined) =>
+    value && modes[field] === 'inherit' ? `From the batch: ${value}` : undefined
+
+  const undecided = (mode: string) => mode === 'unknown' || mode === 'clear'
+
+  // A price's default currency applies to a set price as well as an inherited one.
+  const currencyHint =
+    hints.currency && !undecided(modes.price) ? `From the batch: ${hints.currency}` : undefined
+  const fallbacks: Partial<Record<Field, string>> = {
+    batch: hints.batch,
+    tags: hints.tags,
+    packaging: hints.packaging,
+  }
+
+  /** What the operator must know beside a field: a value saved meanwhile, or one undecided. */
+  const changed = (field: Field, label: string) => {
     const conflict = conflicts.find((item) => item.field === field)
-    return (
-      conflict && (
+    const mode = modes[field]
+    if (conflict) {
+      return (
         <StockFieldChanged
           label={label}
           now={conflict.now}
+          disabled={off}
           onKeep={() => keep(field)}
           onTake={() => take(field)}
+        />
+      )
+    }
+    return (
+      undecided(mode) && (
+        <StockFieldUndecided
+          label={label}
+          mode={mode}
+          fallback={fallbacks[field]}
+          onInherit={() => set(emptiedStockField(field))}
         />
       )
     )
@@ -143,7 +176,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           label="Stock batch"
           help="Usually the date code. Not the Part’s D/C parameter."
           value={draft.batch}
-          placeholder={fromBatch(hints.batch)}
+          placeholder={fromBatch('batch', hints.batch)}
           maxLength={100}
           disabled={off}
           onChange={(event) => set({ batch: event.target.value })}
@@ -153,7 +186,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
           label="Tags"
           help="Separate tags with commas. NSN tags are saved as nsn:dddd-dd-ddd-dddd."
           value={draft.tags}
-          placeholder={fromBatch(hints.tags)}
+          placeholder={fromBatch('tags', hints.tags)}
           disabled={off}
           onChange={(event) => set({ tags: event.target.value })}
         />
@@ -161,7 +194,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
         <TextField
           label="Packaging"
           value={draft.packaging}
-          placeholder={fromBatch(hints.packaging)}
+          placeholder={fromBatch('packaging', hints.packaging)}
           maxLength={50}
           disabled={off}
           onChange={(event) => set({ packaging: event.target.value })}
@@ -209,7 +242,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
         />
         <TextField
           label="Price currency"
-          placeholder={fromBatch(hints.currency)}
+          placeholder={currencyHint}
           maxLength={3}
           value={draft.currency}
           disabled={off}

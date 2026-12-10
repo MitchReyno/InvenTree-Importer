@@ -1102,7 +1102,8 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
   // Earlier states, for writes whose fields were read before later saves.
   const views: Model[] = [model]
   const pending: Pending[] = []
-  const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0 }
+  const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0, tooMany: 0 }
+  const steps = Number(process.env.STOCK_SEQUENCE_STEPS ?? 300)
 
   const viewFor = (stale: boolean) => (stale ? pick(random, views) : model)
 
@@ -1127,6 +1128,9 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
       )
       if (expected.refusal === 'stock_field_changed') {
         accepted.refusedByField += 1
+      }
+      if (expected.refusal === 'tags_too_many') {
+        accepted.tooMany += 1
       }
       return false
     }
@@ -1172,7 +1176,7 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
   }
 
   try {
-    for (let index = 0; index < 150; index += 1) {
+    for (let index = 0; index < steps; index += 1) {
       const event = nextEvent(random)
       const lotId = pick(random, model.active)
       trace.push({ event, lotId })
@@ -1343,9 +1347,11 @@ test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits
     t.diagnostic(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}`)
     // The sequence must reach the cases it is for, not only stale refusals.
     if (process.env.STOCK_SEQUENCE_SEED === undefined) {
-      assert.ok(accepted.afterOthers > 0, 'no draft was accepted after other writes')
-      assert.ok(accepted.refusedByField > 0, 'no write was refused by a changed field')
-      assert.ok(accepted.fullTags > 0, 'no lot reached 32 tags')
+      // Each case is reached more than once, so one lucky step doesn't stand for it.
+      assert.ok(accepted.afterOthers > 1, 'no draft was accepted after other writes')
+      assert.ok(accepted.refusedByField > 1, 'no write was refused by a changed field')
+      assert.ok(accepted.fullTags > 1, 'no lot reached 32 tags')
+      assert.ok(accepted.tooMany > 1, 'no write was refused past 32 tags')
     }
   } catch (error) {
     console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)

@@ -61,13 +61,25 @@ const FILL = Array.from({ length: STOCK_TAGS_MAX - 1 }, (_, index) => `k${index}
 
 /** What another client saves in each field. */
 const SAVED: Record<LotStockField, Selection[]> = {
-  batch: [{ mode: 'inherit' }, { mode: 'set', value: '8231' }, { mode: 'set', value: '7777' }],
-  tags: [{ mode: 'inherit' }, { mode: 'set', value: ['NOS'] }, { mode: 'set', value: FILL }],
+  // `unknown` is what a merge leaves where the lots disagreed.
+  batch: [
+    { mode: 'inherit' },
+    { mode: 'unknown' },
+    { mode: 'set', value: '8231' },
+    { mode: 'set', value: '7777' },
+  ],
+  tags: [
+    { mode: 'inherit' },
+    { mode: 'unknown' },
+    { mode: 'set', value: ['NOS'] },
+    { mode: 'set', value: FILL },
+  ],
   packaging: [
     { mode: 'set', value: { kind: 'Tube' } },
     { mode: 'set', value: { kind: 'Reel', seal: 'sealed' } },
+    { mode: 'unknown' },
   ],
-  condition: [{ mode: 'inherit' }, { mode: 'set', value: 'damaged' }],
+  condition: [{ mode: 'inherit' }, { mode: 'unknown' }, { mode: 'set', value: 'damaged' }],
   notes: [
     { mode: 'set', value: 'Two tubes' },
     { mode: 'set', value: 'Other' },
@@ -75,6 +87,7 @@ const SAVED: Record<LotStockField, Selection[]> = {
   price: [
     { mode: 'set', value: { amount: '0.35' } },
     { mode: 'set', value: { amount: '2', currency: 'USD' } },
+    { mode: 'unknown' },
   ],
   approximate: [{ mode: 'inherit' }, { mode: 'set', value: true }],
 }
@@ -88,6 +101,11 @@ const DRAFT_FIELDS = Object.keys(TYPED) as (keyof StockDraft)[]
  * `applyStockDefaults` there, an edit is planned with the contracts planners against the values as
  * they stand, refused whole with `stock_field_changed` or a `StockDetailError` code, or written one
  * row per field the plan writes.
+ *
+ * It leaves out the batch-wide `expected_revision` check (`revision_conflict`). That check would
+ * refuse every save from a read older than the last write, so the base check, which is what this
+ * test is about, would never be reached; the server applies both, and the PG sequence test the
+ * revision check.
  */
 class Server {
   lot: Partial<Record<LotStockField, Selection>> = {}
@@ -196,6 +214,7 @@ function run(seed: number, steps: number) {
   function confirm() {
     const shown = random() < 0.5 ? lotStockSelections(view.stock, lotId) : server.own()
     const tags = random() < 0.3 ? ['NOS', 'surplus'] : [pick(random, ['NOS', 'spares', 'x9'])]
+    const before: Selection = server.own().tags
     const outcome = server.editLot({ add_tags: tags, base: { tags: shown.tags } })
     const now: Selection = server.own().tags
     if ('rows' in outcome) {
@@ -204,11 +223,14 @@ function run(seed: number, steps: number) {
     if (now.mode === 'set' && (now.value as string[]).length === STOCK_TAGS_MAX) {
       counts.fullTags += 1
     }
-    // A tag removed since the Confirm was shown never comes back.
-    if ('rows' in outcome && outcome.rows && shown.tags.mode === 'set') {
-      for (const tag of shown.tags.value as string[]) {
-        expect(now.value as string[]).toContain(tag)
-      }
+    // A Confirm only adds its own tags, so a tag removed since it was shown never comes back.
+    const allowed = new Set(
+      [...(before.mode === 'set' ? (before.value as string[]) : []), ...tags].map((tag) =>
+        tag.toLowerCase(),
+      ),
+    )
+    for (const tag of now.mode === 'set' ? (now.value as string[]) : []) {
+      expect(allowed.has(tag.toLowerCase()), `${tag} came back`).toBe(true)
     }
     trace.push(`confirm ${tags.join('+')} ${'refusal' in outcome ? outcome.refusal : 'ok'}`)
   }

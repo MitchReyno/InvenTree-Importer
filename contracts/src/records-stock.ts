@@ -86,6 +86,9 @@ function contextTags(capture: CaptureSnapshotDto, lotId: string) {
 
 type Selection = { mode: string; value?: unknown }
 
+/** A stock detail merged lots disagreed on, which adds nothing until the operator chooses. */
+export const UNDECIDED = 'Unknown: the merged lots disagreed. Choose a value.'
+
 /**
  * The text the operator holds for a field once they have decided it: set on the lot, cleared or
  * unknown there (null), or inherited from a set default. Undefined while undecided.
@@ -448,10 +451,18 @@ function stockFields(
   const push = (name: string, value: string, origin: RecordOriginDto) =>
     fields.push({ name, value: clip(value, 512), origin })
 
+  // An unknown value adds nothing, like none, so the record says it is still to be chosen.
+  const unknown = (field: keyof typeof own, name: string) => {
+    if (own[field].mode === 'unknown') {
+      push(name, UNDECIDED, OPERATOR)
+    }
+  }
+
   if (effective.batch !== null) {
     const examined = own.batch.mode === 'set' && proposed('batch') === effective.batch
     push('batch', effective.batch, fromExamine(examined))
   }
+  unknown('batch', 'batch')
   if (effective.tags.length) {
     const read = new Set(examineTags(examine).flatMap(normalisedKey))
     push(
@@ -460,6 +471,7 @@ function stockFields(
       fromExamine(own.tags.mode === 'set' && effective.tags.every((tag) => read.has(tagKey(tag)))),
     )
   }
+  unknown('tags', 'tags')
   if (effective.packaging) {
     const text = packagingText(effective.packaging)
     push(
@@ -468,22 +480,27 @@ function stockFields(
       fromExamine(own.packaging.mode === 'set' && proposed('packaging') === text),
     )
   }
+  unknown('packaging', 'packaging')
   if (effective.condition) {
     const status = STOCK_CONDITION_STATUS[effective.condition]
     const origin = fromExamine(proposed('condition') === effective.condition)
     push('condition', effective.condition, origin)
     push('status', `${status.label} (${status.code})`, origin)
   }
+  unknown('condition', 'condition')
   if (effective.notes) {
     push('notes', effective.notes, OPERATOR)
   }
+  unknown('notes', 'notes')
   if (effective.price) {
     const { amount, currency } = effective.price
     push('unit_price', currency ? `${amount} ${currency}` : amount, OPERATOR)
   }
+  unknown('price', 'unit_price')
   if (effective.approximate) {
     push('approximate', 'Yes', OPERATOR)
   }
+  unknown('approximate', 'approximate')
   return fields
 }
 

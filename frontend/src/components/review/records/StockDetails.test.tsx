@@ -445,4 +445,67 @@ describe('stock record details', () => {
     expect(within(editor).getByRole('button', { name: 'Save stock details' })).toBeDisabled()
     expect(report).toHaveBeenLastCalledWith(false)
   })
+
+  it('shows tags merged lots disagreed on as undecided, and saves the batch default once chosen', async () => {
+    const save = vi.fn(async () => true)
+    const merged = batchWith({
+      defaults: { tags: { mode: 'set', value: ['spares'] } },
+      lots: [{ lot_id: lotId, tags: { mode: 'unknown' } }],
+    })
+    render(
+      <RecordDetail
+        batch={merged}
+        record={stockRecord}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    const tags = within(editor).getByRole('textbox', { name: 'Tags' }) as HTMLInputElement
+    // Unknown adds no tags, so the default must not read as the lot's.
+    expect(tags.placeholder).toBe('')
+    const undecided = within(editor).getByRole('group', { name: 'Tags is undecided' })
+    expect(undecided.textContent).toMatch(/merged lots disagreed/)
+
+    await userEvent.click(
+      within(undecided).getByRole('button', { name: 'Use the batch default: spares' }),
+    )
+    expect(tags.placeholder).toBe('From the batch: spares')
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: { tags: INHERIT, base: { tags: { mode: 'unknown' } } },
+    })
+  })
+
+  it('treats emptying an undecided field as choosing the default, not as no edit', async () => {
+    const save = vi.fn(async () => true)
+    const merged = batchWith({
+      defaults: { packaging: { mode: 'set', value: { kind: 'Reel' } } },
+      lots: [{ lot_id: lotId, packaging: { mode: 'unknown' }, condition: { mode: 'unknown' } }],
+    })
+    render(
+      <RecordDetail
+        batch={merged}
+        record={stockRecord}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const editor = screen.getByRole('group', { name: 'Stock details' })
+    const packaging = within(editor).getByRole('textbox', { name: 'Packaging' })
+    expect(within(editor).getByRole('group', { name: 'Condition is undecided' })).toBeTruthy()
+    await userEvent.type(packaging, 'Tube')
+    await userEvent.clear(packaging)
+    expect(within(editor).queryByRole('group', { name: 'Packaging is undecided' })).toBeNull()
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save stock details' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'lot',
+      id: lotId,
+      stock: { packaging: INHERIT, base: { packaging: { mode: 'unknown' } } },
+    })
+  })
 })

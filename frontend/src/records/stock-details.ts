@@ -10,6 +10,7 @@ import {
   packagingFits,
   priceFits,
   sameSelection,
+  LOT_STOCK_FIELDS,
   stockCurrencyRefusal,
   stockDefaults,
   type CaptureLotStockDto,
@@ -18,7 +19,6 @@ import {
   type LotStockSelections,
   type CaptureStockDetailsDto,
   type CaptureSnapshotDto,
-  type StockConditionDto,
   type StockPackagingDto,
 } from '@invimport/contracts'
 
@@ -194,9 +194,14 @@ export function stockDraftWith(saved: StockDraft, edits: StockEdits): StockDraft
   return { ...saved, ...edits.values }
 }
 
-/** Whether every editor field of a stock field shows `shown`'s text there. */
-function showsAs(edits: StockEdits, field: LotStockField, shown: StockDraft) {
-  return draftFieldsOf(field).every((item) => (edits.values[item] ?? shown[item]) === shown[item])
+/**
+ * Whether the edits, over `selections`, would send `field` as the selection it holds there. It
+ * compares selections, not text: an emptied field whose value is unknown or cleared sends
+ * `inherit`, which is an edit, though both show as empty text.
+ */
+function holds(edits: StockEdits, field: LotStockField, selections: LotStockSelections) {
+  const sent = fieldSelection(field, { ...draftOf(selections), ...edits.values })
+  return 'selection' in sent && sameSelection(sent.selection, selections[field])
 }
 
 function withoutField(edits: StockEdits, field: LotStockField): StockEdits {
@@ -222,7 +227,7 @@ export function editStock(
     const field = STOCK_FIELD_OF[item]
     const base = next.bases[field] ?? own[field]
     next.bases[field] = base
-    if (showsAs(next, field, draftOf({ ...own, [field]: base }))) {
+    if (holds(next, field, { ...own, [field]: base })) {
       next = withoutField(next, field)
     }
   }
@@ -231,10 +236,10 @@ export function editStock(
 
 /** The edits less each stock field the saved value has caught up with, which is done. */
 export function settledStockEdits(edits: StockEdits, batch: CaptureSnapshotDto, lotId: string) {
-  const saved = stockDraft(batch, lotId)
+  const own = lotStockSelections(batch.stock, lotId)
   let next = edits
   for (const field of Object.keys(edits.bases) as LotStockField[]) {
-    if (showsAs(edits, field, saved)) {
+    if (holds(edits, field, own)) {
       next = withoutField(next, field)
     }
   }
@@ -269,6 +274,34 @@ export function stockSelectionText(field: LotStockField | 'currency', selection:
   }
   const text = String(value)
   return [...text].length > 80 ? `${[...text].slice(0, 79).join('')}…` : text
+}
+
+/**
+ * The mode each stock field would have once saved: the edit's where the operator changed it,
+ * else the lot's own. Only an inherited field shows the batch default.
+ */
+export function stockFieldModes(
+  edits: StockEdits,
+  batch: CaptureSnapshotDto,
+  lotId: string,
+): Record<LotStockField, string> {
+  const own = lotStockSelections(batch.stock, lotId)
+  const draft = stockDraftWith(draftOf(own), edits)
+  const modes = {} as Record<LotStockField, string>
+  for (const field of LOT_STOCK_FIELDS) {
+    const sent = field in edits.bases ? fieldSelection(field, draft) : { selection: own[field] }
+    modes[field] = 'selection' in sent ? sent.selection.mode : 'set'
+  }
+  return modes
+}
+
+/** The patch that empties a stock field's editor fields, so it saves as inherited. */
+export function emptiedStockField(field: LotStockField): Partial<StockDraft> {
+  const patch: Partial<StockDraft> = {}
+  for (const item of draftFieldsOf(field)) {
+    Object.assign(patch, { [item]: item === 'approximate' ? false : '' })
+  }
+  return patch
 }
 
 /** A stock field saved since its edit began, and what it holds now. */
@@ -334,25 +367,39 @@ export function stockChange(
 export const CHANGED_SINCE =
   'Some details were saved since you started editing them. Keep your value or take the new one for each.'
 
-/** Every field of a draft as the selection the server would store, or why it won't. */
-function stockSelections(
-  batch: CaptureSnapshotDto,
-  draft: StockDraft,
-): { stock: Required<CaptureLotStockDto> } | { problem: string } {
-  const batchText = draft.batch.trim()
-  const badBatch = batchProblem(batchText)
-  if (badBatch) {
-    return { problem: badBatch }
-  }
-  const tags = storedTags(draft.tags)
-  if ('problem' in tags) {
-    return tags
-  }
-  const packaging = storedPackaging(draft.packaging, draft.seal)
-  if ('problem' in packaging) {
-    return packaging
-  }
+type FieldSelection = { selection: Selection } | { problem: string }
 
+/** One stock field of a draft as the selection the server would store, or why it won't. */
+function fieldSelection(field: LotStockField, draft: StockDraft): FieldSelection {
+  const set = (value: unknown) => ({ selection: { mode: 'set', value } })
+
+  const inherit = { selection: INHERIT }
+  if (field === 'batch') {
+    const text = draft.batch.trim()
+    const problem = batchProblem(text)
+    return problem ? { problem } : text ? set(text) : inherit
+  }
+  if (field === 'tags') {
+    const tags = storedTags(draft.tags)
+    return 'problem' in tags ? tags : tags.tags.length ? set(tags.tags) : inherit
+  }
+  if (field === 'packaging') {
+    const packaging = storedPackaging(draft.packaging, draft.seal)
+    return 'problem' in packaging
+      ? packaging
+      : packaging.packaging
+        ? set(packaging.packaging)
+        : inherit
+  }
+  if (field === 'condition') {
+    return draft.condition ? set(draft.condition) : inherit
+  }
+  if (field === 'notes') {
+    return draft.notes.trim() ? set(draft.notes) : inherit
+  }
+  if (field === 'approximate') {
+    return draft.approximate ? set(true) : inherit
+  }
   const amount = draft.price.trim()
   const currency = draft.currency.trim().toUpperCase()
   if (amount && !AMOUNT.test(amount)) {
@@ -364,28 +411,28 @@ function stockSelections(
   if (currency && !CURRENCY.test(currency)) {
     return { problem: CURRENCY_FORMAT }
   }
-  if (amount && !currency && !stockDefaultHints(batch).currency) {
+  return amount
+    ? set({ amount: canonicalAmount(amount), ...(currency ? { currency } : {}) })
+    : inherit
+}
+
+/** Every field of a draft as the selection the server would store, or why it won't. */
+function stockSelections(
+  batch: CaptureSnapshotDto,
+  draft: StockDraft,
+): { stock: Required<CaptureLotStockDto> } | { problem: string } {
+  const stock: Record<string, Selection> = {}
+  for (const field of LOT_STOCK_FIELDS) {
+    const result = fieldSelection(field, draft)
+    if ('problem' in result) {
+      return result
+    }
+    stock[field] = result.selection
+  }
+  if (draft.price.trim() && !draft.currency.trim() && !stockDefaultHints(batch).currency) {
     return {
       problem: 'Add a currency for the unit price, or set a default currency in Batch settings.',
     }
   }
-
-  return {
-    stock: {
-      batch: batchText ? { mode: 'set', value: batchText } : INHERIT,
-      tags: tags.tags.length ? { mode: 'set', value: tags.tags } : INHERIT,
-      packaging: packaging.packaging ? { mode: 'set', value: packaging.packaging } : INHERIT,
-      condition: draft.condition
-        ? { mode: 'set', value: draft.condition as StockConditionDto }
-        : INHERIT,
-      notes: draft.notes.trim() ? { mode: 'set', value: draft.notes } : INHERIT,
-      price: amount
-        ? {
-            mode: 'set',
-            value: { amount: canonicalAmount(amount), ...(currency ? { currency } : {}) },
-          }
-        : INHERIT,
-      approximate: draft.approximate ? { mode: 'set', value: true } : INHERIT,
-    },
-  }
+  return { stock: stock as Required<CaptureLotStockDto> }
 }

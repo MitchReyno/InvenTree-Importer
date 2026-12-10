@@ -56,6 +56,8 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** preparation and review facts don't read stock details yet; task 5 binds and plans them.
+- **2026-12-11T08:56+11:00, task 5:** the batch's default tags merged with a lot's own tags can exceed the 32 a stock item holds. Each list is limited to 32, not the merge. Task 5 decides how preparation refuses or reports it.
+- **2026-12-11T08:56+11:00, task 5:** a stock detail merged lots disagreed on (`unknown`) adds nothing, as preparation reads only set values. Review now says it is undecided; task 5 decides whether it holds preparation until chosen.
 
 ## Review rounds
 
@@ -208,4 +210,41 @@ Pre-review impact check:
 - **Set and cleared across turns.**
   - Editor bases: set at a field's first edit; moved by Keep mine; cleared by Take, a successful save, catching up, or returning to the base text.
   - `stockBase`: set at mount, on a clean follow (`reset`), on Discard and on each acknowledgement; moved by Keep or Take.
-  - An uncertain retry resends with the base as it then stands, which no acknowledgement can move while the queue is blocked.
+  - An uncertain retry resends with the base as it then stands. Round 3 corrected this: Keep and Take could move it while the request was unconfirmed, so they are now disabled then.
+
+### Review round 3 (2026-12-11T08:56+11:00)
+
+Round 3 confirmed the base rule on every stock writer, and that a field already holding the value sent may skip its base check.
+
+Findings and fixes:
+
+- **X1 (blocking): a merged lot's `unknown` stock detail looked inherited and couldn't be resolved.** The editor showed it as empty text under "From the batch: X", and treated emptying it as no edit, because it compared text.
+  - The editor now compares selections, not text (`holds`, used by `editStock` and `settledStockEdits`), so an emptied `unknown` or cleared field sends `inherit`.
+  - The batch placeholder shows only where the field would save as inherited (`stockFieldModes`). The currency hint is hidden while the price is undecided.
+  - Each `unknown` field shows `StockFieldUndecided`: "The merged lots disagreed on this…", with "Use the batch default: X" or "Leave it unset". A cleared field with a default shows the same.
+  - The stock record lists each `unknown` detail as `UNDECIDED` instead of omitting it (`stockFields` in `records-stock.ts`).
+  - Tests: an editor test with unknown tags and a batch default (no placeholder, the undecided note, then `inherit` with base `unknown`); an editor test for emptying an unknown packaging; a record test.
+  - The frontend sequence test now saves `unknown` values too.
+- **X2 (blocking): Batch settings flagged defaults the operator never touched.**
+  - `stockDefaultConflicts` now counts only fields the operator changed from their `stockBase`.
+  - `followedStockDefaults` moves each untouched default, field and base, to the value saved since. "Keep my edits" and a `stock_field_changed` refusal both follow, then queue against the fresh read (`queueSettings`); the refusal then resends.
+  - The test that kept an untouched unset currency over AUD now asserts the silent follow (and a second follow after a refusal). Two new tests cover a real conflict, where the operator typed NZD: Keep mine and Take.
+- **Minor: Keep and Take could move a base under an unconfirmed request.** They are disabled while the settings save is in flight or unconfirmed, and in the editor while it saves. The round 2 note is corrected.
+- **Minor: frontend sequence test.**
+  - The docstring says the simulated server leaves out the `expected_revision` check, and why.
+  - The Confirm check is now "tags after ⊆ tags before ∪ tags added".
+- **Minor: PG sequence test.** Steps default to 300 (`STOCK_SEQUENCE_STEPS`), and `tags_too_many` refusals are counted. With the default seed, each of `afterOthers`, `refusedByField`, `fullTags` and `tooMany` must be reached more than once; seed 20261211 gave 3, 10, 6 and 6.
+- **Open item:** default tags plus a lot's own can exceed 32. It is recorded for task 5 in `tasks.md` and the open items, with the `unknown` question.
+
+RED: both new editor tests failed against `e8828ae1`'s editor and model. The two settings conflict tests failed until the fresh read was used for checking (the first attempt sent the draft). The record test needs the new `UNDECIDED`.
+
+Pre-review impact check:
+
+- **Readers of the changed state.** No stored shape changed.
+  - The editor's edit and settle rules (`holds`) are read by `editStock`, `settledStockEdits` and, through them, `useStockEdits`.
+  - `stockBase` gains a writer, `followDefaults`, called only in `keepEdits` and `refusedSettings`, after `accept`.
+- **Siblings, by search.**
+  - `grep -E "stockDefaultConflicts\(|followedStockDefaults\(|<StockFieldChanged|settledStockEdits\(|editStock\(|stockFieldModes\(|queueSettings\(|fromBatch\("` over `frontend/src`: `settings-model.ts` 218; `StockDefaults.tsx` 44; `BatchSettingsPanel.tsx` 336, 424, 434, 468 and 724; `StockDetailsEditor.tsx` 63, 83, 121, 144, 179, 189 and 197. Each uses the new rule.
+  - `effectiveLotStock(`: `records-stock.ts` 241 (tag candidates: an unknown lot has no effective tags, as before), `records-stock.ts` 438 (now marks unknown) and `capture-stock.ts` 383 (currency refusal: an unknown price resolves none and needs no currency).
+- **Moved steps.** `keepEdits` now follows defaults and queues against the read before `rebase`, so a draft with an unresolved conflict is invalid and isn't sent.
+- **Set and cleared across turns.** A follow can land only after a read the operator triggered or a refusal. A field touched in the meantime counts as changed and isn't moved.

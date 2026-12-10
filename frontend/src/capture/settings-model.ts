@@ -143,8 +143,25 @@ function storedDefaults(values: StockDefaultValues): Stored | { problem: string 
   }
 }
 
+/** Whether the operator changed a default's fields from the value they last took. */
+function touchedDefault(
+  values: SettingsValues,
+  field: StockDefaultField,
+  stored: ReturnType<typeof storedDefaults>,
+) {
+  const shown = stockDefaultFields(field, values.stockBase[field])
+  const sameText = Object.entries(shown).every(
+    ([key, text]) => values.stock[key as keyof StockDefaultValues] === text,
+  )
+  if (sameText) {
+    return false
+  }
+  // An invalid draft can't be compared, so it counts as changed until corrected.
+  return 'problem' in stored || !sameSelection(stored.defaults[field]!, values.stockBase[field])
+}
+
 /**
- * The defaults saved by someone else since the fields took them, which these fields would change.
+ * The defaults saved by someone else since the fields took them, which the operator changed too.
  * Nothing is sent until the operator keeps their value or takes the saved one for each.
  */
 export function stockDefaultConflicts(
@@ -156,13 +173,37 @@ export function stockDefaultConflicts(
   const conflicts: StockConflict<StockDefaultField>[] = []
   for (const field of STOCK_DEFAULT_FIELDS) {
     const changedSince = !sameSelection(values.stockBase[field], saved[field])
-    // An invalid draft can't be compared, so it differs until corrected.
     const differs = 'problem' in stored || !sameSelection(stored.defaults[field]!, saved[field])
-    if (changedSince && differs) {
+    if (changedSince && differs && touchedDefault(values, field, stored)) {
       conflicts.push({ field, now: stockSelectionText(field, saved[field]) })
     }
   }
   return conflicts
+}
+
+/**
+ * The values with each default the operator left alone following one saved since, field and
+ * base, or null when none was. A save then keeps it rather than undoing it.
+ */
+export function followedStockDefaults(
+  values: SettingsValues,
+  batch: Snapshot,
+): SettingsValues | null {
+  const saved = stockDefaults(batch.stock)
+  const stored = storedDefaults(values.stock)
+  let next: SettingsValues | null = null
+  for (const field of STOCK_DEFAULT_FIELDS) {
+    if (
+      sameSelection(values.stockBase[field], saved[field]) ||
+      touchedDefault(values, field, stored)
+    ) {
+      continue
+    }
+    next ??= { ...values, stock: { ...values.stock }, stockBase: { ...values.stockBase } }
+    Object.assign(next.stock, stockDefaultFields(field, saved[field]))
+    Object.assign(next.stockBase, { [field]: saved[field] })
+  }
+  return next
 }
 
 /**

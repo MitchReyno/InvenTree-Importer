@@ -148,3 +148,9 @@ Review's stock editor and Batch settings' stock defaults SHALL send each edited 
 - **GIVEN** Batch settings read with no default currency, and another client then saves `AUD`
 - **WHEN** this operator's settings save is refused with `stock_field_changed`
 - **THEN** the Currency field shows "Changed since you started editing: now AUD.", and taking the new value or keeping their own sends the settings again.
+
+#### Scenario: Tags merged lots disagreed on
+
+- **GIVEN** a lot merged from one with tags `NOS` and one that inherits, with batch default tags `spares`
+- **WHEN** its stock record opens
+- **THEN** its tags read as undecided, not as `spares`, and choosing the batch default saves them as inherited.

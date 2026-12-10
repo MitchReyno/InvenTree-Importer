@@ -35,6 +35,7 @@ import {
   referenceLabel,
   settingsChange,
   settingsValues,
+  followedStockDefaults,
   stockDefaultConflicts,
   stockDefaultFields,
   stockDefaultsProblem,
@@ -332,13 +333,18 @@ export function BatchSettingsPanel({
   }
 
   function schedule() {
+    queueSettings(latest.current.batch)
+  }
+
+  /** Queues the settings as checked against `current`, which a read just taken can be. */
+  function queueSettings(current: Snapshot) {
     const immediate = !textEdit.current
     textEdit.current = false
     reportEdited()
     if (composing.current) {
       return
     }
-    const change = settingsChange(getValues(), latest.current.batch)
+    const change = settingsChange(getValues(), current)
     if (change) {
       queue.update('settings', change, { immediate })
     } else {
@@ -411,10 +417,27 @@ export function BatchSettingsPanel({
       return
     }
     try {
-      ports!.accept(await ports!.read())
+      const snapshot = await ports!.read()
+      ports!.accept(snapshot)
+      // Defaults the operator left alone follow; only those they changed wait for a choice.
+      if (followDefaults(snapshot)) {
+        queueSettings(snapshot)
+        queue.resend('settings')
+      }
     } catch {
       // The refusal stays shown; reading again on reconnection shows the defaults.
     }
+  }
+
+  /** Moves each default the operator left alone to the value saved since; true if any moved. */
+  function followDefaults(snapshot: Snapshot) {
+    const next = followedStockDefaults(getValues(), snapshot)
+    if (!next) {
+      return false
+    }
+    setValue('stock', next.stock)
+    setValue('stockBase', next.stockBase)
+    return true
   }
 
   /** Sends the operator's own value over a default saved since, now edited from it. */
@@ -440,6 +463,9 @@ export function BatchSettingsPanel({
     try {
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
+      followDefaults(snapshot)
+      // A default the operator changed that was saved since holds the draft until they choose.
+      queueSettings(snapshot)
       queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
@@ -697,6 +723,8 @@ export function BatchSettingsPanel({
             problem={stockDefaultsProblem(values, batch)}
             conflicts={stockDefaultConflicts(values, batch)}
             unapplied={!STOCK_DETAILS_APPLIED}
+            // A retry must resend the exact request, so the base can't move while one is unconfirmed.
+            resolving={state.blocked === 'unconfirmed' || state.lanes.settings === 'saving'}
             onText={scheduleText}
             onChoice={schedule}
             onKeep={keepStockDefault}

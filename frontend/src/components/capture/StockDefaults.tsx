@@ -16,6 +16,8 @@ type Props = {
   conflicts: StockConflict<StockDefaultField>[]
   /** This deployment adds stock without its stock details. */
   unapplied: boolean
+  /** A save is in flight or unconfirmed, so a conflict can't be resolved yet. */
+  resolving: boolean
   /** Typing waits for the idle debounce; a choice saves at once. */
   onText: () => void
   onChoice: () => void
@@ -29,6 +31,7 @@ export function StockDefaults({
   problem,
   conflicts,
   unapplied,
+  resolving,
   onText,
   onChoice,
   onKeep,
@@ -41,6 +44,7 @@ export function StockDefaults({
         <StockFieldChanged
           label={label}
           now={conflict.now}
+          disabled={resolving}
           onKeep={() => onKeep(field)}
           onTake={() => onTake(field)}
         />

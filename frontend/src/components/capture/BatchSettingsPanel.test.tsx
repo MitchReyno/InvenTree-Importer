@@ -1253,9 +1253,15 @@ test('a stock default saved once can be cleared again', async () => {
   })
 })
 
-/** Another client set AUD; the operator's save, kept over it, would clear it unseen. */
-async function refusedOverAud(user: ReturnType<typeof setup>['user'], title: HTMLElement) {
-  await user.type(title, ' A')
+const withCurrency = (currency: string, revision: string) =>
+  ({
+    ...batch,
+    revision,
+    stock: { defaults: { currency: { mode: 'set', value: currency } }, lots: [] },
+  }) as unknown as CaptureSnapshotDto
+
+/** The operator's save meets a newer revision, and they keep their edits over it. */
+async function keepOverNewer(user: ReturnType<typeof setup>['user']) {
   await idle()
   await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
   await settle()
@@ -1263,50 +1269,72 @@ async function refusedOverAud(user: ReturnType<typeof setup>['user'], title: HTM
     screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
   )
   await settle()
-  expect(saves[1]).toMatchObject({ revision: '5' })
-  expect(saves[1].change.stock_defaults?.base?.currency).toEqual({ mode: 'unset' })
+}
+
+test('a default the operator left alone follows one saved since, with no conflict', async () => {
+  let read = withCurrency('AUD', '5')
+  const { user, panel, title } = setup({ read: async () => read })
+  await user.type(title, ' A')
+  await keepOverNewer(user)
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
+  expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'AUD' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+
+  // Saved again before this save arrived: the refusal reads it, follows it and resends.
+  read = withCurrency('USD', '5')
   await act(async () =>
     saves[1].reject(new IntakeRequestError(409, 'stock_field_changed', undefined, ['currency'])),
   )
   await settle()
-}
+  expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
+  expect(saves).toHaveLength(3)
+  expect(saves[2]).toMatchObject({ revision: '5' })
+  expect(saves[2].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'USD' },
+    base: { currency: { mode: 'set', value: 'USD' } },
+  })
+})
 
-const withAud = {
-  ...batch,
-  revision: '5',
-  stock: { defaults: { currency: { mode: 'set', value: 'AUD' } }, lots: [] },
-} as unknown as CaptureSnapshotDto
-
-test('a stock default saved by someone else is shown, and the operator keeps their own', async () => {
-  const { user, panel, title } = setup({ read: async () => withAud })
-  await refusedOverAud(user, title)
+/** The operator typed NZD while another client saved AUD; nothing is sent until they choose. */
+async function changedBoth(user: ReturnType<typeof setup>['user'], panel: HTMLElement) {
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.type(within(stock).getByRole('textbox', { name: 'Currency' }), 'NZD')
+  await keepOverNewer(user)
+  expect(saves).toHaveLength(1)
   const changed = within(stock).getByRole('group', {
     name: 'Currency changed since you started editing',
   })
   expect(changed).toHaveTextContent('now AUD')
-  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('')
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('NZD')
+  return changed
+}
+
+test('a default the operator changed that was saved since is shown, and they keep their own', async () => {
+  const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
+  const changed = await changedBoth(user, panel)
   await user.click(within(changed).getByRole('button', { name: 'Keep mine' }))
   await idle()
-  expect(saves).toHaveLength(3)
-  expect(saves[2].change.stock_defaults).toMatchObject({
-    currency: { mode: 'unset' },
+  expect(saves).toHaveLength(2)
+  expect(saves[1]).toMatchObject({ revision: '5' })
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'NZD' },
     base: { currency: { mode: 'set', value: 'AUD' } },
   })
-  expect(saves[2].change.title).toBe('Two packets A')
 })
 
-test('a stock default saved by someone else can be taken in place of the field', async () => {
-  const { user, panel, title } = setup({ read: async () => withAud })
-  await refusedOverAud(user, title)
-  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
-  const changed = within(stock).getByRole('group', {
-    name: 'Currency changed since you started editing',
-  })
+test('a default the operator changed that was saved since can be taken in place of theirs', async () => {
+  const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
+  const changed = await changedBoth(user, panel)
   await user.click(within(changed).getByRole('button', { name: 'Take the new value' }))
   await idle()
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
-  expect(saves[2].change.stock_defaults).toMatchObject({
+  expect(saves[1].change.stock_defaults).toMatchObject({
     currency: { mode: 'set', value: 'AUD' },
     base: { currency: { mode: 'set', value: 'AUD' } },
   })
