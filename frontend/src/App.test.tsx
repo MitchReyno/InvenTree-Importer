@@ -2937,7 +2937,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   }
   const healthReply = { status: 'ok', api_version: 'bench-intake-app/1' } // `api/server.ts:179-182`
   // A configured server probes its target (`header/routes.ts:30-41`, `header/connection.ts:194-235,284-293`);
-  // the format-2 read keeps `root_responded` (`header/routes.ts:14-21`). The URL and version are free values.
+  // only a format-2 read keeps `root_responded` (`header/routes.ts:14-21`). The URL and version are
+  // free values.
   const connectionReply = {
     ...identity,
     target: {
@@ -3113,9 +3114,17 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   })
   const api = '/api/v1'
   const batchPath = `${api}/batches/${batchId}`
-  const replies: Record<string, () => unknown> = {
+  const connectionFormats: (string | null)[] = []
+  const replies: Record<string, (headers: Headers) => unknown> = {
     [`${api}/health`]: () => healthReply,
-    [`${api}/connection-status`]: () => connectionReply,
+    [`${api}/connection-status`]: (headers) => {
+      connectionFormats.push(headers.get('x-intake-health-format'))
+      if (headers.get('x-intake-health-format') === '2') {
+        return connectionReply
+      }
+      const { root_responded: _dropped, ...target } = connectionReply.target
+      return { ...connectionReply, target }
+    },
     [`${api}/header-work`]: headerWork,
     [`${batchPath}/attention`]: () => attention,
     [`${batchPath}/operator-review`]: () => operatorReview,
@@ -3145,7 +3154,10 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       unexpected.push(`${method} ${path}`)
       throw new Error(`unexpected request: ${method} ${path}`)
     }
-    return response(reply())
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    )
+    return response(reply(headers))
   })
   // As main.tsx mounts it: App's own scope, once bootstrap names it, is the only one.
   renderPage(
@@ -3178,7 +3190,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   ).toBeInTheDocument()
   const fence = document.querySelector('[data-display-only]')
   expect(fence).toHaveAttribute('inert')
-  expect(fence).toHaveTextContent('Packet A')
+  // The saved Research job itself, which only the restored Processing snapshot can draw.
+  expect(within(fence as HTMLElement).getByText('Packet A · research')).toBeInTheDocument()
   expect(fence).toContainElement(
     screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
   )
@@ -3195,6 +3208,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     screen.getByRole('button', { name: 'Queue new processing attempts', hidden: true }),
   ).toHaveAttribute('aria-disabled', 'true')
   expect(HandSocket.opened.length).toBeGreaterThan(0)
+  // The header asks for format 2 (`contracts/src/client.ts:296`), so it got `root_responded`.
+  expect(connectionFormats).toEqual(['2'])
   expect(unexpected).toEqual([])
 }, 30_000)
 
