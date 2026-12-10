@@ -227,6 +227,16 @@ Settings › Agents asks for the personal runner management key because the sign
 - Prerequisites: The paired provider-status path from BI-020 (`polish-ui-styling-and-loading`) is merged. None otherwise.
 - OpenSpec: [route-frontend-through-intake-api](../openspec/changes/archive/2026-12-09-route-frontend-through-intake-api/)
 
+#### BI-040 — Save agent settings together
+
+Settings › Agents saves each control as it changes and each credential as its dialog confirms, so the page has to refuse or quietly fix states the server still accepts. With this change, the page edits one draft and saves it with one Save and Discard, as in design S3, and Save refuses an invalid page with every problem marked. New tokens, API keys and ChatGPT sign-ins are checked on the agent VM and held until the page saves. Removals and sign-outs are held the same way, and each save chooses the credential versions in use and the settings in one transaction. A Claude subscription token is checked with Anthropic's models endpoint, which also lists Claude's models for a setup token in place of the built-in list. API keys move from the worker environment into the agent VM, and an app-wide strip warns when no provider, or the default provider, can run agents.
+
+- Change: `save-agent-settings-together`
+- Status: Planned — proposal, specs, design and tasks are drafted; no implementation yet.
+- Size: XL — guest credential versions and API keys, a one-transaction save choosing the versions in use with a readiness read, the Settings page and dialogs, and an app-wide strip, in five delivery PRs (PR-A to PR-E) and a final sync-and-archive PR.
+- Prerequisites: BI-035 (`route-frontend-through-intake-api`) is Done. None otherwise.
+- OpenSpec: [save-agent-settings-together](../openspec/changes/save-agent-settings-together/)
+
 ### Medium
 
 #### BI-009 — Local development InvenTree
