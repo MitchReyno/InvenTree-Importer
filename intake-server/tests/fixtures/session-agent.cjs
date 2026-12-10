@@ -97,7 +97,8 @@ async function admissionDelay(subtype) {
 /**
  * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`,
  * as a tool could print them. A file it can't read fails the turn, so a test can't pass without
- * printing it. What it printed is kept in `printed` in the session directory.
+ * printing it. What it printed, and the capability it was given, are kept in `printed` in the
+ * session directory as JSON, for the test to search the record for without printing either.
  */
 const canarySecrets = () => {
   const printed = [
@@ -111,8 +112,22 @@ const canarySecrets = () => {
   ]
     .filter(Boolean)
     .join(' ')
-  fs.writeFileSync(here('printed'), printed)
+  fs.writeFileSync(
+    here('printed'),
+    JSON.stringify({ capability: process.env.INTAKE_TOOL_CAPABILITY ?? '', text: printed }),
+  )
   return printed
+}
+/** Whether `CODEX_HOME/auth.json` holds the ChatGPT access and refresh tokens. */
+const codexSignedIn = () => {
+  try {
+    const { tokens } = JSON.parse(
+      fs.readFileSync(path.join(process.env.CODEX_HOME ?? '', 'auth.json'), 'utf8'),
+    )
+    return typeof tokens?.access_token === 'string' && typeof tokens?.refresh_token === 'string'
+  } catch {
+    return false
+  }
 }
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
 const canary = mode === 'raw-output-canary' || settings.canary === true
@@ -570,11 +585,10 @@ if (args[0] === 'app-server') {
         userAgent:
           mode === 'unknown-version' ? 'bench_intake/0.166.1' : 'bench_intake/0.166.0 (test)',
       })
-    // A subscription turn checks its ChatGPT sign-in first: signed in when the home has one.
+    // A subscription turn checks its ChatGPT sign-in first: signed in when the home's
+    // `auth.json` holds ChatGPT tokens, as the CLI requires (codex-rs/login, `AuthManager`).
     if (frame.method === 'account/read') {
-      const signedIn =
-        process.env.CODEX_HOME !== undefined &&
-        fs.existsSync(path.join(process.env.CODEX_HOME, 'auth.json'))
+      const signedIn = codexSignedIn()
       reply({
         account: signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid' } : null,
       })

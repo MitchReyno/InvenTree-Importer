@@ -37,11 +37,15 @@ export interface ToolWorkerOptions {
  */
 export async function runToolWorker(options: ToolWorkerOptions) {
   const [socket] = (await once(options.server, 'connection')) as [Duplex]
+  // The supervisor stamps the cutoff after connecting, so counting from here only shortens it.
+  const acceptedAt = performance.now()
   options.server.close()
   const abort = new AbortController()
   socket.once('close', () => abort.abort())
   try {
-    await serveWorkerTurn(socket, (frames, raw) => workerTurn(frames, options, abort.signal, raw))
+    await serveWorkerTurn(socket, (frames, raw) =>
+      workerTurn(frames, options, abort.signal, raw, acceptedAt),
+    )
   } finally {
     options.proxy.close()
   }
@@ -52,11 +56,14 @@ async function workerTurn(
   options: ToolWorkerOptions,
   signal: AbortSignal,
   raw: WorkerRawOutput,
+  acceptedAt: number,
 ) {
   const message = await frames.read()
   // Kept only under the launcher's handshake, when the supervisor asked for it.
   const negotiates = options.rawOutputHandshake ?? rawOutputHandshake()
-  const cutoff = negotiates ? receivedCutoff(message[RAW_OUTPUT_FIELD]) : undefined
+  const cutoff = negotiates
+    ? receivedCutoff(message[RAW_OUTPUT_FIELD], () => acceptedAt)
+    : undefined
   if (cutoff !== undefined) {
     raw.sink = new RawOutputSink(cutoff)
     signal.addEventListener('abort', () => raw.sink?.discard(), { once: true })

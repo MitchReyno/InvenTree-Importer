@@ -68,6 +68,8 @@ function nativeOpening(command: Record<string, unknown>) {
 export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOptions) {
   const { provider, isolated, reapProof } = options
   const frames = new Frames(socket)
+  // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
+  const greetedAt = performance.now()
   await frames.send({
     reapProof,
     ready: protocol,
@@ -90,8 +92,6 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     memoryBytes: options.memoryBytes,
   })
   const received = await frames.read()
-  // The cutoff counts from the command's arrival, so setup only shortens it.
-  const receivedAt = performance.now()
   // The cutoff travels beside the command, so the journal digests the command the coordinator
   // recorded, and a recovery probe, which never carries it, still matches.
   const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
@@ -172,7 +172,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   // Set only when this turn ran; a journaled replay has only the recorded outcome.
   let ran: TurnEnd | undefined
   // Only a native turn whose coordinator asked for it keeps a record.
-  const cutoff = opening ? receivedCutoff(rawOutputField, () => receivedAt) : undefined
+  const cutoff = opening ? receivedCutoff(rawOutputField, () => greetedAt) : undefined
   const rawOutput = cutoff === undefined ? undefined : new RawOutputSink(cutoff)
   // A closed connection drops the record; the outcome it can no longer send is journaled.
   abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })

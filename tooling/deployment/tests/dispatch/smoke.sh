@@ -416,9 +416,9 @@ run_body() {
   if [[ $lifecycle == raw-output ]]; then
     # The test saves tokens to its host copy of the store, then into the guest's.
     export INTAKE_TEST_VM_CLAUDE_STORE="$state/claude-store"
-    # An inert Codex account holding an opaque canary, for the withheld Codex route.
+    # An inert Codex account, shaped as the CLI keeps one, with an opaque canary for a token.
     guest install -d -o 1000 -g 1000 -m 0700 "$remote/codex-state" "$remote/codex-state/account"
-    printf '%s\n' '{"canary":"codex-account-canary-5f1e0c9b"}' |
+    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"inert","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert","account_id":"inert"}}' |
       guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/codex-state/account/auth.json"
   fi
   pw=$(openssl rand -hex 32)

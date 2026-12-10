@@ -1,0 +1,50 @@
+// The fake CLI's ChatGPT sign-in, which the VM smoke's Codex turn relies on: signed in only when
+// `CODEX_HOME/auth.json` holds ChatGPT tokens, as the real CLI requires.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const FAKE = join(import.meta.dirname, 'fixtures', 'session-agent.cjs')
+
+async function accountOf(auth: string | undefined) {
+  const home = await mkdtemp(join(tmpdir(), 'fake-codex-home-'))
+  try {
+    if (auth !== undefined) {
+      await writeFile(join(home, 'auth.json'), auth)
+    }
+    const child = spawn(process.execPath, [FAKE, 'app-server'], {
+      cwd: home,
+      env: { PATH: process.env.PATH, CODEX_HOME: home },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    const lines = createInterface({ input: child.stdout })
+    child.stdin.write(JSON.stringify({ id: 1, method: 'account/read', params: {} }) + '\n')
+    const [line] = (await once(lines, 'line')) as [string]
+    child.kill()
+    await once(child, 'exit')
+    return (JSON.parse(line) as { result: { account: unknown } }).result.account
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+}
+
+test('the fake reports a ChatGPT account only for an auth file holding its tokens', async () => {
+  const tokens = { access_token: 'a', refresh_token: 'r', id_token: 'i', account_id: 'x' }
+  assert.equal(await accountOf(undefined), null, 'no auth file')
+  assert.equal(await accountOf('{"canary":"x"}'), null, 'no tokens')
+  assert.equal(await accountOf('not json'), null, 'malformed')
+  assert.equal(
+    await accountOf(JSON.stringify({ tokens: { ...tokens, refresh_token: undefined } })),
+    null,
+    'no refresh token',
+  )
+  assert.deepEqual(await accountOf(JSON.stringify({ OPENAI_API_KEY: null, tokens })), {
+    type: 'chatgpt',
+    email: 'fixture@example.invalid',
+  })
+})

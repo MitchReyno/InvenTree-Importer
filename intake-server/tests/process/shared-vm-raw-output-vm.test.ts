@@ -80,20 +80,27 @@ test(
     assert.equal(rows.length, 1)
     const capture = rows[0].capture
     progress(`stored record: ${capture.length} bytes`)
-    const printed = await sessionFile(session.job, 'printed')
-    for (const token of [STARTING_TOKEN, ...SAVED_TOKENS, LAST_TOKEN_BODY]) {
-      assert.ok(printed.includes(token), `the CLI printed ${token.slice(0, 20)}…`)
-      assert.ok(!capture.includes(token), `${token.slice(0, 20)}… leaked`)
+    // Fixed messages only: a failure must not print what it found.
+    const printed = JSON.parse(await sessionFile(session.job, 'printed')) as {
+      capability: string
+      text: string
     }
+    assert.ok(printed.capability.length > 0, 'the CLI was given a capability')
+    const canaries = [printed.capability, STARTING_TOKEN, ...SAVED_TOKENS, LAST_TOKEN_BODY]
+    canaries.forEach((canary, index) => {
+      assert.ok(printed.text.includes(canary), `the CLI printed canary ${index}`)
+      assert.ok(!capture.includes(canary), `canary ${index} leaked`)
+    })
     assert.ok(!capture.includes('canary reasoning'), 'private reasoning is not kept')
     // The printed line is redacted, or withheld whole when a piece of a known token survives.
-    const line = /printed [^"\\]*|\[raw-output: line withheld, \d+ bytes\]/.exec(capture)?.[0]
-    progress(`printed line kept as: ${line}`)
-    assert.ok(line, 'the printed line is accounted for')
-    // The guest-local capability, which the test never sees, is redacted by name on stderr.
-    assert.match(capture, /Authorization: \[redacted: INTAKE_TOOL_CAPABILITY\]/)
-    // The CLI's other output is kept.
-    assert.match(capture, /claude_code_version/)
+    const withheld = /\[raw-output: line withheld, \d+ bytes\]/.test(capture)
+    assert.ok(withheld || /printed \[redacted: /.test(capture), 'the printed line is accounted for')
+    progress(`printed line ${withheld ? 'withheld' : 'redacted'}`)
+    assert.ok(
+      /Authorization: \[redacted: INTAKE_TOOL_CAPABILITY\]/.test(capture),
+      'the capability on stderr is redacted by name',
+    )
+    assert.ok(/claude_code_version/.test(capture), "the CLI's other output is kept")
     await world.noGuestLeft()
     assertionPassed(t.name)
   },
@@ -125,10 +132,11 @@ test(
       stdout: { bytes_read: number }
     }
     assert.equal(meta.withheld, 'credentials_unestablished')
-    assert.deepEqual(capture, { stdout: '', stderr: '' })
+    assert.ok(capture.stdout === '' && capture.stderr === '', 'the withheld record keeps no text')
     assert.ok(meta.stdout.bytes_read > 0, 'the CLI printed output, counted only')
-    assert.ok((await sessionFile(session.job, 'printed')).includes(CODEX_ACCOUNT_CANARY))
-    assert.ok(!rows[0].capture.includes(CODEX_ACCOUNT_CANARY))
+    const printed = JSON.parse(await sessionFile(session.job, 'printed')) as { text: string }
+    assert.ok(printed.text.includes(CODEX_ACCOUNT_CANARY), 'the CLI printed the account canary')
+    assert.ok(!rows[0].capture.includes(CODEX_ACCOUNT_CANARY), 'the account canary leaked')
     await world.noGuestLeft()
     assertionPassed(t.name)
   },

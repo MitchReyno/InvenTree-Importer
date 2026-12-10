@@ -647,3 +647,40 @@ test('a turn whose resume is unavailable keeps its outcome and its record across
   assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() })
   await serving
 })
+
+test("a delayed command counts against each hop's cutoff", async (t) => {
+  // The record is ready 200 ms into the turn; the command arrives 300 ms into a 400 ms budget.
+  handshake(t, '1')
+  const worker = await toolWorkerListening(
+    t,
+    () => leaves(capture(), undefined, 200),
+    'claude',
+    true,
+  )
+  const socket = createConnection(worker.socketPath)
+  await once(socket, 'connect')
+  const frames = new Frames(socket)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await frames.send({
+    manifest: guestManifest('shared-vm-agent/3', 'claude'),
+    identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+    opening: { text: 'Opening', instructions: 'Rules', tools: [] },
+    raw_output: { cutoff_ms: 400 },
+  })
+  assert.equal((await frames.read()).outcome, 'done')
+  await assert.rejects(frames.read(), 'the worker sends no trailer past its cutoff')
+  await worker.running
+
+  const root = await guestRoot(t)
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    runNative: leaves(capture(), undefined, 200),
+  })
+  await turn.coordinator.frame()
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  turn.coordinator.send(directCommand({ cutoff_ms: 400 }))
+  assert.deepEqual(await turn.coordinator.frame(), { done: true })
+  assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'no trailer past its cutoff')
+  await serving
+})
