@@ -531,6 +531,8 @@ export async function retainRawOutput(
       await options.between?.('checked')
       await boundNext(client, until)
       await options.between?.('bound')
+      // node-postgres encodes the bound text as it sends the insert: a capture unit of its own.
+      await nextCaptureUnit()
       // The session has reached the turn: a later claim moving it on leaves the record its own.
       const inserted = await client.query(
         `INSERT INTO agent_session_raw_output

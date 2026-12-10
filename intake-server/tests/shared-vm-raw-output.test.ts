@@ -720,8 +720,8 @@ test('a trailer that has arrived is read only when its sink is taken', async (t)
   sender.write(frameBytes({ raw_output: capture() }))
   await sleep(50)
   let reads = 0
-  const read = frames.read.bind(frames)
-  frames.read = (...args) => {
+  const read = frames.readBytes.bind(frames)
+  frames.readBytes = (...args) => {
     reads += 1
     return read(...args)
   }

@@ -49,16 +49,17 @@ export class Frames {
     return result
   }
 
-  async read(maxBytes = limit): Promise<Record<string, unknown>> {
+  /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */
+  async readBytes(maxBytes = limit): Promise<Buffer> {
     const size = (await this.bytes(4)).readUInt32BE()
     if (size === 0 || size > maxBytes) {
       throw new Error('invalid_runner_frame')
     }
-    const value = JSON.parse((await this.bytes(size)).toString('utf8'))
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      throw new Error('invalid_runner_frame')
-    }
-    return value
+    return this.bytes(size)
+  }
+
+  async read(maxBytes = limit): Promise<Record<string, unknown>> {
+    return parseFrame(await this.readBytes(maxBytes))
   }
 
   async send(value: Record<string, unknown>, maxBytes = limit) {
@@ -78,6 +79,15 @@ export class Frames {
       ),
     )
   }
+}
+
+/** A frame's bytes as the object they must hold. */
+export function parseFrame(bytes: Buffer): Record<string, unknown> {
+  const value = JSON.parse(bytes.toString('utf8'))
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('invalid_runner_frame')
+  }
+  return value
 }
 
 export async function readBounded(stream: AsyncIterable<Uint8Array>, maxBytes = limit / 2) {

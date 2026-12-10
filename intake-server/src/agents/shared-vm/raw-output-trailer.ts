@@ -5,7 +5,7 @@ import type { Duplex } from 'node:stream'
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
 import type { RawOutputSource } from '#/agents/raw-output.ts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { Frames, frameLimit } from './frames.ts'
+import { Frames, frameLimit, parseFrame } from './frames.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { nextCaptureUnit } from '#/agents/raw-output.ts'
 
@@ -123,29 +123,56 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
+  let expired = false
+  // At the deadline or on abort the socket closes at once, whatever this reader is waiting for.
   const given = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), limit)
-    onAbort = () => resolve('late')
+    const expire = () => {
+      expired = true
+      wait.socket.destroy()
+      resolve('late')
+    }
+    timer = setTimeout(expire, limit)
+    onAbort = expire
     wait.signal?.addEventListener('abort', onAbort, { once: true })
   })
-  // The frame's parse, and its check below, each run as a capture unit of their own.
-  await nextCaptureUnit()
-  const read = wait.frames.read().then(
-    (frame) => frame,
+
+  const late = () => expired || now() >= deadline || Boolean(wait.signal?.aborted)
+
+  /** Runs `work` as a capture unit of its own, unless the wait ends first. */
+  const inUnit = async <T>(work: () => T): Promise<T | 'late' | 'unreadable'> => {
+    const turn = await Promise.race([nextCaptureUnit().then(() => 'turn' as const), given])
+    if (turn === 'late' || late()) {
+      return 'late'
+    }
+    try {
+      return work()
+    } catch {
+      return 'unreadable'
+    }
+  }
+
+  // Reading the bytes only copies them; parsing them and checking the record are units.
+  const read = wait.frames.readBytes().then(
+    (bytes) => bytes,
     () => 'unreadable' as const,
   )
   try {
-    const result = await Promise.race([read, given])
-    if (result === 'late' || result === 'unreadable') {
-      reportTrailerDrop(wait.hop, result)
+    const bytes = await Promise.race([read, given])
+    if (bytes === 'late' || bytes === 'unreadable') {
+      reportTrailerDrop(wait.hop, bytes)
       return undefined
     }
-    if (now() >= deadline || wait.signal?.aborted) {
-      reportTrailerDrop(wait.hop, 'late')
+    const frame = await inUnit(() => parseFrame(bytes))
+    if (frame === 'late' || frame === 'unreadable') {
+      reportTrailerDrop(wait.hop, frame)
       return undefined
     }
-    await nextCaptureUnit()
-    return readTrailer(result, wait.route, wait.hop)
+    const record = await inUnit(() => readTrailer(frame, wait.route, wait.hop))
+    if (record === 'late' || record === 'unreadable') {
+      reportTrailerDrop(wait.hop, record)
+      return undefined
+    }
+    return record
   } finally {
     clearTimeout(timer)
     if (onAbort) {

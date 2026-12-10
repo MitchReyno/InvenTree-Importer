@@ -690,3 +690,14 @@ PR-E code review round 1 (GPT-6.2 Sol, at `13c4fdc9`): seven findings. All but t
    - **Fixed in the design:** the cut backend's slot is now an accepted limit.
 
 Same classes as the plan rounds (startup budget, unit bounds, ownership while waiting); no new class.
+
+PR-E code review round 2 (at `d7396924`): four findings, each an extension of a round-1 class, all fixed.
+
+1. **P1:** the trailer's JSON parse and node-postgres's bind encoding still ran outside a unit. The rule: gate the expensive operation itself, not an earlier step.
+   - `Frames` now has `readBytes` and `parseFrame`. The trailer reads the bytes, then parses and checks them each in a unit of its own.
+   - The store takes a unit immediately before the insert that encodes the text.
+2. **P1:** evicted ring buffers stayed referenced until compaction. The ring is now 4,096 fixed slots, and eviction clears its slot. The test counts the bytes still referenced after streaming lines near 1 MiB.
+3. **P2:** once a trailer read started, a wait for a unit could outlast the cutoff or shutdown with the socket open. The socket now closes at the deadline or on abort, independent of the queue, and every unit rechecks both.
+4. **P2:** the worker's own DBOS pools dropped the SDK's 60 s `idle_in_transaction_session_timeout`, even with retention off. The worker now supplies its own pools only with retention on, and then with that timeout and the 10 s dial bound.
+
+Suites at the fix: unit 334, PG and process 60.

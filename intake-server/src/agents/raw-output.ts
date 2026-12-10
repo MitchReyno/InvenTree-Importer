@@ -233,9 +233,13 @@ export class RawOutputRecorder implements ChildOutputTap {
   private readonly head: StdoutEntry[] = []
   private headBytes = 0
   private headOpen = true
-  /** The ring's entries from `ringStart` on; the oldest is evicted by moving the index. */
-  private readonly ring: StdoutEntry[] = []
-  private ringStart = 0
+  /**
+   * The tail's candidates in fixed slots, `ringCount` of them from `ringFirst` on. Evicting the
+   * oldest clears its slot, so its bytes are released at once, in constant work.
+   */
+  private readonly ring: (StdoutEntry | undefined)[] = new Array(RAW_OUTPUT_LIMITS.ringLines)
+  private ringFirst = 0
+  private ringCount = 0
   private ringBytes = 0
 
   private stdoutReadBytes = 0
@@ -398,24 +402,36 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private pushRing(entry: StdoutEntry) {
-    this.ring.push(entry)
+    if (this.ringCount === RAW_OUTPUT_LIMITS.ringLines) {
+      this.evictOldest()
+    }
+    const slot = (this.ringFirst + this.ringCount) % RAW_OUTPUT_LIMITS.ringLines
+    this.ring[slot] = entry
+    this.ringCount += 1
     this.ringBytes += entry.kind === 'line' ? entry.raw.length : 0
-    while (
-      this.ringBytes > RAW_OUTPUT_LIMITS.ringBytes ||
-      this.ring.length - this.ringStart > RAW_OUTPUT_LIMITS.ringLines
-    ) {
-      const dropped = this.ring[this.ringStart]!
-      this.ringStart += 1
-      if (dropped.kind === 'line') {
-        this.ringBytes -= dropped.raw.length
-      }
-      this.omitLine(dropped)
+    while (this.ringBytes > RAW_OUTPUT_LIMITS.ringBytes) {
+      this.evictOldest()
     }
-    // Compacted now and then, so the array's dead front stays at most as long as its live part.
-    if (this.ringStart > RAW_OUTPUT_LIMITS.ringLines && this.ringStart * 2 > this.ring.length) {
-      this.ring.splice(0, this.ringStart)
-      this.ringStart = 0
+  }
+
+  private evictOldest() {
+    const dropped = this.ring[this.ringFirst]!
+    this.ring[this.ringFirst] = undefined
+    this.ringFirst = (this.ringFirst + 1) % RAW_OUTPUT_LIMITS.ringLines
+    this.ringCount -= 1
+    if (dropped.kind === 'line') {
+      this.ringBytes -= dropped.raw.length
     }
+    this.omitLine(dropped)
+  }
+
+  /** The ring's entries, oldest first. */
+  private ringEntries() {
+    const entries: StdoutEntry[] = []
+    for (let index = 0; index < this.ringCount; index += 1) {
+      entries.push(this.ring[(this.ringFirst + index) % RAW_OUTPUT_LIMITS.ringLines]!)
+    }
+    return entries
   }
 
   /**
@@ -448,12 +464,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     const head = await this.buildHead(overBackstop, slice, walk)
     const tail =
       head &&
-      (await this.buildTail(
-        [...head.overflow, ...this.ring.slice(this.ringStart)],
-        overBackstop,
-        slice,
-        walk,
-      ))
+      (await this.buildTail([...head.overflow, ...this.ringEntries()], overBackstop, slice, walk))
     const checkedStdout = head && tail && (await this.checked([...head.lines, ...tail], slice))
     if (!checkedStdout || !(await slice())) {
       return undefined

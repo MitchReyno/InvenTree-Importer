@@ -166,11 +166,14 @@ async function main() {
         { keepOpen },
       )
     : undefined
-  // DBOS's system database connections, in pools the worker owns so it can open them in full.
-  const schedulerPools = {
-    system: schedulerPool(schedulerUrl, SCHEDULER_SYSTEM_CONNECTIONS, keepOpen),
-    client: schedulerPool(schedulerUrl, SCHEDULER_CLIENT_CONNECTIONS, keepOpen),
-  }
+  // With retention on, DBOS's system database connections are in pools the worker owns, so it can
+  // open them in full; otherwise DBOS keeps its own, as before.
+  const schedulerPools = keepOpen
+    ? {
+        system: schedulerPool(schedulerUrl, SCHEDULER_SYSTEM_CONNECTIONS),
+        client: schedulerPool(schedulerUrl, SCHEDULER_CLIENT_CONNECTIONS),
+      }
+    : undefined
   let rawOutputConnection: RawOutputConnection | undefined
   let owner: PoolClient | undefined
   let scheduler: DBOSClient | undefined
@@ -301,8 +304,12 @@ async function main() {
         [
           [db.pool, DEFAULT_POOL_CONNECTIONS],
           ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS] as const] : []),
-          [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
-          [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
+          ...(schedulerPools
+            ? ([
+                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS],
+                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS],
+              ] as const)
+            : []),
         ],
         db.pool,
         shutdown.signal,
@@ -349,7 +356,9 @@ async function main() {
       applicationVersion: sessionHandlerVersion,
       systemDatabaseUrl: schedulerUrl,
       executorID: `sessions-${config.actorId}`,
-      systemDatabasePool: schedulerPools.system,
+      ...(schedulerPools
+        ? { systemDatabasePool: schedulerPools.system }
+        : { systemDatabasePoolSize: SCHEDULER_SYSTEM_CONNECTIONS }),
       runAdminServer: false,
       logLevel: 'error',
     })
@@ -400,7 +409,9 @@ async function main() {
     await DBOS.registerQueue(sessionCommandQueue, { workerConcurrency: 8, globalConcurrency: 8 })
     scheduler = await DBOSClient.create({
       systemDatabaseUrl: schedulerUrl,
-      systemDatabasePool: schedulerPools.client,
+      ...(schedulerPools
+        ? { systemDatabasePool: schedulerPools.client }
+        : { systemDatabasePoolSize: SCHEDULER_CLIENT_CONNECTIONS }),
     })
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
@@ -496,8 +507,8 @@ async function main() {
     await rawOutputConnection?.close()
     // Anything still queued for stderr is dropped; a write in flight finishes on its own.
     rawOutputEvents.close()
-    await schedulerPools.client.end().catch(() => undefined)
-    await schedulerPools.system.end().catch(() => undefined)
+    await schedulerPools?.client.end().catch(() => undefined)
+    await schedulerPools?.system.end().catch(() => undefined)
     await db.close()
   }
 }
@@ -506,13 +517,14 @@ async function main() {
 const SCHEDULER_SYSTEM_CONNECTIONS = 3
 const SCHEDULER_CLIENT_CONNECTIONS = 1
 
-function schedulerPool(connectionString: string, max: number, keepOpen: boolean) {
+/** A DBOS system database pool, kept open, with the bounds the SDK's own pool would have had. */
+function schedulerPool(connectionString: string, max: number) {
   const pool = new Pool({
     connectionString,
     max,
-    idleTimeoutMillis: keepOpen ? 0 : 10_000,
-    // The SDK's own pool bounds a dial at 10 s; a pool passed in keeps that bound.
+    idleTimeoutMillis: 0,
     connectionTimeoutMillis: 10_000,
+    idle_in_transaction_session_timeout: 60_000,
   })
   pool.on('error', () => {
     /* DBOS reconnects through the pool; a dropped idle client is only removed. */

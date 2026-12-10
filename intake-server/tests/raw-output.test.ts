@@ -887,8 +887,8 @@ test('a line over the step limit enters the ring as its size alone', async () =>
   const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
   rec.stdoutChunk(big.length + 1)
   rec.stdoutLine(big, undefined)
-  const ring = (rec as unknown as { ring: { kind: string }[] }).ring
-  assert.equal(ring.at(-1)!.kind, 'sized')
+  const entries = (rec as unknown as { ringEntries(): { kind: string }[] }).ringEntries()
+  assert.equal(entries.at(-1)!.kind, 'sized')
   const record = await finish(rec)
   assert.match(lines(record).at(-1)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
 })
@@ -1549,17 +1549,24 @@ test("a session recorder is given its turn's capture cutoff", async () => {
   assert.equal(record.stdout.lines_omitted, 1)
 })
 
-test('the ring evicts its oldest entries in constant work and stays bounded', async () => {
+test('the ring releases evicted lines at once and keeps at most its byte limit', async () => {
   const rec = recorder()
-  // Past the head, then many more short lines than the ring holds.
   for (let seq = 0; seq < 200; seq += 1) {
     line(rec, sized(200, seq))
   }
-  for (let seq = 0; seq < 6 * RAW_OUTPUT_LIMITS.ringLines; seq += 1) {
+  // Lines near the step limit, many times the ring's 8 MiB in all.
+  const big = 900 * KIB
+  for (let seq = 0; seq < 40; seq += 1) {
+    line(rec, sized(big, 1000 + seq))
+  }
+  const ring = Reflect.get(rec, 'ring') as ({ kind: string; raw?: Buffer } | undefined)[]
+  const retained = ring.reduce((sum, entry) => sum + (entry?.raw?.length ?? 0), 0)
+  assert.ok(retained <= RAW_OUTPUT_LIMITS.ringBytes, `${retained} bytes still referenced`)
+  assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
+  for (let seq = 0; seq < 3 * RAW_OUTPUT_LIMITS.ringLines; seq += 1) {
     line(rec, { type: 'system', subtype: 'status', seq })
   }
-  const ring = Reflect.get(rec, 'ring') as unknown[]
-  assert.ok(ring.length <= 2 * RAW_OUTPUT_LIMITS.ringLines + 1, `${ring.length} entries kept`)
+  assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
   const record = await finish(rec)
-  assert.equal(JSON.parse(lines(record).at(-1)!).seq, 6 * RAW_OUTPUT_LIMITS.ringLines - 1)
+  assert.equal(JSON.parse(lines(record).at(-1)!).seq, 3 * RAW_OUTPUT_LIMITS.ringLines - 1)
 })
