@@ -43,10 +43,15 @@ function stepOf(stage: string, kind: WorkItem['kind'] | 'session') {
 type Entry = { step: string; jobs: number }
 
 /** The steps with jobs in a state, in plan order, counting each job once. */
-function stepsIn(state: WorkState, work: WorkItem[], sessions: Session[]): Entry[] {
+function stepsIn(
+  state: WorkState,
+  work: WorkItem[],
+  sessions: Session[],
+  read?: HeaderWorkDto,
+): Entry[] {
   const jobs = new Map<string, string>()
   for (const item of work) {
-    if (jobState(item) === state) {
+    if (jobState(item, read) === state) {
       jobs.set(item.id, stepOf(item.stage, item.kind))
     }
   }
@@ -73,9 +78,15 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 }
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
-function attention(work: WorkItem[], sessions: Session[], counted: boolean, failures: boolean) {
-  const failed = failures ? stepsIn('failed', work, sessions) : []
-  const waiting = stepsIn('waiting_for_you', work, sessions)
+function attention(
+  work: WorkItem[],
+  sessions: Session[],
+  counted: boolean,
+  failures: boolean,
+  read: HeaderWorkDto,
+) {
+  const failed = failures ? stepsIn('failed', work, sessions, read) : []
+  const waiting = stepsIn('waiting_for_you', work, sessions, read)
 
   const short = (entry: Entry) => (counted ? `${entry.step} · ${entry.jobs}` : entry.step)
 
@@ -94,13 +105,18 @@ function attention(work: WorkItem[], sessions: Session[], counted: boolean, fail
 }
 
 /** "2 agents working" from sessions holding a slot, else the first step with working jobs. */
-function working(work: WorkItem[], sessions: Session[], truncated: boolean): string | undefined {
+function working(
+  work: WorkItem[],
+  sessions: Session[],
+  truncated: boolean,
+  read: HeaderWorkDto,
+): string | undefined {
   const holding = sessions.filter((session) => session.occupies_lane).length
   if (holding > 0) {
     const more = truncated ? '+' : ''
     return `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`
   }
-  const step = stepsIn('working', work, sessions)[0]
+  const step = stepsIn('working', work, sessions, read)[0]
 
   return step && `${step.step} working`
 }
@@ -111,7 +127,7 @@ function working(work: WorkItem[], sessions: Session[], truncated: boolean): str
  */
 function focusBatch(data: HeaderWorkDto) {
   const batchesIn = (state: WorkState) => [
-    ...data.work.filter((item) => jobState(item) === state).map((item) => item.batch_id),
+    ...data.work.filter((item) => jobState(item, data) === state).map((item) => item.batch_id),
     ...data.active_sessions
       .filter((session) => sessionState(session) === state)
       .map((session) => session.batch_id),
@@ -150,8 +166,8 @@ export function workSummary({
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
   const counted = !data.work_truncated
-  const needs = attention(work, sessions, counted, inBatch)
-  const active = working(work, sessions, data.sessions_truncated)
+  const needs = attention(work, sessions, counted, inBatch, data)
+  const active = working(work, sessions, data.sessions_truncated, data)
   if (needs.length > 0) {
     const [first, ...rest] = needs
     // Work still under way follows what needs the operator.
@@ -177,7 +193,7 @@ export function workSummary({
   if (laneHeld) {
     return { headline: 'Agent lane in use', state: 'working', idle: false }
   }
-  const queued = stepsIn('queued', work, sessions)[0]
+  const queued = stepsIn('queued', work, sessions, data)[0]
   if (queued) {
     return { headline: `${queued.step} queued`, state: 'queued', idle: false, batchId: scope }
   }

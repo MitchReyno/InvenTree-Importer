@@ -233,8 +233,25 @@ export function mostPressing(states: WorkState[]): WorkState | undefined {
 }
 
 /** A Processing job's state, counting a held slot as working. */
-export function jobState(item: WorkItem): WorkState {
-  return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
+export function jobState(item: WorkItem, read?: HeaderWorkDto): WorkState {
+  const own = workState(item.state, {
+    occupiesLane: item.kind === 'processing' && item.occupies_lane,
+  })
+  // A lot left waiting for Match after its group's turn has no question for the operator: the same
+  // read's stage counts say no job there waits on them, so it is queued behind Match's hold.
+  if (
+    own === 'waiting_for_you' &&
+    item.kind === 'processing' &&
+    item.state === 'waiting_for_user'
+  ) {
+    const entry = read?.batch_steps?.find((candidate) => candidate.batch_id === item.batch_id)
+    const stage = stageOf(item.stage)
+    if (entry && stage && entry.steps[stage].waiting === 0) {
+      return 'queued'
+    }
+  }
+
+  return own
 }
 
 /** Whether a job holds its slot although its logical state has stopped working. */
@@ -732,6 +749,6 @@ export function otherOpenJobs(work: WorkItem[], named: WorkItem | undefined) {
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */
-export function batchState(jobs: WorkItem[]): WorkState {
-  return mostPressing(jobs.map(jobState)) ?? 'queued'
+export function batchState(jobs: WorkItem[], read?: HeaderWorkDto): WorkState {
+  return mostPressing(jobs.map((job) => jobState(job, read))) ?? 'queued'
 }

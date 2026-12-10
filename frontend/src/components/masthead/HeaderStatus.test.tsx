@@ -1067,6 +1067,72 @@ test('an import of some of the open batch’s lots doesn’t take the pill from 
   expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
 })
 
+test('a lot parked for its search after its group’s turn reads as queued, not waiting for you', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // Check again ran while the Research group worked; its turn ended before the search settled.
+    work: [
+      {
+        kind: 'processing',
+        id: '40000000-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        attempt_id: '40000000-0000-4000-8000-000000000002',
+        stage: 'research',
+        state: 'waiting_for_user',
+        input_current: true,
+        occupies_lane: false,
+        blocked_code: null,
+        steps: [{ stage: 'research', state: 'waiting_for_user' }],
+        steps_complete: false,
+      },
+    ],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: { ...step, jobs: 1, queued: 1 },
+          images: step,
+          inventory: step,
+        },
+        match_work: {
+          examine: quiet,
+          research: { ...quiet, searching: 1, unsettled: 1 },
+          open_questions: 0,
+          held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).not.toHaveAccessibleDescription(/waiting for you/i))
+  expect(screen.queryByText(/Research waiting for you/)).toBeNull()
+  await user.click(trigger)
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  const job = within(panel).getAllByRole('region')[0]
+  expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
+  expect(job).not.toHaveTextContent('Waiting for you')
+})
+
 test('a batch the header read does not count shows its running step without a fraction', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue({ ...processingWork(), batch_steps: [] })

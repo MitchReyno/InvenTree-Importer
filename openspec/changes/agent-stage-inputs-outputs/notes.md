@@ -996,6 +996,18 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`matchHeldLots`:** uses `holdsStage`, the same rule `matchWork`'s hold counts use, so a job counted queued is one the successor row shows as held.
 - **`shownWork`:** with Match work the open batch's own Processing jobs decide; without it, unchanged.
 
+### PR-G2b review round 6 (Codex gpt-6.2-sol, `d0e234fc`, 2026-12-10)
+
+- **One blocking, one non-blocking.**
+  - **Fixed — a lot parked for its search still read "waiting for you" in the chip headline and batch pill.** Same class as the earlier rounds: the headline and pill read the job's stored state, not the counts' cause. `jobState(item, read)` now reads a listed `waiting_for_user` Processing job as queued when the same header read counts its stage with nothing waiting; the headline (`workSummary`), the batch pill (`batchState`) and the job's Details line use it. The stored state and lane occupancy are unchanged. Test: the header and popover with a parked Research lot (red without the fix).
+  - **Fixed (non-blocking) — the frontend and intake-server architecture docs described the pre-change header.** Both now describe the one-cause rows, Match work, `match_batches`, paused-batch counting and the held-lot rule.
+
+### PR-G2b pre-review impact check (round 7)
+
+- **`jobState` callers:** searched `jobState(` and `batchState(` in `frontend/src`: `workSummary` (`stepsIn`, `focusBatch`), the popover's batch pill and Details line take the read; `ActivityPopover`'s import rows keep the stored state (imports never wait for Match).
+- **Uncounted batches:** with no `batch_steps` entry the stored state stands, as before.
+- **Real agent waits:** a stage the read counts with a waiting job keeps every listed waiting job as waiting.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
