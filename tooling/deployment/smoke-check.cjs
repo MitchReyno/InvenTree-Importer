@@ -34,35 +34,37 @@ function shebangShell(script) {
 }
 
 /**
- * The shell a script runs in: the one its shebang names. A file with no shebang is a library
- * that other scripts source, so it runs in theirs; `sh` when none of `scripts` sources it.
+ * The shells a script runs in: the one its shebang names. A file with no shebang is a library
+ * that other scripts source, so it runs in each of theirs; `sh` when none of `scripts` sources it.
  */
-function shellFor(script, scripts = []) {
+function shellsFor(script, scripts = []) {
   const own = shebangShell(script)
   if (own) {
-    return own
+    return [own]
   }
   const name = basename(script).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const sources = new RegExp(`^\\s*(?:source|\\.)\\s+\\S*${name}\\b`, 'm')
-  const sourcing = scripts.filter(
-    (other) => other !== script && sources.test(readFileSync(other, 'utf8')),
-  )
-  return sourcing.some((other) => shebangShell(other) === 'bash') ? 'bash' : 'sh'
+  const callers = scripts
+    .filter((other) => other !== script && sources.test(readFileSync(other, 'utf8')))
+    .map((other) => shebangShell(other) ?? 'sh')
+  return callers.length === 0 ? ['sh'] : [...new Set(callers)].sort()
 }
 
 function checkScripts(directory) {
   const failures = []
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
-    const check = spawnSync(shellFor(script, scripts), ['-n', script], { encoding: 'utf8' })
-    if (check.status !== 0) {
-      failures.push(`${relative(directory, script)}: ${check.stderr.trim()}`)
+    for (const shell of shellsFor(script, scripts)) {
+      const check = spawnSync(shell, ['-n', script], { encoding: 'utf8' })
+      if (check.status !== 0) {
+        failures.push(`${relative(directory, script)} (${shell}): ${check.stderr.trim()}`)
+      }
     }
   }
   return { scripts, failures }
 }
 
-module.exports = { checkScripts, shellFor, smokeScripts }
+module.exports = { checkScripts, shellsFor, smokeScripts }
 
 if (require.main === module) {
   const directory = process.argv[2] ?? TESTS

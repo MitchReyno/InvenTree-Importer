@@ -669,3 +669,13 @@ One blocking finding, fixed:
 1. **A change to `frontend/tsconfig.json` alone skipped the Intake job that runs the typed ESLint probes.** The probes lint a temporary file under `frontend/src`, which that config must include. Fixed: the file selects Intake alongside the frontend runner and configs, with a selector case. The asymmetry test's frontend-only example is now `frontend/src/build.ts`. The regression failed against `1b6900ca`.
 
 Impact check: the change only adds the Intake job for one path. Every other file is unchanged from `1b6900ca`, whose full local run is recorded under round 22. The `.github/scripts` tests passed.
+
+
+### PR-A round 24 (2026-12-11, GPT-6.2 Sol, reviewed `54e26e28`)
+
+Two blocking findings, both fixed:
+
+1. **A test moved into a dot directory would be missed.** The frontend collection inventory skipped every dot directory, so `frontend/.tests/example.test.ts` would have gone uncollected without a report. Fixed: the inventory searches dot directories and skips only `.git`, dependencies and build output. The sibling search (`startsWith('.')` across `tooling/`) found the same skip in `check.cjs`'s `walk`, which the uncollected-test inventory uses; that inventory now searches dot directories too. The other callers of `walk` are scoped to `tests/` or `src/`, and are unchanged. `tooling/openspec/overlap.mjs` skips dot entries because it mirrors the OpenSpec CLI, so it is unchanged. Both regressions failed against `54e26e28`.
+2. **A library sourced by both bash and `sh` scripts was parsed only as bash.** Fixed: a file with no shebang is parsed with every distinct shell among the scripts that source it, and with `sh` when nothing sources it. A failure names the shell. A mixed-caller regression was added, and the README says each caller's shell.
+
+Impact check: the placement check and the collection check still pass on the repository, so no dot directory holds a test today. The smoke check still parses all 11 scripts.

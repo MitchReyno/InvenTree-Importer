@@ -940,6 +940,7 @@ test('a package test file no test script collects is reported', () => {
     'pkg/src/colocated.test.ts': 'export {}\n',
     'pkg/tests/support/database.test.ts': 'export {}\n',
     'pkg/dist/built.test.js': 'export {}\n',
+    'pkg/.tests/moved.test.ts': 'export {}\n',
     'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
     'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
@@ -948,6 +949,7 @@ test('a package test file no test script collects is reported', () => {
       "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
   })
   assert.deepEqual(rules(result).sort(), [
+    'uncollected-test .tests/moved.test.ts',
     'uncollected-test src/colocated.test.ts',
     'uncollected-test tests/policy/local/only-local.test.ts',
     'uncollected-test tests/support/database.test.ts',
@@ -1056,16 +1058,23 @@ test('the collection inventory counts .spec files, so an uncollected one fails',
     'frontend/vite.config.test.ts': 'export {}\n',
     'frontend/node_modules/dep/a.test.ts': 'export {}\n',
     'frontend/dist/a.test.js': 'export {}\n',
+    'frontend/.tests/moved.test.ts': 'export {}\n',
   })
   try {
     const files = inventory(join(directory, 'frontend'))
-    assert.deepEqual(files, ['src/kept.test.ts', 'src/renamed.spec.ts', 'vite.config.test.ts'])
+    assert.deepEqual(files, [
+      '.tests/moved.test.ts',
+      'src/kept.test.ts',
+      'src/renamed.spec.ts',
+      'vite.config.test.ts',
+    ])
     const collected = [{ file: 'src/kept.test.ts', projectName: 'unit' }]
     const { problems } = compareCollection(files, collected, {
       projects: ['unit'],
       declaredEmpty: new Set(),
     })
-    assert.equal(problems.length, 2)
+    assert.equal(problems.length, 3)
+    assert.match(problems.join('\n'), /\.tests\/moved\.test\.ts/)
     assert.match(problems.join('\n'), /src\/renamed\.spec\.ts/)
     assert.match(problems.join('\n'), /vite\.config\.test\.ts/)
   } finally {

@@ -79,20 +79,22 @@ const FRONTEND_TEST_NAME =
   /\.(?:(?:dom|policy)\.test\.ts|(?:feature\.)?test\.tsx)$|(?<!\.(?:dom|policy))\.test\.ts$/
 
 // Directories in a package that hold no tests of its own: build output and coverage reports.
-const NOT_TESTS = new Set(['dist', 'coverage'])
+// The inventory searches dot directories too, so a test moved into one is still counted.
+const NOT_TESTS = new Set(['dist', 'coverage', '.git'])
 
-function walk(directory, keep, skip = new Set()) {
+function walk(directory, keep, skip = new Set(), { dotDirectories = false } = {}) {
   if (!existsSync(directory)) {
     return []
   }
   const found = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.') || skip.has(entry.name)) {
+    const dot = entry.name.startsWith('.') && !dotDirectories
+    if (entry.name === 'node_modules' || dot || skip.has(entry.name)) {
       continue
     }
     const path = join(directory, entry.name)
     if (entry.isDirectory()) {
-      found.push(...walk(path, keep, skip))
+      found.push(...walk(path, keep, skip, { dotDirectories }))
     } else if (keep(path)) {
       found.push(path)
     }
@@ -489,7 +491,9 @@ function checkPackage(pkg, capabilitiesOf, report) {
   // Every file named like a test, anywhere in the package, must be one a CI script runs; any
   // other silently stops running.
   const patterns = collectedPatterns(pkg.directory)
-  const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS)
+  const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS, {
+    dotDirectories: true,
+  })
   for (const candidate of candidates) {
     const path = relative(pkg.directory, candidate).split(sep).join('/')
     if (patterns && collectors(patterns, path).length === 0) {

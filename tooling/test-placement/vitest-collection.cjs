@@ -17,9 +17,9 @@ const PROJECTS = ['unit', 'unit-dom', 'component', 'feature', 'policy', 'scripts
 // `*.policy.test.ts` files and empties this list.
 const DECLARED_EMPTY = new Set(['policy'])
 
-// Directories that hold no tests of the frontend's own: dependencies, build output and tool
-// state such as `.vitest`.
-const NOT_TESTS = new Set(['node_modules', 'dist', 'coverage'])
+// Directories that hold no tests of the frontend's own: dependencies, build output and Git's
+// own state. Other dot directories are searched, so a test moved into one is still counted.
+const NOT_TESTS = new Set(['node_modules', 'dist', 'coverage', '.git'])
 
 function testFiles(directory, pattern) {
   if (!existsSync(directory)) {
@@ -28,7 +28,7 @@ function testFiles(directory, pattern) {
   const files = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name)
-    if (entry.isDirectory() && !NOT_TESTS.has(entry.name) && !entry.name.startsWith('.')) {
+    if (entry.isDirectory() && !NOT_TESTS.has(entry.name)) {
       files.push(...testFiles(path, pattern))
     } else if (entry.isFile() && pattern.test(entry.name)) {
       files.push(path)
