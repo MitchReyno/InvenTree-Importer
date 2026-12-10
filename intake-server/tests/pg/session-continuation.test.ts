@@ -206,6 +206,8 @@ async function checkSingleCase(fixture: Fixture, runner: Runner, facts: SingleCa
         alone,
         from: { [copy.job]: own },
         replacement: { before: replacedBefore, after: replacedAfter },
+        // A one-lot case holds nothing in Match and edits no evidence.
+        causes: [],
       },
       label,
     )

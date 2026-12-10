@@ -105,6 +105,8 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
+  // TODO(#544): on a server without continuations, an interrupted card falls back to "Start a new
+  // attempt", though a message may continue the session.
   const reason = sessionReason(job) ?? STATE_REASON[job.state]
   const attemptLine =
     job.state === 'unclaimed'

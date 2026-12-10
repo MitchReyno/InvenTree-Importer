@@ -8,6 +8,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
+  type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { type Fixture } from '../support/lot-pipeline.ts'
@@ -135,8 +136,19 @@ export async function send(
   attemptId: string,
   text = 'Check the marking again',
 ) {
+  return (await sendItem(fixture, batchId, jobId, attemptId, text)).answer
+}
+
+/** A chat send, with the inbox item it made when the inbox took it. */
+async function sendItem(
+  fixture: Fixture,
+  batchId: string,
+  jobId: string,
+  attemptId: string,
+  text: string,
+): Promise<{ answer: string; itemId: string | null }> {
   try {
-    await submitSessionInbox(fixture.db.pool, {
+    const receipt = await submitSessionInbox(fixture.db.pool, {
       binding: fixture.config,
       batchId,
       lineageId: jobId,
@@ -146,9 +158,9 @@ export async function send(
       payload: { text },
       attemptId,
     })
-    return 'accepted'
+    return { answer: 'accepted', itemId: receipt.item_id }
   } catch (error) {
-    return (error as { code?: string }).code ?? String(error)
+    return { answer: (error as { code?: string }).code ?? String(error), itemId: null }
   }
 }
 
@@ -186,7 +198,7 @@ export type Runner = Awaited<ReturnType<typeof scriptedRunner>>
 
 /** One step of a probe: what the inbox, the wake sweep and a claim did. */
 export interface Step {
-  /** The inbox's answer to the probe's send, or null for a probe that sends nothing. */
+  /** The inbox's answer to this step's send, or null when the step sent nothing. */
   sent: string | null
   /** The wake sweep enqueued the attempt, as the worker would then claim it. */
   woke: boolean
@@ -194,7 +206,7 @@ export interface Step {
   claim: string
   /** The claim started a turn: the driver ran. */
   turn: boolean
-  /** The turn took the probe's own message, through the runner's delivery. */
+  /** The turn was given the probe's tracked item (the one send the inbox took) by its ID. */
   delivered: boolean
 }
 
@@ -205,9 +217,11 @@ export interface Probe {
 }
 
 /**
- * On a copy of its own, sends from `sender` (or nothing, to see what happens with no message), then
- * runs the wake sweep, then a claim whose driver takes every item the runner delivers. A turn ends
- * at once. Without a turn, it clears the batch's steps and does the same again.
+ * On a copy of its own, sends once from `sender` (or nothing, to see what happens with no message),
+ * then runs the wake sweep, then a claim whose driver takes every item the runner delivers. A turn
+ * ends at once. Without a turn, it clears the batch's steps and sweeps and claims again without
+ * sending, so the item tracked is the one taken before the steps; only when the inbox refused that
+ * send does it send once more, separately marked, and track that one instead.
  */
 export async function probe(
   fixture: Fixture,
@@ -216,9 +230,17 @@ export async function probe(
   attemptId: string,
   sender: string | null,
 ): Promise<Probe> {
-  const marker = `probe ${randomUUID()}`
-  const step = async (): Promise<Step> => {
-    const sent = sender === null ? null : await send(fixture, batchId, sender, attemptId, marker)
+  let tracked: string | null = null
+  const submit = async () => {
+    if (sender === null) {
+      return null
+    }
+    const sent = await sendItem(fixture, batchId, sender, attemptId, `probe ${randomUUID()}`)
+    tracked = sent.itemId
+    return sent.answer
+  }
+  const step = async (sends: boolean): Promise<Step> => {
+    const sent = sends ? await submit() : null
     const { enqueued, scheduler } = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
     let turn = false
@@ -226,18 +248,18 @@ export async function probe(
     const claim = await runner.claim(attemptId, async (session) => {
       turn = true
       for (let item = await session.nextDelivery(); item; item = await session.nextDelivery()) {
-        delivered ||= item.text.includes(marker)
+        delivered ||= tracked !== null && item.text.startsWith(`Inbox item ${tracked} (`)
         session.onDelivered(item.seq)
       }
     })
     return { sent, woke: enqueued.includes(attemptId), claim, turn, delivered }
   }
-  const before = await step()
+  const before = await step(true)
   if (before.turn) {
     return { before, after: null }
   }
   await clearBatchSteps(fixture, batchId)
-  return { before, after: await step() }
+  return { before, after: await step(before.sent !== null && before.sent !== 'accepted') }
 }
 
 /** Clears every batch step the operator can take, in their order: Resume, then unarchive. */
@@ -311,9 +333,26 @@ export interface Observed {
   replacement: { before: string; after: string }
   /** The viewing lot's taken message is left unread by a turn: a known issue, not this check's. */
   undeliveredViewer?: boolean
+  /** The gates the arranged facts can close: a wait the continuation names must be one of them. */
+  causes: readonly SessionContinuationWait[]
 }
 
 export const turned = (probe: Probe) => probe.before.turn || probe.after?.turn === true
+
+/** The inbox's last answer to the probe's sends. */
+const answer = (probe: Probe) => probe.after?.sent ?? probe.before.sent
+
+/** Taken before the steps, or refused then and taken by the separately marked send after them. */
+function assertTaken(probe: Probe, archived: boolean, say: (what: string) => string, who: string) {
+  assert.equal(probe.before.sent, archived ? 'batch_archived' : 'accepted', say(`${who} before`))
+  if (probe.after) {
+    assert.equal(
+      probe.after.sent,
+      archived ? 'accepted' : null,
+      say(archived ? `${who} once unarchived` : `${who} is not sent again`),
+    )
+  }
+}
 
 /**
  * Compares a continuation with what the gates did, each check on its own observation:
@@ -321,7 +360,8 @@ export const turned = (probe: Probe) => probe.before.turn || probe.after?.turn =
  *   nothing waits; the sweep enqueued it, so the worker would claim it;
  * - the lot a message goes through takes it before the steps only when unarchived, and its message
  *   starts a turn that reads it exactly when nothing waits;
- * - Start fresh is taken exactly as `fresh` says, and never for a session nothing continues.
+ * - Start fresh is taken exactly as `fresh` says, and never for a session nothing continues;
+ * - each gate it waits for is one the arranged facts close.
  */
 export function assertAgrees(continuation: SessionContinuationDto, seen: Observed, label: string) {
   const { action, needs, lot } = continuation
@@ -340,23 +380,21 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
       assert.equal(step.woke, true, say(`${what}: the sweep enqueued it`))
     }
   }
+  for (const wait of waits) {
+    assert.ok(seen.causes.includes(wait), say(`waits for ${wait}, which nothing arranged closes`))
+  }
   if (action !== 'queued') {
     assert.equal(turned(alone), false, say('a turn with no message'))
   }
   if (lot) {
-    assert.equal(after(own).sent, 'session_not_reading', say("the lot's own send"))
+    assert.equal(answer(own), 'session_not_reading', say("the lot's own send"))
     assert.equal(turned(own), turned(alone), say("the lot's own refused send starts nothing"))
   }
   switch (action) {
     case 'message': {
       const probe = from[route]
       assert.ok(probe, say('a probe of the lot it names'))
-      assert.equal(after(probe).sent, 'accepted', say('the send it names'))
-      assert.equal(
-        probe.before.sent,
-        needs.includes('unarchive') ? 'batch_archived' : 'accepted',
-        say('the send before the steps'),
-      )
+      assertTaken(probe, needs.includes('unarchive'), say, 'the send it names')
       expectTurn(probe, true, needs.length === 0 && waits.length === 0, 'a turn before the steps')
       if (!probe.before.turn) {
         expectTurn(probe, false, waits.length === 0, 'a turn from its send')
@@ -371,9 +409,12 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
       if (!alone.before.turn) {
         expectTurn(alone, false, waits.length === 0, 'the queued turn')
       }
-      // A message from a lot it reads goes in with the turn.
-      if (!lot && waits.length === 0 && after(own).sent === 'accepted' && !seen.undeliveredViewer) {
-        assert.equal(after(own).delivered, true, say("the turn reads the lot's message"))
+      // The lot reads its own messages, and one goes in with the turn.
+      if (!lot) {
+        assertTaken(own, needs.includes('unarchive'), say, "the lot's own send")
+        if (waits.length === 0 && !seen.undeliveredViewer) {
+          assert.equal(after(own).delivered, true, say("the turn reads the lot's message"))
+        }
       }
       return
     case 'fresh':
@@ -391,7 +432,7 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
       return
     case 'replaced':
     case 'history':
-      assert.equal(after(own).sent, 'session_not_reading', say('a send naming it'))
+      assert.equal(answer(own), 'session_not_reading', say('a send naming it'))
       assert.equal(turned(own), false, say('a turn'))
       assert.notEqual(replacement.after, 'accepted', say('Start fresh of it'))
       return

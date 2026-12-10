@@ -968,7 +968,7 @@ Round 4 found five blockers. Mitch's decision: a finding that is already a probl
 | 4 | A new tab on an old server shows "Interrupted. Start a new attempt to continue." on the step card | Pre-existing | `main` shows the same text on every interrupted card (`ProcessingJobCard.tsx:25,91` on `origin/main`), and on an older server the branch's card falls back to it. The branch's spec and architecture claimed no advice is shown without the field; those claims are narrowed to the session page, the drawer and answer notes. Draft known issue 3. |
 | 5 | The seeded test can't tell an autonomous wake from one its own probe caused, and doesn't check Start fresh for `none` | Introduced | The generator is this branch's. Fixed. |
 
-The three drafts wait to be filed. Once they have numbers, the `TODO(issue-490-1)` marks in `tests/pg/session-continuation-groups.test.ts` become `TODO(#n)`, and the open items list them.
+The three pre-existing findings are filed as known issues [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (finding 1), [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (finding 2) and [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (finding 4), all Medium and related to #490.
 
 ### Fixes
 
@@ -1005,3 +1005,62 @@ The three drafts wait to be filed. Once they have numbers, the `TODO(issue-490-1
 ### Adversarial pass
 
 The details read now reads the failure, the group's lots and the gates in one snapshot. A pause, a Match hold, a send or Start fresh landing during the read is either wholly before it or wholly after. The pause-then-message case the review named can no longer mix two states. A `job_id` that names a lot which has left the group is still one of its lots (`groupMembers` keeps departed lots), so it gets that lot's `departed` advice, as its history does. The generator's copies are arranged alike. Each copy is read before it is probed and must read alike, with peer IDs normalised to whether a peer is named. Any difference between copies fails the case instead of being blamed on the gates.
+
+### Open items
+
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/pg/session-continuation-groups.test.ts`.
+- [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
+- [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
+
+## 2026-12-10T19:04+11:00 — #490 review round 5 (at 3f211e3a)
+
+Round 5 found three blockers, with no production fault: two test weaknesses and one docs claim. Findings 1 and 2 are more cases of round 4's class: the generator didn't check each expected effect independently. The shared rule is that a probe observes the one event it caused and the exact reason the runner gives, and nothing the probe makes after the fact can stand in for either.
+
+### Findings and fixes
+
+1. **A second send could stand in for the first.**
+   - The probe now sends once and tracks that inbox item by its ID. The runner's delivery text starts `Inbox item <id> (`.
+   - After clearing Pause and Archive, the probe sweeps and claims again without sending.
+   - Only when the inbox refused the first send (`batch_archived`) does it send once more, separately marked, and track that item instead. `assertTaken` asserts the refusal before the steps, and that this one later send was taken. Where the first send was taken, it asserts that the probe didn't send again.
+   - A `queued` lot the session reads (no `lot`) now has its send asserted as taken, before its delivery is checked. Delivery is checked whenever nothing waits, except where #542 applies.
+2. **The exact gate.**
+   - The archived group regression (`queued`, lot 1 edited, lot 0 held, archived) now asserts `waits_for: ['identity']`.
+   - Every generated and regression case now carries the gates its arranged facts can close (`causes`): Match only when a hold was applied, identity only when a Capture edit broke a pin, and nothing for one-lot cases. Every wait the continuation names must be one of them.
+   - A group case that waits for Match is read again after Match clears (`settleClear`) on its no-message copy. Match's wait must be gone, and what remains must still be one of the case's causes.
+   - Identity's gate isn't cleared one at a time: clearing it needs a new lead identity, which these fixtures don't run. The exact reason is pinned by the two identity regressions and the causes check.
+3. **The docs claimed the failure reads carry `continuation`.** `intake-server/src/agents/ARCHITECTURE.md` and the delta spec now say:
+   - the Processing read, the session list and the history read carry the field;
+   - failure summaries and the details read keep the `SessionFailure` shape and use it only to render `recovery`.
+
+   Re-read against the code: `forReadLevel` strips it from exactly those three reads (`api/read-level.ts`), and `SessionFailure` and `SessionFailureSummary` have no such field (`contracts/src/session-failures.ts`). `design.md` already said this. The frontend architecture names the field only on those reads.
+
+### Mutations
+
+Each mutation was applied to a backup-protected copy, run, restored from the backup and confirmed with `cmp`:
+
+- **Mutation 1.** In the one-lot runner's delivery (`session-runner.ts` `nextDelivery`), skip the first pending item, so a turn reads only a later message. Running the one-lot generator and its regressions fails: 4 of 12, at "the turn reads the message", including the paused and the archived-and-paused interruptions. Under round 4's probe, a resent message with the same marker would have satisfied the check.
+- **Mutation 2.** In `readGates`, report `inventory` where the gate is `identity`. Running the group regressions for the Capture edit and the archived queued group fails both, at the causes check ("waits for inventory, which nothing arranged closes"), which runs before their exact `waits_for: ['identity']` assertions.
+
+### Pre-review impact check
+
+- **Readers of changed code.**
+  - `probe`: the one-lot `checkSingleCase` and the group `checkGroupCase`.
+  - `send`: still the answer only, used by the one-lot running-turn test and the peer-turn test.
+  - `sendItem`: `send` and `probe` only.
+  - `assertAgrees`: both checks, which now pass `causes`.
+  - `arrangeGroup`: it returns `causes`, which its other callers (the answer, peer-turn and details tests) ignore.
+
+  Search: `grep -rn "await send(\|probe(" intake-server/tests/pg/session-continuation*.ts intake-server/tests/support/continuation.ts`. It matches the four sites named above.
+- **Siblings.** Every step that reads `sent` now uses `answer` (the last answer) or `assertTaken`. No check reads `after.sent` as if it were a new send.
+- **What moved.** The probe's second sweep and claim now run with no send between the steps and the claim. The tracked item is the first, so a claim that delivered it in the first step would have ended the probe there.
+- **Set and cleared.** Nothing is stored. `tracked` is set by the probe's own sends only.
+
+### Adversarial pass
+
+Within a probe, the calls are: send, sweep, claim, clear steps, an optional send, sweep, claim. Events that could land between them:
+
+- a Resume or unarchive, which is the step itself;
+- a Match settle, which only the Match clearing check makes;
+- a peer's send, which the probes don't make on the same copy.
+
+Each copy runs one probe. No new event class was found.

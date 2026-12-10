@@ -5,6 +5,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
+  type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.ts'
@@ -175,6 +176,7 @@ async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCa
   }
   // A lot that left is no longer Match's to check.
   const held = facts.held.filter((position) => position !== facts.left)
+  let refusedHold = false
   if (held.length) {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: held.map((position) => members[position].lot_id),
@@ -186,6 +188,7 @@ async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCa
       facts.outcome === 'failed' &&
       held.some((position) => facts.edited.includes(position))
     assert.ok(checked.status === 202 || refused, JSON.stringify(checked.value))
+    refusedHold = refused
   }
   if (facts.paused) {
     await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
@@ -193,7 +196,39 @@ async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCa
   if (facts.archived) {
     await setArchived(fixture, batchId, true)
   }
-  return { batch, runner, members, attemptId }
+  const causes: SessionContinuationWait[] = []
+  if (held.length && !refusedHold) {
+    causes.push('match')
+  }
+  if (facts.edited.length) {
+    causes.push('identity')
+  }
+  return { batch, runner, members, attemptId, causes }
+}
+
+/**
+ * Clears Match's gate, the one a test can clear without a new lead identity, on a copy the steps
+ * were already cleared on, and checks that its wait goes while what else is named stays the
+ * runner's: still one of the facts' causes.
+ */
+async function clearMatchGate(
+  copy: Awaited<ReturnType<typeof arrangeGroup>>,
+  facts: GroupCase,
+  continuation: SessionContinuationDto,
+  label: string,
+) {
+  if (!continuation.waits_for?.includes('match')) {
+    return
+  }
+  const { fixture, batchId } = copy.batch
+  await settleClear(fixture)
+  const viewer = copy.members[facts.viewer].job_id
+  const cleared = await readContinuation(fixture, batchId, viewer, copy.attemptId, label)
+  const waits = cleared.waits_for ?? []
+  assert.ok(!waits.includes('match'), `${label}: Match's wait goes once Match clears`)
+  for (const wait of waits) {
+    assert.ok(copy.causes.includes(wait), `${label}: once Match clears, waits for ${wait}`)
+  }
 }
 
 /** Lot IDs differ between copies, and which peer the server names among equals may too. */
@@ -239,9 +274,10 @@ async function checkGroupCase(
       )
       assert.deepEqual(positions(read), positions(continuation), `${label}: every copy reads alike`)
       const from = sender === null ? null : next.members[sender].job_id
-      return probe(fixture, next.runner, batchId, next.attemptId, from)
+      return { copy: next, probe: await probe(fixture, next.runner, batchId, next.attemptId, from) }
     }
-    const alone = await probed(null)
+    const lone = await probed(null)
+    const alone = lone.probe
     // The lots whose sends the checks use: the viewer's and the lot it names; for `none`, every lot.
     const via = continuation.lot?.via?.job_id
     const senders = jobs.filter(
@@ -249,7 +285,7 @@ async function checkGroupCase(
     )
     const from: Record<string, Probe> = {}
     for (const job of senders) {
-      from[job] = await probed(jobs.indexOf(job))
+      from[job] = (await probed(jobs.indexOf(job))).probe
     }
     assertAgrees(
       continuation,
@@ -258,12 +294,14 @@ async function checkGroupCase(
         alone,
         from,
         replacement: { before: replacedBefore, after: replacedAfter },
-        // TODO(issue-490-1): a queued group runs without delivering the viewing lot's message
-        // when a Capture edit broke that lot's identity; the continuation doesn't say so yet.
+        // TODO(#542): a queued group runs without delivering the viewing lot's message when a
+        // Capture edit broke that lot's identity, and the continuation doesn't say so.
         undeliveredViewer: facts.edited.includes(facts.viewer),
+        causes: copy.causes,
       },
       label,
     )
+    await clearMatchGate(lone.copy, facts, continuation, label)
     return continuation
   } catch (error) {
     process.stderr.write(`group continuation case failed: ${label}\n`)
@@ -355,6 +393,8 @@ const GROUP_REGRESSIONS: [string, GroupCase, (c: SessionContinuationDto) => void
     (c) => {
       assert.equal(c.action, 'message')
       assert.deepEqual(c.needs, ['unarchive'])
+      // Its taken message waits for the edited lot's identity, not for Match or Inventory.
+      assert.deepEqual(c.waits_for, ['identity'])
     },
   ],
 ]
@@ -471,7 +511,7 @@ test("a peer's turn after Resume leaves an answer unread on a lot a Capture edit
   assert.equal(answered.status, 200, JSON.stringify(answered.value))
   await editLotEvidence(fixture, batchId, lot.lot_id)
   assert.equal(await send(fixture, batchId, peer.job_id, attemptId, 'From the peer'), 'accepted')
-  // TODO(issue-490-1): the answering lot's continuation names only Resume, not the broken identity.
+  // TODO(#542): the answering lot's continuation names only Resume, not the broken identity.
   await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
   const { enqueued, scheduler } = recordingScheduler()
   await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)

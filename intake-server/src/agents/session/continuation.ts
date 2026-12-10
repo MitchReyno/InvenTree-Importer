@@ -417,6 +417,8 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
  * queued scan and the claim would do with a queued turn. Reads only; the claim's pin repair is
  * left to the claim.
  */
+// TODO(#543): doesn't read the claim's retired-profile check, so a retained `shared-vm-agent/2`
+// session reads as continuing by message though its claim fails it.
 async function readGates(client: PoolClient, fact: ViewFacts): Promise<ContinuationGates> {
   const { attemptId } = fact.view
 

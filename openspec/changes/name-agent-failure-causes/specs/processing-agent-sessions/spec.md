@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, by calling the runner's own gates: inbox acceptance, lot delivery, the wake sweep's filters and the claim's prerequisites, with pause, archive and Start fresh's eligibility. Every read that shows a session SHALL carry the result as `continuation` to a client that declares read level 1, and leave it out for any other.
+The server alone SHALL work out how a session continues, by calling the runner's own gates: inbox acceptance, lot delivery, the wake sweep's filters and the claim's prerequisites, with pause, archive and Start fresh's eligibility. The Processing read, the session list and the history read SHALL carry the result as `continuation` to a client that declares read level 1, and leave it out for any other. Failure summaries and the failure details read SHALL keep their shape and render their `recovery` from it.
 
 #### Scenario: A host crash is stored as the writer recorded it
 
