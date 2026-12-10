@@ -1,14 +1,14 @@
 # Implementation notes
 
-Not started: the plan is under review.
+PR-A (tasks 1 and 2) in progress.
 
 ## Changes to the plan
 
-None yet.
+- **2026-12-11T04:57+11:00, PR-A:** `stripTile` takes the minimum ratio as an argument, with `CAPTURE_MIN_RATIO` (0.75) beside the 0.6 default, so Capture and figure thumbnails share one rule. The component gallery gains a "Photo frames" row of synthetic photos, so the screenshot diff shows the frames; the app's fixture pages have no lot crops, so they show no tile change.
 
 ## Unexpected challenges
 
-None yet.
+- **2026-12-11T04:57+11:00, PR-A:** the `PhotoStage` tests were written just after the component rather than before it; the geometry tests and the `ItemRow` thin-region regression did fail first. In this environment the screenshot check's `header-disclosure` page fails to load its web font on the base commit as well, so that page is diffed by no run here; the other ten pages were diffed one by one.
 
 ## Decisions made during implementation
 
@@ -44,6 +44,12 @@ None yet.
 - **2026-12-11T05:02+11:00, pre-review impact check for round 3:** searched `clamped`, `pageShape` and `Tall`/`Wide` across the change for the clamp-word fix; the spec's Capture requirement still described the crop anchor by page shape, which round 4 caught.
 - **2026-12-11T05:02+11:00, pre-review impact check for round 4:** searched `Document` and `kind` in the delta specs and design for the document-exception fix, and the timestamps in notes.md against `git log`.
 - **2026-12-11T05:09+11:00, plan review round 4:** one blocking finding, fixed: D7 kept `coverSizes` for fitted tiles, which asks for up to nine times the width a fitted slip is drawn at, against the capture-media requirement; `lotCrops` now asks for the tile's width when it fits (already so in PR-A's code), and D7 and task 2.3 say so. Non-blocking points, all folded in: the spec's crop anchor follows the clamp; round 3's time matches its commit; these impact checks are recorded; the rail keeps one place in the tree (D5); the Images dialog opens on the card's version (D5); chip `sizes` is the chip's width (D7); `EvidenceGrid` renders its own spacer (D4); the strip's height comes from CSS, not a stale measurement (D5); task 8.3 links follow-ups for the deferred limits.
+- **2026-12-11T05:07+11:00, PR-A code review round 1:** one blocking finding, fixed: `RegionChip` moved to its own file, as the frontend guidelines require one component per file. Non-blocking points also fixed: `lotCrops` asks for a tile-wide image when the tile fits its region; `viewerFit` fits a strip by height when its full width would overflow a short stage; overlays are laid only over a `contain` image; the ratio variable has a typed helper and a comment; the tile boxes are shared constants (`ITEM_ROW_THUMB`, `GLANCE_THUMB`); a failed tile image shows the `▧` placeholder; the blurred copy's overscan is tied to the blur (now 16 px, as designed); and the tests cover `src` and `sizes` on both layers, a reset after a new image, overlays, and the glance tile.
+- **2026-12-11T05:07+11:00, pre-review impact check for PR-A round 2:** readers of the changed state: `lotCrops` callers (ReviewQueue, ReadyToAdd, `proposedLots` for the glance) all pass the box their tile uses, searched with `lotCrops(`; `PhotoStage` children have no caller yet (`<PhotoStage` search: ItemRow, ReadyToAdd, ProposedLotsGlance, RegionChip, gallery, none with children); `viewerFit` has no caller until PR-C.
+
+- **2026-12-11T05:13+11:00, PR-A code review round 2:** one blocking finding, fixed: a whole-tree prettier run had rewritten the generated token files, which prettier must not touch, and four prettier-ignored fixtures; `pnpm lint:frontend`'s stale-token check failed. All six are restored, and prettier now runs only on changed files. Non-blocking points also fixed: `lotCrops`' doc comment moved back to it and says when it asks for the tile width, with a test for both cases; the tile CSS takes its size from the shared constants; a region chip shows `▧` when its image fails.
+- **2026-12-11T05:13+11:00, pre-review impact check for PR-A round 3:** the CSS now interpolates `ITEM_ROW_THUMB`, `THUMB` and `GLANCE_THUMB`; searched `44px`, `34px` and `48px` in the three tile files, and the glance skeleton and grid column use the constant too.
+- **2026-12-11T05:31+11:00, PR-A code review round 3 (173e2725):** nothing blocking. Non-blocking points left for PR-D's task 7, which brings `RegionChip` its callers: the chip sets its own `sizes` from its width (D7), tests for the chip's `▧` fallback and for a thin crop in a Changes row, the gallery's tile box from `ITEM_ROW_THUMB`, `ITEM_ROW_THUMB` declared beside `ItemRowProps`, and an architecture line naming `PhotoStage` and the tile rule.
 
 - **2026-12-11T05:14+11:00, pre-review impact check for round 5:** searched the change for `coverSizes` (D7, task 2.3, the proposal's reuse note: consistent), `viewerFit`/`stageHeight` (D1's row and D5: D1 still had the old signature), `rail` (D5, task 4: the remount claim needed a scope), `initial` (D5 only: task 5 lacked it) and `spacer` (D4 only).
 - **2026-12-11T05:14+11:00, plan review round 5:** one blocking finding, fixed: round 4's impact check was not recorded, and the earlier checks had no times. Non-blocking points folded in: the viewer measures an unshortened sizer, so a strip's stage never feeds a stale height into the fit, and D1's row has `viewerFit`'s real signature (D5); the initial-version prop and its test are in task 5; the rail's remount claim is scoped to within the viewer, with a focus test in 4.2; 4.4 checks strip and document pages; D7 says "named constants"; the capture-media size exception covers an image drawn whole in a fixed box.
