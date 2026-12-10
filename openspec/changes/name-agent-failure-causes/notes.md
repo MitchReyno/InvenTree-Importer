@@ -899,7 +899,8 @@ The reads are the probe (`awaitRecordedEnd`) and a replay (`recordedEnd`), each 
 | Between `execute` resolving and the abort check | an abort before the check leaves digest-only, as on `main`; one after it completes the entry | digest-only | the same | waits, then reconciliation | the microtask-order regression |
 | After the check, before the outcome write is submitted | already past the check | digest-only, as on `main` (the residual window) | the same | waits, then reconciliation | killed before the outcome line |
 | During the outcome write and sync | the write completes | the line may be partial or complete | the same; an unsynced line can survive (#422) | waits for a complete line; a partial one ends in reconciliation | probe before the outcome line; partial outcome; unsynced outcome |
-| After the outcome, during publication (steps 6–8) | publication continues (no signal) | complete entry; the record is lost or a temporary file is left | the same | answers the outcome alone until the record is published | killed while publishing the record; read while publishing |
+| After the outcome, before the rename (step 6) | publication continues (no signal) | complete entry; the record is lost or a temporary file is left | the same | answers the outcome alone | killed before the rename; read while publishing |
+| After the rename, before or during the directory sync (steps 7–8) | publication continues | complete entry; the synced record is at its final name and is read (round 3 correction) | a crash can lose the unsynced name | reads the record | killed after the rename (round 3) |
 | After publication | — | complete, with its record | a crash can undo a failed removal | both read the record | directory-sync cases |
 | During the probe's own wait | the coordinator closes; the guest stops | the probe guest is removed; the coordinator gets no answer | the same | — | the abandoned probe through the real guest; the signal test |
 
@@ -934,3 +935,51 @@ The journal's write order changed, so the smoke and `journal-recovery.sh` ran ag
 - `smoke.sh` default mode: exit 0, with no `turn_end_field_dropped` or `journal_detail_unavailable` event. The output goes on the PR.
 - `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass.
 - The personal `bench-*` services had started a few seconds before the lock was taken, so something outside this run had just restarted them. Their start times were the same before and after the run. Both test images were removed from the VM.
+
+## PR-D review round 3
+
+Reviewed `bb1ddbbd`. Three findings, all fixed.
+
+### Findings and fixes
+
+1. **The native guest callback returned its promise.** `execute`'s native branch returned `nativeTurnOutcome(...)` without awaiting it, where `main` awaits it and returns from that continuation. It now uses `return await`, the same shape as `main`. A new regression, "the guest's journal checks the abort in the microtask its native turn's end reaches it", runs the real guest handler with a provider runner that resolves and then aborts the turn through the guest's own request path, a set number of microtasks later. An abort one microtask after the runner lands before the journal's abort check, so the entry stays digest-only. An abort two microtasks after lands after the check, and the outcome is submitted. A continuation added anywhere between the runner and the check moves that boundary, and the test fails.
+2. **The teardown spec split at the rename.** Before the rename, a teardown leaves the entry with its outcome alone. After the rename, the record's bytes are already synced, so a reader that finds it at the final name recovers its fields, even before the directory sync. The spec scenario is now two: "Torn down before the record is renamed" and "Torn down after the record is renamed". The design's crash points, the round-2 timing table, the README and ARCHITECTURE say the same. `journal-writer.ts` gains a `renamed` stop, which halts after the rename and before the directory sync. The new journal test, "a guest killed after the rename, before the directory sync, leaves its record readable", kills the writer there, and the probe and a replay both recover the memory cause.
+3. **The runbook said "generic failed turn" for every outcome-only recovery.** Without a usable record, an entry settles from its recorded outcome alone. `turnEndError` keeps `resume_unavailable`, `agent_login_required` and the policy refusals as their own results, and only `agent_turn_failed` becomes a generic failed turn. The README's lost-acknowledgement section, the two mixed-version spec scenarios, the design's compatibility rows and ARCHITECTURE's probe sentence now say this. The memory paragraph at README line 188 already names only `agent_turn_failed`'s memory case, so it stays.
+
+### Mutations
+
+| Mutation | Result |
+| --- | --- |
+| Remove the `await` in the native callback | **not caught**: the regression still passes. On Node 24.22.2, and on 22.17 and 23.11, a standalone check finds that an async function returning a native promise reaches its caller's `await` in the same microtask as `return await`. There is no extra adoption step to land in on these runtimes. The fix keeps `main`'s shape anyway, so the order cannot depend on that engine behaviour. |
+| Add a `.then` continuation to the native callback's result | the new regression fails |
+| Add a `.then` continuation to `journalEntry`'s `execute()` | the new regression fails |
+
+### Callback search
+
+`git grep -n -E "journalEntry\(|journalTurnEnd\(|journalTurn\(" -- intake-server/src tooling` finds:
+
+- `guest-turn.ts:263`, the only production caller. Its `execute` has two branches: the native branch, now `return await`, and the synthetic branch, which awaits `nativeTurnOutcome` and returns a plain object. Neither adds a step.
+- `journal.ts:290` and `journal.ts:310`, the definitions. `journalTurn` adapts the outcome after the outcome line, not before the abort check; the round-2 microtask test covers it.
+- `guest-restart.sh:17`, `:26` and `:33`, and `journal-recovery.sh:28`: deployment scripts with no abort signal, so there is no check for a gap to reach.
+
+Test callers pass their own callbacks to exercise the journal, so they are not part of this rule.
+
+### Impact check
+
+- Readers of the changed state: none. The journal bytes, the record's format and the write order are unchanged. Only the callback's continuation shape and the docs changed.
+- Siblings: the callback search above.
+- Moved code: none.
+- Set and cleared: unchanged.
+
+The write order didn't change, so the VM smoke and `journal-recovery.sh` were not repeated.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`) | 60 of 60 |
+| `pnpm test:intake` | 292, 114 and 1277, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files, each under `timeout 900` | 64 of 64 |

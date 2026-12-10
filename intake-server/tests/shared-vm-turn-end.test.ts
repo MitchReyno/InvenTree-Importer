@@ -1070,6 +1070,31 @@ test("the guest's final frame and probe answer for each error, as sent", async (
   }
 })
 
+/**
+ * The plain guest's turn, whose provider runner resolves and whose own request path then aborts
+ * the turn `ticks` microtasks later: a request that fails before any I/O (a body `Frames` can't
+ * serialize) runs the guest's `abort.abort()` in its `catch` (guest-turn.ts, `request`).
+ */
+async function guestTurnAbortedAfter(t: TestContext, ticks: number) {
+  const root = await guestRoot(t)
+  const { command, path } = await journalledCommand(root)
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...guestOptions(root),
+    runNative: async (_context, _opening, request) => {
+      let gap: Promise<unknown> = Promise.resolve()
+      for (let tick = 0; tick < ticks; tick += 1) {
+        gap = gap.then(() => undefined)
+      }
+      void gap.then(() => request({ unserializable: 1n }).catch(() => undefined))
+    },
+  }).catch((error: Error) => error.name)
+  assert.equal((await turn.coordinator.frame()).ready, protocol)
+  turn.coordinator.send(command)
+  const settled = await serving
+  return { settled, entry: await readFile(path, 'utf8'), digest: commandDigest(command) }
+}
+
 /** A turn command for the real guest handler, and the path of its journal entry. */
 async function journalledCommand(root: string) {
   const command = {
@@ -1579,4 +1604,16 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
       JSON.stringify(answer),
     )
   }
+})
+
+test("the guest's journal checks the abort in the microtask its native turn's end reaches it", async (t) => {
+  // The boundary on this Node: an abort two microtasks after the provider runner returns lands
+  // after the journal's check, so the outcome is submitted; one tick earlier lands before it.
+  // A continuation added anywhere between the runner and the check moves the boundary.
+  const before = await guestTurnAbortedAfter(t, 1)
+  assert.equal(before.settled, 'AbortError')
+  assert.equal(before.entry, before.digest + '\n')
+  const after = await guestTurnAbortedAfter(t, 2)
+  assert.equal(after.settled, undefined)
+  assert.equal(after.entry, after.digest + '\ndone\n')
 })

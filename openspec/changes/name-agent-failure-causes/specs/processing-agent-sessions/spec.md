@@ -192,13 +192,13 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 - **GIVEN** a guest that journals only the outcome
 - **WHEN** a lost final report is recovered from its journal
-- **THEN** the turn is stored as a generic failed turn, as before
+- **THEN** the turn settles from its recorded outcome alone, as before: an `agent_turn_failed` outcome is stored as a generic failed turn, and any other outcome keeps its own result
 
 #### Scenario: A coordinator from before the change
 
 - **GIVEN** a guest that journals the cause, and a coordinator that reads only the outcome
 - **WHEN** a lost final report is recovered
-- **THEN** the turn is stored as a generic failed turn and its slot is freed, as before
+- **THEN** the turn settles from its recorded outcome alone and its slot is freed, as before: an `agent_turn_failed` outcome is stored as a generic failed turn
 
 #### Scenario: A command replayed to a coordinator from before the change
 
@@ -258,11 +258,17 @@ The guest SHALL complete a turn's journal entry with its outcome before it write
 - **WHEN** the journal probe reads the entry and it stays incomplete until the probe's wait ends
 - **THEN** the turn awaits reconciliation, as before
 
-#### Scenario: Torn down while recording the cause
+#### Scenario: Torn down before the record is renamed
 
-- **GIVEN** a guest that has written a failed turn's outcome line and is removed while it writes the record, as a relay removes a tool supervisor whose connection closed
+- **GIVEN** a guest that has written a failed turn's outcome line and is removed before it renames its record to the final name, as a relay removes a tool supervisor whose connection closed
 - **WHEN** the journal probe or a re-sent command reads the entry
 - **THEN** the turn settles from its outcome alone, with its slot freed, rather than awaiting reconciliation
+
+#### Scenario: Torn down after the record is renamed
+
+- **GIVEN** a guest that has written a failed turn's outcome line, synced its record and renamed it to the final name, and is removed before its directory sync
+- **WHEN** the journal probe or a re-sent command reads the entry while the record is still at the final name
+- **THEN** the turn keeps the record's cause and provider error, since the record's bytes were synced before the rename
 
 #### Scenario: A probe while the guest completes the entry
 

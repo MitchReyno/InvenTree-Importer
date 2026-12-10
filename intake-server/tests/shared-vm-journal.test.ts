@@ -789,7 +789,7 @@ test('the outcome-only form checks the abort straight after the turn resolves', 
  * Runs the journal writer fixture (`fixtures/journal-writer.ts`) until it reaches `stop`, then
  * kills it with SIGKILL, as `docker rm -f` stops a tool supervisor whose relay connection closed.
  */
-async function killedAt(path: string, stop: 'outcome' | 'detail') {
+async function killedAt(path: string, stop: 'outcome' | 'detail' | 'renamed') {
   const child = spawn(
     process.execPath,
     [
@@ -815,13 +815,22 @@ async function killedAt(path: string, stop: 'outcome' | 'detail') {
   await exited
 }
 
-test('a guest killed while it publishes the detail leaves a complete entry', async (t) => {
+test('a guest killed before it renames the record leaves a complete entry without one', async (t) => {
   const { root, path } = await journalRoot(t)
   await killedAt(path, 'detail')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\nagent_turn_failed\n')
   assert.deepEqual(await entries(root), ['attempt-1'])
   // The outcome is recovered; only the cause is lost.
   assert.deepEqual(await recovered(path), { probe: outcomeAlone, replay: outcomeAlone })
+})
+
+test('a guest killed after the rename, before the directory sync, leaves its record readable', async (t) => {
+  const { root, path } = await journalRoot(t)
+  await killedAt(path, 'renamed')
+  assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\nagent_turn_failed\n')
+  assert.deepEqual(await entries(root), ['attempt-1', 'attempt-1.detail'])
+  // The record's bytes were synced before the rename, so the next peer recovers the cause.
+  assert.deepEqual(await recovered(path), { probe: memoryKill, replay: memoryKill })
 })
 
 test('a guest killed before its outcome line is submitted leaves the entry for reconciliation', async (t) => {

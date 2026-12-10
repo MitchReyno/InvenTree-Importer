@@ -213,7 +213,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         return result
       }
 
-      return nativeTurnOutcome({
+      return await nativeTurnOutcome({
         // The egress proxy allows only provider hosts until this file exists.
         publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
         run: async () => {
