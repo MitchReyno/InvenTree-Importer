@@ -454,20 +454,17 @@ export async function runCodexSession(
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
   const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
-  // The subscription route launches through `flock`, whose spawn doesn't prove Codex started.
-  const launchedByWrapper = host.guestCodexSubscription === true
+  // The turn keeper holds the sign-in version this turn mounts, so no lock wraps the launch.
   const child = new AgentChild(
-    launchedByWrapper ? 'flock' : host.codexExecutable,
-    launchedByWrapper
-      ? ['-s', '-n', '-F', '/run/codex-state/use.lock', host.codexExecutable, ...args]
-      : args,
+    host.codexExecutable,
+    args,
     cwd,
     childEnv,
     turnSignal,
     'lines',
     DEFAULT_LIMITS,
     undefined,
-    recorder && { tap: recorder, providerIsChild: !launchedByWrapper },
+    recorder && { tap: recorder, providerIsChild: true },
   )
   const failDelivery = deliveryFailureHandler(ending, child, () => local.abort())
   let sequence = 0

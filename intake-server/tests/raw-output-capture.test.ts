@@ -605,7 +605,7 @@ test('a missing executable returns no snapshot on either adapter', async (t) => 
   assert.equal(await codexSink.take(), undefined)
 })
 
-test('the Codex flock wrapper: a held lock, a missing Codex, and stderr only give no snapshot', async (t) => {
+test('a guest Codex subscription turn whose Codex is missing gives no snapshot, and one that ran gets a record', async (t) => {
   const h = await harness(t)
   const stderrOnly = join(h.root, 'stderr-only.cjs')
   await writeFile(
@@ -613,12 +613,7 @@ test('the Codex flock wrapper: a held lock, a missing Codex, and stderr only giv
     "#!/usr/bin/env node\nprocess.stderr.write('codex: startup failed\\n'); process.exit(2)\n",
   )
   await chmod(stderrOnly, 0o755)
-  const cases = [
-    { env: { FAKE_FLOCK: 'held' }, executable: h.executable },
-    { env: {}, executable: join(h.root, 'missing-codex') },
-    { env: {}, executable: stderrOnly },
-  ]
-  for (const { env, executable } of cases) {
+  const run = async (executable: string) => {
     const host = { ...h.host, codexExecutable: executable, guestCodexSubscription: true }
     const sink = new RawOutputSink(performance.now() + 60_000)
     const error = await settle(
@@ -627,14 +622,20 @@ test('the Codex flock wrapper: a held lock, a missing Codex, and stderr only giv
         selection('codex', 'subscription'),
         sessionTurn(h),
         h.cwd,
-        { ...h.env, ...env },
+        h.env,
         signal(),
         sink,
       ),
     )
     assert.ok(error instanceof NativeSessionError, String(error))
-    assert.equal(await sink.take(), undefined)
+    return sink.take()
   }
+  // Nothing started, so there is nothing to record.
+  assert.equal(await run(join(h.root, 'missing-codex')), undefined)
+  // Codex itself is the child, so its start is proved and its output kept back, as on the host.
+  const record = await run(stderrOnly)
+  assert.equal(record?.withheld, 'credentials_unestablished')
+  assert.equal(record?.stderr.text, '')
 })
 
 // 2.2.11 and 2.2.15 The cutoff, and a shutdown during finalization.
@@ -656,14 +657,14 @@ test('a host turn that completes past its capture cutoff has no record', async (
 })
 
 /**
- * A store whose database is a FIFO: the reader blocks opening it, then reading it. Opening a
+ * A token mount whose token file is a FIFO: the reader blocks opening it, then reading it. Opening a
  * writer without blocking succeeds only once the reader is inside `open`, which is the barrier;
  * closing it at teardown lets the reader's thread end.
  */
 async function stalledStore(t: TestContext, root: string) {
-  const store = join(root, 'claude-store')
+  const store = join(root, 'claude-token')
   await mkdir(store)
-  const fifo = join(store, 'claude.sqlite')
+  const fifo = join(store, 'secret')
   await promisify(execFile)('mkfifo', [fifo])
   let writer: number | undefined
   t.after(() => {
@@ -701,7 +702,7 @@ for (const { mode, end } of [
     const host = {
       ...h.host,
       guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
-      claudeStoreDirectory: store,
+      claudeTokenDirectory: store,
     }
     const sink = new RawOutputSink(performance.now() + 60_000)
     const error = await settle(
@@ -743,7 +744,7 @@ test('the route table: text only where credentials are known', () => {
   assert.equal(rawOutputRoute(codexVm, selection('codex', 'subscription')).kind, 'withheld')
   const claudeNoStore = { ...host, guestClaudeToken: 'sk-ant-oat01-x0123456789' }
   assert.equal(rawOutputRoute(claudeNoStore, selection('claude', 'subscription')).kind, 'withheld')
-  const claudeVm = { ...claudeNoStore, claudeStoreDirectory: '/run/claude-store' }
+  const claudeVm = { ...claudeNoStore, claudeTokenDirectory: '/run/claude-token' }
   assert.equal(
     rawOutputRoute(claudeVm, selection('claude', 'subscription')).kind,
     'claude_vm_subscription',
@@ -788,7 +789,7 @@ for (const mode of ['normal', 'claude-api-error'] as const) {
     const host = {
       ...h.host,
       guestClaudeToken: 'sk-ant-oat01-throwingStoreCanary0123456789',
-      claudeStoreDirectory: join(h.root, 'no-store'),
+      claudeTokenDirectory: join(h.root, 'no-store'),
     }
     const sink = new RawOutputSink(performance.now() + 60_000)
     const error = await settle(
