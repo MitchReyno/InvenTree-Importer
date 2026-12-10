@@ -19,6 +19,7 @@ import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
+  LEGACY_COMMAND_PROTOCOL,
   claudeVersionRunner,
   codexCommandRunner,
   legacyRevision,
@@ -138,6 +139,32 @@ async function turnPeer(
   socket.on('error', () => socket.destroy())
   await once(socket, 'secureConnect')
   await new Frames(socket).send({ ready: protocol, ...greeting })
+  return socket
+}
+
+/** A command connection greeting with `ready`; it drops the first command it is sent. */
+async function commandPeer(
+  t: TestContext,
+  root: string,
+  port: number,
+  ready: string,
+  provider: string,
+) {
+  const socket = connectTls({
+    ...(await pairing(join(root, 'bench-guest'))),
+    port,
+    host: '127.0.0.1',
+    servername: 'bench-coordinator',
+  })
+  t.after(() => socket.destroy())
+  socket.on('error', () => socket.destroy())
+  await once(socket, 'secureConnect')
+  const frames = new Frames(socket)
+  await frames.send({ ready, provider })
+  void frames
+    .read(COMMAND_FRAME_LIMIT)
+    .then(() => socket.destroy())
+    .catch(() => socket.destroy())
   return socket
 }
 
@@ -307,27 +334,55 @@ test('an older or missing guest refuses the change, which changes nothing', asyn
   const root = await scratch(t, 'cmd-older-')
   const { bridge, port } = await coordinator(t, root)
   const command = { provider: 'codex' as const, action: 'start' as const }
+  const claudeList = {
+    provider: 'claude' as const,
+    action: 'list' as const,
+    kind: 'token' as const,
+  }
 
   assert.deepEqual(await bridge.credentialCommand(command, 2000), {
     provider: 'codex',
     outcome: 'vm_unreachable',
   })
-  // A guest image that greets without the command capability.
-  await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true })
-  await waitFor(async () => {
-    const answer = await bridge.credentialCommand(command, 2000)
-    return answer.outcome === 'guest_outdated'
-  }, 'the older guest')
-  // A current image whose command connection isn't up.
+  // An older image's command connection greets with version 1: it is refused, and the guest
+  // reads as outdated even with nothing else connected.
+  const older = await commandPeer(t, root, port, LEGACY_COMMAND_PROTOCOL, 'codex')
+  await once(older, 'close')
+  assert.deepEqual(await bridge.credentialCommand(command, 2000), {
+    provider: 'codex',
+    outcome: 'guest_outdated',
+  })
+  // Only that provider: Claude's service isn't known to be outdated. A version 1 greeting with
+  // no valid provider marks nothing.
+  const unnamed = await commandPeer(t, root, port, LEGACY_COMMAND_PROTOCOL, 'other')
+  await once(unnamed, 'close')
+  assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
+    provider: 'claude',
+    outcome: 'vm_unreachable',
+  })
+  // A turn guest's greeting flags decide nothing, either way.
   await turnPeer(t, root, port, {
     codexSubscription: true,
     providerStatus: true,
     credentialCommands: true,
   })
+  assert.equal((await bridge.credentialCommand(command, 2000)).outcome, 'guest_outdated')
+  await turnPeer(t, root, port, { claudeSubscription: true })
+  assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
+    provider: 'claude',
+    outcome: 'service_unavailable',
+  })
+
+  // A current command connection clears the mark; once it has gone, the service is unavailable.
+  await commandPeer(t, root, port, COMMAND_PROTOCOL, 'codex')
   await waitFor(async () => {
     const answer = await bridge.credentialCommand(command, 2000)
-    return answer.outcome === 'service_unavailable'
-  }, 'the missing command connection')
+    return answer.outcome === 'lost'
+  }, 'the current command connection')
+  assert.deepEqual(await bridge.credentialCommand(command, 2000), {
+    provider: 'codex',
+    outcome: 'service_unavailable',
+  })
 })
 
 test('a second command while one runs is refused busy, and nothing is queued', async (t) => {

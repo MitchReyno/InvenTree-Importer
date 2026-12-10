@@ -13,13 +13,18 @@ import { settled } from '#/events/settled.ts'
 import { ENDED_EXPIRED, type CodexAccount, type CodexActionResult } from './codex-login.ts'
 import type { StatusProvider } from './provider-status.ts'
 import {
+  decodeDefaultFact,
+  defaultOf,
   VERSION_ID_PATTERN,
   VersionLimitError,
   type CheckedBy,
+  type DefaultFact,
   type StoreState,
   type VersionStore,
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
+
+export type { DefaultFact }
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/2'
 /** A version 1 guest's greeting, recognised so a version 2 worker can answer it as outdated. */
@@ -49,13 +54,6 @@ export type ClaudeCommand =
       version_id: string
       in_use_row_exists: boolean
     }
-
-/** A kind's default as the guest's store records it, so the worker can keep the newest. */
-export interface DefaultFact {
-  version_id: string | null
-  epoch: string
-  generation: number
-}
 
 /** A listed version: its ID, how it was checked and its model count, never its secret. */
 export interface ListedVersion {
@@ -305,29 +303,6 @@ function refusal(
   return undefined
 }
 
-function defaultFact(value: unknown): DefaultFact | undefined {
-  const fact = record(value)
-  const chosen = fact?.version_id
-  const validChoice =
-    chosen === null || (typeof chosen === 'string' && VERSION_ID_PATTERN.test(chosen))
-  if (
-    !fact ||
-    !validChoice ||
-    typeof fact.epoch !== 'string' ||
-    !VERSION_ID_PATTERN.test(fact.epoch) ||
-    !Number.isSafeInteger(fact.generation) ||
-    (fact.generation as number) < 0 ||
-    !hasExactly(fact, ['version_id', 'epoch', 'generation'])
-  ) {
-    return undefined
-  }
-  return {
-    version_id: chosen as string | null,
-    epoch: fact.epoch,
-    generation: fact.generation as number,
-  }
-}
-
 const MAX_LISTED_VERSIONS = 32
 
 function listedVersions(value: unknown): ListedVersion[] | undefined {
@@ -371,7 +346,7 @@ function claudeAnswer(answer: Record<string, unknown>): GuestCommandAnswer | und
   const outcome = answer.outcome
   const revision = answer.revision
   const validRevision = typeof revision === 'string' && uuid.test(revision)
-  const fact = defaultFact(answer.default)
+  const fact = decodeDefaultFact(answer.default)
   if (
     (outcome === 'stale' ||
       outcome === 'refused' ||
@@ -455,7 +430,7 @@ function codexAnswer(answer: Record<string, unknown>): GuestCommandAnswer | unde
   ) {
     return { provider: 'codex', outcome }
   }
-  const fact = defaultFact(answer.default)
+  const fact = decodeDefaultFact(answer.default)
   const versions = listedVersions(answer.versions)
   if (
     outcome === 'versions' &&
@@ -533,10 +508,6 @@ export function legacyRevision(state: StoreState) {
     hex.slice(16, 20),
     hex.slice(20, 32),
   ].join('-')
-}
-
-function defaultOf(state: StoreState): DefaultFact {
-  return { version_id: state.default, epoch: state.epoch, generation: state.generation }
 }
 
 /**

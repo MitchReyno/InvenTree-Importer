@@ -20,7 +20,6 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
@@ -101,32 +100,35 @@ test(
     await chmod(join(bin, 'limactl'), 0o755)
 
     // The two credential services, as the provisioning scripts start them.
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store, () => new Date('2026-11-23T22:00:00.000Z'))
-    t.after(() => claude.close())
-    claude.change(claude.status().revision, 'sk-ant-oat01-topology-sentinel-token')
-    const account = new CodexAccount(
-      new VersionStore(join(root, 'codex-versions', 'signin')),
-      () => ({
-        initialize: async () => {},
-        close: async () => {},
-        connected: async () => false,
-        request: async () => ({
-          type: 'chatgptDeviceCode',
-          loginId: 'be8d5568-670e-4618-a98a-557c7c7862d0',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-          userCode: 'ABCD-1234',
-        }),
+    const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
+      now: () => new Date('2026-11-23T22:00:00.000Z'),
+    })
+    await tokens.setDefault(
+      await tokens.createSecret({
+        secret: 'sk-ant-oat01-topology-sentinel-token',
+        checked: 'provider',
+        modelCount: 3,
       }),
     )
+    const signins = new VersionStore(join(root, 'codex-versions', 'signin'))
+    const account = new CodexAccount(signins, () => ({
+      initialize: async () => {},
+      close: async () => {},
+      connected: async () => false,
+      request: async () => ({
+        type: 'chatgptDeviceCode',
+        loginId: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+        verificationUrl: 'https://auth.openai.com/codex/device',
+        userCode: 'ABCD-1234',
+      }),
+    }))
     await account.action('start')
     // Ends the pending login and its expiry timer.
     t.after(() => account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0'))
     const guestPair = join(root, 'bench-guest')
     for (const [provider, read] of [
-      ['claude', claudeStatusReader(store)],
-      ['codex', codexStatusReader(account)],
+      ['claude', claudeStatusReader(tokens)],
+      ['codex', codexStatusReader(account, signins)],
     ] as const) {
       const server = await startStatusService(
         provider,
@@ -331,13 +333,9 @@ test(
     await mkdir(sockets)
     await writeFile(join(bin, 'limactl'), FLAKY_LIMACTL)
     await chmod(join(bin, 'limactl'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
     const server = await startStatusService(
       'claude',
-      claudeStatusReader(store),
+      claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.sock'),
     )
@@ -386,13 +384,9 @@ test(
     await writeFile(join(bin, 'docker'), STUCK_DOCKER)
     await chmod(join(bin, 'limactl'), 0o755)
     await chmod(join(bin, 'docker'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
     const server = await startStatusService(
       'claude',
-      claudeStatusReader(store),
+      claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.sock'),
     )

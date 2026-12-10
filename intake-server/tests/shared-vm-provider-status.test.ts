@@ -24,7 +24,9 @@ import {
   readClaudeToken,
 } from '#/agents/shared-vm/claude-credential.ts'
 import { claudeStatusReader, codexStatusReader } from '#/agents/shared-vm/credential-status.ts'
+import { legacyRevision } from '#/agents/shared-vm/credential-command.ts'
 import {
+  LEGACY_STATUS_PROTOCOL,
   STATUS_PROTOCOL,
   serveProviderStatus,
   type StatusReader,
@@ -38,6 +40,9 @@ const device = {
   userCode: 'ABCD-1234',
 }
 const token = 'sk-ant-oat01-provider-status-sentinel'
+const EPOCH = '5e'.repeat(16)
+/** What a version 2 answer says besides its state, for a kind with no version and no default. */
+const noVersion = { version_id: null, default: { version_id: null, epoch: EPOCH, generation: 0 } }
 
 /** The pre-`credential_meta` guest image's store code, kept to test upgrade and rollback. */
 function olderImageStore(directory: string) {
@@ -192,6 +197,21 @@ async function fakeStatusPeer(
     }
   })().catch(() => socket.destroy())
   return { socket, closed }
+}
+
+/** A status connection from an older image, which greets with version 1. */
+async function legacyStatusPeer(t: TestContext, root: string, port: number, provider: string) {
+  const socket = connectTls({
+    ...(await pairing(join(root, 'bench-guest'))),
+    port,
+    host: '127.0.0.1',
+    servername: 'bench-coordinator',
+  })
+  t.after(() => socket.destroy())
+  socket.on('error', () => socket.destroy())
+  await once(socket, 'secureConnect')
+  await new Frames(socket).send({ ready: LEGACY_STATUS_PROTOCOL, provider })
+  return socket
 }
 
 test('the Claude save time is shown only for the revision the newer image recorded it for', async (t) => {
@@ -859,22 +879,203 @@ test('a first Codex check that times out reads as unknown, its stubborn process 
   assert.equal((await pidsStarted(log)).length, 1)
 })
 
+/**
+ * The paired coordinator's side of one status connection, driven by the test, so a request can
+ * name a version before the worker sends one. `close` ends it; the status service's own cleanup
+ * waits for its connections, so a test closes the client before that runs.
+ */
+async function pairedStatusClient(t: TestContext, root: string, socketPath: string) {
+  const server = createTlsServer({
+    ...(await pairing(join(root, 'bench-coordinator'))),
+    requestCert: true,
+  })
+  t.after(() => server.close())
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const accepted = once(server, 'secureConnection') as Promise<[TLSSocket]>
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const relayed = await relayStatus(t, socketPath, address.port)
+  const [socket] = await accepted
+  socket.on('error', () => socket.destroy())
+  t.after(() => socket.destroy())
+  const frames = new Frames(socket)
+  assert.deepEqual(await frames.read(), { ready: STATUS_PROTOCOL, provider: 'claude' })
+  return {
+    closed: relayed.closed,
+    close() {
+      relayed.guest.destroy()
+      socket.destroy()
+    },
+    async ask(request: Record<string, unknown>) {
+      await frames.send(request)
+      return (await frames.read()).provider_status
+    },
+  }
+}
+
+test('a Claude status answer is about the version asked for, or the default, and names both', async (t) => {
+  const root = await scratch(t, 'status-claude-versions-')
+  await pairedCertificates(root)
+  let now = new Date('2026-12-01T01:00:00.000Z')
+  const tokens = new VersionStore(join(root, 'claude-versions', 'token'), { now: () => now })
+  const socketPath = await statusService(t, root, 'claude', claudeStatusReader(tokens))
+  const client = await pairedStatusClient(t, root, socketPath)
+  try {
+    await claudeVersionAnswers(tokens, client, (date) => (now = date))
+  } finally {
+    client.close()
+  }
+})
+
+async function claudeVersionAnswers(
+  tokens: VersionStore,
+  client: Awaited<ReturnType<typeof pairedStatusClient>>,
+  setNow: (date: Date) => void,
+) {
+  // No version and no default: not saved, about no version.
+  const empty = await tokens.list()
+  assert.deepEqual(await client.ask({ status: true, within_ms: 1500 }), {
+    provider: 'claude',
+    state: 'not_saved',
+    revision: legacyRevision(empty),
+    version_id: null,
+    default: { version_id: null, epoch: empty.epoch, generation: 0 },
+  })
+
+  const first = await tokens.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  await tokens.setDefault(first)
+  setNow(new Date('2026-12-02T02:00:00.000Z'))
+  const second = await tokens.createSecret({
+    secret: token + 'b',
+    checked: 'provider',
+    modelCount: 3,
+  })
+  const listed = await tokens.list()
+  const fact = { version_id: first, epoch: listed.epoch, generation: 1 }
+
+  // The default, saved when it was created; the revision is today's app's.
+  assert.deepEqual(await client.ask({ status: true, within_ms: 1500 }), {
+    provider: 'claude',
+    state: 'saved',
+    revision: legacyRevision(listed),
+    saved_at: '2026-12-01T01:00:00.000Z',
+    version_id: first,
+    default: fact,
+  })
+  // Another version, asked for by its ID, beside the same default.
+  assert.deepEqual(await client.ask({ status: true, within_ms: 1500, version_id: second }), {
+    provider: 'claude',
+    state: 'saved',
+    revision: legacyRevision(listed),
+    saved_at: '2026-12-02T02:00:00.000Z',
+    version_id: second,
+    default: fact,
+  })
+  // A version that doesn't exist is not saved; nothing names it.
+  const missing = 'a'.repeat(32)
+  assert.deepEqual(await client.ask({ status: true, within_ms: 1500, version_id: missing }), {
+    provider: 'claude',
+    state: 'not_saved',
+    revision: legacyRevision(listed),
+    version_id: null,
+    default: fact,
+  })
+  // A read changes nothing in the store.
+  assert.deepEqual(await tokens.list(), listed)
+}
+
+test('a status request with any other key, or a version that is not an ID, ends its connection', async (t) => {
+  const root = await scratch(t, 'status-request-shape-')
+  await pairedCertificates(root)
+  const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
+  const socketPath = await statusService(t, root, 'claude', claudeStatusReader(tokens))
+  const refused = [
+    { status: true, within_ms: 1500, version_id: 'A'.repeat(32) },
+    { status: true, within_ms: 1500, version_id: null },
+    { status: true, within_ms: 1500, refresh: false },
+    { status: true, within_ms: 1500, generation: 1 },
+  ]
+  for (const request of refused) {
+    const client = await pairedStatusClient(t, root, socketPath)
+    try {
+      // A good request first, so only the bad one can end the connection.
+      const answer = (await client.ask({ status: true, within_ms: 1500, refresh: true })) as {
+        state: string
+      }
+      assert.equal(answer.state, 'not_saved')
+      await assert.rejects(client.ask(request), JSON.stringify(request))
+      await client.closed
+    } finally {
+      client.close()
+    }
+  }
+})
+
+test('a Codex status answer names the version it is about and the default', async (t) => {
+  const root = await scratch(t, 'status-codex-versions-')
+  const store = signins(root)
+  const account = new CodexAccount(store, () => ({
+    initialize: async () => {},
+    close: async () => {},
+    connected: async () => true,
+    request: async () => device,
+  }))
+  const read = codexStatusReader(account, store)
+  const empty = await store.list()
+  assert.deepEqual(await read(AbortSignal.timeout(5000), false), {
+    provider: 'codex',
+    state: 'signed_out',
+    age_ms: 0,
+    refreshing: false,
+    version_id: null,
+    default: { version_id: null, epoch: empty.epoch, generation: 0 },
+  })
+
+  const version = await signIn(store)
+  const fact = { version_id: version, epoch: empty.epoch, generation: 1 }
+  assert.deepEqual(await read(AbortSignal.timeout(5000), false), {
+    provider: 'codex',
+    state: 'checking',
+    version_id: version,
+    default: fact,
+  })
+  await waitFor(
+    async () => (await read(AbortSignal.timeout(5000), false)).state === 'signed_in',
+    'the check of the default',
+  )
+  const signedIn = await read(AbortSignal.timeout(5000), false)
+  assert.ok(signedIn.state === 'signed_in')
+  assert.equal(signedIn.version_id, version)
+  assert.deepEqual(signedIn.default, fact)
+
+  // A version that doesn't exist is signed out and names no version, beside the same default.
+  assert.deepEqual(await read(AbortSignal.timeout(5000), false, 'b'.repeat(32)), {
+    provider: 'codex',
+    state: 'signed_out',
+    age_ms: 0,
+    refreshing: false,
+    version_id: null,
+    default: fact,
+  })
+})
+
 test('the status endpoint answers only the paired coordinator, with no secret', async (t) => {
   const root = await scratch(t, 'status-endpoint-')
   const { bridge, port } = await coordinator(t, root)
-  const directory = join(root, 'store')
-  await mkdir(directory)
-  const store = credentialStore(directory, () => new Date('2026-11-23T22:00:00.000Z'))
-  t.after(() => store.close())
-  assert.equal(store.change(store.status().revision, token), true)
-  const socketPath = await statusService(t, root, 'claude', claudeStatusReader(directory))
+  const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
+    now: () => new Date('2026-11-23T22:00:00.000Z'),
+  })
+  const version = await tokens.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  await tokens.setDefault(version)
+  const socketPath = await statusService(t, root, 'claude', claudeStatusReader(tokens))
 
   await relayStatus(t, socketPath, port)
   const status = await bridge.providerStatus()
   assert.ok(status.claude.state === 'saved')
   assert.deepEqual(status.claude, {
     state: 'saved',
-    revision: store.status().revision,
+    revision: legacyRevision(await tokens.list()),
     saved_at: '2026-11-23T22:00:00.000Z',
     checked_at: status.claude.checked_at,
   })
@@ -916,6 +1117,7 @@ test('each provider reads independently: one not answering leaves the other answ
     provider: 'claude',
     state: 'not_saved',
     revision: randomUUID(),
+    ...noVersion,
   }))
   await relayStatus(t, claudeSocket, port)
   // Codex's credential process takes the request and never answers.
@@ -1005,7 +1207,7 @@ test('a Codex check slower than the request answers checking at once, then the r
     connected: () => finished,
     request: async () => device,
   }))
-  const socketPath = await statusService(t, root, 'codex', codexStatusReader(account))
+  const socketPath = await statusService(t, root, 'codex', codexStatusReader(account, store))
   await relayStatus(t, socketPath, port)
 
   const started = Date.now()
@@ -1027,11 +1229,17 @@ test('Check again reaches the Codex guest, and its answer says how old its check
   const root = await scratch(t, 'status-refresh-flag-')
   const { bridge, port } = await coordinator(t, root, { deadlineMs: 1000, peerWaitMs: 500 })
   const requests: Record<string, Record<string, unknown>[]> = { claude: [], codex: [] }
-  let codexAnswer: Record<string, unknown> = { provider: 'codex', state: 'signed_in' }
+  let codexAnswer: Record<string, unknown> = {
+    provider: 'codex',
+    state: 'signed_in',
+    age_ms: 0,
+    refreshing: false,
+    ...noVersion,
+  }
   const revision = randomUUID()
   await fakeStatusPeer(t, root, port, 'claude', async (request) => {
     requests.claude.push(request)
-    return { provider_status: { provider: 'claude', state: 'not_saved', revision } }
+    return { provider_status: { provider: 'claude', state: 'not_saved', revision, ...noVersion } }
   })
   const codex = await fakeStatusPeer(t, root, port, 'codex', async (request) => {
     requests.codex.push(request)
@@ -1042,8 +1250,7 @@ test('Check again reaches the Codex guest, and its answer says how old its check
     return status.claude.state !== 'unknown' && status.codex.state !== 'unknown'
   }, 'both status connections')
 
-  // An older guest's answer has no age: it was read just now, and nothing is refreshing.
-  // Claude is read on every request.
+  // An answer from a check just now, with nothing refreshing. Claude is read on every request.
   const before = Date.now()
   const forced = await bridge.providerStatus(undefined, true)
   const after = Date.now()
@@ -1062,30 +1269,46 @@ test('Check again reaches the Codex guest, and its answer says how old its check
   assert.equal(requests.codex.at(-1)?.refresh, undefined)
 
   // An answer from a check 90 s ago, with a new one running, is dated then.
-  codexAnswer = { provider: 'codex', state: 'signed_out', age_ms: 90_000, refreshing: true }
+  codexAnswer = {
+    provider: 'codex',
+    state: 'signed_out',
+    age_ms: 90_000,
+    refreshing: true,
+    ...noVersion,
+  }
   const aged = (await bridge.providerStatus()).codex
   assert.ok(aged.state === 'signed_out' && aged.refreshing)
   assert.ok(Math.abs(Date.parse(aged.checked_at) - (Date.now() - 90_000)) < 1000)
 
   // No check finished yet.
-  codexAnswer = { provider: 'codex', state: 'checking' }
+  codexAnswer = { provider: 'codex', state: 'checking', ...noVersion }
   assert.deepEqual((await bridge.providerStatus()).codex, { state: 'unknown', reason: 'checking' })
 
-  // An answer with a bad age, or with part of the new shape missing, is refused.
-  codexAnswer = { provider: 'codex', state: 'signed_in', age_ms: 5 }
+  // An answer with a bad age, or with part of the shape missing, is refused.
+  codexAnswer = { provider: 'codex', state: 'signed_in', age_ms: 5, ...noVersion }
   assert.deepEqual((await bridge.providerStatus()).codex, {
     state: 'unknown',
     reason: 'service_unavailable',
   })
   await codex.closed
-  const second = await fakeStatusPeer(t, root, port, 'codex', async () => ({
-    provider_status: { provider: 'codex', state: 'signed_in', age_ms: -1, refreshing: false },
-  }))
-  assert.deepEqual((await bridge.providerStatus()).codex, {
-    state: 'unknown',
-    reason: 'service_unavailable',
-  })
-  await second.closed
+  const refused = [
+    { provider: 'codex', state: 'signed_in', age_ms: -1, refreshing: false, ...noVersion },
+    // A version 1 answer, which names no version.
+    { provider: 'codex', state: 'signed_in', age_ms: 0, refreshing: false },
+    { provider: 'codex', state: 'signed_in', age_ms: 0, refreshing: false, version_id: null },
+    { provider: 'codex', state: 'checking', ...noVersion, version_id: 'not-a-version' },
+  ]
+  for (const answer of refused) {
+    const peer = await fakeStatusPeer(t, root, port, 'codex', async () => ({
+      provider_status: answer,
+    }))
+    assert.deepEqual(
+      (await bridge.providerStatus()).codex,
+      { state: 'unknown', reason: 'service_unavailable' },
+      JSON.stringify(answer),
+    )
+    await peer.closed
+  }
 })
 
 test('Check again waits for the status connection a plain read has borrowed', async (t) => {
@@ -1099,7 +1322,13 @@ test('Check again waits for the status connection a plain read has borrowed', as
       await delay(400)
     }
     return {
-      provider_status: { provider: 'codex', state: 'signed_in', age_ms: 0, refreshing: false },
+      provider_status: {
+        provider: 'codex',
+        state: 'signed_in',
+        age_ms: 0,
+        refreshing: false,
+        ...noVersion,
+      },
     }
   })
   await waitFor(async () => (await bridge.providerStatus()).codex.state === 'signed_in', 'Codex')
@@ -1136,20 +1365,24 @@ test('older, missing, busy and unreachable guests read as unknown, never signed 
     codex: { state: 'unknown', reason: 'vm_unreachable' },
   })
 
-  // A Codex guest image without the status capability, and a current Claude one whose
-  // credential service has no status connection.
-  await turnPeer(t, root, port, { codexSubscription: true })
+  // A Codex credential service from an older image greets with version 1 and is refused. A
+  // Claude turn guest's flags say nothing about support: with no status connection of its own,
+  // Claude's service is unavailable.
+  const older = await legacyStatusPeer(t, root, port, 'codex')
+  await once(older, 'close')
+  // Nothing else is connected, yet Codex still reads as outdated rather than unreachable.
+  assert.deepEqual(await bridge.providerStatus(), {
+    claude: { state: 'unknown', reason: 'vm_unreachable' },
+    codex: { state: 'unknown', reason: 'guest_outdated' },
+  })
   await turnPeer(t, root, port, { claudeSubscription: true, providerStatus: true })
-  await waitFor(async () => {
-    const status = await bridge.providerStatus()
-    return status.codex.state === 'unknown' && status.codex.reason === 'guest_outdated'
-  }, 'the older Codex guest')
-  assert.deepEqual((await bridge.providerStatus()).claude, {
-    state: 'unknown',
-    reason: 'service_unavailable',
+  assert.deepEqual(await bridge.providerStatus(), {
+    claude: { state: 'unknown', reason: 'service_unavailable' },
+    codex: { state: 'unknown', reason: 'guest_outdated' },
   })
 
   // A busy Codex service; and a Claude answer carrying a secret, which is refused.
+  // A current Codex service clears the outdated mark.
   await fakeStatusPeer(t, root, port, 'codex', async () => ({
     provider_status: { provider: 'codex', state: 'busy' },
   }))
@@ -1159,6 +1392,7 @@ test('older, missing, busy and unreachable guests read as unknown, never signed 
       state: 'saved',
       revision: randomUUID(),
       saved_at: null,
+      ...noVersion,
       token,
     },
   }))
@@ -1188,7 +1422,7 @@ test('a status read overlaps an active turn on the same provider', async (t) => 
       request: async () => device,
     }
   })
-  const socketPath = await statusService(t, root, 'codex', codexStatusReader(account))
+  const socketPath = await statusService(t, root, 'codex', codexStatusReader(account, store))
   await relayStatus(t, socketPath, port)
   // The turn peer stays connected, as during a turn; the status read doesn't wait for it.
   assert.equal((await checkedThrough(bridge)).codex.state, 'signed_in')
@@ -1214,8 +1448,8 @@ test('status connections leave every turn connection free', async (t) => {
   for (const provider of ['claude', 'codex'] as const) {
     const socketPath = await statusService(t, root, provider, async () =>
       provider === 'claude'
-        ? { provider, state: 'not_saved', revision: randomUUID() }
-        : { provider, state: 'signed_out', age_ms: 0, refreshing: false },
+        ? { provider, state: 'not_saved', revision: randomUUID(), ...noVersion }
+        : { provider, state: 'signed_out', age_ms: 0, refreshing: false, ...noVersion },
     )
     await relayStatus(t, socketPath, port)
   }
@@ -1235,6 +1469,7 @@ test("one provider's relays cannot take the other's status connections", async (
     provider: 'claude',
     state: 'not_saved',
     revision: randomUUID(),
+    ...noVersion,
   }))
   const extra: Promise<unknown>[] = []
   for (let i = 0; i < 4; i++) {
@@ -1247,6 +1482,7 @@ test("one provider's relays cannot take the other's status connections", async (
     state: 'signed_in',
     age_ms: 0,
     refreshing: false,
+    ...noVersion,
   }))
   await relayStatus(t, codexSocket, port)
   const status = await bridge.providerStatus()

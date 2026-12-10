@@ -33,6 +33,45 @@ export interface StoreState {
   default: string | null
 }
 
+/** A kind's default as the guest's store records it, so the worker can keep the newest. */
+export interface DefaultFact {
+  version_id: string | null
+  epoch: string
+  generation: number
+}
+
+export function defaultOf(state: StoreState): DefaultFact {
+  return { version_id: state.default, epoch: state.epoch, generation: state.generation }
+}
+
+/** A default fact a guest sent, with exactly its three keys; undefined for anything else. */
+export function decodeDefaultFact(value: unknown): DefaultFact | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const fact = value as Record<string, unknown>
+  const chosen = fact.version_id
+  const validChoice =
+    chosen === null || (typeof chosen === 'string' && VERSION_ID_PATTERN.test(chosen))
+  const keys = Object.keys(fact).sort()
+  const exactKeys = keys.length === 3 && keys.join() === 'epoch,generation,version_id'
+  if (
+    !validChoice ||
+    typeof fact.epoch !== 'string' ||
+    !VERSION_ID_PATTERN.test(fact.epoch) ||
+    !Number.isSafeInteger(fact.generation) ||
+    (fact.generation as number) < 0 ||
+    !exactKeys
+  ) {
+    return undefined
+  }
+  return {
+    version_id: chosen as string | null,
+    epoch: fact.epoch,
+    generation: fact.generation as number,
+  }
+}
+
 export interface VersionList extends StoreState {
   versions: VersionFacts[]
 }
@@ -144,6 +183,24 @@ export class VersionStore {
   /** The version's directory, which a turn mounts. */
   path(versionId: string) {
     return join(this.directory, versionId)
+  }
+
+  /**
+   * A token or key version's secret, read without writing anything, so a read-only mount can be
+   * read. Undefined when the version doesn't exist.
+   */
+  async readSecret(versionId: string): Promise<string | undefined> {
+    if (!VERSION_ID_PATTERN.test(versionId)) {
+      return undefined
+    }
+    try {
+      return await readFile(join(this.path(versionId), SECRET_FILE), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return undefined
+      }
+      throw error
+    }
   }
 
   async list(): Promise<VersionList> {

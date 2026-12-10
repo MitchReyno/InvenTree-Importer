@@ -223,7 +223,7 @@ async function main() {
         profileId: config.profileId,
         host,
         secret: config.channelSecret,
-        guest: bridge?.modelCatalog,
+        guest: bridge,
       }),
       providers: async () => {
         const settings = await readAgentSettings(db.pool, config)

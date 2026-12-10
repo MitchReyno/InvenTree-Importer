@@ -1,64 +1,69 @@
-// Wires a credential process's sign-in into its model catalogue endpoint (`model-catalog.ts`).
-import { mkdtemp, rm } from 'node:fs/promises'
-import { readClaudeCliModels } from '#/agents/model-catalog/cli-readers.ts'
+// Wires a credential process's versions into its model catalogue endpoint (`model-catalog.ts`).
+import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
-import { readClaudeStatus, readClaudeToken } from './claude-credential.ts'
 import type { CodexAccount } from './codex-login.ts'
+import type { VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
 import { serveModelCatalog, type GuestCatalogReader } from './model-catalog.ts'
 import type { StatusProvider } from './provider-status.ts'
 
-/** The loopback proxy to this provider's Anthropic-only egress socket (`provider-proxy.ts`). */
-const PROVIDER_PROXY = 'http://127.0.0.1:14316'
-
 /**
- * Claude's list from the pinned CLI's `initialize`, with the saved token and the egress a turn
- * uses. Its generation is the token store's revision; a read across a change is discarded.
+ * Claude's list from Anthropic's models endpoint, read with the named token version through the
+ * Anthropic-only egress, which the container's `fetch` reaches through `NODE_USE_ENV_PROXY`. A
+ * version never changes, so a read can't straddle two tokens. Every 401 or 403 is `signed_out`:
+ * the CLI fallback for an OAuth refusal ships disabled (design decision 5).
  */
 export function claudeCatalogReader(
-  storeDirectory: string,
-  executable = 'claude',
-  scratch = '/tmp',
+  tokens: VersionStore,
+  fetcher: typeof fetch = fetch,
 ): GuestCatalogReader {
   return {
-    generation: async () => readClaudeStatus(storeDirectory).revision,
-    async read(signal) {
-      const before = readClaudeStatus(storeDirectory)
-      const token = before.configured ? readClaudeToken(storeDirectory) : undefined
+    async read(signal, versionId) {
+      let token: string | undefined
+      try {
+        token = await tokens.readSecret(versionId)
+      } catch {
+        throw new CatalogReadError('unavailable')
+      }
       if (!token) {
         throw new CatalogReadError('signed_out')
       }
-      // A fresh home, so no settings, hooks or session files from another read or turn apply.
-      const home = await mkdtemp(`${scratch}/model-catalog-`)
-      try {
-        const answer = await readClaudeCliModels(
-          executable,
-          home,
-          {
-            PATH: process.env.PATH,
-            HOME: home,
-            CLAUDE_CODE_OAUTH_TOKEN: token,
-            HTTPS_PROXY: PROVIDER_PROXY,
-            NO_PROXY: 'localhost,127.0.0.1,::1',
-          },
-          signal,
-        )
-        if (readClaudeStatus(storeDirectory).revision !== before.revision) {
-          throw new CatalogReadError('unavailable')
-        }
-        return { generation: before.revision, ...answer }
-      } finally {
-        await rm(home, { recursive: true, force: true })
-      }
+      const pages = await anthropicModelPages({ oauthToken: token }, fetcher, signal)
+      return { versionId, source: 'api', cliVersion: null, raw: pages.map(trimModelsPage) }
     },
   }
 }
 
-/** Codex's list from app-server `model/list`, read with the default sign-in version. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * A models page cut down to what the normaliser reads, so the answer fits the catalogue frame.
+ * Anything not shaped as a page or an entry is passed on as it is, for the normaliser to refuse.
+ */
+function trimModelsPage(page: unknown): unknown {
+  if (!isRecord(page) || !Array.isArray(page.data)) {
+    return page
+  }
+  return { data: page.data.map(trimModel), has_more: page.has_more, last_id: page.last_id }
+}
+
+function trimModel(entry: unknown): unknown {
+  if (!isRecord(entry)) {
+    return entry
+  }
+  const trimmed: Record<string, unknown> = { id: entry.id, display_name: entry.display_name }
+  if (isRecord(entry.capabilities)) {
+    trimmed.capabilities = { effort: entry.capabilities.effort }
+  }
+  return trimmed
+}
+
+/** Codex's list from app-server `model/list`, read with the named sign-in version. */
 export function codexCatalogReader(account: CodexAccount): GuestCatalogReader {
   return {
-    generation: () => account.currentVersion(),
-    read: (signal) => account.readModels(signal),
+    read: (signal, versionId) => account.readModels(signal, versionId),
   }
 }
 

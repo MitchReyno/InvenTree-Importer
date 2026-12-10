@@ -11,7 +11,8 @@ import { AgentChild } from '#/agents/child.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
-import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
+import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { vmAgentProfile } from '#/processing/session-policy.ts'
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
@@ -29,6 +30,8 @@ export type CatalogAuthentication = AgentSelectionDto['authentication']
 export interface CatalogRead {
   generation: string | null
   cliVersion: string | null
+  /** Where this read's list came from, when it can differ from its reader's `source`. */
+  source?: 'cli' | 'api'
   models: AgentCatalogModelDto[]
   /**
    * The provider answered but lists no models for this sign-in; `models` is empty. It is recorded
@@ -51,59 +54,93 @@ export interface CatalogReader {
   generation(signal: AbortSignal): Promise<string | null>
 }
 
-/** The bridge's catalogue requests, or a test double. */
-export type GuestCatalog = (
-  provider: CatalogProvider,
-  kind: 'read' | 'generation',
-  signal?: AbortSignal,
-) => Promise<BridgeCatalogAnswer>
+/** The bridge's catalogue reads and credential commands, or a test double. */
+export interface GuestCatalog {
+  modelCatalog(
+    provider: CatalogProvider,
+    versionId: string,
+    signal?: AbortSignal,
+  ): Promise<BridgeCatalogAnswer>
+  credentialCommand(command: CredentialCommand, budgetMs: number): Promise<BridgeCommandAnswer>
+}
+
+/** The guest's `list` answers in this, well inside the worker's generation read. */
+const GUEST_LIST_MS = 4_000
+/** A guest kind's generation with no default, so a sign-out marks the earlier list stale. */
+const GUEST_SIGNED_OUT_GENERATION = 'signed-out'
 
 /** A guest failure; `not_listed` comes only from the worker's own reading of a reply. */
 function guestFailure(failure: AgentCatalogFailure) {
   return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure)
 }
 
-/** The guest's list for a subscription, read by its management process through the relay. */
+/**
+ * The version a guest list is read with: the kind's default, from the guest's `list`. Null when
+ * there is no default, which reads as signed out. Any other answer is a failed read.
+ */
+async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvider) {
+  const command: CredentialCommand =
+    provider === 'claude'
+      ? { provider, action: 'list', kind: 'token' }
+      : { provider, action: 'list', kind: 'signin' }
+  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS)
+  if (answer.outcome === 'versions') {
+    return answer.default.version_id
+  }
+  if (answer.outcome === 'timeout') {
+    throw new CatalogReadError('timeout')
+  }
+  if (answer.outcome === 'vm_unreachable' || answer.outcome === 'guest_outdated') {
+    throw new CatalogReadError(answer.outcome)
+  }
+  throw new CatalogReadError('unavailable')
+}
+
+/**
+ * The guest's list for a subscription, read by its credential process through the relay. Every
+ * read is bound to a concrete version, the kind's default, and its generation is that version.
+ */
 export function guestReader(catalog: GuestCatalog, provider: CatalogProvider): CatalogReader {
   return {
     readIn: 'vm',
     source: 'cli',
     fenced: true,
     async read(signal) {
-      const answer = await catalog(provider, 'read', signal)
+      const versionId = await guestDefaultVersion(catalog, provider)
+      if (versionId === null) {
+        throw new CatalogReadError('signed_out')
+      }
+      const answer = await catalog.modelCatalog(provider, versionId, signal)
       if (answer.kind === 'failure') {
         throw guestFailure(answer.failure)
       }
-      if (answer.kind !== 'read') {
+      const { raw, source, cliVersion } = answer.read
+      const read = { generation: answer.read.versionId, cliVersion, source }
+      if (!Array.isArray(raw)) {
         throw new CatalogReadError('malformed')
       }
-      const raw = answer.read.raw
-      if (provider === 'codex' && !Array.isArray(raw)) {
-        throw new CatalogReadError('malformed')
-      }
-      const read = { generation: answer.read.generation, cliVersion: answer.read.cliVersion }
+      // Codex lists only from its app-server; Claude from the models endpoint, or its CLI.
       if (provider === 'codex') {
-        return { ...read, models: codexModels(raw as unknown[]) }
+        if (source !== 'cli') {
+          throw new CatalogReadError('malformed')
+        }
+        return { ...read, models: codexModels(raw) }
+      }
+      if (source === 'api') {
+        return { ...read, models: claudeApiModels(raw) }
       }
       try {
         return { ...read, models: claudeCliModels(raw, 'not_listed') }
       } catch (error) {
-        // The guest signs Claude in with a setup token, which the pinned CLI lists only aliases for.
+        // A setup token, which the pinned CLI lists only aliases for.
         if (error instanceof CatalogReadError && error.code === 'not_listed') {
           return { ...read, models: [], notListed: true }
         }
         throw error
       }
     },
-    async generation(signal) {
-      const answer = await catalog(provider, 'generation', signal)
-      if (answer.kind === 'failure') {
-        throw guestFailure(answer.failure)
-      }
-      if (answer.kind !== 'generation') {
-        throw new CatalogReadError('malformed')
-      }
-      return answer.generation
+    async generation() {
+      return (await guestDefaultVersion(catalog, provider)) ?? GUEST_SIGNED_OUT_GENERATION
     },
   }
 }

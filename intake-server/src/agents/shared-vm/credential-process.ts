@@ -1,7 +1,6 @@
 import type { Server } from 'node:net'
 
 import { CodexAccount } from './codex-login.ts'
-import { credentialStore } from './claude-credential.ts'
 import { claudeStatusReader, codexStatusReader, startStatusService } from './credential-status.ts'
 import {
   claudeVersionRunner,
@@ -65,23 +64,19 @@ export async function startCredentialProcess(
   if (proxy) {
     servers.push(proxy)
   }
-  // Claude's status read opens this store read-only, so it must exist.
-  if (!account) {
-    credentialStore(paths.claudeStore).close()
-  }
-
-  const status = await startStatusService(
-    provider,
-    account ? codexStatusReader(account) : claudeStatusReader(paths.claudeStore),
-    paths.pairDirectory,
-    paths.statusSocket,
-  )
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
   if (!account) {
     await tokens.sweepIncomplete()
     // Every start: today's stored token becomes a version and the default, before anything reads.
     await importLegacyClaude(paths.claudeStore, tokens)
   }
+
+  const status = await startStatusService(
+    provider,
+    account ? codexStatusReader(account, signins) : claudeStatusReader(tokens),
+    paths.pairDirectory,
+    paths.statusSocket,
+  )
   const claudeRunner = claudeVersionRunner({
     store: tokens,
     check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS) }),

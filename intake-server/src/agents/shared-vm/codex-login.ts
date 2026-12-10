@@ -7,7 +7,12 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import type { GuestCatalogRead } from './model-catalog.ts'
-import { VersionLimitError, contentHash, type VersionStore } from './credential-versions.ts'
+import {
+  VERSION_ID_PATTERN,
+  VersionLimitError,
+  contentHash,
+  type VersionStore,
+} from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
@@ -252,14 +257,6 @@ export class CodexAccount {
     this.keeper = options.keeper ?? NO_KEEPER
   }
 
-  /**
-   * The default sign-in's version, or `signed-out`: the identity a list read without a named
-   * version is read under.
-   */
-  async currentVersion(): Promise<string> {
-    return (await this.defaultVersion()) ?? 'signed-out'
-  }
-
   /** The default sign-in's version, or undefined for none. */
   private async defaultVersion() {
     const chosen = (await this.store.list()).default
@@ -359,13 +356,23 @@ export class CodexAccount {
     signal?: AbortSignal,
     versionId?: string,
   ): Promise<CodexStatusRead> {
+    return (await this.readVersionStatus(refresh, signal, versionId)).status
+  }
+
+  /** As `readStatus`, with the version the answer is about: null when there is none. */
+  async readVersionStatus(
+    refresh = false,
+    signal?: AbortSignal,
+    versionId?: string,
+  ): Promise<{ status: CodexStatusRead; versionId: string | null }> {
     for (;;) {
       const fromMemory = this.statusFromMemory()
       if (fromMemory) {
-        return fromMemory
+        const about = versionId ?? (await this.defaultVersion()) ?? null
+        return { status: fromMemory, versionId: about }
       }
       if (signal?.aborted) {
-        return this.lastResult()
+        return { status: this.lastResult(), versionId: this.checkedVersion ?? null }
       }
       const generation = this.generation
       const version = versionId ?? (await this.defaultVersion())
@@ -376,7 +383,7 @@ export class CodexAccount {
         continue
       }
       if (!present) {
-        return { state: 'signed_out', ageMs: 0, refreshing: false }
+        return { status: { state: 'signed_out', ageMs: 0, refreshing: false }, versionId: null }
       }
       if (this.checkedVersion !== version) {
         // Stopped, not waited for: its result is for another version, and the bumped generation
@@ -389,7 +396,7 @@ export class CodexAccount {
       if (!signal?.aborted && this.checkDue(refresh)) {
         this.startCheck(version)
       }
-      return this.lastResult()
+      return { status: this.lastResult(), versionId: version }
     }
   }
 
@@ -522,11 +529,10 @@ export class CodexAccount {
   }
 
   /**
-   * Reads one version's model list (the default when none is named) with app-server
-   * `model/list`. The read names the version it used; refused while a sign-in change runs, and a
-   * change that starts meanwhile stops it.
+   * Reads one version's model list with app-server `model/list`; `signed_out` when the version
+   * doesn't exist. Refused while a sign-in change runs, and a change that starts meanwhile stops it.
    */
-  async readModels(signal: AbortSignal, versionId?: string): Promise<GuestCatalogRead> {
+  async readModels(signal: AbortSignal, versionId: string): Promise<GuestCatalogRead> {
     if (this.busy || this.pending?.promote || this.catalogRead) {
       throw new CatalogReadError('unavailable')
     }
@@ -559,9 +565,8 @@ export class CodexAccount {
     }
   }
 
-  private async startModelsRead(signal: AbortSignal, versionId?: string) {
-    const version = versionId ?? (await this.defaultVersion())
-    const present = version !== undefined && (await exists(this.store.path(version)))
+  private async startModelsRead(signal: AbortSignal, versionId: string) {
+    const present = VERSION_ID_PATTERN.test(versionId) && (await exists(this.store.path(versionId)))
     if (signal.aborted) {
       throw new CatalogReadError('timeout')
     }
@@ -571,7 +576,7 @@ export class CodexAccount {
     if (!present) {
       throw new CatalogReadError('signed_out')
     }
-    return this.listModels(version!, signal)
+    return this.listModels(versionId, signal)
   }
 
   private async listModels(versionId: string, signal: AbortSignal): Promise<GuestCatalogRead> {
@@ -600,7 +605,7 @@ export class CodexAccount {
         },
       )
       // A version never changes identity, so it is the list's own fence.
-      return { generation: versionId, cliVersion: codexVersion(userAgent), raw: pages }
+      return { versionId, source: 'cli', cliVersion: codexVersion(userAgent), raw: pages }
     } finally {
       // Returns only once the account process is reaped; throws when that isn't confirmed.
       await rpc.close()
