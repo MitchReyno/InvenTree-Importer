@@ -106,17 +106,20 @@ test(
     const claude = credentialStore(store, () => new Date('2026-11-23T22:00:00.000Z'))
     t.after(() => claude.close())
     claude.change(claude.status().revision, 'sk-ant-oat01-topology-sentinel-token')
-    const account = new CodexAccount(join(root, 'codex-state'), () => ({
-      initialize: async () => {},
-      close: async () => {},
-      connected: async () => false,
-      request: async () => ({
-        type: 'chatgptDeviceCode',
-        loginId: 'be8d5568-670e-4618-a98a-557c7c7862d0',
-        verificationUrl: 'https://auth.openai.com/codex/device',
-        userCode: 'ABCD-1234',
+    const account = new CodexAccount(
+      new VersionStore(join(root, 'codex-versions', 'signin')),
+      () => ({
+        initialize: async () => {},
+        close: async () => {},
+        connected: async () => false,
+        request: async () => ({
+          type: 'chatgptDeviceCode',
+          loginId: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+          verificationUrl: 'https://auth.openai.com/codex/device',
+          userCode: 'ABCD-1234',
+        }),
       }),
-    }))
+    )
     await account.action('start')
     // Ends the pending login and its expiry timer.
     t.after(() => account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0'))

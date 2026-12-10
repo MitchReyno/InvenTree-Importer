@@ -390,8 +390,9 @@ test('a Codex start answers the device code, and a cancel ends that sign-in', as
   const root = await scratch(t, 'cmd-codex-')
   const { bridge, port } = await coordinator(t, root)
   const { calls, rpc } = fakeCodexRpc()
-  const account = new CodexAccount(join(root, 'codex-state'), rpc)
-  const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
+  const store = new VersionStore(join(root, 'codex-versions', 'signin'))
+  const account = new CodexAccount(store, rpc)
+  const socketPath = await commandService(t, root, 'codex', codexCommandRunner({ account, store }))
   await relay(t, socketPath, port)
 
   const started = await bridge.credentialCommand({ provider: 'codex', action: 'start' }, 5000)
@@ -415,8 +416,14 @@ for (const action of ['start', 'disconnect'] as const) {
     const root = await scratch(t, 'cmd-expired-')
     const { bridge, port } = await coordinator(t, root)
     const { calls, rpc } = fakeCodexRpc()
-    const account = new CodexAccount(join(root, 'codex-state'), rpc)
-    const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
+    const store = new VersionStore(join(root, 'codex-versions', 'signin'))
+    const account = new CodexAccount(store, rpc)
+    const socketPath = await commandService(
+      t,
+      root,
+      'codex',
+      codexCommandRunner({ account, store }),
+    )
     await relay(t, socketPath, port)
     assert.equal((await account.action('start'))?.state, 'pending')
     const realNow = Date.now

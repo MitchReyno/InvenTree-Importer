@@ -13,6 +13,8 @@ await startCredentialProcess(
     claudeStore: '/run/claude-store',
     claudeVersions: '/run/claude-versions',
     codexState: '/run/codex-state',
+    codexVersions: '/run/codex-versions',
+    codexThreads: '/run/codex-threads',
     pairDirectory: '/run/bench-pair',
     statusSocket: STATUS_SOCKET,
     commandSocket: COMMAND_SOCKET,

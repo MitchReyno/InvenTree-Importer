@@ -10,7 +10,7 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
-import { ENDED_EXPIRED, type CodexAccount } from './codex-login.ts'
+import { ENDED_EXPIRED, type CodexAccount, type CodexActionResult } from './codex-login.ts'
 import type { StatusProvider } from './provider-status.ts'
 import {
   VERSION_ID_PATTERN,
@@ -65,8 +65,20 @@ export interface ListedVersion {
   model_count: number | null
 }
 
+/** Today's sign-in actions, which promote a completed sign-in to the default, until PR-D. */
 export type CodexAction = 'status' | 'start' | 'cancel' | 'disconnect'
-export type CodexCommand = { provider: 'codex'; action: CodexAction; login_id?: string }
+export type CodexCommand =
+  | { provider: 'codex'; action: CodexAction; login_id?: string }
+  | { provider: 'codex'; action: 'start_sign_in_hold' }
+  | { provider: 'codex'; action: 'poll_sign_in_hold' | 'cancel_sign_in_hold'; login_id: string }
+  | { provider: 'codex'; action: 'list'; kind: 'signin' }
+  | {
+      provider: 'codex'
+      action: 'delete'
+      kind: 'signin'
+      version_id: string
+      in_use_row_exists: boolean
+    }
 
 export type CredentialCommand = ClaudeCommand | CodexCommand
 
@@ -102,6 +114,16 @@ export type GuestCommandAnswer =
       user_code: string
     }
   | { provider: 'codex'; outcome: 'connected' | 'disconnected' | 'denied' }
+  | { provider: 'codex'; outcome: 'held'; version_id: string }
+  | { provider: 'codex'; outcome: 'version_limit' | 'in_use' | 'is_default' }
+  | { provider: 'codex'; outcome: 'deleted'; version_id: string }
+  | {
+      provider: 'codex'
+      outcome: 'versions'
+      kind: 'signin'
+      default: DefaultFact
+      versions: ListedVersion[]
+    }
   // The action only ended a sign-in attempt that had expired.
   | { provider: 'codex'; outcome: 'expired' }
   | { provider: StatusProvider; outcome: 'busy' | 'unavailable' }
@@ -198,7 +220,7 @@ const CODEX_ACTIONS = new Set<unknown>(['status', 'start', 'cancel', 'disconnect
 
 function codexCommand(command: Record<string, unknown>): CodexCommand | undefined {
   if (!CODEX_ACTIONS.has(command.action)) {
-    return undefined
+    return codexVersionCommand(command)
   }
   const action = command.action as CodexAction
   if (hasExactly(command, ['provider', 'action'])) {
@@ -211,6 +233,47 @@ function codexCommand(command: Record<string, unknown>): CodexCommand | undefine
     hasExactly(command, ['provider', 'action', 'login_id'])
   ) {
     return { provider: 'codex', action, login_id: loginId }
+  }
+  return undefined
+}
+
+/** The version 2 commands: the sign-in hold flow, list and delete. */
+function codexVersionCommand(command: Record<string, unknown>): CodexCommand | undefined {
+  const action = command.action
+  if (action === 'start_sign_in_hold' && hasExactly(command, ['provider', 'action'])) {
+    return { provider: 'codex', action }
+  }
+  const loginId = command.login_id
+  if (
+    (action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold') &&
+    typeof loginId === 'string' &&
+    loginIdPattern.test(loginId) &&
+    hasExactly(command, ['provider', 'action', 'login_id'])
+  ) {
+    return { provider: 'codex', action, login_id: loginId }
+  }
+  if (command.kind !== 'signin') {
+    return undefined
+  }
+  if (action === 'list' && hasExactly(command, ['provider', 'action', 'kind'])) {
+    return { provider: 'codex', action: 'list', kind: 'signin' }
+  }
+  const versionId = command.version_id
+  const inUse = command.in_use_row_exists
+  if (
+    action === 'delete' &&
+    typeof versionId === 'string' &&
+    VERSION_ID_PATTERN.test(versionId) &&
+    typeof inUse === 'boolean' &&
+    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'in_use_row_exists'])
+  ) {
+    return {
+      provider: 'codex',
+      action: 'delete',
+      kind: 'signin',
+      version_id: versionId,
+      in_use_row_exists: inUse,
+    }
   }
   return undefined
 }
@@ -377,6 +440,32 @@ function claudeAnswer(answer: Record<string, unknown>): GuestCommandAnswer | und
 
 function codexAnswer(answer: Record<string, unknown>): GuestCommandAnswer | undefined {
   const outcome = answer.outcome
+  const versionId = answer.version_id
+  const validVersion = typeof versionId === 'string' && VERSION_ID_PATTERN.test(versionId)
+  if (
+    (outcome === 'held' || outcome === 'deleted') &&
+    validVersion &&
+    hasExactly(answer, ['provider', 'outcome', 'version_id'])
+  ) {
+    return { provider: 'codex', outcome, version_id: versionId }
+  }
+  if (
+    (outcome === 'version_limit' || outcome === 'in_use' || outcome === 'is_default') &&
+    hasExactly(answer, ['provider', 'outcome'])
+  ) {
+    return { provider: 'codex', outcome }
+  }
+  const fact = defaultFact(answer.default)
+  const versions = listedVersions(answer.versions)
+  if (
+    outcome === 'versions' &&
+    answer.kind === 'signin' &&
+    fact &&
+    versions &&
+    hasExactly(answer, ['provider', 'outcome', 'kind', 'default', 'versions'])
+  ) {
+    return { provider: 'codex', outcome, kind: 'signin', default: fact, versions }
+  }
   if (
     (outcome === 'connected' ||
       outcome === 'disconnected' ||
@@ -592,39 +681,83 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
   }
 }
 
+/** The sign-in versions store and the account the Codex runner acts through. */
+export interface CodexRunnerOptions {
+  account: Pick<CodexAccount, 'action' | 'deleteVersion'>
+  store: VersionStore
+  now?: () => Date
+}
+
+/** Frames what `CodexAccount.action` returned as the command's answer. */
+function codexActionAnswer(result: CodexActionResult): GuestCommandAnswer {
+  switch (result.state) {
+    case 'pending':
+      return {
+        provider: 'codex',
+        outcome: 'pending',
+        login_id: result.loginId,
+        verification_url: result.verificationUrl,
+        user_code: result.userCode,
+      }
+    case 'held':
+      return { provider: 'codex', outcome: 'held', version_id: result.versionId }
+    case 'expired':
+    case 'version_limit':
+      return { provider: 'codex', outcome: result.state }
+    case 'disconnected':
+      if (result[ENDED_EXPIRED] === true) {
+        return { provider: 'codex', outcome: 'expired' }
+      }
+      return { provider: 'codex', outcome: 'disconnected' }
+    case 'connected':
+    case 'denied':
+      return { provider: 'codex', outcome: result.state }
+  }
+}
+
+async function codexVersions(options: CodexRunnerOptions): Promise<GuestCommandAnswer> {
+  const listed = await options.store.list()
+  const now = (options.now ?? (() => new Date()))().getTime()
+  return {
+    provider: 'codex',
+    outcome: 'versions',
+    kind: 'signin',
+    default: defaultOf(listed),
+    versions: listed.versions.map((version) => ({
+      version_id: version.version_id,
+      age_ms: Math.max(0, now - Date.parse(version.created_at)),
+      checked: version.checked,
+      model_count: version.model_count,
+    })),
+  }
+}
+
 /** Codex's commands, through the same account the status read and catalogue use. */
-export function codexCommandRunner(account: Pick<CodexAccount, 'action'>): CommandRunner {
+export function codexCommandRunner(options: CodexRunnerOptions): CommandRunner {
   return async (command) => {
     if (command.provider !== 'codex') {
       return { provider: 'codex', outcome: 'unavailable' }
     }
-    let result: Record<string | symbol, unknown>
     try {
-      result = (await account.action(command.action, command.login_id)) as Record<
-        string | symbol,
-        unknown
-      >
+      if (command.action === 'list') {
+        return await codexVersions(options)
+      }
+      if (command.action === 'delete') {
+        const outcome = await options.account.deleteVersion(
+          command.version_id,
+          command.in_use_row_exists,
+        )
+        if (outcome === 'deleted') {
+          return { provider: 'codex', outcome, version_id: command.version_id }
+        }
+        return { provider: 'codex', outcome }
+      }
+      const loginId = 'login_id' in command ? command.login_id : undefined
+      return codexActionAnswer(await options.account.action(command.action, loginId))
     } catch {
       // `action` throws when it is busy, the login id doesn't match, or the provider failed.
       return { provider: 'codex', outcome: 'unavailable' }
     }
-    const state = result.state
-    if (state === 'pending') {
-      return {
-        provider: 'codex',
-        outcome: 'pending',
-        login_id: String(result.loginId),
-        verification_url: String(result.verificationUrl),
-        user_code: String(result.userCode),
-      }
-    }
-    if (state === 'disconnected' && result[ENDED_EXPIRED] === true) {
-      return { provider: 'codex', outcome: 'expired' }
-    }
-    if (state === 'connected' || state === 'disconnected' || state === 'denied') {
-      return { provider: 'codex', outcome: state }
-    }
-    return { provider: 'codex', outcome: 'unavailable' }
   }
 }
 

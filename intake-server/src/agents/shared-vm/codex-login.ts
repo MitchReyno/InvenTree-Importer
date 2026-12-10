@@ -1,6 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { AgentChild, record } from '#/agents/child.ts'
 import { CODEX_CONFIG } from '#/agents/codex.ts'
 import { requireCodexSessionVersion } from '#/agents/session/session-admission.ts'
@@ -8,9 +7,26 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import type { GuestCatalogRead } from './model-catalog.ts'
+import { VersionLimitError, contentHash, type VersionStore } from './credential-versions.ts'
+import type { RetireClient } from './credential-command.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
-type Login = { rpc: AccountRpc; device: Device; home: string; expires: number }
+/**
+ * A sign-in in progress, in a staging home the versions store reserved. `promote` is today's
+ * flow, which makes a completed sign-in the default; a hold never changes the default.
+ */
+type Login = {
+  rpc: AccountRpc
+  device: Device
+  versionId: string
+  home: string
+  expires: number
+  promote: boolean
+}
+
+/** How long a device code stays usable, and a completed login's answer is kept. */
+const LOGIN_LIFETIME_MS = 15 * 60_000
+const AUTH_FILE = 'auth.json'
 
 const unavailable = () => new Error('codex_account_unavailable')
 
@@ -20,31 +36,19 @@ const unavailable = () => new Error('codex_account_unavailable')
  */
 export const ENDED_EXPIRED = Symbol('ended-expired-sign-in')
 
-type AccountRpc = Pick<LoginRpc, 'request' | 'connected' | 'close' | 'completion'> & {
+export type AccountRpc = Pick<LoginRpc, 'request' | 'connected' | 'close' | 'completion'> & {
   initialize(): Promise<unknown>
 }
 
-/**
- * A persisted, non-secret identifier of the current sign-in, replaced whenever a sign-in is
- * promoted or logged out here, so a model list read under one sign-in is never taken for another.
- */
-const SIGN_IN_GENERATION_FILE = 'sign-in-generation'
-/** Read when no sign-in change has been recorded since this file was introduced. */
-const UNRECORDED_GENERATION = 'unrecorded'
-
+/** Codex's app-server in one home: a sign-in version, or a sign-in's staging home. */
 class LoginRpc {
   private sequence = 0
   completion?: Record<string, unknown>
   private readonly abort = new AbortController()
   private readonly child: AgentChild
 
-  constructor(root: string, home: string, exclusive: boolean) {
+  constructor(home: string) {
     const args = [
-      '-n',
-      '-F',
-      exclusive ? '-x' : '-s',
-      join(root, 'use.lock'),
-      'codex',
       'app-server',
       '--listen',
       'stdio://',
@@ -57,7 +61,7 @@ class LoginRpc {
       args.push('-c', name + '=' + JSON.stringify(value))
     }
     this.child = new AgentChild(
-      'flock',
+      'codex',
       args,
       '/tmp',
       {
@@ -187,12 +191,44 @@ interface StatusCheck {
   done: Promise<void>
 }
 
+/** What a sign-in action answered, before the command runner frames it. */
+export type CodexActionResult =
+  | { state: 'pending'; loginId: string; verificationUrl: string; userCode: string }
+  | { state: 'connected' | 'disconnected' | 'denied'; [ENDED_EXPIRED]?: true }
+  | { state: 'held'; versionId: string }
+  | { state: 'expired' }
+  | { state: 'version_limit' }
+
+export type CodexDeleteOutcome = 'deleted' | 'in_use' | 'is_default'
+
+/** The retire socket of a keeper that holds no run, for a process started without one. */
+const NO_KEEPER: RetireClient = {
+  retire: async () => 'retired',
+  release: async () => {},
+}
+
+export interface CodexAccountOptions {
+  status?: Partial<CodexStatusOptions>
+  keeper?: RetireClient
+}
+
+/**
+ * Codex's sign-ins as versions (design decision 7): each sign-in is a home under
+ * `codex-versions/signin`, made in a staging home and renamed into place once `account/read`
+ * confirms a ChatGPT account. Status and model reads run for one version at a time.
+ */
 export class CodexAccount {
-  private lastStatusLogin?: string
   private pending?: Login
-  private timer?: ReturnType<typeof setTimeout>
+  private timer?: ReturnType<typeof setInterval>
   private busy = false
   private readonly status: CodexStatusOptions
+  private readonly keeper: RetireClient
+  /** Completed logins, kept until their own deadline so a repeated poll gets the same version. */
+  private readonly completed = new Map<string, { versionId: string; expires: number }>()
+  /** The login today's `status` poll may name after it completed. */
+  private lastStatusLogin?: string
+  /** The version the status results below are for. */
+  private checkedVersion?: string
   /** The last completed check, and the failure of a later one when there is no result. */
   private lastCheck?: CheckedState
   private lastFailure?: 'timeout' | 'unavailable'
@@ -208,28 +244,43 @@ export class CodexAccount {
   private generation = 0
 
   constructor(
-    private readonly root: string,
-    private readonly rpc: (root: string, home: string, exclusive: boolean) => AccountRpc = (
-      root,
-      home,
-      exclusive,
-    ) => new LoginRpc(root, home, exclusive),
-    status: Partial<CodexStatusOptions> = {},
+    private readonly store: VersionStore,
+    private readonly rpc: (home: string) => AccountRpc = (home) => new LoginRpc(home),
+    options: CodexAccountOptions = {},
   ) {
-    this.status = { ...CODEX_STATUS_OPTIONS, ...status }
+    this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
+    this.keeper = options.keeper ?? NO_KEEPER
+  }
+
+  /**
+   * The default sign-in's version, or `signed-out`: the identity a list read without a named
+   * version is read under.
+   */
+  async currentVersion(): Promise<string> {
+    return (await this.defaultVersion()) ?? 'signed-out'
+  }
+
+  /** The default sign-in's version, or undefined for none. */
+  private async defaultVersion() {
+    const chosen = (await this.store.list()).default
+    return chosen ?? undefined
   }
 
   private async abandon() {
     const login = this.pending
     this.pending = undefined
-    clearTimeout(this.timer)
+    clearInterval(this.timer)
     if (login) {
       await login.rpc.close()
       await rm(login.home, { recursive: true, force: true })
     }
   }
 
-  async action(action: unknown, loginId?: unknown) {
+  /**
+   * Runs one sign-in action: today's `status`, `start`, `cancel` and `disconnect`, or the hold
+   * flow's `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
+   */
+  async action(action: unknown, loginId?: unknown): Promise<CodexActionResult> {
     if (this.busy) {
       throw unavailable()
     }
@@ -238,9 +289,7 @@ export class CodexAccount {
     const changesSignIn = action !== 'status' || this.pending !== undefined
     try {
       if (changesSignIn) {
-        // A check holds the account lock and may run for seconds, so it is stopped rather than
-        // waited for; only its process's reap is awaited. If that reap isn't confirmed, the
-        // process may still hold the lock, and the exclusive `flock -n` of a sign-in refuses.
+        // A check or model read runs its own app-server; it is stopped rather than waited for.
         await this.stopCheck()
         await this.stopCatalogRead()
       }
@@ -254,25 +303,74 @@ export class CodexAccount {
   }
 
   /**
-   * Reads the sign-in state at once, without changing it. A pending login is reported from
-   * memory, even once expired, and a missing account directory as signed out. Otherwise the
-   * answer is the last check's, and a check starts in the background when there is none, it is
-   * stale, or `refresh` asks for one, unless the request has already ended (`signal`); it runs
-   * `account/read` without a refresh under the shared lock turns take.
+   * Deletes a sign-in version: the keeper retires it, so no turn mounts it, then it is logged
+   * out and removed. A version a run holds is refused, as is the default without an in-use row.
    */
-  async readStatus(refresh = false, signal?: AbortSignal): Promise<CodexStatusRead> {
+  async deleteVersion(versionId: string, inUseRowExists: boolean): Promise<CodexDeleteOutcome> {
+    if (this.busy) {
+      throw unavailable()
+    }
+    this.busy = true
+    try {
+      if ((await this.defaultVersion()) === versionId && !inUseRowExists) {
+        return 'is_default'
+      }
+      if ((await this.keeper.retire(versionId)) === 'in_use') {
+        return 'in_use'
+      }
+      if (this.checkedVersion === versionId) {
+        this.check?.stop.abort()
+        this.forgetChecks()
+      }
+      await this.logOut(versionId)
+      const removed = await this.store.remove(versionId, { inUseRowExists })
+      await this.keeper.release(versionId)
+      return removed === 'is_default' ? 'is_default' : 'deleted'
+    } finally {
+      this.busy = false
+    }
+  }
+
+  /** Logs a version's account out in its own home; one already gone needs nothing. */
+  private async logOut(versionId: string) {
+    const home = this.store.path(versionId)
+    if (!(await exists(join(home, AUTH_FILE)))) {
+      return
+    }
+    const rpc = this.rpc(home)
+    try {
+      await rpc.initialize()
+      await rpc.request('account/logout', {})
+    } finally {
+      await rpc.close()
+    }
+  }
+
+  /**
+   * Reads the sign-in state of one version (the default when none is named) at once, without
+   * changing it. A pending today's-flow login is reported from memory, and no version as signed
+   * out. Otherwise the answer is the last check's, and a check starts in the background when
+   * there is none, it is stale, or `refresh` asks for one, unless the request has already ended.
+   * Asking about another version stops the running check without waiting, so its result is
+   * never reported for the version asked about.
+   */
+  async readStatus(
+    refresh = false,
+    signal?: AbortSignal,
+    versionId?: string,
+  ): Promise<CodexStatusRead> {
     for (;;) {
       const fromMemory = this.statusFromMemory()
       if (fromMemory) {
         return fromMemory
       }
-      // Nobody waits for the answer of a request that has ended, so it reads and starts nothing.
       if (signal?.aborted) {
         return this.lastResult()
       }
       const generation = this.generation
-      const present = await exists(join(this.root, 'account'))
-      // A sign-in change may have started or finished while the directory was read.
+      const version = versionId ?? (await this.defaultVersion())
+      const present = version !== undefined && (await exists(this.store.path(version)))
+      // A sign-in change may have started or finished while the store was read.
       const changedMeanwhile = generation !== this.generation || this.busy || this.pending
       if (changedMeanwhile) {
         continue
@@ -280,8 +378,16 @@ export class CodexAccount {
       if (!present) {
         return { state: 'signed_out', ageMs: 0, refreshing: false }
       }
+      if (this.checkedVersion !== version) {
+        // Stopped, not waited for: its result is for another version, and the bumped generation
+        // keeps it from being reported, so this version's check can start at once.
+        this.check?.stop.abort()
+        this.check = undefined
+        this.forgetChecks()
+        this.checkedVersion = version
+      }
       if (!signal?.aborted && this.checkDue(refresh)) {
-        this.startCheck()
+        this.startCheck(version)
       }
       return this.lastResult()
     }
@@ -291,7 +397,7 @@ export class CodexAccount {
     if (this.busy) {
       return { state: 'busy' }
     }
-    if (this.pending) {
+    if (this.pending?.promote) {
       return { state: 'signing_in', ageMs: 0, refreshing: false }
     }
     return undefined
@@ -335,12 +441,12 @@ export class CodexAccount {
     return intervalPassed && (stale || refresh)
   }
 
-  private startCheck() {
+  private startCheck(versionId: string) {
     const generation = this.generation
     const stop = new AbortController()
     const timer = setTimeout(() => stop.abort(new CheckTimedOut()), this.status.refreshTimeoutMs)
     this.lastCheckStartedAt = this.status.now()
-    const done = this.readAccount(stop.signal).then(
+    const done = this.readAccount(this.store.path(versionId), stop.signal).then(
       (state) => {
         if (generation === this.generation) {
           this.lastCheck = { state, at: this.status.now() }
@@ -385,13 +491,17 @@ export class CodexAccount {
   /** A sign-in change waives the interval too, so the first read after it checks at once. */
   private forgetChecks() {
     this.generation++
+    this.checkedVersion = undefined
     this.lastCheck = undefined
     this.lastFailure = undefined
     this.lastCheckStartedAt = undefined
     this.lastCheckEndedAt = undefined
   }
 
-  private async readAccount(signal: AbortSignal): Promise<'signed_in' | 'signed_out'> {
+  private async readAccount(
+    home: string,
+    signal: AbortSignal,
+  ): Promise<'signed_in' | 'signed_out'> {
     // Settles as soon as the check is stopped.
     const abandoned = new Promise<never>((_resolve, reject) => {
       if (signal.aborted) {
@@ -400,7 +510,7 @@ export class CodexAccount {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     })
     abandoned.catch(() => {})
-    const rpc = this.rpc(this.root, join(this.root, 'account'), false)
+    const rpc = this.rpc(home)
     try {
       await Promise.race([rpc.initialize(), abandoned])
       const connected = await Promise.race([rpc.connected(), abandoned])
@@ -411,41 +521,17 @@ export class CodexAccount {
     }
   }
 
-  /** The current sign-in generation, from the file a sign-in change writes. */
-  async signInGeneration(): Promise<string> {
-    try {
-      const text = (await readFile(join(this.root, SIGN_IN_GENERATION_FILE), 'utf8')).trim()
-      return text || UNRECORDED_GENERATION
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return UNRECORDED_GENERATION
-      }
-      throw error
-    }
-  }
-
   /**
-   * Written while the exclusive account lock is held, before the account changes, so no read
-   * under the shared lock pairs a new account with the old generation.
+   * Reads one version's model list (the default when none is named) with app-server
+   * `model/list`. The read names the version it used; refused while a sign-in change runs, and a
+   * change that starts meanwhile stops it.
    */
-  private async recordSignInChange() {
-    const path = join(this.root, SIGN_IN_GENERATION_FILE)
-    const staged = path + '.' + randomUUID()
-    await writeFile(staged, randomUUID(), { mode: 0o600 })
-    await rename(staged, path)
-  }
-
-  /**
-   * Reads the account's model list with app-server `model/list`, under the shared lock turns
-   * take, together with the sign-in generation read while that lock is held. Refused while a
-   * sign-in change runs; a change that starts meanwhile stops it.
-   */
-  async readModels(signal: AbortSignal): Promise<GuestCatalogRead> {
-    if (this.busy || this.pending || this.catalogRead) {
+  async readModels(signal: AbortSignal, versionId?: string): Promise<GuestCatalogRead> {
+    if (this.busy || this.pending?.promote || this.catalogRead) {
       throw new CatalogReadError('unavailable')
     }
     // Registered before anything is awaited, so a sign-in change that starts from here on stops
-    // this read and waits for it rather than racing it for the lock.
+    // this read and waits for it.
     const stop = new AbortController()
 
     const abort = () => stop.abort()
@@ -454,7 +540,7 @@ export class CodexAccount {
     if (signal.aborted) {
       stop.abort()
     }
-    const done = this.startModelsRead(stop.signal)
+    const done = this.startModelsRead(stop.signal, versionId)
     const read: StatusCheck = {
       stop,
       done: done.then(
@@ -473,21 +559,22 @@ export class CodexAccount {
     }
   }
 
-  private async startModelsRead(signal: AbortSignal) {
-    const present = await exists(join(this.root, 'account'))
+  private async startModelsRead(signal: AbortSignal, versionId?: string) {
+    const version = versionId ?? (await this.defaultVersion())
+    const present = version !== undefined && (await exists(this.store.path(version)))
     if (signal.aborted) {
       throw new CatalogReadError('timeout')
     }
-    if (this.busy || this.pending) {
+    if (this.busy || this.pending?.promote) {
       throw new CatalogReadError('unavailable')
     }
     if (!present) {
       throw new CatalogReadError('signed_out')
     }
-    return this.listModels(signal)
+    return this.listModels(version!, signal)
   }
 
-  private async listModels(signal: AbortSignal): Promise<GuestCatalogRead> {
+  private async listModels(versionId: string, signal: AbortSignal): Promise<GuestCatalogRead> {
     const abandoned = new Promise<never>((_resolve, reject) => {
       if (signal.aborted) {
         reject(new CatalogReadError('timeout'))
@@ -497,13 +584,11 @@ export class CodexAccount {
       })
     })
     abandoned.catch(() => {})
-    const rpc = this.rpc(this.root, join(this.root, 'account'), false)
+    const rpc = this.rpc(this.store.path(versionId))
     try {
       const userAgent = await Promise.race([rpc.initialize(), abandoned]).catch(() => {
         throw signal.aborted ? new CatalogReadError('timeout') : new CatalogReadError('unavailable')
       })
-      // The shared lock is held while the app-server runs, so this is the sign-in it reads.
-      const generation = await this.signInGeneration()
       const pages = await Promise.race([listCodexModels(rpc), abandoned]).catch(
         (error: unknown) => {
           if (error instanceof CatalogReadError) {
@@ -514,7 +599,8 @@ export class CodexAccount {
             : new CatalogReadError('unavailable')
         },
       )
-      return { generation, cliVersion: codexVersion(userAgent), raw: pages }
+      // A version never changes identity, so it is the list's own fence.
+      return { generation: versionId, cliVersion: codexVersion(userAgent), raw: pages }
     } finally {
       // Returns only once the account process is reaped; throws when that isn't confirmed.
       await rpc.close()
@@ -529,109 +615,216 @@ export class CodexAccount {
     }
   }
 
-  private async perform(action: unknown, loginId: unknown) {
-    const active = join(this.root, 'account')
-    if (this.pending) {
-      const login = this.pending
-      if (loginId !== undefined && loginId !== login.device.loginId) {
-        throw unavailable()
-      }
-      if (action === 'cancel' && loginId !== login.device.loginId) {
-        throw unavailable()
-      }
-      const expired = Date.now() >= login.expires
-      if (action === 'cancel' || expired) {
-        try {
-          await login.rpc.request('account/login/cancel', { loginId: login.device.loginId })
-        } finally {
-          if (expired) {
-            this.lastStatusLogin = login.device.loginId
-          }
-          await this.abandon()
-        }
-        return expired
-          ? { state: 'disconnected', [ENDED_EXPIRED]: true }
-          : { state: 'disconnected' }
-      }
-      if (action !== 'status') {
-        throw unavailable()
-      }
-      try {
-        const connected = await login.rpc.connected()
-        const completion = login.rpc.completion
-        if (!completion || completion.loginId !== login.device.loginId) {
-          return { state: 'pending', ...login.device }
-        }
-        if (completion.success !== true) {
-          await this.abandon()
-          return { state: 'denied' }
-        }
-        if (!connected) {
-          throw unavailable()
-        }
-        // Promote only the matching completed attempt, while its exclusive lock is held.
-        // The generation moves first: a stop between the two leaves a spurious change, never a
-        // new account under the old generation.
-        await this.recordSignInChange()
-        await rename(login.home, active)
-        this.lastStatusLogin = login.device.loginId
-        await this.abandon()
-        return { state: 'connected' }
-      } catch (error) {
-        await this.abandon()
-        throw error
+  /** Answers a poll for a login that already completed into a version, until its deadline. */
+  private completedAnswer(loginId: unknown): CodexActionResult | undefined {
+    for (const [id, done] of this.completed) {
+      if (Date.now() >= done.expires) {
+        this.completed.delete(id)
       }
     }
+    if (typeof loginId !== 'string') {
+      return undefined
+    }
+    const done = this.completed.get(loginId)
+    return done ? { state: 'held', versionId: done.versionId } : undefined
+  }
+
+  private async perform(action: unknown, loginId: unknown): Promise<CodexActionResult> {
+    if (action === 'poll_sign_in_hold') {
+      const earlier = this.completedAnswer(loginId)
+      if (earlier) {
+        return earlier
+      }
+    }
+    if (this.pending) {
+      return this.performPending(action, loginId, this.pending)
+    }
+    switch (action) {
+      case 'start':
+        return this.startLegacy()
+      case 'start_sign_in_hold':
+        return this.startLogin(false)
+      case 'status':
+        return this.legacyStatus(loginId)
+      case 'disconnect':
+        return this.disconnect()
+      case 'poll_sign_in_hold':
+      case 'cancel_sign_in_hold':
+        // No login is pending: it expired, or a restarted process never had it.
+        return { state: 'expired' }
+      default:
+        throw unavailable()
+    }
+  }
+
+  private async performPending(
+    action: unknown,
+    loginId: unknown,
+    login: Login,
+  ): Promise<CodexActionResult> {
+    const named = loginId === undefined || loginId === login.device.loginId
+    const cancels = action === 'cancel' || action === 'cancel_sign_in_hold'
+    const polls = action === 'status' || action === 'poll_sign_in_hold'
+    // Any action that finds the login expired ends it first, and says so, as today's flow did.
+    const expired = Date.now() >= login.expires
     if (
-      !['status', 'start', 'disconnect'].includes(String(action)) ||
-      (loginId !== undefined && !(action === 'status' && loginId === this.lastStatusLogin))
+      !expired &&
+      (!named || (cancels && loginId !== login.device.loginId) || !(cancels || polls))
     ) {
       throw unavailable()
     }
-    if (await exists(active)) {
-      const rpc = this.rpc(this.root, active, action !== 'status')
+    if (cancels || expired) {
+      try {
+        await login.rpc.request('account/login/cancel', { loginId: login.device.loginId })
+      } finally {
+        if (expired && login.promote) {
+          this.lastStatusLogin = login.device.loginId
+        }
+        await this.abandon()
+      }
+      if (expired) {
+        return login.promote
+          ? { state: 'disconnected', [ENDED_EXPIRED]: true }
+          : { state: 'expired' }
+      }
+      return { state: 'disconnected' }
+    }
+    try {
+      const connected = await login.rpc.connected()
+      const completion = login.rpc.completion
+      if (!completion || completion.loginId !== login.device.loginId) {
+        return { state: 'pending', ...login.device }
+      }
+      if (completion.success !== true) {
+        await this.abandon()
+        return { state: 'denied' }
+      }
+      if (!connected) {
+        throw unavailable()
+      }
+      return await this.complete(login)
+    } catch (error) {
+      await this.abandon()
+      throw error
+    }
+  }
+
+  /** A confirmed login becomes a version; today's flow also makes it the default. */
+  private async complete(login: Login): Promise<CodexActionResult> {
+    await login.rpc.close()
+    this.pending = undefined
+    clearInterval(this.timer)
+    let versionId: string
+    try {
+      const hash = contentHash(await readFile(join(login.home, AUTH_FILE)))
+      versionId = await this.store.adopt(login.versionId, {
+        checked: 'provider',
+        modelCount: null,
+        contentHash: hash,
+      })
+    } catch (error) {
+      await rm(login.home, { recursive: true, force: true })
+      if (error instanceof VersionLimitError) {
+        return { state: 'version_limit' }
+      }
+      throw error
+    }
+    this.completed.set(login.device.loginId, { versionId, expires: login.expires })
+    if (!login.promote) {
+      return { state: 'held', versionId }
+    }
+    const previous = await this.defaultVersion()
+    await this.store.setDefault(versionId)
+    this.lastStatusLogin = login.device.loginId
+    if (previous !== undefined) {
+      await this.retireReplaced(previous)
+    }
+    return { state: 'connected' }
+  }
+
+  /** Deletes the sign-in today's flow replaced, unless a turn still holds it. */
+  private async retireReplaced(versionId: string) {
+    if ((await this.keeper.retire(versionId)) === 'in_use') {
+      return
+    }
+    await this.logOut(versionId).catch(() => undefined)
+    await this.store.remove(versionId, { inUseRowExists: true })
+    await this.keeper.release(versionId)
+  }
+
+  /** Today's status read: the default sign-in's state, or a completed login it names. */
+  private async legacyStatus(loginId: unknown): Promise<CodexActionResult> {
+    if (loginId !== undefined && loginId !== this.lastStatusLogin) {
+      throw unavailable()
+    }
+    const version = await this.defaultVersion()
+    if (version === undefined) {
+      return { state: 'disconnected' }
+    }
+    const rpc = this.rpc(this.store.path(version))
+    try {
+      await rpc.initialize()
+      return { state: (await rpc.connected()) ? 'connected' : 'disconnected' }
+    } finally {
+      await rpc.close()
+    }
+  }
+
+  /**
+   * Today's `start`: a connected default answers connected and starts nothing; a default that
+   * reads signed out is replaced, and a sign-in starts that will become the default.
+   */
+  private async startLegacy(): Promise<CodexActionResult> {
+    const version = await this.defaultVersion()
+    if (version !== undefined) {
+      const rpc = this.rpc(this.store.path(version))
+      let connected: boolean
       try {
         await rpc.initialize()
-        if (action === 'disconnect') {
-          this.lastStatusLogin = undefined
-          await this.recordSignInChange()
-          await rpc.request('account/logout', {})
-          if (await rpc.connected()) {
-            throw unavailable()
-          }
-        }
-        const connected = await rpc.connected()
-        if (connected || action === 'status') {
-          return { state: connected ? 'connected' : 'disconnected' }
-        }
-        if (action !== 'disconnect') {
-          await this.recordSignInChange()
-        }
-        await rename(active, join(this.root, 'signed-out-' + randomUUID()))
+        connected = await rpc.connected()
       } finally {
         await rpc.close()
       }
+      if (connected) {
+        return { state: 'connected' }
+      }
+      await this.store.setDefault(null)
+      await this.retireReplaced(version)
     }
-    if (action !== 'start') {
+    return this.startLogin(true)
+  }
+
+  /** Today's `disconnect`: logs the default out, moves the default to none and deletes it. */
+  private async disconnect(): Promise<CodexActionResult> {
+    this.lastStatusLogin = undefined
+    const version = await this.defaultVersion()
+    if (version === undefined) {
       return { state: 'disconnected' }
     }
-    await mkdir(this.root, { recursive: true, mode: 0o700 })
+    await this.logOut(version)
+    await this.store.setDefault(null)
+    await this.retireReplaced(version)
+    return { state: 'disconnected' }
+  }
+
+  /** Starts a device sign-in in a staging home the versions store reserved. */
+  private async startLogin(promote: boolean): Promise<CodexActionResult> {
     this.lastStatusLogin = undefined
-    const home = await mkdtemp(join(this.root, 'login-'))
-    const rpc = this.rpc(this.root, home, true)
+    const { versionId, path: home } = await this.store.reserve()
+    const rpc = this.rpc(home)
     try {
       await rpc.initialize()
-      // A replaced management container may leave an unconfirmed login in staging.
-      for (const name of await readdir(this.root)) {
-        const path = join(this.root, name)
-        if (/^login-[a-zA-Z0-9]{6}$/.test(name) && path !== home) {
-          await rm(path, { recursive: true, force: true })
-        }
-      }
       const device = parseDevice(
         await rpc.request('account/login/start', { type: 'chatgptDeviceCode' }),
       )
-      this.pending = { rpc, device, home, expires: Date.now() + 15 * 60_000 }
+      this.pending = {
+        rpc,
+        device,
+        versionId,
+        home,
+        expires: Date.now() + LOGIN_LIFETIME_MS,
+        promote,
+      }
       this.timer = setInterval(() => {
         if (this.pending && Date.now() >= this.pending.expires) {
           void this.action('cancel', device.loginId).catch(() => {})

@@ -14,7 +14,8 @@ import { freePort } from './support/manual-process.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.ts'
 import {
@@ -61,6 +62,22 @@ async function scratch(t: TestContext, prefix: string) {
   const root = await mkdtemp(join(tmpdir(), prefix))
   t.after(() => rm(root, { recursive: true, force: true }))
   return root
+}
+
+/** The guest's Codex sign-in versions, under `root`. */
+function signins(root: string) {
+  return new VersionStore(join(root, 'codex-versions', 'signin'))
+}
+
+/** A signed-in account: a new sign-in version, made the default. */
+async function signIn(store: VersionStore) {
+  const versionId = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+    checked: 'provider',
+    modelCount: null,
+    contentHash: randomUUID(),
+  })
+  await store.setDefault(versionId)
+  return versionId
 }
 
 /** A paired coordinator bridge, as the session worker runs it. */
@@ -253,8 +270,9 @@ test('a Claude status read is read-only and runs beside a turn reading the token
 })
 
 /**
- * A fake account RPC whose check (`account/read` under the shared lock) waits until the test
- * releases it. `events` records when a check's process is closed and an exclusive one opens.
+ * A fake account RPC whose account reads (a check, or an operator status read) wait until the
+ * test releases them. `events` records when a process that read the account is closed and when a
+ * sign-out logs out, which removes the home's `auth.json` as Codex does.
  */
 function heldAccountRpc() {
   const held = {
@@ -268,29 +286,30 @@ function heldAccountRpc() {
         release()
       }
     },
-    factory: (_root: string, _home: string, exclusive: boolean) => {
-      if (exclusive) {
-        held.events.push('exclusive-open')
-      } else {
-        held.starts++
-      }
+    factory: (home: string): AccountRpc => {
+      let readsAccount = false
       return {
         initialize: async () => {},
         close: async () => {
-          if (!exclusive) {
+          if (readsAccount) {
             held.checkCloses++
             held.events.push('check-closed')
           }
         },
         connected: () => {
-          if (exclusive) {
-            return Promise.resolve(held.connected)
-          }
+          readsAccount = true
+          held.starts++
           return new Promise<boolean>((resolve) => {
             held.releases.push(() => resolve(held.connected))
           })
         },
-        request: async () => device,
+        request: async (method: string) => {
+          if (method === 'account/logout') {
+            held.events.push('logout')
+            await rm(join(home, 'auth.json'), { force: true })
+          }
+          return device
+        },
       }
     },
   }
@@ -313,11 +332,11 @@ async function checked(account: CodexAccount) {
 }
 
 test('a Codex status read never cancels, completes or changes a sign-in', async (t) => {
-  const root = await scratch(t, 'codex-status-read-')
+  const store = signins(await scratch(t, 'codex-status-read-'))
   const when = Date.now()
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: when })
   const methods: string[] = []
-  const locks: boolean[] = []
+  const homes: string[] = []
   let connected = false
   const rpc = {
     completion: undefined as Record<string, unknown> | undefined,
@@ -332,8 +351,8 @@ test('a Codex status read never cancels, completes or changes a sign-in', async 
       return device
     },
   }
-  const account = new CodexAccount(root, (_root, _home, exclusive) => {
-    locks.push(exclusive)
+  const account = new CodexAccount(store, (home) => {
+    homes.push(home)
     return rpc
   })
   const now = { state: 'signed_out', ageMs: 0, refreshing: false }
@@ -354,31 +373,29 @@ test('a Codex status read never cancels, completes or changes a sign-in', async 
   connected = true
   assert.equal((await account.readStatus()).state, 'signing_in')
   assert.equal(methods.length, 0)
-  const staging = (await readdir(root)).filter((name) => name.startsWith('login-'))
+  const staging = (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
   assert.equal(staging.length, 1)
-  assert.ok(!(await readdir(root)).includes('account'))
+  assert.deepEqual((await store.list()).versions, [])
   await account.action('cancel', loginId)
   assert.ok(methods.includes('account/login/cancel'))
 
-  // Signed in: one account read without a refresh, under the shared lock a turn also takes.
-  await mkdir(join(root, 'account'))
+  // Signed in: one account read without a refresh, in the default version's home.
+  const version = await signIn(store)
   methods.length = 0
-  locks.length = 0
+  homes.length = 0
   const status = await checked(account)
   assert.ok(status.state === 'signed_in' && !status.refreshing)
   assert.deepEqual(methods, ['account/read'])
-  assert.deepEqual(locks, [false])
+  assert.deepEqual(homes, [store.path(version)])
 })
 
 test('reads arriving together share one Codex check, and a stale result is kept while it is redone', async (t) => {
-  const root = await scratch(t, 'codex-status-shared-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-shared-'))
+  await signIn(store)
   const held = heldAccountRpc()
   let clock = 0
-  const account = new CodexAccount(root, held.factory, {
-    freshMs: 200,
-    minRefreshIntervalMs: 0,
-    now: () => clock,
+  const account = new CodexAccount(store, held.factory, {
+    status: { freshMs: 200, minRefreshIntervalMs: 0, now: () => clock },
   })
 
   // The first reads have no result yet: they say so at once, and start one check between them.
@@ -412,13 +429,13 @@ test('reads arriving together share one Codex check, and a stale result is kept 
 })
 
 test('a stale Codex result whose check keeps failing is checked again only at the interval', async (t) => {
-  const root = await scratch(t, 'codex-status-failing-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-failing-'))
+  await signIn(store)
   let starts = 0
   let failing = false
   let clock = 0
   const account = new CodexAccount(
-    root,
+    store,
     () => {
       starts++
       return {
@@ -433,7 +450,7 @@ test('a stale Codex result whose check keeps failing is checked again only at th
         request: async () => device,
       }
     },
-    { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock },
+    { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock } },
   )
   assert.equal((await checked(account)).state, 'signed_in')
   failing = true
@@ -454,13 +471,12 @@ test('a stale Codex result whose check keeps failing is checked again only at th
 })
 
 test('Check again starts a fresh Codex check, at most once per interval, and answers at once', async (t) => {
-  const root = await scratch(t, 'codex-status-forced-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-forced-'))
+  await signIn(store)
   const held = heldAccountRpc()
   let clock = 0
-  const account = new CodexAccount(root, held.factory, {
-    minRefreshIntervalMs: 300,
-    now: () => clock,
+  const account = new CodexAccount(store, held.factory, {
+    status: { minRefreshIntervalMs: 300, now: () => clock },
   })
   void account.readStatus()
   await waitFor(() => held.releases.length === 1, 'the first check')
@@ -489,10 +505,10 @@ test('Check again starts a fresh Codex check, at most once per interval, and ans
 })
 
 test('a sign-in change forgets the last Codex check, and stops a check rather than wait for it', async (t) => {
-  const root = await scratch(t, 'codex-status-change-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-change-'))
+  await signIn(store)
   const held = heldAccountRpc()
-  const account = new CodexAccount(root, held.factory, { refreshTimeoutMs: 60_000 })
+  const account = new CodexAccount(store, held.factory, { status: { refreshTimeoutMs: 60_000 } })
   void account.readStatus()
   await waitFor(() => held.releases.length === 1, 'the first check')
   held.release()
@@ -509,13 +525,13 @@ test('a sign-in change forgets the last Codex check, and stops a check rather th
   held.connected = false
   assert.deepEqual(await account.action('disconnect'), { state: 'disconnected' })
   assert.equal((await account.readStatus()).state, 'signed_out')
-  await mkdir(join(root, 'account'))
+  await signIn(store)
   held.connected = true
   assert.deepEqual(await account.readStatus(), { state: 'checking' })
   await waitFor(() => held.releases.length === 1, 'the check after the change')
 
   // A sign-out while that check hangs stops it at once: its process is closed before the
-  // sign-out's own opens, and its result is never reported.
+  // sign-out logs out, and its result is never reported.
   const closes = held.checkCloses
   held.events.length = 0
   held.connected = false
@@ -523,76 +539,84 @@ test('a sign-in change forgets the last Codex check, and stops a check rather th
   assert.deepEqual(await account.action('disconnect'), { state: 'disconnected' })
   assert.ok(Date.now() - started < 1000)
   assert.equal(held.checkCloses, closes + 1)
-  assert.deepEqual(held.events.slice(0, 2), ['check-closed', 'exclusive-open'])
+  assert.deepEqual(held.events.slice(0, 2), ['check-closed', 'logout'])
   held.connected = true
   held.release()
   assert.equal((await account.readStatus()).state, 'signed_out')
 })
 
 test('a Codex check whose process is not confirmed gone starts no other, and blocks no action', async (t) => {
-  const root = await scratch(t, 'codex-status-reap-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-reap-'))
+  await signIn(store)
   let starts = 0
   const account = new CodexAccount(
-    root,
-    (_root, _home, exclusive) => {
-      if (!exclusive) {
-        starts++
-      }
+    store,
+    (): AccountRpc => {
+      // A check reads the account and never answers; the sign-out only logs out.
+      let readsAccount = false
       return {
         initialize: async () => {},
         close: async () => {
-          if (!exclusive) {
+          if (readsAccount) {
             throw new ResearchReapPendingError()
           }
         },
-        connected: () => (exclusive ? Promise.resolve(false) : new Promise<boolean>(() => {})),
+        connected: () => {
+          readsAccount = true
+          starts++
+          return new Promise<boolean>(() => {})
+        },
         request: async () => device,
       }
     },
-    { refreshTimeoutMs: 50, minRefreshIntervalMs: 0, freshMs: 0 },
+    { status: { refreshTimeoutMs: 50, minRefreshIntervalMs: 0, freshMs: 0 } },
   )
   assert.deepEqual(await account.readStatus(), { state: 'checking' })
   // Timed out, but `timeout` would say the process is gone.
   assert.deepEqual(await checked(account), { state: 'unavailable' })
   assert.deepEqual(await account.readStatus(true), { state: 'unavailable' })
   assert.equal(starts, 1)
-  // The sign-out still runs; the exclusive lock is what refuses it while the process lives.
+  // The sign-out still runs.
   assert.deepEqual(await account.action('disconnect'), { state: 'disconnected' })
-  await mkdir(join(root, 'account'))
+  await signIn(store)
   assert.deepEqual(await account.readStatus(true), { state: 'unavailable' })
   assert.equal(starts, 1)
 })
 
 test('a Codex status read is busy during a sign-in change, and never refuses one', async (t) => {
-  const root = await scratch(t, 'codex-status-busy-')
-  await mkdir(join(root, 'account'))
-  let releaseAction!: () => void
-  const account = new CodexAccount(root, (_root, _home, exclusive) => ({
-    initialize: async () => {
-      if (exclusive) {
-        await new Promise<void>((resolve) => (releaseAction = resolve))
-      }
-    },
-    close: async () => {},
-    connected: async () => true,
-    request: async () => device,
-  }))
+  const store = signins(await scratch(t, 'codex-status-busy-'))
+  await signIn(store)
+  let releaseAction: (() => void) | undefined
+  let opened = 0
+  const account = new CodexAccount(store, () => {
+    // The disconnect's first process waits until the test lets it go.
+    const first = ++opened === 1
+    return {
+      initialize: async () => {
+        if (first) {
+          await new Promise<void>((resolve) => (releaseAction = resolve))
+        }
+      },
+      close: async () => {},
+      connected: async () => true,
+      request: async () => device,
+    }
+  })
 
   const disconnecting = account.action('disconnect')
   await waitFor(() => releaseAction !== undefined, 'the disconnect to start')
   assert.deepEqual(await account.readStatus(true), { state: 'busy' })
-  releaseAction()
+  releaseAction!()
   await disconnecting.catch(() => {})
 })
 
 test('an operator status read runs during a Codex check and leaves it running', async (t) => {
-  const root = await scratch(t, 'codex-status-beside-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-beside-'))
+  await signIn(store)
   let checks = 0
   let releaseCheck: (() => void) | undefined
-  const account = new CodexAccount(root, () => {
-    // The first shared-lock process is the background check; the next is the operator's read.
+  const account = new CodexAccount(store, () => {
+    // The first process is the background check; the next is the operator's read.
     const isCheck = ++checks === 1
     return {
       initialize: async () => {},
@@ -616,10 +640,10 @@ test('an operator status read runs during a Codex check and leaves it running', 
 })
 
 test('a request that has ended starts no Codex check', async (t) => {
-  const root = await scratch(t, 'codex-status-ended-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-ended-'))
+  await signIn(store)
   let starts = 0
-  const account = new CodexAccount(root, () => {
+  const account = new CodexAccount(store, () => {
     starts++
     return {
       initialize: async () => {},
@@ -633,14 +657,14 @@ test('a request that has ended starts no Codex check', async (t) => {
 })
 
 test('a stale Codex result whose Check again fails ends its refresh, and is not checked again on every read', async (t) => {
-  const root = await scratch(t, 'codex-status-forced-fails-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-forced-fails-'))
+  await signIn(store)
   let starts = 0
   let failing = false
   let failCheck: (() => void) | undefined
   let clock = 0
   const account = new CodexAccount(
-    root,
+    store,
     () => {
       starts++
       return {
@@ -657,7 +681,7 @@ test('a stale Codex result whose Check again fails ends its refresh, and is not 
         request: async () => device,
       }
     },
-    { freshMs: 1000, minRefreshIntervalMs: 300, now: () => clock },
+    { status: { freshMs: 1000, minRefreshIntervalMs: 300, now: () => clock } },
   )
   assert.equal((await checked(account)).state, 'signed_in')
   failing = true
@@ -684,13 +708,13 @@ test('a stale Codex result whose Check again fails ends its refresh, and is not 
 })
 
 test('a Check again after a failed first Codex check reads checking until its result', async (t) => {
-  const root = await scratch(t, 'codex-status-retry-')
-  await mkdir(join(root, 'account'))
+  const store = signins(await scratch(t, 'codex-status-retry-'))
+  await signIn(store)
   let failing = true
   let finish: (() => void) | undefined
   let clock = 0
   const account = new CodexAccount(
-    root,
+    store,
     () => ({
       initialize: async () => {},
       close: async () => {},
@@ -702,7 +726,7 @@ test('a Check again after a failed first Codex check reads checking until its re
       },
       request: async () => device,
     }),
-    { minRefreshIntervalMs: 300, now: () => clock },
+    { status: { minRefreshIntervalMs: 300, now: () => clock } },
   )
   assert.deepEqual(await checked(account), { state: 'unavailable' })
   failing = false
@@ -714,15 +738,8 @@ test('a Check again after a failed first Codex check reads checking until its re
   assert.equal((await checked(account)).state, 'signed_in')
 })
 
-// Stand-ins for `flock` and the Codex app-server, so the real account RPC runs: the lock mode
-// and every request are logged, and `account/read` can be made to hang.
-const FAKE_FLOCK = `#!/bin/sh
-[ "$1" = -n ] && shift
-[ "$1" = -F ] && shift
-printf '%s\\n' "$1" >> "$CODEX_HOME/../fake.log"
-shift 2
-exec "$@"
-`
+// A stand-in for the Codex app-server, so the real account RPC runs: every request is logged,
+// and `account/read` can be made to hang.
 const FAKE_CODEX = `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require('node:fs')
 // The account process gets a fixed environment: its log and hang switch sit beside its home.
@@ -749,17 +766,12 @@ process.stdin.on('data', (chunk) => {
 })
 `
 
-/** Puts the fake `flock` and `codex` on PATH for this test; `codexText` may replace the app-server. */
+/** Puts the fake `codex` on PATH for this test; `codexText` may replace the app-server. */
 async function fakeCodexBin(t: TestContext, root: string, codexText = FAKE_CODEX) {
   const bin = join(root, 'bin')
   await mkdir(bin)
-  for (const [name, text] of [
-    ['flock', FAKE_FLOCK],
-    ['codex', codexText],
-  ]) {
-    await writeFile(join(bin, name), text)
-    await chmod(join(bin, name), 0o755)
-  }
+  await writeFile(join(bin, 'codex'), codexText)
+  await chmod(join(bin, 'codex'), 0o755)
   const savedPath = process.env.PATH
   process.env.PATH = bin + ':' + process.env.PATH
   t.after(() => {
@@ -781,22 +793,22 @@ function gone(pid: number) {
   }
 }
 
-test('the real Codex account RPC reads without a refresh, shared, and a check past its timeout is reaped', async (t) => {
+test('the real Codex account RPC reads without a refresh, and a check past its timeout is reaped', async (t) => {
   const root = await scratch(t, 'codex-status-rpc-')
   await fakeCodexBin(t, root)
-  const state = join(root, 'state')
-  await mkdir(join(state, 'account'), { recursive: true })
+  // The fake's log and hang switch sit beside the version's home, in the store's directory.
+  const store = signins(root)
+  await signIn(store)
+  const state = store.directory
   const log = join(state, 'fake.log')
   await writeFile(log, '')
   // Long enough for the fake app-server to start under load.
-  const account = new CodexAccount(state, undefined, {
-    refreshTimeoutMs: 3000,
-    minRefreshIntervalMs: 0,
+  const account = new CodexAccount(store, undefined, {
+    status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 0 },
   })
   const status = await checked(account)
   assert.equal(status.state, 'signed_in')
   const lines = (await readFile(log, 'utf8')).trim().split('\n')
-  assert.equal(lines[0], '-s')
   assert.ok(lines.includes('account/read {"refreshToken":false}'))
   assert.deepEqual(
     lines.filter((line) => line.startsWith('account/') && !line.startsWith('account/read')),
@@ -828,14 +840,14 @@ test('a first Codex check that times out reads as unknown, its stubborn process 
     root,
     FAKE_CODEX.replace("let buffer = ''", STUBBORN_CODEX_LINE + "\nlet buffer = ''"),
   )
-  const state = join(root, 'state')
-  await mkdir(join(state, 'account'), { recursive: true })
+  const store = signins(root)
+  await signIn(store)
+  const state = store.directory
   await writeFile(join(state, 'hang'), '')
   const log = join(state, 'fake.log')
   await writeFile(log, '')
-  const account = new CodexAccount(state, undefined, {
-    refreshTimeoutMs: 3000,
-    minRefreshIntervalMs: 60_000,
+  const account = new CodexAccount(store, undefined, {
+    status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
   })
   assert.deepEqual(await account.readStatus(), { state: 'checking' })
   assert.deepEqual(await checked(account), { state: 'timeout' })
@@ -982,12 +994,12 @@ async function checkedThrough(bridge: { providerStatus: () => Promise<BridgeProv
 test('a Codex check slower than the request answers checking at once, then the result with its time', async (t) => {
   const root = await scratch(t, 'status-slow-codex-')
   const { bridge, port } = await coordinator(t, root, { deadlineMs: 1800, peerWaitMs: 100 })
-  const codexRoot = join(root, 'codex-state')
-  await mkdir(join(codexRoot, 'account'), { recursive: true })
+  const store = signins(root)
+  await signIn(store)
   // `account/read` finishes only when the test says so, after the request budget has passed.
   let finish!: () => void
   const finished = new Promise<boolean>((resolve) => (finish = () => resolve(true)))
-  const account = new CodexAccount(codexRoot, () => ({
+  const account = new CodexAccount(store, () => ({
     initialize: async () => {},
     close: async () => {},
     connected: () => finished,
@@ -1164,11 +1176,11 @@ test('a status read overlaps an active turn on the same provider', async (t) => 
   const root = await scratch(t, 'status-turn-')
   const { bridge, port } = await coordinator(t, root)
   const turn = await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true })
-  const codexRoot = join(root, 'codex-state')
-  await mkdir(join(codexRoot, 'account'), { recursive: true })
-  const account = new CodexAccount(codexRoot, (_root, _home, exclusive) => {
-    // The turn holds the account lock shared; so does the check.
-    assert.equal(exclusive, false)
+  const store = signins(root)
+  const version = await signIn(store)
+  const account = new CodexAccount(store, (home) => {
+    // The check reads the default version a turn uses, beside the turn.
+    assert.equal(home, store.path(version))
     return {
       initialize: async () => {},
       close: async () => {},

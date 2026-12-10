@@ -1,9 +1,10 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { codexModels } from '#/agents/model-catalog/normalise.ts'
 
@@ -21,17 +22,44 @@ const page = JSON.parse(
   ),
 ) as Record<string, unknown>
 
-/** An account RPC that records what happens in order and can hold `model/list` open. */
+async function signins(t: TestContext, prefix: string) {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return new VersionStore(join(root, 'codex-versions', 'signin'))
+}
+
+/** A signed-in account: a sign-in version that is the store's default. */
+async function signedIn(store: VersionStore) {
+  const versionId = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+    checked: 'provider',
+    modelCount: null,
+    contentHash: 'signed-in',
+  })
+  await store.setDefault(versionId)
+  return versionId
+}
+
+/**
+ * An account RPC that records what happens in order, naming each app-server it opens by the order
+ * it was opened (`#1`, `#2`, ...), and can hold `model/list` open. As Codex does, a login it
+ * confirms writes `auth.json` in its home, and a logout removes it.
+ */
 function recordingRpc(events: string[], hold?: Promise<void>) {
-  return (_root: string, home: string, exclusive: boolean) => {
-    const name = exclusive ? 'exclusive' : 'shared'
+  let opened = 0
+  return (home: string): AccountRpc => {
+    const name = `#${++opened}`
     events.push(`${name} open`)
     let closed = false
     let loggedOut = false
     return {
-      completion: { loginId: id, success: true } as Record<string, unknown> | undefined,
+      completion: { loginId: id, success: true },
       initialize: async () => 'bench_intake/0.166.0 (fixture)',
-      connected: async () => !loggedOut,
+      async connected() {
+        if (!loggedOut) {
+          await writeFile(join(home, 'auth.json'), '{}')
+        }
+        return !loggedOut
+      },
       async close() {
         if (!closed) {
           closed = true
@@ -42,6 +70,7 @@ function recordingRpc(events: string[], hold?: Promise<void>) {
         events.push(`${name} ${method}`)
         if (method === 'account/logout') {
           loggedOut = true
+          await rm(join(home, 'auth.json'), { force: true })
         }
         if (method === 'model/list') {
           await hold
@@ -49,51 +78,50 @@ function recordingRpc(events: string[], hold?: Promise<void>) {
         }
         return device
       },
-      home,
     }
   }
 }
 
-test('a Codex catalogue read lists models under the shared lock with its sign-in generation', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'codex-catalog-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+test('a Codex catalogue read lists models under the sign-in version it read', async (t) => {
+  const store = await signins(t, 'codex-catalog-')
   const events: string[] = []
-  const account = new CodexAccount(root, recordingRpc(events))
+  const account = new CodexAccount(store, recordingRpc(events))
   await assert.rejects(account.readModels(AbortSignal.timeout(5000)), (error) => {
     return error instanceof CatalogReadError && error.code === 'signed_out'
   })
   assert.deepEqual(events, [])
+  assert.equal(await account.currentVersion(), 'signed-out')
 
   await account.action('start')
-  // A pending sign-in holds the exclusive lock; no read starts beside it.
+  // A pending sign-in refuses a read; none starts beside it.
   await assert.rejects(account.readModels(AbortSignal.timeout(5000)), CatalogReadError)
   assert.deepEqual(await account.action('status', id), { state: 'connected' })
-  const promoted = await account.signInGeneration()
-  assert.match(promoted, /^[0-9a-f-]{36}$/)
+  const promoted = await account.currentVersion()
+  assert.match(promoted, /^[0-9a-f]{32}$/)
 
   events.length = 0
   const read = await account.readModels(AbortSignal.timeout(5000))
   assert.equal(read.generation, promoted)
   assert.equal(read.cliVersion, '0.166.0')
   assert.equal(codexModels(read.raw as unknown[]).length, 10)
-  assert.deepEqual(events, ['shared open', 'shared model/list', 'shared closed'])
+  assert.deepEqual(events, ['#2 open', '#2 model/list', '#2 closed'])
 
-  // Logging out advances the generation, so the list read before belongs to another sign-in.
+  // Logging out leaves no default, so the list read before belongs to another sign-in.
   await account.action('disconnect')
-  assert.notEqual(await account.signInGeneration(), promoted)
+  assert.notEqual(await account.currentVersion(), promoted)
+  assert.equal(await account.currentVersion(), 'signed-out')
 })
 
 test('a sign-in change waits for a running catalogue read to stop and reap', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'codex-catalog-lock-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await mkdir(join(root, 'account'))
+  const store = await signins(t, 'codex-catalog-stop-')
+  await signedIn(store)
   const events: string[] = []
   let release!: () => void
   const hold = new Promise<void>((resolve) => (release = resolve))
-  const account = new CodexAccount(root, recordingRpc(events, hold))
+  const account = new CodexAccount(store, recordingRpc(events, hold))
   const reading = account.readModels(AbortSignal.timeout(5000))
   await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.deepEqual(events, ['shared open', 'shared model/list'])
+  assert.deepEqual(events, ['#1 open', '#1 model/list'])
   const disconnecting = account.action('disconnect')
   const failed = await reading.then(
     () => undefined,
@@ -102,56 +130,45 @@ test('a sign-in change waits for a running catalogue read to stop and reap', asy
   assert.ok(failed instanceof CatalogReadError)
   await disconnecting
   release()
-  // The read's process was reaped before the exclusive sign-in change opened.
-  assert.ok(events.indexOf('shared closed') < events.indexOf('exclusive open'))
-  assert.notEqual(await account.signInGeneration(), 'unrecorded')
+  // The read's process was reaped before the sign-in change opened its own.
+  assert.ok(events.indexOf('#1 closed') < events.indexOf('#2 open'), events.join(', '))
+  assert.ok(events.includes('#2 account/logout'))
+  assert.equal(await account.currentVersion(), 'signed-out')
 })
 
-test('the sign-in generation moves before the account does, so an interrupted change never keeps it', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'codex-catalog-order-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  let account: CodexAccount
-  let atLogout: string | undefined
-  const base = recordingRpc([])
-  account = new CodexAccount(root, (rootPath, home, exclusive) => {
-    const rpc = base(rootPath, home, exclusive)
-    return {
-      ...rpc,
-      async request(method: string) {
-        if (method === 'account/logout') {
-          atLogout = await account.signInGeneration()
-        }
-        return rpc.request(method)
-      },
-    }
-  })
+test('an interrupted promotion makes no version and leaves the catalogue identity as it was', async (t) => {
+  const store = await signins(t, 'codex-catalog-order-')
+  const account = new CodexAccount(store, recordingRpc([]))
   await account.action('start')
+  const staging = (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
+  assert.equal(staging.length, 1)
   // The promotion's rename fails, as a stop between the two steps would leave it.
-  await mkdir(join(root, 'account', 'in-the-way'), { recursive: true })
-  const before = await account.signInGeneration()
+  const reserved = staging[0]!.slice('.incoming-'.length)
+  await mkdir(join(store.path(reserved), 'in-the-way'), { recursive: true })
+  const before = await account.currentVersion()
   await assert.rejects(account.action('status', id))
-  const afterFailedPromotion = await account.signInGeneration()
-  assert.notEqual(afterFailedPromotion, before)
-
-  await account.action('disconnect')
-  assert.ok(atLogout)
-  assert.notEqual(atLogout, afterFailedPromotion)
+  assert.equal(await account.currentVersion(), before)
+  assert.deepEqual((await store.list()).versions, [])
 })
 
 test('a read asked for after its request ended, or racing a sign-in change, starts no app-server', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'codex-catalog-race-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await mkdir(join(root, 'account'))
+  const store = await signins(t, 'codex-catalog-race-')
+  await signedIn(store)
   const events: string[] = []
-  const account = new CodexAccount(root, recordingRpc(events))
+  const account = new CodexAccount(store, recordingRpc(events))
   await assert.rejects(account.readModels(AbortSignal.abort()), CatalogReadError)
   assert.equal(events.length, 0)
 
-  // The disconnect starts while the read is still looking for the account directory.
+  // The disconnect starts while the read is still looking up the default version.
   const reading = account.readModels(AbortSignal.timeout(5000))
   const disconnecting = account.action('disconnect')
   await assert.rejects(reading, CatalogReadError)
   await disconnecting
-  assert.ok(!events.includes('shared open'), events.join(', '))
-  assert.ok(events.includes('exclusive account/logout'))
+  assert.ok(!events.some((event) => event.endsWith('model/list')), events.join(', '))
+  // The only app-server opened was the disconnect's.
+  assert.deepEqual(
+    events.filter((event) => event.endsWith(' open')),
+    ['#1 open'],
+  )
+  assert.ok(events.includes('#1 account/logout'))
 })

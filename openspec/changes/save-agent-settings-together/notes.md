@@ -881,3 +881,19 @@ A read-only pass checked the nine items in task 2.1 against `main` after PR-A0. 
 - **`busy` while a check runs.** The command socket runs one command at a time. A slow `check` (bounded by the command deadline) answers `busy` to the server's clean-up `list` and `delete`, which retry on their next pass. This is accepted.
 - **Open for task 3:** the design names one durable `codex-api` home, but today plain and tool API-key turns use `sessions` and `tool-sessions` respectively. Task 3, which builds the API-key route, decides which one is the API-key thread store.
 - **Frames stay where they are.** The guest command frames remain in `intake-server/src/agents/shared-vm/`, with exact-key decoders, as today. Only the shared budget constant is in `@invimport/contracts`, since no other package speaks this guest protocol.
+
+## 2026-12-11T16:00+11:00 — PR-A implementation decisions (slices 1–6)
+
+Decisions settled while building, beyond the design's text:
+
+- **Legacy revision.** Today's Claude `read`/`save`/`remove` keep their revision compare-and-swap. The revision is a UUID worked out from the token store's `epoch` and `generation` (`legacyRevision`), so any change of default makes an older revision stale.
+- **Legacy changes delete what they replace.** Today's `save`/`remove` (and Codex's promotion and `disconnect`) delete the version they replace once the keeper grants `retire`. The server's clean-up arrives only in PR-C, and without this 32 saves through today's dialog would reach the version limit. A version a turn still holds is left for PR-C's clean-up.
+- **`unchecked`.** A token today's `save` stores is recorded `checked: 'unchecked'`, since that path never called the provider.
+- **Legacy answers and the default.**
+  - Today's Claude answers carry the default fact (version, `epoch`, `generation`), as 2.2.18 asks.
+  - Today's Codex answers don't, since Codex's default is reported by `list` and will be by status version 2. Adding the field would change every worker-side Codex fake for a field nothing reads before PR-C.
+- **The keeper resolves `default` synchronously**, in the same step that registers the run. `retire` therefore sees every run that will mount a version. A retired, missing or unreadable default mounts nothing, and the turn reads as waiting for login. Task 14 adds explicit selectors and `credential_missing`.
+- **The token mount.** Claude turns read `/run/claude-token/secret`. The raw-output recorder's end-of-turn read keeps its worker thread, so a stalled read is still abandoned at its deadline, but reads that file. A mounted version can't change mid-turn.
+- **Raw output for a guest Codex subscription turn.** With the `flock` wrapper gone, Codex is the direct child, so a turn that started and failed now gets a withheld record (`credentials_unestablished`), as host turns do. Before, the wrapper's spawn didn't prove Codex started.
+- **Codex sign-ins.** A device login runs in a staging home the versions store reserves (`.incoming-<id>`). Once `account/read` confirms the account, the home is renamed into place, so a sign-in is never copied. `use.lock` and the `sign-in-generation` file are gone. Until catalogue version 2 lands (slice 7), a Codex list's generation is its version's ID.
+- **Hold polls after a restart.** A `poll_sign_in_hold` for a login this process never had, or one past its deadline, answers `expired`.

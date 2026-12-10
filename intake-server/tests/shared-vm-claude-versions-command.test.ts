@@ -69,8 +69,9 @@ test('a checked token becomes a held version: its ID and model count, never the 
   const { check, seen } = checked({ outcome: 'accepted', modelCount: 14 })
   const run = runner(versions, { check })
   const answer = await run(command({ provider: 'claude', action: 'check', kind: 'token', token }))
-  assert.equal(answer.outcome, 'held')
-  assert.ok(answer.outcome === 'held')
+  if (answer.provider !== 'claude' || answer.outcome !== 'held') {
+    assert.fail(JSON.stringify(answer))
+  }
   assert.match(answer.version_id, /^[0-9a-f]{32}$/)
   assert.equal(answer.model_count, 14)
   assert.equal(answer.checked, 'provider')

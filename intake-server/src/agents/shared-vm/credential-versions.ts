@@ -222,6 +222,42 @@ export class VersionStore {
     })
   }
 
+  /**
+   * A staging directory for a version made in place, such as a Codex sign-in home: never listed,
+   * and swept on the next start unless `adopt` renames it into place first.
+   */
+  async reserve(): Promise<{ versionId: string; path: string }> {
+    return this.serially(async () => {
+      await this.readState()
+      const versionId = newVersionId()
+      const path = join(this.directory, `${INCOMING_PREFIX}${versionId}`)
+      await mkdir(path, { mode: 0o700 })
+      return { versionId, path }
+    })
+  }
+
+  /** Renames a reserved directory into place as its version, and writes its record beside it. */
+  async adopt(
+    versionId: string,
+    facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
+  ): Promise<string> {
+    return this.serially(async () => {
+      if ((await this.records()).length >= MAX_VERSIONS_PER_KIND) {
+        throw new VersionLimitError()
+      }
+      await rename(join(this.directory, `${INCOMING_PREFIX}${versionId}`), this.path(versionId))
+      const record: VersionRecord = {
+        version_id: versionId,
+        created_at: this.now().toISOString(),
+        checked: facts.checked,
+        model_count: facts.modelCount,
+        content_hash: facts.contentHash,
+      }
+      await replaceDurably(join(this.directory, `${versionId}.json`), JSON.stringify(record))
+      return versionId
+    })
+  }
+
   async findByContentHash(hash: string): Promise<string | undefined> {
     return this.serially(async () => {
       const match = (await this.records()).find((record) => record.content_hash === hash)

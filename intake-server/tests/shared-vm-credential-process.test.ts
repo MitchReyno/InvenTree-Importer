@@ -30,6 +30,8 @@ function paths(root: string, pairDirectory = join(root, 'bench-guest')) {
   return {
     claudeStore: join(root, 'store'),
     claudeVersions: join(root, 'claude-versions'),
+    codexVersions: join(root, 'codex-versions'),
+    codexThreads: join(root, 'codex-threads'),
     codexState: join(root, 'codex'),
     pairDirectory,
     statusSocket: join(root, 's', 's.sock'),

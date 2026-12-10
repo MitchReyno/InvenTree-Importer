@@ -54,10 +54,10 @@ export function claudeCatalogReader(
   }
 }
 
-/** Codex's list from app-server `model/list`, under the shared account lock turns take. */
+/** Codex's list from app-server `model/list`, read with the default sign-in version. */
 export function codexCatalogReader(account: CodexAccount): GuestCatalogReader {
   return {
-    generation: () => account.signInGeneration(),
+    generation: () => account.currentVersion(),
     read: (signal) => account.readModels(signal),
   }
 }

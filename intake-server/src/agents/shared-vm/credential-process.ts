@@ -11,7 +11,7 @@ import {
 } from './credential-command.ts'
 import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { importLegacyClaude } from './credential-import.ts'
+import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { join } from 'node:path'
 import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
@@ -28,6 +28,10 @@ export interface CredentialProcessPaths {
   claudeStore: string
   /** `claude-versions`, which only this container mounts read-write. */
   claudeVersions: string
+  /** `codex-versions`, which only the Codex management container mounts read-write. */
+  codexVersions: string
+  /** `codex-threads/subscription`, the durable thread store the import moves threads into. */
+  codexThreads: string
   codexState: string
   pairDirectory: string
   statusSocket: string
@@ -47,14 +51,20 @@ export async function startCredentialProcess(
   keeper: RetireClient,
 ): Promise<Server[]> {
   const servers: Server[] = []
-  const account = provider === 'codex' ? new CodexAccount(paths.codexState) : undefined
+  const signins = new VersionStore(join(paths.codexVersions, 'signin'))
+  const account =
+    provider === 'codex' ? new CodexAccount(signins, undefined, { keeper }) : undefined
+  if (account) {
+    await signins.sweepIncomplete()
+    // Every start: today's signed-in home becomes a version and the default, threads moved out.
+    await importLegacyCodex(paths.codexState, paths.codexThreads, signins)
+  }
   // Both providers reach their provider only through their egress socket: Codex for sign-ins,
   // Claude for token checks.
   const proxy = await startProxy()
   if (proxy) {
     servers.push(proxy)
   }
-  // The status read opens the Claude store read-only, so it must exist first.
   // Claude's status read opens this store read-only, so it must exist.
   if (!account) {
     credentialStore(paths.claudeStore).close()
@@ -79,7 +89,7 @@ export async function startCredentialProcess(
   })
   const commands = await startCommandService(
     provider,
-    account ? codexCommandRunner(account) : claudeRunner,
+    account ? codexCommandRunner({ account, store: signins }) : claudeRunner,
     paths.pairDirectory,
     paths.commandSocket,
   )
