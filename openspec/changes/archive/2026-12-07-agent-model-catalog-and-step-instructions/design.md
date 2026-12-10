@@ -183,5 +183,5 @@ The API writes `refresh_requested_at` and sends `NOTIFY bench_model_catalog` wit
 
 - **Pinned versions may lack a field.** If 2.1.319 or 0.166.0 lacks `--effort`, `turn/start.effort`, `models[]` effort levels or `model/list`, the affected task stops and asks Mitch whether to move the pin, which needs a requalification.
 - **Claude's `initialize` might call the network.** If so, the read runs with the turn's Anthropic-only egress; it is still not a paid request, which task 3.1 confirms.
-- **Open for Mitch, not blocking:** whether a step instruction edit should also reach running sessions as a new inbox kind (rejected for now; see "Where step instructions reach the agent").
+- **Decided by Mitch (2026-12-10):** a step instruction edit does not reach running sessions; no new inbox kind is planned (see "Where step instructions reach the agent" and the notes' open items).
 - **Live checks** need Mitch's go-ahead (task 6).
