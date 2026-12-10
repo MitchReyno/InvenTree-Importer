@@ -1017,7 +1017,8 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 function runVitestProbe(source, { project = 'unit' } = {}) {
   const frontend = join(root, 'frontend')
   const scripts = project === 'scripts'
-  const name = `placement-probe-${process.pid}-${Date.now()}.test.${scripts ? 'mjs' : 'ts'}`
+  const suffix = scripts ? 'test.mjs' : project === 'unit-dom' ? 'dom.test.ts' : 'test.ts'
+  const name = `placement-probe-${process.pid}-${Date.now()}.${suffix}`
   const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
   const file = join(frontend, relativeFile)
   const reportDirectory = mkdtempSync(join(tmpdir(), 'placement-probe-report-'))
@@ -1282,6 +1283,28 @@ test('second', { concurrent: true }, () => {})
   )
   assert.notEqual(concurrent.status, 0, concurrent.output)
   assert.match(concurrent.output, /concurrent tests are not allowed here/)
+})
+
+test('Vitest unit-dom: a synchronous XHR cannot start a worker past the guard', () => {
+  // jsdom runs synchronous XHR on a worker, through the constructor it saved when it loaded.
+  const { status, output } = runVitestProbe(
+    `
+import { test } from 'vitest'
+
+test('sends a synchronous request', () => {
+  const request = new XMLHttpRequest()
+  try {
+    request.open('GET', 'data:text/plain,hello', false)
+    request.send()
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+    { project: 'unit-dom' },
+  )
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: process/)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {

@@ -156,6 +156,11 @@ function buildIdentity() {
 const DOM_SETUP = './src/test-setup.ts'
 const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
 const RUNNER = './scripts/vitest-runner.mjs'
+// Installs the guard's patches at worker start, before jsdom saves references to them.
+const GUARD_PRELOAD = [
+  '--import',
+  new URL('../tooling/test-placement/install.mjs', import.meta.url).href,
+]
 
 // Unit tests that need a document, listed until task 3 of `test-kinds-and-test-kit` renames them
 // `*.dom.test.ts`.
@@ -225,6 +230,7 @@ export default defineConfig({
           ],
           environment: 'node',
           setupFiles: [PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
           runner: RUNNER,
         },
       },
@@ -235,6 +241,7 @@ export default defineConfig({
           include: ['src/**/*.dom.test.ts', ...DOM_UNIT_FILES],
           environment: 'jsdom',
           setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
           runner: RUNNER,
         },
       },
@@ -266,6 +273,7 @@ export default defineConfig({
           include: ['src/**/*.policy.test.ts'],
           environment: 'node',
           setupFiles: [PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
           runner: RUNNER,
         },
       },

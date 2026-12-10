@@ -299,12 +299,21 @@ export function isGuardedExport(specifier, name) {
  * Turns the guard on for one test file. Idempotent; a later call switches to the new file and
  * clears the previous file's violations.
  */
-export function activate(file) {
+/**
+ * Installs the patches without guarding anything yet. Code that saves a reference to a watched
+ * export when it loads, as jsdom does with `Worker`, then saves the guarded one.
+ */
+export function install() {
   const state = guardState()
   if (!state.installed) {
     installPatches()
     state.installed = true
   }
+}
+
+export function activate(file) {
+  const state = guardState()
+  install()
   const source = state.originalReadFileSync.call(fs, file, 'utf8')
   state.file = path.relative(process.cwd(), file) || file
   state.allowed = allowedCapabilities(source)

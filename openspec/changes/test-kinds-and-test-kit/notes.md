@@ -506,3 +506,12 @@ Three blocking findings and one Low:
 Findings 1 and 3 failed against `a042135f`.
 
 Impact check: every `blockedClasses`, `openFlags` and `fileDatabase` class now goes through the proxy: `Worker`, `BoundSocket`, the fs stream classes, `DatabaseSync` and `Resolver`. The coverage test reads `GUARDED` through the proxy's `get` trap. The full frontend run, the placement suites and `pnpm test:intake` were run on the change.
+
+### PR-A round 10 (2026-12-11, GPT-6.2 Sol, reviewed `a8ae4a89`)
+
+One blocking finding and one Low:
+
+1. **A synchronous XHR in `unit-dom` started an unguarded worker.** jsdom runs synchronous XHR on a worker, through the `Worker` constructor it saved when it loaded. The guard was installed later, by the setup file. A probe showed jsdom is already loaded when even the runner module loads. Fixed: `tooling/test-placement/install.mjs` installs the patches without activating them. It is preloaded into each worker of the `unit`, `unit-dom` and `policy` projects through `execArgv`, before Vitest and jsdom load. Activation per file is unchanged. A `unit-dom` regression sends a synchronous request to a `data:` URL; it fails against `a8ae4a89` and is refused now.
+2. **Low, below the bar: `dgram.Socket` `bindSync` and `connectSync`** reach the native socket without the wrapped methods. Ordinary callers use `createSocket`, which is blocked. To be filed as a Low known issue after merge.
+
+Impact check: the patches now exist before Vitest's worker code loads, so Vitest internals hold guarded functions. They pass through while no file is active, and toolchain frames (`vitest`, `@vitest/*`, `tinypool`, `vite`) pass through when one is. The full frontend run is the check that no runner call is refused. `component`, `feature` and `scripts` do not preload the guard.
