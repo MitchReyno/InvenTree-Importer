@@ -149,11 +149,26 @@ test('a long turn keeps its start and end with a gap marker and totals', async (
   )
 })
 
-test('a first line longer than the head is cut with a marker', async () => {
+test('a first line longer than the head goes to the tail, kept whole when it fits there', async () => {
   const rec = recorder()
   line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(20 * KIB) })
+  // The live head holds nothing over its budget; the ring counts the line instead.
+  assert.ok((Reflect.get(rec, 'headBytes') as number) <= RAW_OUTPUT_LIMITS.headBytes)
   const record = await finish(rec)
-  assert.ok(record.stdout.bytes_kept <= 32 * KIB)
+  assert.equal(JSON.parse(lines(record)[0]!).text.length, 40 * KIB)
+})
+
+test('a first line near the step limit is never held by the live head', async () => {
+  const rec = recorder()
+  // Many short strings, so the walk keeps them rather than one size placeholder.
+  line(rec, {
+    type: 'system',
+    subtype: 'status',
+    items: Array.from({ length: 60_000 }, () => 'word'),
+  })
+  assert.equal(Reflect.get(rec, 'headBytes'), 0)
+  const record = await finish(rec)
+  assert.ok(record.stdout.bytes_kept <= RAW_OUTPUT_LIMITS.tailBytes)
   assert.match(record.stdout.text, /\[raw-output: line cut, \d+ bytes before the cut\]$/)
 })
 

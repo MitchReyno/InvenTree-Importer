@@ -381,14 +381,15 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   /**
-   * The head takes entries while their raw sizes fit, and a first line of any size; after that,
-   * entries join the ring. Nothing is walked here.
+   * The head takes entries while their raw sizes fit; after that, entries join the ring, whose
+   * byte budget counts them. Nothing is walked here.
    */
   private keep(entry: StdoutEntry) {
     if (this.headOpen) {
       const room = headRoom(entry)
       const fits = this.headBytes + room <= RAW_OUTPUT_LIMITS.headBytes
-      if (fits || !this.head.length) {
+      // A line over the head's budget goes to the ring, whose budget counts its bytes.
+      if (fits) {
         this.head.push(entry)
         this.headBytes += room
         return

@@ -822,3 +822,10 @@ PR-E code review round 17 (at `292a07684`): one finding, fixed.
    - Tests: a stand-in pool where the checked-out client is never removed and the idle one is, after the timeout; a real pg-pool on PostgreSQL whose three prewarmed idle clients close after a restored 50 ms expiry.
 
 Suites: unit 351; PG and process 108.
+
+PR-E code review round 18 (at `2501b3d5a`): one finding, fixed.
+
+1. **P2:** a first stdout line over the head's 32 KiB budget was still admitted to the head, which held up to 1 MiB of raw bytes beyond its budget while the turn ran. The head now admits only lines that fit. A longer first line goes to the ring, whose 8 MiB budget counts it, and the tail keeps it whole if it fits in 224 KiB and cuts it if not. That still meets the spec ("the last 224 KiB of stdout in whole lines").
+   - The record changes for such a turn: a 40 KiB first line is now kept whole rather than cut to 32 KiB. The old test asserted the cut and was replaced by two that check the live head stays empty and the record's bound; both fail with the old admission.
+
+Suites: unit 352; PG and process 108.
