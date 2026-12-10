@@ -107,137 +107,84 @@ The following are removed with their tests replaced by page-level ones:
 - *Keep subsection forms and add a page bar that flushes them all.* This keeps two save models and the queue's ordering problems, and can't refuse a page that is invalid only as a whole.
 - *Hold the draft in a custom store.* React Hook Form already owns dirty state and is the frontend standard.
 
-**Trade-off:** a lost answer is no longer resent automatically. The operator sees "Couldn't confirm" and chooses Try again, which resends the same `save_id`. After a confirmed outcome, Try again is a new save with a new `save_id` (decision 4).
+**Trade-off:** a lost answer is no longer resent automatically. The operator sees "Couldn't confirm" and chooses Try again, which resends the same `save_id`, answered by its receipt if it saved. A draft edited since gets a new `save_id`.
 
 ### 2. One save request carries the settings and the credential changes
 
 `AgentSettingsUpdate` gains `credentials`: for each provider and sign-in method, either nothing, `{ hold_id }` or `{ remove: true }`. Codex subscription's removal is a sign-out. The server validates the page as it would be after the save. For that check:
 
-- a provider "has a credential" for its method if a hold is named, or if the current status for the scope's profile says one is in place and it isn't being removed. On a VM profile that's the guest status; on the host profile, `native-agent/2`, it's the presence of the key in the worker environment, read as a boolean that never carries the key;
+- a provider "has a credential" for its method if a hold is named, or if the credential in use for that method (decision 4) isn't being removed and is known to be present. On a VM profile, presence comes from the in-use row, or, while there is none, from the guest status of its default. On the host profile, `native-agent/2`, it's the presence of the key in the worker environment, read as a boolean that never carries the key;
 - an unknown status doesn't block the save: only a credential known to be missing does, as today's server check does;
-- the hold must be known to the server, unexpired, and of that provider and method.
+- the hold must be known to the server, `held`, unexpired, and of that provider and method.
 
 **Rejected alternative:** *a separate "commit credentials" call before the settings save.* Two requests from the browser can't be all or nothing, and the second can be lost after the first applied.
 
-### 3. Holds live on the guest; the browser and server keep only references
+### 3. The guest keeps credential versions; Postgres says which one is in use
 
-A check request carries the secret once, sealed through the existing channel, to the guest. The guest checks it with the provider and keeps it in a private hold store with a random 128-bit `hold_id`, the check time and an expiry of one hour. The intake server records only the hold's ID, provider, method, check time and expiry, for validation and display, never the secret. The browser keeps only the `hold_id` and the display facts.
+Mitch chose this design on 2026-12-10, after six review rounds kept finding crash and lost-reply cases in a two-phase commit between Postgres and the guest. The guest no longer has a credential "in place" that a save changes. It keeps **versions**, and Postgres records which version each credential kind uses. A save is then one Postgres transaction, as today.
 
-**Holds are independent.** A new check never removes another hold, because one may already be in a draft (another dialog, or another tab).
+**Versions**
 
-- A hold is removed only by its own release, its expiry, or the apply of the save that prepared it. A prepared hold doesn't expire until its save is applied or aborted, and releasing it is refused as busy.
-- Each provider and method keeps at most four holds. A fifth check is refused with "Too many unsaved checks"; it never evicts a hold.
-- Closing a dialog releases only that dialog's own unadopted hold. "Use this …" moves a hold into the draft and releases the hold it replaces there.
+- A check request carries the secret once, sealed through the existing channel, to the guest. The guest checks it with the provider and stores it as a new version with a random 128-bit `version_id`. The check's answer gives that ID as the `hold_id`.
+- A version never changes identity and is never renamed, moved or overwritten. A Claude token or API key version is immutable. A ChatGPT sign-in version is a Codex home, which Codex itself updates when it refreshes its tokens; it keeps its identity.
+- The four kinds have their own directories: `claude-versions/token`, `claude-versions/key`, `codex-versions/signin` and `codex-versions/key`.
+- The guest deletes a version only when the server tells it to (decision 4). It never deletes one on its own clock, so a version Postgres names is never missing because of an expiry.
+- The intake server records each version it learns of in a hold record: ID, provider, method, check time, model count, whether it was checked with the provider or by shape only, its state and its expiry. It never records the secret. The browser keeps only the `hold_id` and the display facts.
 
-**Turns never see a hold.** Hold stores, prepared records and outcomes sit where only their own provider's management container can reach them:
+**Holds are versions no save has chosen**
 
-- Claude's in `claude-holds`, a new directory mounted only into `bench-claude-management`;
-- Codex's in `codex-holds`, a new directory mounted only into `bench-codex-management`, beside its `codex-state` mount.
+- A hold record is `held` for one hour after its check. A save can choose it only while it is `held` and unexpired.
+- A new check never touches another hold, because one may already be in a draft (another dialog, or another tab).
+- Each provider and method has at most four `held` records. A fifth check is refused with "Too many unsaved checks"; it never evicts a hold. The guest also refuses a check when a kind already has 32 versions, so a stalled clean-up shows as a refusal rather than a full disk.
+- Closing a dialog releases only that dialog's own unadopted hold. "Use this …" moves a hold into the draft and releases the hold it replaces there. Release marks the record `released`; the version is deleted by the clean-up.
 
-No turn, tool worker, catalogue container or other provider's container mounts either, and each management container mounts its own directories by name, never their common parent. Holds stay out of `codex-state` so that only the generation a turn uses is ever beside it. Turns mount only their own generation (decision 7), and the refresh drains turns from the older launcher, which mounted `codex-state` whole (decision 10). Today's turns mount `claude-store` read-only and `codex-state` read-write (`tooling/deployment/bridge/tool-turn.sh:36-41`). Decisions 6 and 7 narrow those mounts to the credential the turn's route uses.
+**Who can read a version**
+
+- A turn mounts exactly the one version its sealed manifest names (decision 6). No turn mounts a version directory, a hold or another kind's version.
+- Each provider's management container mounts its own `*-versions` directory read-write; the Claude catalogue container mounts `claude-versions` read-only. They read only the version a request names. No container mounts the other provider's versions, and each mounts its directories by name, never their common parent.
+- Today's turns mount `claude-store` read-only and `codex-state` read-write (`tooling/deployment/bridge/tool-turn.sh:36-41`). Decisions 6 and 7 replace those mounts.
+
+**The guest default.** Until a page save first chooses a credential for a kind, there is no in-use row for it, and the guest's **default** for that kind is used. On its first start, the new image imports today's credentials as versions and makes them the defaults: the Claude store's token, and Codex's `account` home. Until PR-D removes them, today's `save`, `remove`, `start` promotion and `disconnect` commands create a version and move the default, or set it to none. After PR-D nothing changes a default.
 
 **Rejected alternatives**
 
 - *Browser keeps the secret until Save.* The secret would sit in page memory for up to an hour and be sent twice. A reload would lose it silently.
 - *Server keeps the sealed secret in Postgres until Save.* That puts secrets in the app database and its backups, which the spec forbids.
 - *One hold per kind, newest wins.* Checking a second key would silently drop a hold the draft already uses.
+- *A two-phase commit that changes the credential in place in the guest* (this plan's earlier design). Every save needed prepare, apply, abort, locks, recovery and a way to forget settled saves, and each review round found more crash and lost-reply gaps between them.
 
-### 4. A save is a two-phase commit, with the settings transaction as the decision
+### 4. A save is one Postgres transaction
 
-A save changes a Postgres row and secrets on another machine, so no single transaction covers both. Mitch chose a two-phase commit on 2026-12-10. The settings transaction is the commit point, and a durable decision record drives the guest afterwards. Missing records are read as abort, so no crash or lost reply leaves the outcome undecidable.
+**The in-use rows.** `agent_credential_in_use` has one row per paired VM and credential kind (Claude token, Claude key, Codex sign-in, Codex key): the `version_id` in use, or `none`, and when it changed. There is no row until a page save first chooses a credential for that kind; until then the guest default is in use. The rows are shared by every settings scope on that VM, as the guest credential is today.
 
-**The protocol**
+**The save**
 
 ```text
-txn(lock): replay?        same save_id with a receipt                     -> answer it, driving any pending apply
-txn(lock): busy?          another intent with a live lease                -> 409 save_in_progress
-txn(lock): check revision expected_revision == current                    else 412 conflict
-txn(lock): validate page  as it would be after the save                   else 422 with every problem
-txn(lock): write intent   save_id, server operation ID, owner, lease, digest, base revision, steps (each unsent)
-                          refuse before any dispatch if a step's guest has no version 2 command connection
-phase 1, for each step:   txn: mark step sent; guest prepare(save_id, step, hold or removal, expected revision)
-                            -> prepared: target identity chosen, current identity recorded, resource locked, nothing live changed
-                            -> refused (expired hold, stale revision, busy, outdated guest): go to abort
-abort:                    guest abort(save_id, every sent step); txn(lock, owner): abort outcome marked forget-pending, delete intent;
-                          guest forget(save_id); txn: clear forget-pending
-txn(lock, owner):         settings rows + receipt + decision(save_id, commit, steps) + catalogue marks, delete intent
-                            -- the commit point
-phase 2, for each step:   guest apply(save_id, step) -> applied; record it on the decision
-guest forget(save_id)     once every step is applied; each provider drops its step outcomes, keeping a tombstone
-txn:                      delete the decision once forget is confirmed
+read-only:              guest has(version_ids) for every hold the save chooses       else 503 or "held key lost"
+txn: scope lock         pg_advisory_xact_lock on the settings scope (settings.ts:233-237), as today
+txn: VM credential lock pg_advisory_xact_lock on the paired VM's credentials, always after the scope lock
+txn: replay?            the receipt for save_id, as today (settings.ts:244-315)        -> answer it
+txn: check revision     expected_revision == current                                   else 412 conflict
+txn: validate page      against the in-use rows and hold records read in this txn      else 422 with every problem
+txn: write              settings rows, receipt, in-use rows, hold records adopted or retired
+after commit:           invalidate the provider-status cache; schedule list reads for changed kinds; run clean-up
 ```
 
-**Every credential resource has an epoch.** Identities such as a Claude token revision are opaque UUIDs, so they can't say which write came later. The guest therefore keeps, for each credential resource, an epoch that rises by one on every write to it: apply, removal, sign-out, and the old commands while they remain. Each identity is the pair of epoch and revision, and anything that asks "is this the target or later?" compares epochs.
+- The `has` call is read-only and outside the transaction. It only catches a guest that lost a version, for instance after a VM reset; nothing else deletes a held version, because clean-up skips `held` records (below).
+- Validation reads the in-use rows in the same transaction that writes them, so a save never validates against a credential another save has already replaced.
+- Two saves that change the same kind serialise on the VM credential lock; the later one wins, as with today's shared guest credential.
+- A lost answer is today's receipt replay: "Couldn't confirm" sends the same `save_id`, and the receipt answers it. A different payload under the same `save_id` is refused, as today.
+- Turns started after the commit use the new version: the manifest is built at dispatch from the in-use row (decision 6). Running turns keep the version they mounted.
 
-**Prepare changes nothing live.** The guest checks the hold and records it in a prepared record in its hold directory, together with:
+**Clean-up deletes what nothing uses.** It runs after a save or release commits, and on the settings and readiness reads at most every ten minutes. Under the VM credential lock it:
 
-- the identity in place now, which apply checks before writing;
-- the identity it will write: the next epoch, with a new Claude revision UUID, a key revision, or Codex generation `n`.
+1. Lists the guest's versions per kind, with each one's age by the guest's clock and whether it is the default.
+2. Chooses, from the hold records and in-use rows read in its own transaction, the versions that are neither in use, nor a `held` or `adopted` record, nor retired less than ten minutes ago. A default counts as retired when its kind's in-use row is first written. A version the server has no record of is chosen only if it is over an hour old: a check whose answer was lost or came after its deadline, which the server discards.
+3. Marks the chosen records `deleting` in that transaction, so no save can choose them.
 
-It then locks that credential resource: one of Claude token, Claude key, Codex sign-in or Codex key. While a resource is prepared, every other writer to it is refused as `credential_busy`. That includes another scope's save, the old immediate commands while they remain (decision 10) and Codex status promotion. This fences the shared guest credential across settings scopes, which the scope's lease can't do. A prepared hold doesn't expire, and it isn't consumed until apply.
+It then sends `delete(version_id)` for each. The guest refuses a version a running turn has pinned (decision 7), and the default while it is still the resolution, unless the server says an in-use row exists for that kind. Delete is idempotent; an unknown ID answers deleted. A refused or lost delete stays `deleting` and is sent again at the next clean-up. Deleting a ChatGPT sign-in logs it out first.
 
-**Apply is forward-only and idempotent.** Apply writes the identity chosen at prepare, then marks the step applied. A crash between the two is reconciled on the next apply: if the live identity equals the prepared target, the step is applied. The resource unlocks after apply, and the hold is consumed. Nothing ever undoes a decided save, so no restore point is kept.
-
-**Abort is presumed.** Without a decision row, the save is aborted. Abort drops the prepared records and unlocks the resources. The holds return to held with their original expiry, so the draft's references stay valid and Try again can succeed (round 2 finding 5). A hold whose expiry passed while it was prepared is released at abort, and the page shows the expired-hold state.
-
-**Each step's outcome outlives its effect.** The guest records a step's terminal outcome in its own provider's store: `applied` with the identity written, or `aborted`.
-
-- Recording the outcome, unlocking the resource and consuming or returning the hold happen in one store transaction where the store allows it (Claude's SQLite store).
-- Where it doesn't (Codex's directories), cleanup is replayable: the outcome is written first with `cleanup: pending`, and every later command for that resource, including a replay of the same step, finishes the cleanup before it answers. `forget` is refused while any cleanup is pending.
-- Crashes before, between and after these writes are tested for both providers.
-
-- The outcome is kept until the server sends `forget(save_id)`. The server sends it only after it has durably settled the save: every step applied, or the abort recorded. Until `forget` is confirmed, the decision row stays (all steps applied), or the abort outcome stays marked forget-pending. Recovery resends `forget` like any other step.
-- After `forget`, a tombstone of the outcome stays for 7 days, longer than any command's delivery deadline, to fence late deliveries.
-- A lost apply reply is therefore always answerable from the recorded outcome, even if another save has since replaced the credential.
-- `abort(save_id, steps)` names every step marked sent, including one whose prepare reply was lost or never arrived, and each provider process records `aborted` for its steps, so a late prepare is refused. A step never marked sent can't have reached the guest and needs no abort.
-- Against a recorded outcome or tombstone, a late prepare is refused, and a late apply or abort answers the outcome and changes nothing.
-
-**The rule every recovery case follows.** Rounds 2 to 4 kept finding crash and lost-reply cases. They all break one of these four invariants, which the sequence test in task 5 and the guest crash tests in task 2 check after every step rather than case by case:
-
-1. Every write that spans a crash is atomic in one store, or is split into steps that each leave a durable marker and replay to completion.
-2. Every durable record that still needs work (intent, decision, sent step, forget-pending outcome, pending cleanup) is reached by a recovery selector.
-3. A participant forgets an outcome only after the coordinator has durably recorded that the save is settled, and the coordinator settles only after the participant's cleanup is complete.
-4. A step needs a fence only if it may have been delivered, and every step that may have been delivered gets one.
-
-**Guest operations are named by what they do, not by their delivery.** The server gives each intent an operation ID of its own when it writes it, bound to the scope, base revision and payload digest. The browser's `save_id` only finds the receipt or outcome for a retry, looked up by scope and `save_id`. A retry whose digest differs is refused before any guest command. The guest deduplicates by operation ID, step and phase, so two scopes reusing one `save_id` can never share a guest operation.
-
-- Every delivery the server makes, first or recovery, gets a fresh dispatch key. The channel's per-key guard (`credential-command-channel.ts:263-281`) therefore never suppresses a deliberate recovery after a lost reply.
-- Lost replies are tested with the worker still running.
-
-**Every settled save leaves a server outcome.** Phase 1's abort records a payload-bound outcome, in the transaction that deletes the intent: the save ID, operation ID, payload digest, `aborted`, the reason, and the providers it sent steps to, each with its `forget` acknowledgement. When no step was sent, nothing needs forgetting and the outcome is settled at once. Recovery resends `forget` only to providers not yet acknowledged. A commit's receipt is its outcome.
-
-- A request with that save ID and digest is answered from the outcome: "nothing was changed" with the reason, or saved.
-- A receipt alone, after the decision has been driven and deleted, means saved.
-- Outcomes and receipts are pruned as receipts are today (200 per scope, 7 days), but never while that save's decision, intent or guest `forget` is still pending.
-- "Try again" after a confirmed outcome, such as "Couldn't save. Nothing was changed.", sends a **new** save ID, because it is a new attempt. Only "Couldn't confirm" resends the same save ID.
-
-**Who drives phase 2 and recovery.** The request that wrote the decision drives phase 2. If it can't finish, any of these is driven: a pending decision, an expired intent, or an abort outcome still marked forget-pending. Each is selected from its own table by the drivers below:
-
-- the next settings read or save for that scope;
-- the next readiness read (decision 9, every 60 seconds);
-- a retry with the same `save_id`.
-
-Each takes a single-flight claim under the scope lock first.
-
-- A decision row is driven forward with apply until confirmed. It never turns back.
-- An intent with no decision whose lease has expired is aborted: take ownership under the lock, send abort, then delete the intent.
-- While the guest is unreachable, both stay. The page shows "A save didn't finish", and a save touching a locked resource is refused as busy.
-
-**Lost replies**
-
-- **Prepare reply lost:** the step is unknown, so the save aborts. Abort is idempotent and also drops a prepare that did land.
-- **Settings `COMMIT` reply lost:** the request reconciles on a fresh connection under the scope lock. A receipt for its `save_id`, with or without a decision still pending, means committed: continue any pending phase 2. An intent still present means aborted: abort. If neither can be read, the outcome is unknown: answer `save_outcome_unknown`, and later recovery settles it from what Postgres holds (round 2 finding 1).
-- **Apply reply lost:** the decision stays and is driven again. The settings answer can already say saved, since the decision is durable. The page shows "Saved. Applying the new sign-in…" until the apply is confirmed.
-
-**Ownership of the request.** The scope lock is `pg_advisory_xact_lock` (`settings.ts:233-237`), so the intent row carries an `owner` token and `lease_until` (the request deadline plus 30 seconds). Every intent and decision write checks the owner under the lock. A request whose lease expired can't write the decision, so a recovery abort and a late commit can't both win.
-
-**Trade-off:** between the decision and the apply, the settings are new and the credential is still the old one. A turn starting in that window, normally under a second, uses the old credential. It was valid until the save, so this is accepted.
-
-**Rejected alternatives**
-
-- *Apply on the guest first, undo on failure (the first draft of this plan).* Review rounds 1 and 2 found eight crash and lost-reply cases in it: a lost `COMMIT` undoing a saved page, a crash between the live write and the journal, and a lost finish or undo fence. It had no durable decision, so each boundary needed its own patch.
-- *Forward-only completion* (credentials first, settings retried until done): an abandoned save leaves credentials changed under the old settings, and the drawn "Nothing was changed" would be false.
-- *A session-level advisory lock held across the guest calls:* the lock dies silently with its connection. A lease on a row survives a crash and can be checked.
+**Rejected alternative:** *delete a hold on the guest's clock after an hour.* A save that chose the hold just before the hour would then name a version the guest had already deleted.
 
 ### 5. How each credential is checked
 
@@ -271,19 +218,20 @@ Timeouts, DNS failures, 429 and 5xx responses answer unavailable, not refused. T
 
 **Store**
 
-- Each provider keeps its API key in a directory of its own: `claude-key` and `codex-key`, beside the subscription stores. The Claude subscription store is unchanged.
-- The key has a revision, a save time and the last check's time and outcome.
-- Keys are written only by a save's apply, through the hold and prepare rules of decisions 3 and 4. The status read reports saved, not saved, or refused at the last check.
+- API keys are versions of the `claude-versions/key` and `codex-versions/key` kinds (decision 3), apart from the subscription credentials. No subscription credential and no key share a directory a turn mounts.
+- A key version records its check time and the last check's outcome. The status read reports, for the version it is asked about: saved, not saved, or refused at the last check.
 
-**Turns get only their route's credential**
+**Turns get only the version their manifest names**
 
 - On shared-VM profiles, `environment.ts` stops reading `host.env` for API keys.
-- Both turn launchers, `tool-turn.sh` and the relay's plain-turn arguments, mount credentials by the sealed route, into the provider's turn container only:
-  - a Claude subscription turn mounts `claude-store` only;
-  - a Claude API-key turn mounts `claude-key` only;
-  - a Codex subscription turn mounts its active generation only (decision 7);
-  - a Codex API-key turn mounts `codex-key` read-only and a fresh `codex-api` home.
-- The worker inside the turn injects `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` from its mount, as it already reads the token.
+- The worker reads the in-use row when it dispatches an attempt (the guest default if there is none) and seals the `version_id` into the manifest. The coordinator passes it to the lane in its start line, `go <version_id>` (`lane-offers.ts:12`), so the launcher mounts it before any guest code runs. The guest worker checks that the manifest names the version it mounted.
+- Both turn launchers, `tool-turn.sh` and the relay's plain-turn arguments, mount that one version, pinned (decision 7), into the provider's turn container only:
+  - a Claude subscription turn mounts its token version read-only;
+  - a Claude API-key turn mounts its key version read-only;
+  - a Codex subscription turn mounts its sign-in version read-write (decision 7);
+  - a Codex API-key turn mounts its key version read-only and a fresh `codex-api` home.
+- The worker inside the turn reads the token from its mount, in place of today's `claude-store` read, and injects `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` from a key mount.
+- A version deleted between dispatch and mount fails the turn as `waiting_for_login`, and the attempt's retry reads the in-use row again. Clean-up leaves a retired version for ten minutes, so this needs a dispatch delayed that long.
 
 **The VM API-key route, end to end.** Today a VM API-key attempt can't reach a guest at all:
 
@@ -305,7 +253,7 @@ Task 3 therefore owns the whole route contract:
 
 Plain and tool profiles are both covered.
 
-**Check again for a key.** Today Check again only re-reads stored status, and only Codex can be asked to refresh (`coordinator.ts:655-666`). A status request gains the method, and `refresh: true` with `method: 'api_key'` makes the guest check the key in place against its models endpoint, within the status request's deadline. The result is stored with the key's epoch, and a result for an older epoch is discarded, so a late refusal can't mark a replacement key as refused. The page's Check again sends the method it shows (`useModelCatalog.ts:108-115` names only the provider today).
+**Check again for a key.** Today Check again only re-reads stored status, and only Codex can be asked to refresh (`coordinator.ts:655-666`). A status request names the method and the version in use, and `refresh: true` for a key makes the guest check that version against its models endpoint, within the status request's deadline. The result is stored with that version, so a late refusal of an old key can never mark a replacement as refused. The page's Check again sends the method it shows (`useModelCatalog.ts:108-115` names only the provider today).
 
 **Credential uses outside turns.** Each credential has exactly these uses besides its own route's turns:
 
@@ -330,12 +278,10 @@ The specs name these uses, so "supplied only to …" stays true.
 
 - API-key model lists are read in the guest from the models endpoint with the key in place (`model-catalog/readers.ts` already has the request shape).
 - `catalogRoute` gains a guest route for `api_key` on VM profiles.
-- **Catalogue marks move to the save.** Today a dialog's confirmation marks a provider's list as from an earlier sign-in (`AgentsSection.tsx:171-192`). Instead, the settings transaction that writes a save's decision marks every changed sign-in's list, and records the **target generation**: the identity chosen at prepare.
-  - Until apply is confirmed, publication (`model-catalog/store.ts:239-280`) keeps the list marked, whatever generation a read was under, even a read that started after the mark.
-  - After apply, a read clears the mark only if its epoch is the target's or later. So another scope's later replacement supersedes the target instead of leaving the mark waiting forever.
-  - A read under the old generation can't clear the mark.
-  - Before the page shows the save as confirmed, it cancels its own catalogue queries for the changed sign-ins and marks them stale locally.
-  - The dialog-owned marking is removed in task 9.
+- **A list is current only for the version it was read with.** Today a dialog's confirmation marks a provider's list as from an earlier sign-in (`AgentsSection.tsx:171-192`). Instead, each stored list records the `version_id` it was read with, and a list whose version isn't the one in use is shown as from an earlier sign-in. The mark is worked out on each read, never stored, so no save or crash can leave it wrong.
+  - A save that changes a kind schedules a list read for it after the commit.
+  - Before the page shows the save as confirmed, it cancels its own catalogue queries for the changed kinds and marks them stale locally.
+  - The dialog-owned marking, and the store's `stale_sign_in` write (`model-catalog/store.ts:239-280`), are removed in task 9.
 - Codex with an API key lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's `/v1/models` gives for the key, as `hostCodexApiReader` does on the host. Without a key, the read answers `signed_out`. An outdated guest reads as unavailable, and Settings shows the built-in list.
 - Guest models-endpoint answers are cut down before framing to the fields the normaliser reads:
   - Anthropic: `id`, `display_name`, `capabilities.effort`;
@@ -345,11 +291,11 @@ The specs name these uses, so "supplied only to …" stays true.
 
 **Claude's subscription list from the models endpoint**
 
-- The catalogue container reads `GET /v1/models` with the saved subscription token as a Bearer credential, through its egress proxy. It pages as `hostClaudeApiReader` does, and a read across a token revision change is discarded as today.
+- The catalogue container reads `GET /v1/models` with the saved subscription token as a Bearer credential, through its egress proxy. It pages as `hostClaudeApiReader` does. A token version never changes, so a read can't straddle two tokens.
 - One request-shape helper serves the host key reader, the guest checks and the guest list reads; only the credential header differs.
 - On the pinned OAuth refusal, the reader falls back to today's CLI `initialize` read. A setup token's aliases are then recorded `not_listed`, and Settings shows the built-in list as it does now. Any other 401 or 403 answers `signed_out`.
 
-**The reply's version.** The guest's catalogue request and answer are decoded with exact key sets (`shared-vm/model-catalog.ts:74-110`). This change renames the protocol `bench-model-catalog/2` (decision 10), and a version 2 request names the operation, the provider **and the authentication method** (`subscription` or `api_key`), for both `read` and `generation`. Each method has its own generation: the token revision, the key revision or the Codex generation. Today's call names only provider and kind (`coordinator.ts:547-551`). Answers carry `source: 'api' | 'cli'`.
+**The reply's version.** The guest's catalogue request and answer are decoded with exact key sets (`shared-vm/model-catalog.ts:74-110`). This change renames the protocol `bench-model-catalog/2` (decision 10), and a version 2 request names the operation, the provider, the authentication method (`subscription` or `api_key`) **and the version** to read with. Today's call names only provider and kind (`coordinator.ts:547-551`), and its `generation` operation goes: the version is the identity. Answers carry `source: 'api' | 'cli'` and the version read.
 
 - `CatalogRead` gains an optional `source`. The publisher stores `read.source ?? reader.source` instead of overwriting it (`model-catalog/worker.ts:84-95`). The stored row's source is tested.
 
@@ -362,41 +308,31 @@ The specs name these uses, so "supplied only to …" stays true.
 **Rejected alternatives**
 
 - *Send the key from the worker with each turn* (worker env or app storage). It needs the key outside the VM and repeats it on every turn.
-- *An `api_key` column in the Claude store.* Every Claude turn mounts that store, so subscription turns could read the key. The old image's positional insert would also stop matching the table.
+- *An `api_key` column in the Claude store.* Every Claude turn mounts that store, so subscription turns could read the key.
 
-### 7. Codex sign-ins swap by generation
+### 7. Codex sign-ins are versions
 
-**Holds**
+**Sign-in**
 
-- A device sign-in runs in a staged home under `codex-holds`, which no turn mounts. It is recorded as the Codex hold once `account/read` confirms a ChatGPT account.
-- Starting a sign-in is allowed while an account is in place.
+- A device sign-in runs in a new home under `codex-versions/signin`, which no turn mounts. Once `account/read` confirms a ChatGPT account, the home is a version and the server records its hold.
+- Starting a sign-in is allowed while an account is in use.
+- Sign-out is a save that sets the Codex sign-in row to `none`.
 
-**Prepare and apply**
+**Turns**
 
-- Prepare chooses generation `n`, writes a marker naming the save ID and step into the held home, and locks the Codex sign-in resource.
-- Apply has two separately replayable steps:
-  1. Copy the held home from `codex-holds` into `codex-state/account-<n>.partial`, then rename it to `account-<n>` within `codex-state`. The two are separate mounts, so a rename between them would fail.
-  2. Atomically replace the `account` symlink with one naming `account-<n>`.
-- On replay, a leftover `account-<n>.partial` is deleted and copied again; an existing `account-<n>` whose marker names this save and step means step 1 is done; a link naming `account-<n>` means step 2 is done. The held home is removed only in the step's cleanup. Any other `account-<n>` is refused as corrupt, never overwritten. Crashes between and after the steps are tested.
-- Both turn launchers resolve `account` when a turn starts and mount only that generation's real path at `/run/codex-state/account`. A running turn keeps its home, and no turn sees another generation or a held home.
-- **A generation is pinned while a turn uses it.** Today each Codex subscription turn holds a shared `flock` on `/run/codex-state/use.lock` inside the container (`session/session-adapters.ts:457-463`), which a generation-only mount no longer provides. Instead, the launcher takes a shared lock on `codex-state/pins/<n>.lock` before it mounts generation `n`, and holds it until the container's teardown is confirmed. It resolves `account` and takes the pin under `codex-state/link.lock`, which apply also takes to swap the link, so a swap can't retire a generation between resolution and mount. Deleting a replaced generation needs an exclusive, non-blocking lock on its pin. The adapter drops its `flock` wrapper in PR-A, and both launchers are tested on PR-A.
+- Both launchers mount the version the manifest names at `/run/codex-state/account`, read-write, since Codex refreshes its tokens there. A running turn keeps its home, and no turn sees another version.
+- **A version is pinned while a turn uses it.** Today each Codex subscription turn holds a shared `flock` on `/run/codex-state/use.lock` inside the container (`session/session-adapters.ts:457-463`). Instead, the launcher takes a shared lock on `codex-versions/pins/<version_id>.lock`, checks that the version still exists, mounts it, and holds the lock until the container's teardown is confirmed. Delete takes the same lock exclusively and without waiting, so it refuses a pinned version and a launcher never mounts a version being deleted. The adapter drops its `flock` wrapper in PR-A. Claude and API-key versions are pinned the same way.
 
-**Sign-out and old generations**
+**Rollback to an older image.** The old image expects Codex's sign-in at `codex-state/account` and Claude's token in `claude-store`. The refresh helper (decision 10) runs a conversion while admission is closed:
 
-- A held sign-out applies by pointing `account` at nothing.
-- A replaced generation is logged out with `account/logout` and deleted once no running turn mounts it. Nothing else needs it: a decided save never undoes.
+1. The server passes the resolution for each kind.
+2. Codex's in-use sign-in version is copied to `codex-state/account`, or none is left if signed out.
+3. Claude's in-use token is written to `claude-store` in its current format, or the token is removed if none.
+4. API keys have nowhere to go in the old image, which reads keys from the worker environment again.
 
-**Rollback to an older image.** The old code renames `account` on promotion and disconnect (`codex-login.ts:575-610`), which would break a symlink layout. Rollback therefore runs a conversion before the old image starts:
+The conversion is tested against the old image's promotion and disconnect.
 
-1. Pause all agents and refuse new saves.
-2. Settle every save: drive each decision to applied and abort each intent with no decision. The conversion refuses to run while any prepared record or decision remains.
-3. Wait for Codex turns to drain.
-4. If `account` names a generation, replace the link with that directory, renamed to `account`. If it names nothing (signed out), remove the link and leave no `account`.
-5. Delete the other generations, logging each out first.
-
-The script ships with this change. It is tested against the old image's promotion and disconnect, after an interrupted save and after a completed sign-out.
-
-**Rejected alternative:** *rename over `account` as today.* A running turn's home would change under it, and a non-empty directory can't be renamed over.
+**Rejected alternative:** *swap an `account` link between generations.* The link swap needed its own crash recovery and locking, which versions named by the manifest avoid.
 
 ### 8. A conflict keeps the draft on top of the newer settings
 
@@ -426,13 +362,12 @@ It answers:
 
 **Inputs and polling**
 
-- Only known facts count: missing, signed out, refused at a check, or a turn refused sign-in **with the credential in place now**. Unknown statuses don't count.
-- **Every credential fact carries the identity it describes.** The guest's status answer (`bench-provider-status/2`) includes the identity and epoch with each of missing, signed out and the last check, and the worker's projection to the intake API keeps them (`provider-status-channel.ts:186-201`). While a decided save is applying, readiness uses the save's prepared target state instead of any fact about an older identity: a target credential counts as present and unrefused, and a target sign-out or removal counts as missing.
-- **A refusal is tied to the credential, not to time.** Each VM turn's start record carries the route it ran on and the credential identity it used: the token revision, key revision or Codex generation. The guest reports these as it starts the turn, and they are stored with the attempt.
-- Readiness keeps its own projection of outcomes keyed by route **and** credential identity. A late outcome for an older identity never replaces a newer identity's outcome. Both subscription and API-key refusals are classified.
-- The identity that counts is the one in place, or, while a decided save is applying, its target identity. A refusal or status fact counts only when its identity equals that one. Attempts without an identity, from before this change, never count. A saved replacement therefore clears the strip at once, and an older valid key is never blamed for a subscription refusal.
-- The card's "Last session couldn't sign in" line keeps its historical read (`sign-in-failures.ts`), unchanged.
-- The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save, and again each apply's completion, invalidates the server's 5-second provider-status cache (`provider-status.ts:74-108`) for that scope, so the next read is fresh.
+- Only known facts count: missing, signed out, refused at a check, or a turn refused sign-in **with the version in use now**. Unknown statuses don't count.
+- **Every fact names its version.** The guest's status answer (`bench-provider-status/2`) is asked about the version in use and names it in each of missing, signed out and the last check; the worker's projection to the intake API keeps it (`provider-status-channel.ts:186-201`). Each VM attempt records the route and the `version_id` the guest mounted for it.
+- Readiness keeps its own projection of outcomes keyed by route and version. A fact or refusal counts only when its version is the one in use. Attempts without a version, from before this change, never count. A saved replacement therefore clears the strip as soon as the save commits, and an older valid key is never blamed for a subscription refusal.
+- Validation (decision 2) and readiness read the same in-use rows, so they can't disagree about which credential is in use.
+- The card's "Last session couldn't sign in" warning keeps its historical read (`sign-in-failures.ts`).
+- The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save invalidates the server's 5-second provider-status cache (`provider-status.ts:74-108`), so the next read is fresh.
 
 **Display**
 
@@ -447,15 +382,15 @@ Decided with Mitch on 2026-12-10: this change does not support mixing app and gu
 
 | Boundary | Today | This change | A mismatched pair |
 | --- | --- | --- | --- |
-| Credential commands | `bench-credential-command/1` | `/2`: `check`, `release`, `prepare`, `apply`, `abort`, `forget` and the Codex hold flow | The worker admits no command connection, so no command is sent; Settings says "Agent VM needs an update" |
+| Credential commands | `bench-credential-command/1` | `/2`: `check`, `has`, `list`, `delete` and the Codex hold flow | The worker admits no command connection, so no command is sent; Settings says "Agent VM needs an update" |
 | Model catalogue | `bench-model-catalog/1` | `/2`: requests name the method; answers carry `source` | No catalogue connection; lists read as from an outdated guest |
-| Provider status | today's status greeting | `bench-provider-status/2`: each fact carries its credential identity and epoch | Status unknown, which never warns and never blocks a save |
-| Lane offers | `bench-lane/1` | `bench-lane/2 <provider> <subscription\|api_key\|none> <tools\|plain>` for every lane | No lane is admitted, so turns wait as for a VM that isn't ready |
+| Provider status | today's status greeting | `bench-provider-status/2`: asked about a version; each fact names it | Status unknown, which never warns and never blocks a save |
+| Lane offers | `bench-lane/1` | `bench-lane/2 <provider> <subscription\|api_key\|none> <tools\|plain>` for every lane, started with `go <version_id>` | No lane is admitted, so turns wait as for a VM that isn't ready |
 
 - Support is decided by the connection that carries the operation, never by another peer's greeting, so an idle VM with no turn running is detected correctly.
-- The Codex hold flow uses `start_sign_in_hold`, `poll_sign_in_hold`, which completes an approved login into a hold, never into place, and `cancel_sign_in_hold`, which abandons a pending login when its dialog closes.
+- The Codex hold flow uses `start_sign_in_hold`, `poll_sign_in_hold`, which completes an approved login into a version, never into use, and `cancel_sign_in_hold`, which abandons a pending login when its dialog closes.
 
-**Within the trunk.** PR-A to PR-D merge one at a time, and each merge deploys the app and guest from the same commit. So PR-A's guest still answers the commands today's app sends: the old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion stay, over the hold and generation layout and refused as busy while their resource is prepared, until PR-D removes their last caller and the commands in the same commit. PR-C's page rules and `credentials` field apply only to requests marked `page_save: 1`, so PR-C works under today's autosave client; PR-D's client sends the marker and makes it required.
+**Within the trunk.** PR-A to PR-D merge one at a time, and each merge deploys the app and guest from the same commit. So PR-A's guest still answers the commands today's app sends: the old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion stay, creating versions and moving the guest default (decision 3), until PR-D removes their last caller and the commands in the same commit. No in-use row exists before PR-D's client sends a page save, so turns follow the default and today's app keeps working. PR-C's page rules and `credentials` field apply only to requests marked `page_save: 1`, so PR-C works under today's autosave client; PR-D's client sends the marker and makes it required.
 
 **Refreshing the agent VM.** Both paths that refresh the guest image go through one helper: `vm:setup`, and `pnpm dev`'s automatic refresh of a stale image (`tooling/dev/vm-setup.cjs:225-279,360-388`). When the image or launchers change, the helper:
 
@@ -468,8 +403,8 @@ So no turn from the older launcher, which mounts `codex-state` whole, runs besid
 
 **Rollback.** Rolling back across this change means rolling back the app and the guest together:
 
-1. Settle every save while this change's build is running: no intent, decision or forget-pending abort outcome left.
-2. Run decision 7's Codex conversion in the guest.
+1. Close admission with the refresh helper.
+2. Run decision 7's conversion in the guest.
 3. Restore the database from the backup taken before PR-C's migration, since startup requires the exact migration ledger (`operations/compatibility.ts:21-32`). Settings saved since then are lost, and PR-C's body says so.
 4. Install both older builds.
 
@@ -481,21 +416,16 @@ This applies only to rolling back across this change. Once both sides include it
 
 | State | Where | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- | --- |
-| Held credential | Guest hold store: `claude-holds` or `codex-holds`, each reachable only from its provider's management container | A checked credential not yet in place | `check`, or a Codex sign-in completing in a staged home | Its own `release` (refused while prepared); expiry one hour after check, unless prepared; the apply of its save | Guest `prepare` and `apply`; never turns, catalogue or status | At most four per provider and method; a check never removes another hold; never used for a turn; secret never leaves the guest; not consumed until apply |
-| Hold record | Intake server, `agent_credential_hold` (no secret) | That a hold exists, its ID, provider, method, check time, expiry, model count, and whether it was checked with the provider or by shape only | The check command's confirmed answer | Release, expiry sweep on read, commit | Save validation; the dialogs' replay | Mirrors a guest hold; a hold the guest has lost is refused at commit, not trusted |
-| Prepared step | Guest hold store, per save ID and step | A step ready to apply: the hold or removal, the identity in place, the target identity and the resource lock | `prepare` | Its recorded outcome, `applied` or `aborted` | `apply`, `abort` and their replays; every other writer of that resource, which is refused as busy | At most one per credential resource; nothing live changes until apply; apply reconciles each sub-step by its marker and the live identity |
-| Step outcome on the guest | The provider's own store, per save ID and step | `applied` with the identity written, or `aborted` | Recorded with the unlock and hold cleanup in one store transaction, or first with cleanup pending that every later command finishes; `abort` records every sent step it names, prepared or not | `forget` from the server, then kept as a tombstone for 7 days | Replays of `prepare`, `apply` and `abort` | A lost reply is always answerable; a late prepare for a settled save is refused; nothing is forgotten before the server has settled the save; `forget` is refused while cleanup is pending |
-| Save intent | Intake server, `agent_settings_save_intent` | A save in phase 1, with its owner and lease | Save, in its own transaction, before the first prepare | The decision transaction; abort after the lease expires | Save retries; the next settings, save or readiness read | At most one per scope; every write checks the owner under the scope lock; an intent with no decision is only ever aborted |
-| Save decision | Intake server, `agent_settings_save_decision`, written with the settings and receipt | That a save committed, its steps' target identities, and which are applied | The settings transaction (the commit point) | Deleted once every step is applied and `forget` is confirmed | Phase 2 and recovery; the next settings, save or readiness read; a retry of the save; catalogue publication and readiness (target identity) | Never turns back: a decision is only driven forward with apply; its existence means the settings saved |
-| Save outcome | Intake server: the receipt for a commit, or an abort outcome written as the intent is deleted | How a save ended, bound to its operation ID and payload digest, with the providers an abort sent steps to and their `forget` acknowledgements; an abort outcome is marked forget-pending until the guest confirms `forget` | The decision transaction, or the abort | Pruning as receipts (200 per scope, 7 days), never while the save's decision, intent or `forget` is pending | Retries of the same save ID; reconciliation after a lost reply | A retry is answered from it; a confirmed-aborted save is retried only under a new save ID |
-| Step outcome | Inside the intent, then the decision | Each step's state: `unsent`, `sent`, `prepared`, `refused` or `unknown` in phase 1; `applying` or `applied` in phase 2 | `sent` in its own transaction before the prepare is dispatched; the guest's answers, or a deadline passing | With the intent or decision | The decision transaction, recovery | Any phase 1 step not `prepared` aborts the save; `unknown` is never treated as `prepared`; every step past `unsent` is fenced by abort |
-| API key in place | Guest `claude-key` or `codex-key` | The key API-key turns use | `apply` of a key hold | `apply` of a removal | That provider's API-key turns (mounted read-only), its check and list read, status | No subscription turn, other provider or tool worker mounts it |
-| Key check result | Beside the key | Last check's time and outcome for the key in place | Check on commit, on Check again, on each catalogue read | Replaced by the next check; removed with the key | Status read → card pill and readiness | A refused result never turns the provider off |
-| Codex generation | Guest, `codex-state/account-<n>` and the `account` symlink | The sign-in in place, and replaced ones still used by running turns | `apply` of a sign-in or sign-out | Logout and delete once replaced and no turn mounts it | Both turn launchers (resolved and mounted at start), status, catalogue | Running turns keep the generation they started with; a turn mounts only its own generation |
-| Draft hold reference | Browser form state | Which hold the draft will commit | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it; still valid after an aborted save |
-| Credential epoch | Guest, per credential resource in its provider's store | How many writes the resource has had | Every write: apply, removal, sign-out, and the old commands while they remain | Never | Prepare (target is the next epoch), status, turn start records, the catalogue fence, readiness | Rises by one on every write; identities are compared by epoch, never by revision |
-| Turn credential identity | Intake server, with each VM attempt | The route and credential identity a turn ran with, and whether sign-in was refused | The guest's turn start and end | With the attempt | The readiness projection | Attempts without one never count toward readiness |
-| Agent settings and receipt | Postgres (existing) | Saved settings at a revision | The settings transaction | Pruning (receipts only) | Everything, as today | Revision increases by one per save; a save that changed a credential always has a receipt |
+| Credential version | Guest, `<provider>-versions/<kind>/<version_id>` | One checked credential, or a ChatGPT home | `check`, a Codex sign-in completing, today's commands until PR-D, and the first-start import | `delete` from the server's clean-up only | The launcher mounting it for a turn whose manifest names it; management and catalogue reads naming it; `has` and `list` | Never renamed, moved or overwritten; never deleted while pinned, while it is the resolution, or on the guest's own clock; secret never leaves the guest |
+| Guest default | Guest, one per kind | The version used while a kind has no in-use row | The first-start import; today's commands until PR-D | Never after PR-D | Dispatch (`go default`), status, catalogue and validation while no in-use row exists | Unused once an in-use row exists for its kind; counts as retired from that row's first write, so clean-up waits ten minutes before deleting it |
+| Version pin | Guest, `pins/<version_id>.lock`, shared | A running turn uses the version | The launcher, before it checks and mounts the version | The launcher, after confirmed teardown | `delete`, which takes it exclusively without waiting | A pinned version is never deleted; a version being deleted is never mounted |
+| Hold record | Intake server, `agent_credential_hold` (no secret) | A version the server knows of: ID, provider, method, check time, model count, check kind, state (`held`, `released`, `adopted`, `retired`, `deleting`) and expiry | The check's confirmed answer (`held`); release; a save (`adopted`, and `retired` for the one it replaces); clean-up (`deleting`) | Removed once the guest confirms its delete | Save validation; clean-up; the dialogs' replay | A save chooses only a `held`, unexpired record; clean-up never chooses a `held` or `adopted` record, or one retired less than ten minutes ago |
+| In use | Intake server, `agent_credential_in_use`, one row per paired VM and kind | The version in use, or `none` | A page save, in its settings transaction | Never; replaced by the next save | Dispatch (the manifest), validation, readiness, status requests, the catalogue's current-list rule, clean-up | Written only in a settings transaction under the VM credential lock; validation reads it in the same transaction |
+| Draft hold reference | Browser form state | Which hold the draft will choose | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it |
+| Key check result | Beside the key version | Last check's time and outcome for that version | The check, Check again, each catalogue read | Deleted with the version | Status read → card pill and readiness | Names its version; a refused result never turns the provider off |
+| Attempt credential version | Intake server, with each VM attempt | The route and `version_id` a turn ran with, and whether sign-in was refused | The guest's turn start and end | With the attempt | The readiness projection | Attempts without one never count toward readiness |
+| Stored model list | Intake server, model catalogue store | A list, with the version it was read with | The publisher | Replaced by the next read | Settings' pickers and list states | Current only while its version is in use; the mark is worked out, never stored |
+| Agent settings and receipt | Postgres (existing) | Saved settings at a revision | The settings transaction | Pruning (receipts only) | Everything, as today | Revision increases by one per save; settings, in-use rows and hold states change in one transaction |
 
 ### Authority
 
@@ -505,18 +435,15 @@ Only the Settings page, through the intake API, can start a check, release, or a
 
 | Where it fails | What the operator sees | What is true |
 | --- | --- | --- |
-| Check: guest unreachable, outdated, provider unreachable | Dialog stays open with the reason | Nothing held |
+| Check: guest unreachable, outdated, provider unreachable | Dialog stays open with the reason | Nothing held; a version made before a lost answer is cleaned up after an hour |
 | Check: provider refused | Dialog: "… refused this key/token" | Nothing held |
 | Save: invalid page | "Can't save: N problems", each marked | Nothing changed |
 | Save: revision conflict | Draft on top of newer settings, both-changed fields marked | Nothing changed |
-| Save: hold expired or lost | "… wasn't saved in time" with Save the rest | Nothing changed; Save the rest, offered only if the page is still valid without that change, drops it from the draft |
-| Save: a prepare refused, or the decision write failed | "Couldn't save. Nothing was changed." with Try again | Aborted; holds back to held, so Try again can succeed |
-| Save: a prepare answer lost | "Couldn't save. Nothing was changed." with Try again | Aborted; the abort also drops a prepare that landed |
-| Save: decision `COMMIT` answer lost | "Couldn't confirm this save" with Try again | Reconciled from Postgres: saved and applying, or aborted |
-| Save: decided, apply unconfirmed | "Saved. Applying the new sign-in…" | Settings saved; the apply is driven until confirmed, and a save touching that credential is busy until then |
-| Save: a credential prepared by another scope's save | "Another save is in progress" with Try again | Nothing changed |
-| Save: another save holds the scope | "Another save is in progress" with Try again | Nothing changed by this request |
-| Browser gone mid-save | Next visit: either nothing to see, or "A save didn't finish" with Try again | A decision is applied, or an intent past its lease is aborted, on the next read; both are kept until the guest answers |
+| Save: hold expired or released | "… wasn't saved in time" with Save the rest | Nothing changed; Save the rest, offered only if the page is still valid without that change, drops it from the draft |
+| Save: guest can't confirm a chosen version | "Couldn't save. Nothing was changed." with Try again, or the held-key-lost state | Nothing changed |
+| Save: `COMMIT` answer lost | "Couldn't confirm this save" with Try again | Try again sends the same `save_id`: its receipt answers saved, or, with no receipt, the save runs again |
+| Clean-up: delete refused or lost | Nothing | The version stays `deleting` and is deleted at a later clean-up |
+| A version deleted before its turn mounted it | The attempt waits for login, then retries | The retry reads the in-use row again |
 
 ### Compatibility
 
@@ -536,20 +463,18 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
 | Page validation rules | Unit tests of one shared `checkAgentSettingsPage` (contracts or server), run by the server and imported by the page | Same rules both sides |
-| Recovery deliveries | Channel and guest tests: a lost apply or abort reply with the worker still up, resent with a fresh dispatch key and answered from the recorded outcome; a lost apply reply after another save replaced the credential; `forget` only after settling and cleanup; a guest crash before, between and after the outcome, unlock and hold cleanup; a forget-pending abort outcome driven after a crash | The transport never suppresses recovery, and the four invariants of decision 4 hold |
-| Save phases, abort and recovery | Server tests with a scripted guest that follows the guest command answers (each behaviour cited), plus PG-tier tests for the intent, decision and receipt transactions, including a lost `COMMIT` reply reconciled on a fresh connection | Decision and receipt invariants against real Postgres |
-| Event-order safety | A seeded randomized sequence test over the save state machine. Events: check, release, expiry, prepare ok/refused/busy/lost, decision write ok/failed/reply lost, apply ok/lost, abort ok/lost, a guest crash between apply's live write and its mark, another scope's save, another tab's save, worker restart, a same-save-ID retry, lease expiry with another request taking ownership, a late command from the old owner, and a guest outage longer than an hour. Events are injected between each guest call and each Postgres write within one save. After every step it checks the invariants: one intent per scope; only the owner writes the decision; a decision is never reversed; once settled, settings and credentials are both old or both new; holds of an aborted save are still usable; a settled save's late command changes nothing; unknown is never reported as success; no secret in any row. | The class of interleavings, not chosen cases |
-| Guest holds, prepare, apply, abort, generations | `intake-server/tests/shared-vm-credential.test.ts` extensions, with a fake provider HTTP server for key checks, including a crash between the live write and the applied mark, the resource lock refusing other writers, and tombstones | Guest-side rules, including a running turn keeping its Codex generation |
-| Ownership across guest calls | PG-tier tests: two requests saving the same scope, a recovery read during a live lease, and takeover after lease expiry, with the old owner's late writes refused | The lease fence against real Postgres |
+| One-transaction save | Server tests and PG-tier tests: settings, receipt, in-use rows and hold states written together; validation reading the in-use rows in the same transaction; two scopes changing one kind serialising on the VM credential lock; a lost `COMMIT` answer replayed from the receipt; a hold the guest no longer has refused before the transaction | Nothing outside one transaction decides a save |
+| Event-order safety | A seeded randomized sequence test over saves, checks and clean-up. Events: check (ok, refused, answer lost), release, expiry, a save choosing holds or removing, a save from another scope or tab, clean-up (list, mark, delete ok, refused as pinned, lost), a turn dispatched, pinned and torn down, and a worker restart. Events are injected between the clean-up's list, mark and delete, and between a turn's dispatch and its mount. After every step it checks: the in-use version of each kind exists on the guest; no `held` or `adopted` version is deleted; a pinned version is never deleted; no turn mounts a version other than its manifest's; validation and readiness name the same version; no secret in any row. | The class of interleavings, not chosen cases |
+| Guest versions, pins and delete | `intake-server/tests/shared-vm-credential.test.ts` extensions, with a fake provider HTTP server for key checks: a check creating a version; `has`, `list` and an idempotent `delete`; delete refused while pinned and for the default while it is the resolution; a launcher never mounting a version being deleted; the 32-version limit; the first-start import; today's commands moving the default | Guest-side rules, including a running turn keeping its version |
 | VM API-key route | Coordinator, lane-offer, relay and worker tests for API-key attempts on plain and tool profiles, a plain API-key turn reaching `api.openai.com` through its own proxy while a plain subscription turn can't, and egress tests that a Codex subscription turn with public pages on can't reach `api.openai.com` | An API-key turn starts with only its key, and subscription turns stay off OpenAI's API |
-| Turn mounts per route | Bridge tests of `tool-turn.sh` for each provider and method, listing what the turn container can read: no hold directory, no other route's key or store, no other Codex generation | Holds and keys never reach a turn |
-| Catalogue fence | Store tests: reads started before and after the decision, under the old and the target generation, during a slow apply; the page's own query marked before the bar confirms | An old list never becomes current again after Save |
-| Catalogue reply versions | Tests for an old worker with a new guest and a new worker with an old guest, using today's greeting and request decoders, and a stored row keeping the read's own source; the catalogue fence with two scopes replacing one credential and no read between | Mixed versions during rollout and rollback; the mark never waits forever |
-| Holds stay independent | Guest and frontend tests: check A and Use, check B and close, then save commits A; the fifth check is refused | A dialog never drops the draft's hold |
-| Codex rollback | The conversion script, then the old image's promotion and disconnect, run against a generation layout, after an interrupted save and after a completed sign-out; the script refusing while a prepared record or decision remains | Rollback leaves a working sign-in or a clean signed-out state |
+| Turn mounts per route | Bridge tests of both launchers for each provider and method, listing what the turn container can read: only its manifest's version, no versions directory, no other kind's version | Holds and other credentials never reach a turn |
+| Current list | Store tests: a list read with an old version shown as from an earlier sign-in once a save changes the in-use row, and current again only after a read with the new version; the page's own query marked before the bar confirms | An old list never shows as current after Save |
+| Catalogue protocol | Tests that a version 2 worker admits no version 1 catalogue connection and reads it as an outdated guest, and that a stored row keeps the read's own source and version | A mismatched pair never reads wrong data |
+| Holds stay independent | Server and frontend tests: check A and Use, check B and close, then save chooses A; the fifth check is refused; clean-up deletes B's version and never A's | A dialog never drops the draft's hold |
+| Rollback conversion | The conversion, then the old image's promotion, disconnect and Claude store read, run against a versions layout, signed in and signed out | Rollback leaves a working sign-in and token, or a clean signed-out state |
 | API keys only on their route | Turn environment tests for each provider and method on the shared-VM profile; egress tests in `tooling/deployment/tests/test_guest_egress.py` | No key reaches the wrong child or host |
 | Page behaviour | Frontend tests by role and label covering:<br>• Save bar and count<br>• Discard<br>• refusal marks<br>• conflict rebase<br>• expired hold<br>• leave prompt<br>• dialogs' check and Use<br>• sign out then sign in<br>• default provider greyed but kept<br>• fixed card height (layout assertion on row structure) | jsdom only; visual height checked in the demo recording |
-| Readiness strip | Server unit tests of the readiness rules, including a refused token replaced by a saved one clearing at once, during a delayed apply, with status facts about the old identity ignored, plus a frontend test of the shell strip on two routes | Known facts only; unknown never warns; old refusals don't outlive the credential |
+| Readiness strip | Server unit tests of the readiness rules: a refused token replaced by a saved one clearing as the save commits, status facts about another version ignored, a late outcome for an old version not counting, plus a frontend test of the shell strip on two routes | Known facts only; unknown never warns; old refusals don't outlive their version |
 | Claude token check and list | Task 1 confirmation probe against the real API with a real setup token, a revoked token and a malformed one, recorded on PR-A. Unit tests with a fake Anthropic server for accept, refuse, unreachable, the OAuth refusal falling back, and paging. | Live behaviour, which mocks can't prove; the fallback classifier against a pinned answer |
 | Claude subscription list | Catalogue tests: the guest reads the models endpoint with the Bearer token through the proxy; `guestReader` stores an `api` list for a setup token; the OAuth refusal falls back to the CLI read and `not_listed` | The list's source and fallback, and #405's stored row |
 | Real VM | Smoke on `bench-agent-m1-local`: hold and save a key, a token and a sign-in; run a turn on each route; sign out while a turn runs | Live guest image, egress and provider answers |
@@ -560,15 +485,14 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **Database**
 
-- One migration adds `agent_credential_hold`, `agent_settings_save_intent`, `agent_settings_save_decision`, and the turn credential identity on VM attempts.
+- One migration adds `agent_credential_hold`, `agent_credential_in_use`, and the credential version on VM attempts.
 - It changes no existing table. The existing receipt table is reused unchanged.
 
 **Guest image**
 
-- The image must be rebuilt and the agent VM refreshed (`vm:setup`) before the new Settings can change credentials. The refresh also switches Claude's subscription list to the models endpoint; its next scheduled read replaces a `not_listed` record.
-- Until then, checks answer "Agent VM needs an update", and saves without credential changes still work.
-- Credentials already in place are kept. The Claude store is unchanged; holds, prepared records, tombstones and keys go in new directories. The current `account` directory becomes generation 0.
-- **Order:** deploy the app (worker) and refresh the guest from the same commit; `vm:setup` drains turns first (decision 10). Until the guest is refreshed, credential changes say "Agent VM needs an update".
+- The image must be rebuilt and the agent VM refreshed before the new Settings can change credentials. The refresh also switches Claude's subscription list to the models endpoint; its next scheduled read replaces a `not_listed` record.
+- On its first start, the image imports Claude's stored token and Codex's `account` home as versions and makes them the defaults (decision 3). `claude-store` and `codex-state/account` are left as they were, for rollback.
+- **Order:** deploy the app (worker) and refresh the guest from the same commit; the refresh helper closes admission and drains turns first (decision 10). Until the guest is refreshed, credential changes say "Agent VM needs an update".
 
 **API keys**
 
@@ -577,14 +501,12 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **Rollback**
 
-- Rolling back across this change rolls back the app and guest together, with decision 10's settle, convert, restore and install steps.
-- Keys and holds in the guest sit in directories the old image never mounts, so they are ignored.
-- The Claude store is unchanged, so the old image opens it as today.
-- Restoring the old guest image first runs the Codex conversion in decision 7, which turns generation `n` back into a plain `account` directory.
+- Rolling back across this change rolls back the app and guest together, with decision 10's steps and decision 7's conversion.
+- The old image ignores the versions directories.
 
 **Operations**
 
-- Server logs record save IDs, step outcomes, decisions and hold IDs, never secrets.
+- Server logs record save IDs, hold and version IDs, and clean-up deletes, never secrets.
 
 ## Risks and open decisions
 
@@ -599,10 +521,10 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - This widens what a compromised guest could use. The keys sit in their own directories, which are mounted only into their route's turns and the provider's management and catalogue processes.
 - #447 (Codex tool workers can read kept Claude transcripts) shows the isolation must be tested, not assumed. Task 3 tests it.
 
-**Window between decision and apply**
+**Old credentials stay on the guest a little longer**
 
-- A turn starting after the decision, but before its apply, uses the previous credential under the new settings. Normally this is under a second; while the guest is unreachable it lasts until recovery. Accepted (decision 4).
-- While a decision is unapplied, a save that changes the same credential is refused as busy, and the page shows "A save didn't finish".
+- A replaced version is deleted at the next clean-up at least ten minutes after it was replaced, and later if a turn still uses it or the guest is unreachable. A removed key or sign-out therefore stops being used by new turns at once, but its version stays on disk until then.
+- Accepted: it is reachable only by the management and catalogue processes and turns that already had it.
 
 **OpenAI egress**
 
@@ -618,7 +540,11 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - A key with no credit or model access passes the check and fails its first turn, as a known refusal.
 - Accepted: spend checks are out of scope.
 
+**BI-036 (prepared VM guests)**
+
+- BI-036 plans to start a guest per route before a turn is known. A turn's credential version is only known at its start line, so BI-036 must mount the version after `go`, or keep a prepared guest bound to the version in use when it started and discard it when the in-use row changes. This is recorded on BI-036's plan as a limit it must meet.
+
 **#519 (replay after a worker restart)**
 
-- Prepare, apply and abort are idempotent by save ID and step, and tombstones fence settled saves, so a replayed command changes nothing new, and a replayed check only makes a hold that expires. A replayed check can fill a provider's four holds for up to an hour; the fifth check is refused, never evicting.
+- A replayed check makes another version, which clean-up deletes after an hour. It can fill a provider's four holds for up to an hour; the fifth check is refused, never evicting. `has`, `list` and `delete` change nothing when replayed.
 - The issue stays open for the remaining commands.

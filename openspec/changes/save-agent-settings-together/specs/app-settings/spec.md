@@ -140,7 +140,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 ### Requirement: Agent settings saves report their outcome
 
-A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one. A saved page whose credential is still being put in place SHALL say so.
+A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one.
 
 #### Scenario: Changed in another tab
 
@@ -148,29 +148,17 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **WHEN** this tab chooses Save changes
 - **THEN** nothing is saved. The page shows the other tab's settings with this tab's two edits on top, marks sessions at once as changed in both places, and saves only when the operator chooses Save again.
 
-#### Scenario: The swap fails
+#### Scenario: The agent VM can't confirm the key
 
 - **GIVEN** a draft with a checked new Claude key
-- **WHEN** the agent VM refuses to prepare the key during Save
-- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and Try again sends a new save that can use the same checked key
+- **WHEN** the agent VM can't be reached to confirm it still has the key during Save
+- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and Try again can use the same checked key
 
 #### Scenario: Outcome unknown
 
 - **GIVEN** a save whose settings commit answer was lost
 - **WHEN** the save's time runs out
-- **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again settles that save under the same save ID, as saved or as nothing changed, and the page then shows which.
-
-#### Scenario: Saved while the credential is applied
-
-- **GIVEN** a save of a new Claude token whose settings committed, and the agent VM slow to confirm the token is in place
-- **WHEN** the save answers
-- **THEN** the bar says the settings are saved and the new token is being applied, and the card says the new token once the agent VM confirms it
-
-#### Scenario: Another save in progress
-
-- **GIVEN** another tab's save still putting a credential in place
-- **WHEN** this tab chooses Save changes
-- **THEN** nothing is saved, the bar says another save is in progress and offers Try again, and every edit is kept
+- **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again sends the same save ID: a save that committed is answered as saved, one that didn't runs once, and the page then shows the outcome.
 
 ### Requirement: Leaving Settings › Agents with unsaved changes
 
@@ -242,12 +230,6 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** the strip showing that Claude, the only provider on, couldn't sign in at its last session
 - **WHEN** the operator saves a checked replacement token
 - **THEN** the strip clears after the save, before another Claude session runs, and the card may still show the earlier session's sign-in failure
-
-#### Scenario: Cleared while the new token is applied
-
-- **GIVEN** the strip showing Claude's token refused, and a save of a replacement whose settings committed but whose token the agent VM hasn't yet confirmed
-- **WHEN** any page reads readiness
-- **THEN** the strip doesn't show Claude's old refusal, and it shows a refusal only if a turn using the new token is refused
 
 #### Scenario: A refusal on another credential
 
@@ -527,7 +509,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 - **GIVEN** a new Claude token in a page save
 - **WHEN** the save's settings transaction commits
-- **THEN** Claude's list is marked as from an earlier sign-in in that same transaction, so no separate request can fail to mark it. It stays marked until a read under the new token lands, even if a read under the old token finishes while the new token is still being put in place. A save that commits nothing marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
+- **THEN** Claude's list shows as from an earlier sign-in from that commit on, because it was read with a token that is no longer in use, so no separate request can fail to mark it. It stays so until a list read with the new token lands. A save that changes no credential marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
 
 #### Scenario: Sign-in changed outside the app
 

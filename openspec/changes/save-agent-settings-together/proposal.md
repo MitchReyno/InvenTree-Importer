@@ -19,7 +19,7 @@ After this change, Settings › Agents edits a draft and saves it with one page-
   - the default provider is off;
   - a step names a provider that is off.
 
-  Otherwise the held credentials and the settings are applied as one save, under one revision check.
+  Otherwise the held credentials and the settings are saved together, in one transaction under one revision check.
 - **Nothing changes without the operator.** Turning a provider off doesn't reset its steps or the default provider. Only an operator action turns a provider off, never a status check.
 - **Claude subscription tokens are checked, and list their models.** A Claude subscription token is checked against Anthropic's models endpoint, and the agent VM reads Claude's subscription model list from the same endpoint. A setup token then lists Claude's models by exact ID, with their effort levels, instead of falling back to the built-in list.
 - **API keys move into Settings.** Claude and OpenAI API keys are entered and checked in Settings and kept privately on the agent VM, like the subscription token. Today they come only from the host worker's environment.
@@ -122,8 +122,8 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 | --- | --- | --- |
 | Whole-page save with conflict detection | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id` | Reuse. Extend the body with the held credential changes rather than add a second save route. |
 | Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`) | Reuse: one form for the page replaces the per-subsection wrappers and the save queue. |
-| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, release, prepare, apply and abort commands for a two-phase commit (design decision 4). Today's commands stay, fenced, until PR-D removes them with their last caller. |
-| Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Reuse the patterns, in new hold directories no turn mounts: held and prepared records beside the live store, and a held Codex home renamed in only on apply. |
+| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, `has`, `list` and `delete` commands over credential versions (design decisions 3 and 4). Today's commands stay until PR-D removes them with their last caller. |
+| Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Replace with credential versions, one directory per kind; Postgres records which version is in use, and each turn mounts only its version (design decision 3). Today's store and `account` home are imported as the defaults. |
 | API-key checks | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host | Reuse the request shape in the guest. It needs no new package and starts no model request. |
 | Claude subscription-token check | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens. |
 | Claude subscription model list | The same endpoint and paging as `hostClaudeApiReader`, normalised by `claudeApiModels`; or today's CLI `initialize` read | Read the models endpoint in the guest with the saved token. Keep the CLI read as the fallback. |
@@ -147,7 +147,7 @@ None. The behaviour extends existing capabilities.
   - The setup-token built-in list becomes the fallback for when Anthropic's models endpoint refuses subscription tokens.
   - A refused sign-in shows behind a help button in the credential row, so the card keeps its fixed height.
 - `shared-vm-execution`:
-  - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check, hold, prepare and apply.
+  - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check and hold versions, with a page save choosing the version in use.
   - API keys may be kept in the guest for API-key turns.
   - Model lists are read in the guest for API-key sign-ins, and Claude's subscription list is read from Anthropic's models endpoint.
 - `provider-runtime`: the authentication route takes a VM profile's API key from the guest store rather than the worker environment.
@@ -162,8 +162,8 @@ None. The behaviour extends existing capabilities.
 
 **Intake server**
 
-- `agents/settings.ts`: whole-page validation, the two-phase save with its intent, decision and recovery, and the `page_save` marker gate.
-- `agents/credential-commands.ts`: the check, release, prepare, apply and abort commands.
+- `agents/settings.ts`: whole-page validation, the one-transaction save writing the in-use rows, and the `page_save` marker gate; a clean-up module that deletes unused versions.
+- `agents/credential-commands.ts`: the check, `has`, `list` and `delete` commands.
 - `agents/routes.ts`: the readiness route.
 - `agents/environment.ts` and `shared-vm/native-turn.ts`: guest API keys.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
@@ -174,8 +174,8 @@ None. The behaviour extends existing capabilities.
 **Deployment**
 
 - `tooling/deployment/bridge/guest-egress.py`: Codex API-key hosts.
-- `tooling/deployment/bridge/personal-claude.sh` and the Codex counterpart: new hold and key directories, mounted only into the management containers, and the egress socket for Claude's checks.
-- `tooling/deployment/bridge/tool-turn.sh`: each turn mounts only its route's credential: the Claude store, a key directory, or its own Codex generation.
+- `tooling/deployment/bridge/personal-claude.sh` and the Codex counterpart: new version directories, mounted only into their provider's management container (and the Claude catalogue container, read-only), and the egress socket for Claude's checks.
+- `tooling/deployment/bridge/tool-turn.sh` and the relay's plain turns: each turn mounts only the credential version its start line names, pinned until teardown.
 - The guest image and its bridge scripts.
 - A guest image refresh is required, from the same commit as the app; `vm:setup` drains running turns first. The app and guest move to this change together: a mismatched pair refuses credential changes as "Agent VM needs an update", and rolling back across this change rolls back both (decided with Mitch on 2026-12-10, scoped to this change only).
 
@@ -200,7 +200,7 @@ None. The behaviour extends existing capabilities.
 
 **Saving across the app and the agent VM**
 
-- Decided with Mitch on 2026-12-10: a save is a two-phase commit. The guest prepares each credential change without applying it, the settings transaction records the decision, and the guest applies it afterwards; without a decision, the save is aborted (design decision 4). This replaced an apply-then-undo design after two review rounds kept finding crash and lost-reply cases in it.
+- Decided with Mitch on 2026-12-10: the guest keeps credential versions and Postgres records which one is in use, so a save is one Postgres transaction (design decisions 3 and 4). This replaced first an apply-then-undo design and then a two-phase commit, after review rounds kept finding crash and lost-reply cases in both.
 
 - Decided with Mitch on 2026-12-10: this change doesn't support mixing app and guest versions across it. Its protocols get new version names, a mismatched pair refuses the new behaviour, and rollback across it moves both sides. This applies only to this change (design decision 10).
 

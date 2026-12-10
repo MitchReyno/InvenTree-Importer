@@ -264,3 +264,36 @@ Mitch asked to fix all eight findings and continue rounds until one is clean, ch
 | 8 | Check again for a key: a method-aware status refresh checks the key in place, and results are stored by epoch. |
 
 Findings 4–7 are held: they are all the recurring recovery class, and I'm proposing a wider design change to Mitch first.
+
+## 2026-12-10T21:30+11:00 — Redesign: credential versions with the in-use choice in Postgres
+
+Mitch's instruction on 2026-12-10: fix all of round 6's findings and keep running rounds until one is clean. Check in with him if five more rounds (through round 11) end without a clean one, or if a wider design change might settle recurring themes. One such change was proposed, and he approved it.
+
+**The change.** The guest keeps each checked credential as an immutable version, deleted only when the server asks. Postgres holds an in-use row per paired VM and credential kind, written in the settings transaction. Each turn mounts only the version its start line names, pinned until teardown. Clean-up deletes versions nothing uses. Gone: prepare, apply, abort, `forget`, tombstones, epochs, intents, decisions, the recovery drivers and the Codex link swap.
+
+**Round 6 findings, settled:**
+
+| # | Settled by |
+| --- | --- |
+| 1 | Pins are per version and taken by the launcher; the adapter drops its `flock` (decision 7). |
+| 2 | The refresh helper's admission fence (decision 10, kept). |
+| 3 | The API-key route through `guest-turn.ts`, `guest-main.ts` and `environment.ts` (decision 6, kept). |
+| 4 | Removal sets an in-use row to `none`; nothing on the guest changes. |
+| 5 | There is no pending save state to recover. Clean-up runs on any read for the paired VM, and a delete of an unknown ID answers deleted. |
+| 6 | The guest has no save operations. Replay is today's receipt. |
+| 7 | Validation and readiness read the same in-use rows, and validation reads them in the save's transaction under a VM credential lock. |
+| 8 | Check again names the version (decision 6, kept). |
+
+**Impact check:**
+
+- **Search.** I searched for `prepar`, `apply`, `abort`, `forget`, `epoch`, `tombstone`, `generation`, `intent`, `applying`, `lease`, `in progress`, `didn't finish`, `claude-holds` and `codex-holds` in the proposal, design, tasks and specs. The hits are rewritten or deliberately historical: rejected alternatives, and today's code in the context section.
+- **Readers of the in-use row:** dispatch, validation, readiness, status requests, the catalogue's current-list rule and clean-up. All are named in its state row and in tasks 5 and 6.
+- **The guest default:** read through `go default`, status, catalogue and validation until a row exists.
+- **Adversarial pass.** For the gaps between `has` and the transaction, clean-up's list, mark and delete, and dispatch and mount, these can land: a release, a save adopting a hold, a check answer arriving late, today's commands moving the default, and a turn pinning. Each is handled by:
+  - the marking transaction re-reading records;
+  - the one-hour rule for unknown versions;
+  - the pin;
+  - the attempt retry.
+
+  One gap was fixed: the old default had no retirement time, so clean-up could delete it the moment the first row was written. It now counts as retired from that write.
+- **Cross-change:** BI-036 (prepared VM guests) starts guests before a turn is known. The limit is recorded on its plan and in design risks.
