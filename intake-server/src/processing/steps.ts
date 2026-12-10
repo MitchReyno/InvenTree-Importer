@@ -81,17 +81,37 @@ type StageJob = {
   | { open_questions: number; questions?: never }
 )
 
+function openQuestions(job: StageJob) {
+  return job.open_questions !== undefined
+    ? job.open_questions
+    : job.questions.filter((question) => question.state === 'open').length
+}
+
 /**
  * Each step's work over `activeSubjectJobs`, for the header and attention reads. A retired lot's
  * job is always superseded, so leaving it out drops no failure or open question.
  */
-export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySet<string>) {
+export function countStageWork(
+  jobs: readonly StageJob[],
+  liveLotIds: ReadonlySet<string>,
+  /** For a Match batch, the lots Match holds each lot step for. */
+  matchHeld?: Partial<Record<Step, ReadonlySet<string>>>,
+) {
   const counted = countSteps(jobs)
 
   const stage = (step: Step): StageWork => {
     const own = jobs.filter((job) => STEP_BY_STAGE[job.stage] === step)
 
-    const count = (states: ReadonlySet<string>) => own.filter((job) => states.has(job.state)).length
+    // A lot left waiting when its group's turn ended, with no question of its own, waits for
+    // Match: it is queued behind the hold, not an agent waiting on the operator.
+    const heldWaiting = (job: StageJob) =>
+      job.state === 'waiting_for_user' &&
+      openQuestions(job) === 0 &&
+      job.subject_id !== null &&
+      (matchHeld?.[step]?.has(job.subject_id) ?? false)
+
+    const count = (states: ReadonlySet<string>) =>
+      own.filter((job) => states.has(job.state) && !heldWaiting(job)).length
 
     const readyLots = new Set(
       own
@@ -103,15 +123,8 @@ export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySe
     return {
       ...counted[step],
       waiting: count(WAITING_FOR_OPERATOR),
-      queued: count(QUEUED),
-      questions: own.reduce(
-        (total, job) =>
-          total +
-          (job.open_questions !== undefined
-            ? job.open_questions
-            : job.questions.filter((question) => question.state === 'open').length),
-        0,
-      ),
+      queued: count(QUEUED) + own.filter(heldWaiting).length,
+      questions: own.reduce((total, job) => total + openQuestions(job), 0),
       failed: count(FAILED),
       ready_lots: readyLots.size,
     }

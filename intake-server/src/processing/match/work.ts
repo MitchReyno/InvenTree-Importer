@@ -84,6 +84,23 @@ function holdsStage(lot: MatchWorkLot | undefined, stage: (typeof SUCCESSORS)[nu
 }
 
 /**
+ * The live lots Match holds each successor stage for, as the claim gate does. A held lot's job can
+ * be left waiting after its group's turn ends; the stage counts read it as held, not as an agent
+ * waiting on the operator.
+ */
+export function matchHeldLots(sources: {
+  lots: readonly MatchWorkLot[]
+  liveLotIds: ReadonlySet<string>
+}): Record<(typeof SUCCESSORS)[number], ReadonlySet<string>> {
+  const lotById = new Map(sources.lots.map((lot) => [lot.lot_id, lot]))
+
+  const held = (stage: (typeof SUCCESSORS)[number]) =>
+    new Set([...sources.liveLotIds].filter((id) => holdsStage(lotById.get(id), stage)))
+
+  return { research: held('research'), images: held('images') }
+}
+
+/**
  * Whether a lot's Match waits on the operator's choice: a question they can answer now, or
  * Something else. A question Match can't take an answer for yet waits on Match, not on them.
  */

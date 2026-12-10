@@ -983,6 +983,19 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Header counting order:** the open batch, then batches with active jobs, then paused ones, sorted, up to the cap. `match_batches` reads each listed batch's input version once, inside the header's transaction.
 - **`shownWork`:** imports no longer keep the chip off the open batch's Match work; another batch's work still yields to it.
 
+### PR-G2b review round 5 (Codex gpt-6.2-sol, `27c89126`, 2026-12-10)
+
+- **Two blocking, one non-blocking; the loop is converging.**
+  - **Fixed — a lot left waiting for Match after its group's turn read as waiting for the operator.** `retainHeldLotWaits` leaves such a job `waiting_for_user` with no question. `countStageWork` now takes the lots Match holds each step for (`matchHeldLots`, from the claim gate's rule) and counts a held, question-free waiting job as queued, in both reads. Tests: a unit case beside a peer's real question, and the parked-member PG test asserting the header's Research counts (red on the old counting).
+  - **Fixed — a partial import still took the chip when the batch's finished lead was listed.** With Match work, the chip chooses only among the open batch's Processing jobs, else its Match work alone. The import test now lists the ready lead (red without the fix).
+  - **Fixed (non-blocking) — `match_batches` could exceed its limit.** It is derived from the response's bounded lists: at most 100 work items, 50 sessions, 20 paused and 5 counted batches.
+
+### PR-G2b pre-review impact check (round 6)
+
+- **`countStageWork` callers:** searched `countStageWork(` in `intake-server/src`: the header's `currentJobs` and the records reader pass Match's held lots for a `/7` batch; `inboxProcessing` and other callers pass none and count as before.
+- **`matchHeldLots`:** uses `holdsStage`, the same rule `matchWork`'s hold counts use, so a job counted queued is one the successor row shows as held.
+- **`shownWork`:** with Match work the open batch's own Processing jobs decide; without it, unchanged.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

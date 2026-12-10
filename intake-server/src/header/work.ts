@@ -54,18 +54,20 @@ export async function headerWork(
         left.kind.localeCompare(right.kind) ||
         left.id.localeCompare(right.id),
     )
+    // The response's own bounded lists: their batches stay within `match_batches`' limit.
+    const listed = work.slice(0, 100)
     const result: HeaderWorkDto = {
       actor_id: config.actorId,
       target_id: config.targetId,
       target_context_id: config.targetContextId,
       observed_at: new Date().toISOString(),
-      work: work.slice(0, 100),
+      work: listed,
       active_sessions: sessions.sessions,
       batch_steps: processing.batchSteps,
       paused_batches: paused.batches,
       paused_truncated: paused.truncated,
       match_batches: await matchBatches(client, config, [
-        ...work.map((item) => item.batch_id),
+        ...listed.map((item) => item.batch_id),
         ...sessions.sessions.map((session) => session.batch_id),
         ...paused.batches.map((entry) => entry.batch_id),
         ...processing.batchSteps.map((entry) => entry.batch_id),

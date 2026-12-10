@@ -236,14 +236,13 @@ function shownWork(
   summary: WorkSummary,
   openMatch = false,
 ) {
-  // An open batch with Match work but no Processing job of its own listed keeps the pill on its
-  // Processing stages; an import of some of its lots doesn't take it.
-  if (
-    batchId &&
-    openMatch &&
-    !data?.work.some((item) => item.batch_id === batchId && item.kind === 'processing')
-  ) {
-    return undefined
+  // An open batch with Match work keeps the pill on its own Processing stages: its listed
+  // Processing jobs if any, else its Match work alone. An import or another batch never takes it.
+  if (batchId && openMatch) {
+    const own = (data?.work ?? []).filter(
+      (item) => item.batch_id === batchId && item.kind === 'processing',
+    )
+    return own.length && data ? preferredWork({ ...data, work: own }, batchId) : undefined
   }
   if (batchId || !data) {
     return preferredWork(data, batchId)
