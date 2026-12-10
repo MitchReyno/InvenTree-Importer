@@ -466,6 +466,9 @@ function checkPackage(pkg, capabilitiesOf, report) {
     const path = relative(pkg.directory, candidate).split(sep).join('/')
     if (patterns && collectors(patterns, path).length === 0) {
       report.add('uncollected-test', path)
+    } else if (!isNodeTestFile(candidate)) {
+      // Only `*.test.ts` files are placed and tier-checked, so no other name may run.
+      report.add('unknown-test-name', path)
     }
   }
   const files = walk(testsDirectory, isNodeTestFile).filter((file) => !isSupportModule(file))

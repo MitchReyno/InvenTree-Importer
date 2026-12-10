@@ -442,7 +442,20 @@ test('renders an image in memory', async () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  // tsx loads this file through esbuild, which must still work; the test's own call must not.
+  'tests/unit/local/esbuild-transform.test.ts': `
+import test from 'node:test'
+import { transform } from 'esbuild'
+
+test('transforms a string with esbuild', async () => {
+  await transform('const a: number = 1', { loader: 'ts' }).catch(() => undefined)
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/esbuild-transform.test.ts': 'process',
   'tests/unit/local/sharp-to-file.test.ts': 'fs-write',
   'tests/unit/local/callable-write-stream.test.ts': 'fs-write',
   'tests/unit/local/exit-cleanup.test.ts': 'process',
@@ -891,15 +904,19 @@ test("a placed test must be collected by its tier's script and no other", () => 
   const result = checkFixture({
     'pkg/package.json': JSON.stringify({
       scripts: {
-        test: "tsx --test 'tests/**/*.test.ts'",
+        test: "tsx --test 'tests/**/*.test.ts' 'tests/**/*.spec.ts'",
         'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
       },
     }),
     'pkg/tests/unit/local/fast.test.ts': 'export {}\n',
+    'pkg/tests/integration/pg/renamed.spec.ts': 'export {}\n',
     'pkg/tests/integration/pg/db.test.ts':
       "import { isolatedDatabase } from '../../support/database.ts'\nexport default isolatedDatabase\n",
   })
-  assert.deepEqual(rules(result), ['wrong-tier-script tests/integration/pg/db.test.ts'])
+  assert.deepEqual(rules(result).sort(), [
+    'unknown-test-name tests/integration/pg/renamed.spec.ts',
+    'wrong-tier-script tests/integration/pg/db.test.ts',
+  ])
 })
 
 test('a worker-scoped fixture in a guarded frontend file is reported', () => {
@@ -1351,6 +1368,30 @@ test('sends a synchronous request', () => {
   )
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: process/)
+})
+
+test('Vitest: a stub aroundEach installs lasts through the test and is gone before the next', () => {
+  const { status, output } = runVitestProbe(`
+import { aroundEach, expect, test, vi } from 'vitest'
+
+let first = true
+aroundEach(async (runTest) => {
+  if (first) {
+    first = false
+    vi.stubGlobal('placementProbeAround', 'stubbed')
+  }
+  await runTest()
+})
+
+test('sees the stub', () => {
+  expect(globalThis.placementProbeAround).toBe('stubbed')
+})
+
+test('starts clean', () => {
+  expect('placementProbeAround' in globalThis).toBe(false)
+})
+`)
+  assert.equal(status, 0, output)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {

@@ -21,6 +21,13 @@ function concurrentTasks(tasks) {
 }
 
 export default class FrontendRunner extends PlacementRunner {
+  // Before `aroundEach` sets anything up, so a stub it installs lasts through the test and its
+  // teardown. (Vitest's own restore options act after `aroundEach` has entered.)
+  onBeforeRunTask(test) {
+    restore()
+    return super.onBeforeRunTask?.(test)
+  }
+
   // Cases in a file must run one at a time, or one case's restoration would undo another's stubs.
   // Checked on what Vitest collected, so every way of asking for concurrency is caught.
   onCollected(files) {

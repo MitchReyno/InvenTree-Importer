@@ -202,7 +202,13 @@ def path_checks(path: str) -> set[str]:
             # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
             if path.startswith((".agents/skills/", ".claude/skills/")):
                 selected["backend"] = True
-    if prettier_formats(path) or configures_prettier(path) or path in WORKSPACE_INPUTS:
+    # `pnpm test:formatting` copies this file and runs the real hooks.
+    if (
+        prettier_formats(path)
+        or configures_prettier(path)
+        or path in WORKSPACE_INPUTS
+        or path == ".pre-commit-config.yaml"
+    ):
         selected["formatting"] = True
     # This targeted backend test also validates the root/frontend command surface.
     if path in WORKSPACE_INPUTS or path == "frontend/package.json":

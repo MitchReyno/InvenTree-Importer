@@ -213,9 +213,6 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
-    restoreMocks: true,
-    unstubGlobals: true,
-    unstubEnvs: true,
     projects: [
       {
         extends: true,

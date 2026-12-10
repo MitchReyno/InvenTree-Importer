@@ -97,34 +97,49 @@ function guardState() {
   return globalThis[GUARD_STATE]
 }
 
-// The runners' own toolchain transforms files with workers and writes caches. A call is the
-// toolchain's when its nearest caller outside Node's internals and this file is in one of these.
-const TOOLCHAIN_FRAME =
-  /[\\/]node_modules[\\/](?:esbuild|tsx|get-tsconfig|vitest|@vitest[\\/][^\\/]+|vite|tinypool)[\\/]/
+// The runners transform files with workers and write caches. A call is theirs when the nearest
+// caller outside Node's internals and this file is a runner, or a tool (esbuild) that a runner
+// called. A test's own call to esbuild is the test's.
+const RUNNER_FRAME = /[\\/]node_modules[\\/](?:tsx|vitest|@vitest[\\/][^\\/]+|vite|tinypool)[\\/]/
+const TOOL_FRAME = /[\\/]node_modules[\\/](?:esbuild|get-tsconfig)[\\/]/
 const GUARD_FILE = new URL(import.meta.url).pathname
 
-function nearestCaller() {
-  const frames = new Error().stack.split('\n').slice(1)
-  for (const frame of frames) {
-    // A frame with no file (`at <anonymous>`) is internal; a named one such as
-    // `process.<anonymous> (file:…)`, an event listener's, is the test's own code.
-    const internal =
-      frame.includes('(node:') ||
-      frame.includes('at node:') ||
-      /(?:\(<anonymous>\)|at <anonymous>)$/.test(frame.trim())
-    if (internal || frame.includes(GUARD_FILE)) {
-      continue
+function callerFrames() {
+  const limit = Error.stackTraceLimit
+  Error.stackTraceLimit = 100
+  const stack = new Error().stack
+  Error.stackTraceLimit = limit
+  return stack
+    .split('\n')
+    .slice(1)
+    .filter((frame) => {
+      // A frame with no file (`at <anonymous>`) is internal; a named one such as
+      // `process.<anonymous> (file:…)`, an event listener's, is the test's own code.
+      const internal =
+        frame.includes('(node:') ||
+        frame.includes('at node:') ||
+        /(?:\(<anonymous>\)|at <anonymous>)$/.test(frame.trim())
+      return !internal && !frame.includes(GUARD_FILE)
+    })
+}
+
+function fromToolchain() {
+  for (const frame of callerFrames()) {
+    if (RUNNER_FRAME.test(frame)) {
+      return true
     }
-    return frame
+    if (!TOOL_FRAME.test(frame)) {
+      return false
+    }
   }
-  return ''
+  return false
 }
 
 function block(state, capability, call) {
   if (!state.active || state.allowed.has(capability)) {
     return
   }
-  if (TOOLCHAIN_FRAME.test(nearestCaller())) {
+  if (fromToolchain()) {
     return
   }
   const message = `test_placement_guard: ${capability} in ${state.file} (${call})`

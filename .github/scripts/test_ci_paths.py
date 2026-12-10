@@ -41,6 +41,9 @@ class SelectionTests(unittest.TestCase):
     def assert_formatting(self, paths, expected):
         self.assertEqual(select_checks(paths)["formatting"], expected)
 
+    def test_the_hook_config_alone_selects_the_formatting_tests(self):
+        self.assert_formatting([".pre-commit-config.yaml"], True)
+
     def test_formatting_runs_for_prettier_inputs_and_its_configuration(self):
         for path in (
             "frontend/src/App.tsx",

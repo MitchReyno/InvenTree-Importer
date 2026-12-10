@@ -550,3 +550,17 @@ Four blocking findings and one non-blocking, all fixed:
 Findings 2, 4 and 5 failed against `390f5b7d`.
 
 Impact check: the repository passes the per-script rule, since every package is still in the legacy layout. The report's comment stripping runs before case matching and changes nothing for a report without comments.
+
+
+### PR-A round 14 (2026-12-11, GPT-6.2 Sol, reviewed `43aee66f`)
+
+Four blocking findings, all fixed:
+
+1. **A test's own `esbuild.transform()` started a process past the guard.** Every call whose nearest caller was esbuild counted as toolchain. Fixed: esbuild and get-tsconfig count only when a runner (tsx, Vitest, Vite, tinypool) called them. The guard reads the stack with a raised frame limit, so the runner's frame is not cut off. The regression is a control file that tsx loads through esbuild and whose own `transform` is refused.
+2. **`.pre-commit-config.yaml` alone selected no checks**, though `pnpm test:formatting` runs the real hooks. Fixed: it selects Formatting, with a single-path regression.
+3. **A `.spec.ts` file skipped the tier check.** Only `*.test.ts` files were placed. Fixed: in a package, a collected test-like file not named `*.test.ts` is `unknown-test-name`, so only placed names can run.
+4. **Vitest's restore options cleared an `aroundEach` hook's stubs before the test.** Those options act in `onBeforeTryTask`, after `aroundEach` has entered. Fixed: the options are off, and the frontend runner restores in `onBeforeRunTask`, which comes before `aroundEach`. Retries of one test now share one restoration, as `frontend/TESTING.md` says; the frontend configures no retries.
+
+Each regression failed against `43aee66f`.
+
+Impact check: the toolchain change affects every guarded call. The full frontend run, the placement suites and `pnpm test:intake` are the check that no runner work is refused. Restoration before each test moved from Vitest's config to the runner and still covers every project. `restoreMocks` never reset standalone `vi.fn()` implementations, so dropping it changes nothing there.
