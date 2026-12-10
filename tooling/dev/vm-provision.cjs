@@ -58,12 +58,26 @@ const GUEST_SERVICES = {
  */
 const SERVICE_MOUNTS = {
   'bench-claude-egress': ['egress'],
-  // `guest`: the pairing identity that authenticates the status-only endpoint.
-  'bench-claude-management': ['claude-store', 'guest'],
-  // The model catalogue: the store it reads, the Anthropic-only egress and the pairing identity.
-  'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
+  // `guest`: the pairing identity that authenticates the status-only endpoint. `claude-store` is
+  // today's store, which the import empties on every start; `egress` serves the token checks.
+  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  // The model catalogue: the versions it reads, the Anthropic-only egress and the pairing identity.
+  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
+  'bench-codex-management': [
+    'codex-egress',
+    'codex-state',
+    'codex-threads/subscription',
+    'codex-versions',
+    'guest',
+  ],
+}
+/** The turn keeper's retire socket's directory (design decision 7), outside any installation. */
+const RETIRE_SOCKET_DIRECTORY = '/run/bench-turn-keeper-retire'
+/** The mounts a container has outside the guest directory: only the retire socket, and only for management. */
+const SERVICE_EXTERNAL_MOUNTS = {
+  'bench-claude-management': [RETIRE_SOCKET_DIRECTORY],
+  'bench-codex-management': [RETIRE_SOCKET_DIRECTORY],
 }
 /** The document reader the guest ran before web access moved to the turn's egress. */
 const RETIRED_CONTAINER = 'bench-public-reader'
@@ -966,7 +980,10 @@ async function guestImageId(context) {
 
 /** Whether a container runs this installation's runner image with the mounts its script makes. */
 function serviceMatches(context, name, state, imageId) {
-  const expected = SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`).sort()
+  const expected = [
+    ...SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`),
+    ...(SERVICE_EXTERNAL_MOUNTS[name] ?? []),
+  ].sort()
   return (
     state !== null &&
     imageId !== null &&
@@ -981,8 +998,10 @@ function serviceMatches(context, name, state, imageId) {
  */
 function checkOwnership(context, name, state) {
   const inside = (source) => source.startsWith(`${context.guestDir}/`)
+  const external = new Set(SERVICE_EXTERNAL_MOUNTS[name] ?? [])
+  const owned = (source) => inside(source) || external.has(source)
   // Ownership needs evidence: a container with no mounts in this directory isn't this one's.
-  if (state !== null && (state.mounts.length === 0 || !state.mounts.every(inside))) {
+  if (state !== null && (!state.mounts.some(inside) || !state.mounts.every(owned))) {
     throw new VmSetupError('vm_guest_service_conflict', name)
   }
 }

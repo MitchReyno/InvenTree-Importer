@@ -30,10 +30,21 @@ const SERVICES = {
 const MANAGEMENT = new Set(['bench-claude-management', 'bench-codex-management'])
 const MOUNTS = {
   'bench-claude-egress': ['egress'],
-  'bench-claude-management': ['claude-store', 'guest'],
-  'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
+  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
+  'bench-codex-management': [
+    'codex-egress',
+    'codex-state',
+    'codex-threads/subscription',
+    'codex-versions',
+    'guest',
+  ],
+}
+/** The keeper's retire socket's directory, which only the management containers mount. */
+const EXTERNAL_MOUNTS = {
+  'bench-claude-management': ['/run/bench-turn-keeper-retire'],
+  'bench-codex-management': ['/run/bench-turn-keeper-retire'],
 }
 
 const sha256 = (content) => createHash('sha256').update(content).digest('hex')
@@ -144,7 +155,10 @@ async function world(t, initial = {}) {
         image: state.guestImageId,
         running: !state.fail.has(`dies ${name}`),
         status: state.fail.has(`restarts ${name}`) ? 'restarting' : undefined,
-        mounts: MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
+        mounts: [
+          ...MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
+          ...(EXTERNAL_MOUNTS[name] ?? []),
+        ],
       }
     }
   }
