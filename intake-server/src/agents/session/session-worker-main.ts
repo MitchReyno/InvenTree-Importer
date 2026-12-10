@@ -312,16 +312,17 @@ async function main() {
         () => poolsFull(budgetedPools),
       )
     }
-    // Raw output stayed off: the pools go back to ordinary use, holding only what they need, as
-    // they would with retention off, so nothing the worker kept open crowds out DBOS.
-    if (RAW_OUTPUT_RETENTION && !rawOutputConnection) {
-      await relaxPools(budgetedPools)
-    }
     // Records are stored only while the store's connection can't log a bound value. The sweep
     // binds no text, so it runs whenever the connection is open.
     const storesRawOutput =
       rawOutputConnection !== undefined &&
       (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
+    // Raw output stayed off, or lost its connection during the check: the pools go back to
+    // ordinary use, holding only what they need, as they would with retention off, so nothing
+    // the worker kept open crowds out DBOS.
+    if (RAW_OUTPUT_RETENTION && !rawOutputConnection?.available) {
+      await relaxPools(budgetedPools)
+    }
     if (storesRawOutput) {
       rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
     }

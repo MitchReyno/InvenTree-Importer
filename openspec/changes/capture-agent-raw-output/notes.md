@@ -785,3 +785,10 @@ PR-E code review round 12 (at `d16284ec2`): two findings, both fixed.
 Tests: the stand-in pool holds its `_idle` clients and fails any checkout. `relax` waits for each `end` and never calls `connect`, and an `error` during a close doesn't end the wait.
 
 Suites: unit 347; PG and process 107.
+
+PR-E code review round 13 (at `1bcb7654c`): two findings, both fixed.
+
+1. **P2:** the startup headroom check borrows a prewarmed turn connection. When its query hit the 2 s deadline, `boundedClient` released that connection as broken without waiting for its end, so `relax` couldn't see it. `boundedClient` now takes `confirmClose`, and the startup check sets it: a broken connection is closed through `closeClient`, which waits for its end, up to the 10 s fallback. New test with a query that never answers; it fails with `confirmClose` off.
+2. **P2:** whether to relax the pools was decided before the logging check. A connection lost during that check left every pool pinned for the worker's life. The pools are now relaxed after the check, whenever raw output's connection isn't available.
+
+Suites: unit 348; PG and process 107.

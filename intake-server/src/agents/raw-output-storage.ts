@@ -10,6 +10,7 @@ import { nextCaptureUnit } from '#/agents/raw-output.ts'
 import {
   DEFAULT_POOL_CONNECTIONS,
   cancelRunningStatement,
+  closeClient,
   type ConnectionOptions,
 } from '#/db/database.ts'
 
@@ -232,6 +233,8 @@ async function boundedClient<T>(
   until: number,
   signal: AbortSignal | undefined,
   work: (client: Statements) => Promise<T>,
+  /** Waits for a broken connection to end before returning, so its slot is back first. */
+  { confirmClose = false }: { confirmClose?: boolean } = {},
 ): Promise<T> {
   if (signal?.aborted) {
     throw new StoreDeadline()
@@ -283,8 +286,12 @@ async function boundedClient<T>(
     if (broken) {
       cancelRunningStatement(pool, client)
     }
-    client.release(broken)
     client.removeListener('error', onError)
+    if (broken && confirmClose) {
+      await closeClient(client)
+    } else {
+      client.release(broken)
+    }
   }
 }
 
@@ -713,11 +720,15 @@ interface ConnectionRoom {
 export async function rawOutputConnectionAvailable(pool: ConnectionSource, signal?: AbortSignal) {
   try {
     const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
-    const room = await boundedClient(pool, until, signal, (client) =>
-      client.query<ConnectionRoom>(
-        // The login role's limit counts connections, whatever role a connection then sets.
-        // Reserved slots are for superusers and roles granted them, which this role isn't.
-        `
+    const room = await boundedClient(
+      pool,
+      until,
+      signal,
+      (client) =>
+        client.query<ConnectionRoom>(
+          // The login role's limit counts connections, whatever role a connection then sets.
+          // Reserved slots are for superusers and roles granted them, which this role isn't.
+          `
         SELECT
           (SELECT rolconnlimit FROM pg_roles WHERE rolname = session_user) AS role_limit,
           (SELECT count(*) FROM pg_stat_activity
@@ -731,7 +742,9 @@ export async function rawOutputConnectionAvailable(pool: ConnectionSource, signa
             - coalesce(current_setting('reserved_connections', true)::int, 0)
             - (SELECT sum(numbackends) FROM pg_stat_database)
             AS server_spare`,
-      ),
+        ),
+      // At startup the borrowed turn connection must be back before startup goes on.
+      { confirmClose: true },
     )
     const row = room.rows[0]
     if (row && connectionRoom(row)) {
