@@ -1,0 +1,183 @@
+# Capability delta
+
+## Purpose
+
+Photos and regions of any shape — portrait, landscape, tall document pages, wide strips and thin regions — are shown in frames chosen by the surface that shows them, never sized by the image itself. Frames take their size before the image loads, so layouts stay stable while the operator moves between photos, lots and questions, and no evidence is cropped where it must be seen whole.
+
+## ADDED Requirements
+
+### Requirement: Frames are sized before the image loads
+
+Every evidence image surface SHALL take its box size from the layout and the page or region dimensions the app already holds, never from the loaded image. A surface whose image has not loaded, or failed to load, SHALL keep the same box.
+
+#### Scenario: Image arrives late
+
+- **GIVEN** a session history entry showing an observation crop of a 1200 × 400 region
+- **WHEN** the entry renders before the crop has loaded, and again after it loads
+- **THEN** the entry has the same height both times.
+
+#### Scenario: Image fails
+
+- **GIVEN** a Processing › Images card whose preview request fails
+- **WHEN** the card renders the failure
+- **THEN** the card keeps its 4:3 stage and shows the file's name on it.
+
+### Requirement: The stage fits the whole photo over its own blurred copy
+
+A stage SHALL show the whole image, centred and as large as fits its box, and SHALL fill the area the image leaves with a blurred, dimmed copy of the same image rather than flat bars. The copy SHALL be decorative: hidden from assistive technology, never focusable, and loaded from the same image source. Stages SHALL be used by the evidence viewer, Processing › Images cards, the region editor, the Capture file viewer and question pictures.
+
+#### Scenario: Landscape photo in a Processing › Images card
+
+- **GIVEN** a 4032 × 3024 photo in Processing › Images
+- **WHEN** its card renders
+- **THEN** the card's stage is 4:3, the photo fills it, and every card in the row has the same stage height.
+
+#### Scenario: Portrait photo in a 4:3 stage
+
+- **GIVEN** a 3024 × 4032 photo in Processing › Images
+- **WHEN** its card renders
+- **THEN** the whole photo shows centred at the stage's full height, and the bands either side show the blurred copy, not empty stage.
+
+#### Scenario: Region editor on a portrait photo
+
+- **GIVEN** Examine's "Adjust regions" open on a 3024 × 4032 photo in a 720 px wide column on a 900 px tall window
+- **WHEN** the editor renders
+- **THEN** the photo is no taller than the editor's height cap, its region outlines stay on the regions they mark, and the editor's controls are visible without scrolling past the photo.
+
+### Requirement: Tiles fill a fixed shape without cutting a region to a sliver
+
+A tile (the lot queue, Changes lot rows, the Capture proposed-lots glance, delete dialogs and the batch list) SHALL fill its fixed shape. A region crop whose ratio is more than twice as wide, or more than twice as tall, as the tile SHALL fit whole on the stage's blurred copy instead of being cropped.
+
+#### Scenario: Square region in a square tile
+
+- **GIVEN** a lot whose first observation is a 400 × 360 region
+- **WHEN** the lot queue shows it in its 48 px square tile
+- **THEN** the crop fills the tile.
+
+#### Scenario: Thin tall region
+
+- **GIVEN** a lot whose first observation is a 300 × 2100 region of a glass tube
+- **WHEN** the lot queue shows it
+- **THEN** the whole tube shows top to bottom in the tile, on the blurred copy, rather than its middle seventh.
+
+### Requirement: Region chips take their width from the region
+
+An observation shown beside its reading (Examine regions, Review observations and unassigned observations, session history) SHALL use a chip of fixed height whose width is that height times the region's width-to-height ratio, kept between three quarters of the height and three times the height. A region outside those limits SHALL fit whole on the chip's blurred copy.
+
+#### Scenario: Label region
+
+- **GIVEN** an observation of a 1500 × 1000 label region shown in a 64 px high chip
+- **WHEN** Review shows the lot's observations
+- **THEN** the chip is 96 px wide and the label fills it.
+
+#### Scenario: Wide slip line
+
+- **GIVEN** an observation of a 2720 × 300 packing slip line
+- **WHEN** Examine shows it in a 64 px high chip
+- **THEN** the chip is 192 px wide and the whole line shows, fitted on the blurred copy.
+
+#### Scenario: Narrow chip text stays readable
+
+- **GIVEN** a chip at its widest beside a long reading in a narrow column
+- **WHEN** the row renders
+- **THEN** the reading wraps below the chip rather than being squeezed beside it.
+
+### Requirement: Capture shows evidence in justified rows of whole photos
+
+Capture's evidence grids SHALL lay tiles in rows of one height, each tile as wide as its page's ratio, so every full row ends flush with the grid's right edge and no tile is cropped. Ratios SHALL be clamped to between 0.6 and 2.4; a page beyond that SHALL fill its clamped tile, keep its top (a page) or centre (a strip) in view, and be labelled "Page" or "Wide". The last row SHALL keep the target height. Tiles without a ready page (uploading, preparing, failed) SHALL take a 4:3 tile.
+
+#### Scenario: Mixed orientations
+
+- **GIVEN** an ungrouped grid holding eight 3:4 photos and five 4:3 photos
+- **WHEN** Capture renders at 1440 px
+- **THEN** each row's tiles share one height, every full row ends at the grid's right edge, landscape tiles are wider than portrait ones, and no tile shows a band of empty stage.
+
+#### Scenario: Receipt PDF
+
+- **GIVEN** a one-page receipt PDF of 1240 × 3200 among photos
+- **WHEN** Capture renders it
+- **THEN** its tile is 0.6 wide for its height, shows the top of the page, carries a "Page" label, and its row stays the same height as the others.
+
+#### Scenario: Phone
+
+- **GIVEN** Capture at 390 px wide
+- **WHEN** the grid renders
+- **THEN** rows use a smaller target height, so a row holds at least two portrait photos, and the tile's handle, checkbox and actions stay usable.
+
+#### Scenario: Selection and dragging unchanged
+
+- **GIVEN** a tile selected and then dragged to another group
+- **WHEN** the operator drops it
+- **THEN** selection, the drag handle and the move behave as before the layout change.
+
+### Requirement: The evidence viewer fits by the page's shape
+
+The evidence viewer SHALL keep one stage height whatever the page's shape and, at Fit, show the whole page. A document (narrower than 0.6 of its height) SHALL fit the stage's width with its top in view; a strip (more than twice as wide as tall) SHALL show at full width with the stage shortened to it. Zoom SHALL enlarge from the fitted size.
+
+#### Scenario: Portrait photo at 100 %
+
+- **GIVEN** Review › Lots in a 680 px evidence column showing a 3024 × 4032 photo
+- **WHEN** the viewer opens at Fit
+- **THEN** the whole photo shows without scrolling.
+
+#### Scenario: Landscape photo
+
+- **GIVEN** the same column showing a 4032 × 3024 photo
+- **WHEN** the viewer opens at Fit
+- **THEN** the whole photo shows across the stage, and the stage is the same height as for the portrait photo.
+
+#### Scenario: Stepping between lots keeps the details still
+
+- **GIVEN** a portrait lot followed by a landscape lot in the queue
+- **WHEN** the operator presses J to move to the next lot
+- **THEN** the viewer's stage keeps its height.
+
+#### Scenario: Document page
+
+- **GIVEN** a 1240 × 3200 slip page
+- **WHEN** the viewer opens it at Fit
+- **THEN** the page fills the stage's width with its top in view and the rest reachable by scrolling inside the stage.
+
+#### Scenario: Zoom from fit
+
+- **GIVEN** a portrait photo shown at Fit
+- **WHEN** the operator zooms to 200 % and then presses Fit
+- **THEN** the photo shows at twice its fitted size, scrollable within the stage, and then returns to the whole photo.
+
+### Requirement: Review places observations beside portrait pages
+
+Review › Lots SHALL place the lot's observations beside the viewer's stage when the viewer is at least 560 px wide and the page is portrait or a document, and below the stage otherwise.
+
+#### Scenario: Portrait photo in a wide column
+
+- **GIVEN** Review › Lots in a 680 px evidence column showing a 3024 × 4032 photo
+- **WHEN** the viewer renders
+- **THEN** the lot's observations sit beside the stage.
+
+#### Scenario: Landscape photo
+
+- **GIVEN** the same column showing a 4032 × 3024 photo
+- **WHEN** the viewer renders
+- **THEN** the observations sit below the stage.
+
+#### Scenario: Narrow column or phone
+
+- **GIVEN** the evidence column below 560 px wide
+- **WHEN** a portrait photo is shown
+- **THEN** the observations sit below the stage.
+
+### Requirement: Question pictures keep a bounded size
+
+A question picture shown in a card SHALL fit within a height cap with its marks staying on the points they mark, and thumbnails in one strip SHALL share one height, their widths following each picture's ratio within the Capture limits. The larger dialog SHALL fit each picture in its stage.
+
+#### Scenario: Portrait figure in the drawer
+
+- **GIVEN** an open question with one 3:4 figure in the session drawer
+- **WHEN** the drawer shows it
+- **THEN** the picture is no taller than the cap, sits centred on its blurred copy, and its marks are over the same features as at full size.
+
+#### Scenario: Mixed thumbnails
+
+- **GIVEN** a question with a 3:4 photo, a 1:2.6 slip page and a 4:3 photo
+- **WHEN** its thumbnail strip renders
+- **THEN** all three thumbnails have the same height, and the slip page's thumbnail is clamped to 0.6 wide for its height.
