@@ -2915,7 +2915,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   validate('CaptureSnapshot', restored)
   validate('CaptureSnapshot', live)
   validate('ProcessingSnapshot', processing)
-  // What the server answers now, at revision 9: every reply this page asks for, and only those.
+  // What the server answers now, after the rename: every reply this page asks for, and only those.
   const identity = {
     actor_id: fixture.actor_id,
     target_id: 'a0000000-0000-4000-8000-00000000000a',

@@ -324,16 +324,7 @@ const reviewedHistory: Step[] = [
 ]
 const reviewedBatch = captureFrom(reviewedHistory)
 
-/**
- * The answer edits the lot's quantity through Capture (`processing/answers.ts:181-186`), then
- * publishes `processing_changed` (`answers.ts:334-335`).
- */
-const answeredHistory: Step[] = [
-  ...reviewedHistory,
-  { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '37' } },
-  ...events('processing_changed'),
-]
-const answeredBatch = captureFrom(answeredHistory)
+const PROMPT = 'How many are on Reel A?'
 
 /** A runner question on a lot's Reading job; only the batch's Examine lead has no subject (0018:24). */
 const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
@@ -345,7 +336,7 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   revision: '1',
   state: 'open',
   subject_id: lotId,
-  spec: { kind: 'quantity', prompt: 'How many are on Reel A?', reason: 'Label is torn.' },
+  spec: { kind: 'quantity', prompt: PROMPT, reason: 'Label is torn.' },
   asked_at: timeOf(reviewedHistory, 'question'),
   // A runner job has no session history (`processing/answered-questions.ts:93`).
   session_history: false,
@@ -370,59 +361,73 @@ const asking: ProcessingSnapshotDto = {
   ],
 }
 
-/** The answer's basis, as the answer form sends it. */
-const ANSWER_BASIS = 'counted'
-
 /**
- * After the answer: the question answered at revision 2, the job queued on a numbered-on attempt
- * at revision 4 (`processing/answers.ts:282-320`), and the answer summarised
- * (`answered-questions.ts:102-117`, `answer-summary.ts:24-26,111-127`).
+ * The server after an answer, from what was sent: the answer edits the lot's quantity through
+ * Capture (`processing/answers.ts:181-185`), then publishes `processing_changed` (`:334-335`);
+ * the question is answered at revision 2 and the job queued on a numbered-on attempt at revision 4
+ * (`:282-320`); the summary reads "value · basis" (`answer-summary.ts:76-79,111-127`,
+ * `answered-questions.ts:102-117`); the receipt names the continuation (`answers.ts:336-342`).
  */
-const continuing: ProcessingSnapshotDto = {
-  ...asking,
-  capture_revision: answeredBatch.revision,
-  cursor: answeredBatch.cursor,
-  jobs: [
-    {
-      ...asking.jobs[0],
-      revision: '4',
-      state: 'queued',
-      attempt_id: continuationAttemptId,
-      attempt_number: '2',
-      input_sha256: INPUT.continuing,
-      can_cancel: true,
-      questions: [
-        {
-          ...question,
-          state: 'answered',
-          revision: '2',
-          answer: {
-            answer_id: 'c0000000-0000-4000-8000-000000000003',
-            answered_at: answeredBatch.updated_at,
-            values: [
-              {
-                step_id: null,
-                prompt: 'How many are on Reel A?',
-                text: `37 · ${ANSWER_BASIS}`,
-                truncated: false,
-              },
-            ],
-            effects: [{ kind: 'quantity', lot_id: lotId, value: '37', basis: ANSWER_BASIS }],
+function answeredWith(value: string, basis: 'counted' | 'estimated') {
+  const capture = captureFrom([
+    ...reviewedHistory,
+    { kind: 'lot', id: lotId, quantity: { mode: 'set', value } },
+    ...events('processing_changed'),
+  ])
+  const answerId = 'c0000000-0000-4000-8000-000000000003'
+  const processing: ProcessingSnapshotDto = {
+    ...asking,
+    capture_revision: capture.revision,
+    cursor: capture.cursor,
+    jobs: [
+      {
+        ...asking.jobs[0],
+        revision: '4',
+        state: 'queued',
+        attempt_id: continuationAttemptId,
+        attempt_number: '2',
+        input_sha256: INPUT.continuing,
+        can_cancel: true,
+        questions: [
+          {
+            ...question,
+            state: 'answered',
+            revision: '2',
+            answer: {
+              answer_id: answerId,
+              answered_at: capture.updated_at,
+              values: [
+                {
+                  step_id: null,
+                  prompt: PROMPT,
+                  text: `${value} · ${basis}`,
+                  truncated: false,
+                },
+              ],
+              effects: [{ kind: 'quantity', lot_id: lotId, value, basis }],
+            },
           },
-        },
-      ],
-    },
-  ],
+        ],
+      },
+    ],
+  }
+  const receipt = {
+    answer_id: answerId,
+    question_id: questionId,
+    attempt_id: continuationAttemptId,
+    capture_revision: capture.revision,
+    command_id: 'd0000000-0000-4000-8000-000000000004',
+  }
+  return { capture, processing, receipt }
 }
 
-/** The receipt names the continuation attempt and the edit's revision (`processing/answers.ts:336-342`). */
-const receipt = {
-  answer_id: 'c0000000-0000-4000-8000-000000000003',
-  question_id: questionId,
-  attempt_id: continuationAttemptId,
-  capture_revision: answeredBatch.revision,
-  command_id: 'd0000000-0000-4000-8000-000000000004',
-}
+/** The answer the test gives: 37, counted. */
+const ANSWER = { value: '37', basis: 'counted' } as const
+const {
+  capture: answeredBatch,
+  processing: continuing,
+  receipt,
+} = answeredWith(ANSWER.value, ANSWER.basis)
 
 const idleStep = {
   questions: 0,
@@ -570,8 +575,6 @@ function processingClient(
 function manualClient(): ManualClient {
   return {
     workspace: vi.fn(async () => workspace),
-    // No approval has run, so the actor has no runs (`review/repository.ts:120-140`).
-    activity: vi.fn(async () => ({ runs: [], truncated: false })),
   } as unknown as ManualClient
 }
 
@@ -679,37 +682,42 @@ test('Review’s candidate can’t be accepted while Processing is read again, a
 
 test('the Overview doesn’t list the previous revision’s attention items while the next revision’s read lands', async () => {
   const user = userEvent.setup()
-  // The server moves to revision 9 when the answer is saved, and every read follows it.
-  let answeredOnServer = false
+  // The server moves on when the answer is saved, to the state that answer makes, and every read
+  // follows it.
+  let answered: ReturnType<typeof answeredWith> | undefined
   const nextAttention = deferred<BatchAttentionDto>()
   const client = {
-    read: vi.fn(async () => (answeredOnServer ? answeredBatch : reviewedBatch)),
+    read: vi.fn(async () => answered?.capture ?? reviewedBatch),
   } as unknown as Client
   const processing = processingClient(
-    async () => (answeredOnServer ? continuing : asking),
-    async (_batch, id, body) => {
-      // The server takes a runner answer only for the open question of the waiting attempt, on
-      // its sealed input and Capture revision (`processing/answers.ts:131-143,165-178,232-234`).
+    async () => answered?.processing ?? asking,
+    async (batch, id, body) => {
+      // The server checks the answer's shape (`processing/answers.ts:204`), then takes a runner
+      // answer only for this batch's open question of the waiting attempt, on its sealed input
+      // and Capture revision (`:107-145,165-178,232-234`).
+      validate('ProcessingAnswer', body)
+      // A runner answer is `/1`, of the kind its question asks.
+      if (body.schema_version !== 'bench-intake-answer/1' || body.value.kind !== 'quantity') {
+        throw new Error('invalid_answer')
+      }
       const accepted =
-        !answeredOnServer &&
+        answered === undefined &&
+        batch === batchId &&
         id === questionId &&
-        body.schema_version === 'bench-intake-answer/1' &&
+        question.spec.kind === 'quantity' &&
         body.attempt_id === question.attempt_id &&
         body.expected_question_revision === question.revision &&
         body.expected_capture_revision === reviewedBatch.revision &&
-        body.input_sha256 === question.input_sha256 &&
-        body.value.kind === question.spec.kind
+        body.input_sha256 === question.input_sha256
       if (!accepted) {
         throw new Error('stale_question')
       }
-      answeredOnServer = true
-      return receipt
+      answered = answeredWith(body.value.value, body.value.basis)
+      return answered.receipt
     },
   )
   const attention = {
-    read: vi.fn(() =>
-      answeredOnServer ? nextAttention.promise : Promise.resolve(attentionBefore),
-    ),
+    read: vi.fn(() => (answered ? nextAttention.promise : Promise.resolve(attentionBefore))),
   }
 
   const manual = unusedManual()
@@ -726,20 +734,20 @@ test('the Overview doesn’t list the previous revision’s attention items whil
     clients: { processing, attention },
   })
   const needsYou = await screen.findByRole('region', { name: 'Needs you' })
-  // Only revision 8's attention read fills this section; Processing's fallback has no sections.
+  // Only the first revision's attention read fills this section; Processing's fallback has no sections.
   const asked = await within(needsYou).findByRole('region', { name: 'Questions · Processing' })
   expect(within(asked).getByText('How many are on Reel A?')).toBeInTheDocument()
 
   view.rerender(ui(`${batchId}/processing/examine/${questionId}`))
-  await user.type(await screen.findByLabelText('Quantity'), '37')
+  await user.type(await screen.findByLabelText('Quantity'), ANSWER.value)
   await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
-  // The summary in `continuing` follows the value the form sent.
+  // The server's state below is the one this answer makes.
   await waitFor(() =>
     expect(processing.answer).toHaveBeenCalledWith(
       batchId,
       questionId,
       expect.objectContaining({
-        value: { kind: 'quantity', value: '37', basis: ANSWER_BASIS },
+        value: { kind: 'quantity', ...ANSWER },
         attempt_id: attemptId,
         expected_capture_revision: reviewedBatch.revision,
         expected_question_revision: '1',
@@ -816,6 +824,12 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
       screen.getByRole('button', { name: 'Queue new processing attempts' }),
     ).not.toHaveAttribute('aria-disabled', 'true'),
   )
+  // Reel B's job is superseded now, so the page brings its "no output yet" entry into view.
+  const entry = (await screen.findByText('No Research output for this lot yet')).closest(
+    '[data-focused-lot]',
+  )
+  expect(entry).toHaveAccessibleName('Reel B (cut tape)')
+  await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(entry))
   expect(document.querySelectorAll('[data-highlighted]')).toHaveLength(1)
   expect(document.querySelector('[data-highlighted]')).toHaveTextContent(
     'Reel B (cut tape) · research',
