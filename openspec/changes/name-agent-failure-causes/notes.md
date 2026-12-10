@@ -1641,3 +1641,11 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 292, 114 and 1357, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+### VM runs at f9c8d6e4 (bundled guest, with the deadline field)
+
+The bundled `controlled-provider` runner was built from `f9c8d6e4`; its `dist/guest/guest-main.mjs` offers `deadline_ms`. The smoke's coordinator runs from the same checkout, so it sends the field. The runs used `bench-agent-m1-local` under the shared VM lock, with the same rules as before.
+
+- `smoke.sh` default mode: exit 0. The sealed Claude and Codex sessions and the synthetic session worker pass, with no `turn_end_field_dropped` or `journal_detail_unavailable` event.
+- `journal-recovery.sh` against the candidate and `codec-controlled-fd99270a`: both pass.
+- The personal `bench-*` containers' names, states and start times were unchanged. Both test images were removed.
