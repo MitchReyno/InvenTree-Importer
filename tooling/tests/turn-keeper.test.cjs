@@ -49,7 +49,9 @@ function counter(file) {
 switch (args[0]) {
   case 'create':
   case 'run': {
-    if (process.env.FAKE_DOCKER_LATE_MS) {
+    // Late for every create, or with a late-creates file only for as many as it counts.
+    const lateFile = path.join(root, 'late-creates')
+    if (process.env.FAKE_DOCKER_LATE_MS && (!fs.existsSync(lateFile) || counter('late-creates'))) {
       // The daemon registers the container after this CLI call has been given up on.
       const late = require('node:child_process').spawn(
         'sh',
@@ -552,4 +554,47 @@ test("a container's launch record reaches the launcher and the keeper's log befo
   assert.ok(await inflight(), 'the record came before the create finished')
   assert.match(w.keeper.log(), new RegExp(`"event":"guest_launch","run_id":"${id}"`))
   await launch.done
+})
+
+test("one run's uncertain create restarts Docker only once the live turns have ended", async (t) => {
+  const w = await openWorld(t, { createTimeoutMs: 1500, env: { FAKE_DOCKER_LATE_MS: '3000' } })
+  await writeFile(join(w.root, 'docker/late-creates'), '0')
+  const live = runId(40)
+  const attached = w.launch(live)
+  await w.until(async () => (await w.containers()).includes(`bench-turn-${live}`), 'live turn')
+  await writeFile(join(w.root, 'docker/late-creates'), '1')
+  const uncertain = runId(41)
+  assert.match((await w.launch(uncertain, { input: '' }).done).stderr, /start_failed/)
+  const refused = await w.launch(runId(42), { input: '' }).done
+  assert.equal(refused.code, EXIT_REFUSED)
+  assert.match(refused.stderr, /docker_recovering/)
+  await delay(500)
+  const restarts = () => readFile(join(w.root, 'docker/restarts.log'), 'utf8').catch(() => '')
+  assert.equal(await restarts(), '')
+  assert.ok((await w.containers()).includes(`bench-turn-${live}`), 'the live turn kept running')
+  attached.stdin.end()
+  assert.equal((await attached.done).code, 0)
+  await w.until(() => w.removed(uncertain), 'the uncertain run removed')
+  assert.equal((await restarts()).trim(), 'restart')
+  await delay(3500)
+  assert.deepEqual(await w.containers(), [])
+  assert.equal((await w.launch(runId(43), { input: '' }).done).code, 0)
+})
+
+test("a turn directory that can't be removed at first is retried, and the drain then settles", async (t) => {
+  const w = await openWorld(t)
+  const id = runId(44)
+  const launch = w.launch(id, { kind: 'tools' })
+  await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
+  await chmod(w.turns, 0o500)
+  t.after(() => chmod(w.turns, 0o700).catch(() => {}))
+  launch.kill('SIGKILL')
+  await w.until(async () => w.keeper.log().includes('turn_dir_removal_retry'), 'a retried removal')
+  assert.equal(await w.removed(id), false)
+  assert.equal((await w.request(['close'])).code, 0)
+  const drain = w.request(['drain', '5000'])
+  await delay(300)
+  await chmod(w.turns, 0o700)
+  assert.deepEqual((await drain).answer, { ok: true, drained: true })
+  assert.ok(await w.removed(id))
 })

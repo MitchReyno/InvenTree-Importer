@@ -190,7 +190,11 @@ const LOCK_HOLDER = [
 async function claimVmLock(vm, { env = process.env } = {}) {
   const path = lockPath(vm, env)
   mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
-  const holder = spawn('perl', ['-e', LOCK_HOLDER, path], { stdio: ['pipe', 'pipe', 'ignore'] })
+  // Its own process group, so a Ctrl-C that this process survives can't free the lock.
+  const holder = spawn('perl', ['-e', LOCK_HOLDER, path], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    detached: true,
+  })
   const outcome = await new Promise((resolve) => {
     let output = ''
     holder.stdout.on('data', (bytes) => {

@@ -124,6 +124,9 @@ export class TurnKeeper {
     this.idleWaiters = new Set()
     this.admission = { open: false }
     this.config = undefined
+    // Set while an uncertain create waits for the other turns to end before Docker restarts.
+    this.dockerRecovery = undefined
+    this.runWaiters = new Set()
   }
 
   /**
@@ -170,6 +173,9 @@ export class TurnKeeper {
     if (!this.admission.open) {
       throw new KeeperError('closed')
     }
+    if (this.dockerRecovery) {
+      throw new KeeperError('docker_recovering')
+    }
     if (this.runs.has(request.run_id)) {
       throw new KeeperError('duplicate_run')
     }
@@ -196,7 +202,8 @@ export class TurnKeeper {
       attach = await run.created
     } catch (error) {
       this.log({ event: 'start_failed', run_id: entry.run_id, error: error.message })
-      await this.stop(entry.run_id)
+      // Answered now: an uncertain create's removal can wait a long time for other turns to end.
+      this.stopInBackground(entry.run_id)
       throw new KeeperError('start_failed')
     }
     // Its owner may have gone, or `stop` arrived, while the containers were being created.
@@ -238,6 +245,9 @@ export class TurnKeeper {
     for (const path of Object.values(toolTurnDirectories(entry.turn_dir))) {
       await guestDirectory(path, owned)
     }
+    // On disk before the peer can write its reap claim into them.
+    await syncDirectory(entry.turn_dir)
+    await syncDirectory(this.turnsDir)
     await guestDirectory(join(entry.guest_dir, 'tool-sessions'), owned)
     const seccompPath = join(entry.guest_dir, 'browser-seccomp.json')
     const spec = toolTurn({
@@ -329,23 +339,56 @@ export class TurnKeeper {
     await this.finishRemoval(run.entry)
     this.runs.delete(run.entry.run_id)
     this.notifyIdle()
+    for (const waiter of [...this.runWaiters]) {
+      waiter()
+    }
+  }
+
+  /**
+   * Restarts Docker once for every uncertain create, so none of them can still register a
+   * container. New starts are refused meanwhile, and the restart waits until every other run has
+   * ended, so it interrupts no live turn.
+   */
+  recoverDocker(runId) {
+    this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
+    this.dockerRecovery ??= (async () => {
+      while (![...this.runs.values()].every((run) => run.entry.uncertain)) {
+        await new Promise((resolve) => {
+          const waiter = () => {
+            this.runWaiters.delete(waiter)
+            resolve()
+          }
+          this.runWaiters.add(waiter)
+        })
+      }
+      await this.untilSucceeded('docker_restart', () =>
+        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
+      )
+    })().finally(() => {
+      this.dockerRecovery = undefined
+    })
+    return this.dockerRecovery
   }
 
   async finishRemoval(entry, { dockerRestarted = false } = {}) {
     entry.phase = 'removing'
     await this.untilWritten(() => this.journal.write(entry))
     if (entry.uncertain && !dockerRestarted) {
-      this.log({ event: 'uncertain_create_docker_restart', run_id: entry.run_id })
-      await this.untilSucceeded('docker_restart', () =>
-        this.restartDocker({ timeoutMs: RESTART_TIMEOUT_MS }),
-      )
+      await this.recoverDocker(entry.run_id)
     }
     await this.removeContainers(entry)
     if (entry.kind === 'tools' && entry.turn_dir) {
       await this.untilSucceeded('reap_receipt', () => this.reapReceiptAttempt(entry))
     }
     if (entry.turn_dir) {
-      await rm(entry.turn_dir, { recursive: true, force: true })
+      await this.untilSucceeded('turn_dir_removal', async () => {
+        try {
+          await rm(entry.turn_dir, { recursive: true, force: true })
+          return { code: 0 }
+        } catch (error) {
+          return { code: null, stderr: error.message }
+        }
+      })
     }
     await this.untilWritten(() => this.journal.settle(entry.run_id))
     this.log({ event: 'run_removed', run_id: entry.run_id })

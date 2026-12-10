@@ -5,6 +5,7 @@ const { once } = require('node:events')
 const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
+const { setTimeout: delay } = require('node:timers/promises')
 
 const KEEPER = resolve(__dirname, '../dev/vm-keeper.cjs')
 const { claimVmLock, hostRelays, keeperConfig, keeperProbe, parseKeeperProbe } = require(KEEPER)
@@ -106,4 +107,33 @@ test('the keeper probe reads the files exactly as the installer writes them', as
   })
   // No keeper client on the path: installed, not ready.
   assert.equal(parseKeeperProbe(run({ PATH: '/usr/bin:/bin' })).ready, false)
+})
+
+test("a Ctrl-C the refresh survives doesn't free its VM lock", async (t) => {
+  const env = await limaHome(t)
+  // Like vm:setup, it lets an interrupted step finish rather than dying on the first Ctrl-C.
+  const holder = spawn(
+    process.execPath,
+    [
+      '-e',
+      `process.on('SIGINT', () => console.log('interrupted')); require(${JSON.stringify(KEEPER)}).claimVmLock('bench-agent-a', { env: { LIMA_HOME: ${JSON.stringify(env.LIMA_HOME)} } }).then(() => { console.log('held'); setInterval(() => {}, 1000) })`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'], detached: true },
+  )
+  t.after(() => holder.kill('SIGKILL'))
+  await once(holder.stdout, 'data')
+  // The terminal sends Ctrl-C to the whole foreground process group.
+  process.kill(-holder.pid, 'SIGINT')
+  await once(holder.stdout, 'data')
+  await delay(300)
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  holder.kill('SIGKILL')
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
 })

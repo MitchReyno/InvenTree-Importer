@@ -114,7 +114,12 @@ await rm(options.socket, { force: true })
 const server = createServer(serve)
 await new Promise((resolve, reject) => {
   server.once('error', reject)
-  server.listen(options.socket, resolve)
+  // Bound under a closed umask, so the socket is never reachable by others, not even before chmod.
+  const umask = process.umask(0o077)
+  server.listen(options.socket, () => {
+    process.umask(umask)
+    resolve()
+  })
 })
 await chmod(options.socket, 0o600)
 setInterval(() => {

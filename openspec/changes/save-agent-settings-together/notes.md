@@ -583,3 +583,31 @@ Round 2 found four blocking and three non-blocking findings. Two themes recur fr
 - `rc` is the only caller of `rc-service` in `install.sh`: `rg -n "rc-service" tooling/deployment/keeper/install.sh` finds only the wrapper.
 - `admission.json` is now written by the keeper (`setAdmission`) and by the installer's fallback, in the same format. It is read only by the keeper's `recover`.
 - The probe's only reader is `keeperCurrent`. The setup test's fake already printed the corrected layout.
+
+## 2026-12-10T21:30+11:00 — PR-A0 real-VM run on ee81fc8e, review round 4 (GPT-6.2 Sol, ee81fc8e)
+
+On `bench-agent-m1-local`, with `pnpm vm:setup` from this branch:
+
+- The upgrade ran every step, ending with "Turn admission: done" and admission open for the new digest.
+- A second run found every step already done (the probe fix), and no process held the install lock afterwards.
+- A plain launch printed its record and was removed with a record.
+- A tool launch with a reap claim, then SIGKILL of the keeper: recovery restarted Docker, removed every container, wrote the receipt and kept the record.
+- With the keeper stopped, its code moved aside and admission recorded open, `vm:setup` reported `turn_keeper_unanswered_fencing_docker`, fenced through Docker and reinstalled.
+- Seen once: the first SIGKILL of the keeper left OpenRC reporting it "unsupervised" until `rc-service bench-turn-keeper restart`. The second was respawned normally. Not reproduced; noted for the PR.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The host VM lock's holder shared the terminal's process group, so a Ctrl-C freed the lock while the refresh finished its step. | The holder runs in its own process group; its stdin closing is still its only end. Test: SIGINT to the refresh's group leaves the lock held. |
+| 2 | One run's uncertain create restarted Docker at once, ending other live turns. | `recoverDocker` makes it one VM-wide operation: new starts are refused with `docker_recovering`, and the restart waits until every other run has ended. The refused start answers at once; its removal continues in the background. Test: an attached turn survives another run's timed-out create, and the restart follows its end. |
+| 3 | The reap claim was written without a sync. | `writeNewDurably` in the guest's journal module syncs the file and its directory, sharing `syncDirectory` with `journalTurn`. The keeper syncs the run's turn directories and the turns directory before the peer starts. |
+| 4 | A failed turn-directory removal left a rejected removal, so drains failed until restart. | The removal is retried like the others. Test: a directory that can't be removed at first, with a drain started meanwhile that settles once it goes. |
+| 5 | The keeper socket was reachable before its chmod. | The socket is bound under umask 077. |
+
+Mutation checks: with fixes 1, 2 and 4 each undone, their tests fail.
+
+**Impact check before round 5:**
+
+- `runs.delete` has one call site, and it wakes the Docker restart's waiters, so no wait is missed. Startup recovery passes `dockerRestarted` and never enters `recoverDocker`.
+- `docker_recovering` reaches launchers as a refusal, exit 75, like `closed`; no reader matches on the code.
+- `writeNewDurably` has one caller, the reap claim. The claim's reader, the keeper's `reapReceiptAttempt`, is unchanged.
+- `detached` changes only the holder's process group. Its release is still stdin EOF, and the holder-death tests pass.
