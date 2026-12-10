@@ -52,14 +52,22 @@ async function store(
   fixture: Fixture,
   attempt: string,
   turn: number,
-  options: { daysAgo?: number; capture?: string; meta?: string; capturedAt?: string } = {},
+  options: {
+    daysAgo?: number
+    minutesAgo?: number
+    capture?: string
+    meta?: string
+    capturedAt?: string
+    provider?: string
+    state?: string
+  } = {},
 ) {
   await fixture.db.pool.query(
     `
     INSERT INTO agent_session_raw_output
       (attempt_id, turn_count, provider, settled_state, meta, capture, captured_at)
-    VALUES ($1, $2, 'claude', 'failed', $3, $4,
-      COALESCE($6::timestamptz, now() - make_interval(days => $5)))`,
+    VALUES ($1, $2, $7, $8, $3, $4,
+      COALESCE($6::timestamptz, now() - make_interval(days => $5, mins => $9)))`,
     [
       attempt,
       turn,
@@ -67,6 +75,9 @@ async function store(
       options.capture ?? JSON.stringify({ stdout: `stdout ${turn}`, stderr: `err ${turn}` }),
       options.daysAgo ?? 0,
       options.capturedAt ?? null,
+      options.provider ?? 'claude',
+      options.state ?? 'failed',
+      options.minutesAgo ?? 0,
     ],
   )
 }
@@ -346,7 +357,7 @@ test("a stored record reads back with the provider's message kept and a known va
 
 test('rows the writer would never store read as unavailable, never as an error', async (t) => {
   const fixture = await fixtureFor(t)
-  const attempt = await attemptWithTurns(fixture, 6)
+  const attempt = await attemptWithTurns(fixture, 8)
   // PostgreSQL takes `infinity`, which passes the cutoff and isn't a date.
   await store(fixture, attempt, 1, { capturedAt: 'infinity' })
   const withheld = { ...META, withheld: 'credentials_unestablished' }
@@ -361,12 +372,17 @@ test('rows the writer would never store read as unavailable, never as an error',
   await store(fixture, attempt, 6, {
     capture: JSON.stringify({ stdout: 'printed', stderr: '', capture: 'unexpected' }),
   })
+  // A provider column no writer would fill, and a state the writer never stores.
+  await store(fixture, attempt, 7, { provider: 'claude'.repeat(1000) })
+  await store(fixture, attempt, 8, { state: 'running' })
 
   const read = await list(fixture, attempt)
 
   assert.deepEqual(
     read.turns.map((item) => [item.turn, item.available]),
     [
+      ['8', false],
+      ['7', false],
       ['6', true],
       ['5', true],
       ['4', false],
@@ -375,7 +391,24 @@ test('rows the writer would never store read as unavailable, never as an error',
       ['1', false],
     ],
   )
-  for (const number of ['1', '2', '3', '4', '5', '6']) {
+  for (const number of ['1', '2', '3', '4', '5', '6', '7', '8']) {
     assert.deepEqual(await turn(fixture, attempt, number), { turn: number, available: false })
   }
+})
+
+test('the cutoff is 14 days of elapsed time', async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 2)
+  await store(fixture, attempt, 1, { daysAgo: 14, minutesAgo: 1 })
+  await store(fixture, attempt, 2, { daysAgo: 14, minutesAgo: -1 })
+
+  const read = await list(fixture, attempt)
+
+  assert.deepEqual(
+    read.turns.map((item) => [item.turn, item.available]),
+    [
+      ['2', true],
+      ['1', false],
+    ],
+  )
 })

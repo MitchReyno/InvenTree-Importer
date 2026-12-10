@@ -311,18 +311,20 @@ test('an open dialog stays on the attempt it opened for when the row moves to a 
 })
 
 test('a chosen turn the refreshed list no longer holds falls back to the newest', async () => {
-  const first = { turn_count: '2', turns: [summary('2'), summary('1')] }
-  const read = reader(first, { '1': text('1'), '2': text('2'), '3': text('3') })
+  // The list holds the newest 50 turns, so turn 51 pushes turn 1 out of it.
+  const listed = (newest: number) =>
+    Array.from({ length: 50 }, (_, index) => summary(String(newest - index)))
+  const turns = Object.fromEntries(['1', '50', '51'].map((turn) => [turn, text(turn)]))
+  const read = reader({ turn_count: '50', turns: listed(50) }, turns)
   const cache = createServerQueryClient()
   const { user, dialog } = await open(read, cache)
-  await within(dialog).findByText('stdout of turn 2')
+  await within(dialog).findByText('stdout of turn 50')
   await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Turn' }), '1')
   await within(dialog).findByText('stdout of turn 1')
 
-  // A third turn pushes turn 1 out of a list that holds two.
-  read.rawOutput.mockResolvedValue({ turn_count: '3', turns: [summary('3'), summary('2')] })
+  read.rawOutput.mockResolvedValue({ turn_count: '51', turns: listed(51) })
   await act(() => cache.invalidateQueries())
 
-  expect(await within(dialog).findByText('stdout of turn 3')).toBeInTheDocument()
-  expect(within(dialog).getByRole('combobox', { name: 'Turn' })).toHaveValue('3')
+  expect(await within(dialog).findByText('stdout of turn 51')).toBeInTheDocument()
+  expect(within(dialog).getByRole('combobox', { name: 'Turn' })).toHaveValue('51')
 })

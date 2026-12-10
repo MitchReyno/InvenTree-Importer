@@ -271,7 +271,7 @@ Rejected: keeping the record in the `agent_session_failure` diagnostic, which is
 
 ### Retention by the agent worker, with expiry checked on read
 
-`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role, on the raw output connection above. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
+`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role, on the raw output connection above. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at` more than 336 elapsed hours (14 days) ago, counted in hours so a clock change can't stretch it, through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
 
 Reads apply the same cutoff, so a late sweep can't extend access.
 

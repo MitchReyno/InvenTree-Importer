@@ -6,6 +6,7 @@ const {
   schemas,
   Id,
   Revision,
+  CursorSequence,
   MEDIA_SOURCE_MAX_BYTES,
   CREDENTIAL_COMMAND_BUDGET_MS,
   CREDENTIAL_SOCKET_MARGIN_MS,
@@ -308,14 +309,9 @@ async function main() {
         },
       },
       '/api/v1/agent-sessions/{attemptId}/raw-output': {
-        parameters: [{ name: 'attemptId', in: 'path', required: true, schema: Id }],
         get: get('RawOutputTurnList', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/agent-sessions/{attemptId}/raw-output/{turn}': {
-        parameters: [
-          { name: 'attemptId', in: 'path', required: true, schema: Id },
-          { name: 'turn', in: 'path', required: true, schema: Revision },
-        ],
         get: get('RawOutputTurn', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/agent-sessions': {
@@ -602,10 +598,12 @@ async function main() {
     },
     components: { schemas },
   }
-  // Path parameters are IDs, except a question figure's position and size.
+  // Path parameters are IDs, except a question figure's position and size, and a raw output
+  // turn: any int64, 0 included, as a turn outside `1..turn_count` is not found, not invalid.
   const PATH_PARAMETER_SCHEMAS = {
     index: { type: 'integer', minimum: 1, maximum: 5 },
     size: { type: 'string', enum: ['view', 'thumb'] },
+    turn: CursorSequence,
   }
   for (const [path, item] of Object.entries(document.paths)) {
     const names = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])

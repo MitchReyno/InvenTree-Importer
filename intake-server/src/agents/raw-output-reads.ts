@@ -13,8 +13,24 @@ import { fail } from '#/processing/model.ts'
 import {
   CAPTURE_MAX_BYTES,
   META_MAX_BYTES,
-  RAW_OUTPUT_RETENTION_DAYS,
+  RAW_OUTPUT_RETENTION_HOURS,
+  STORED_LABEL_MAX_BYTES,
+  storedKind,
 } from './raw-output-storage.ts'
+
+/**
+ * The conditions a row must meet to be selected at all, from `$1` (the attempt) on: within the
+ * retention period as elapsed time, and every selected column within the writer's own size
+ * limits, so a row the writer would never store is never sent to the API. A row left out reads as
+ * unavailable. The turn read adds the same bound for `capture`.
+ */
+const STORED_ROW = `
+  attempt_id = $1
+  AND captured_at >= now() - make_interval(hours => $2)
+  AND octet_length(provider) <= $3
+  AND octet_length(settled_state) <= $3
+  AND octet_length(meta) <= $4`
+const STORED_ROW_PARAMETERS = [RAW_OUTPUT_RETENTION_HOURS, STORED_LABEL_MAX_BYTES, META_MAX_BYTES]
 
 /** A stored row's columns other than its text, as the list and the turn read select them. */
 interface RecordRow {
@@ -23,8 +39,7 @@ interface RecordRow {
   settled_state: string
   /** A `Date`, or a number for PostgreSQL's `infinity`, which the column accepts. */
   captured_at: unknown
-  /** Null when larger than the writer ever stores, so it is never sent to the API. */
-  meta: string | null
+  meta: string
 }
 
 /**
@@ -49,7 +64,8 @@ async function scopedTurnCount(client: PoolClient, binding: ProcessingConfig, at
 /** The turn its stored columns describe, or unavailable when they don't make a valid record. */
 function turnSummary(turn: string, row: RecordRow | undefined): RawOutputTurnSummaryDto {
   const unavailable = { turn, available: false as const }
-  if (!row || row.meta === null) {
+  // The writer's own provider and state check, so a row it would refuse never reads as available.
+  if (!row || !storedKind(row.provider, row.settled_state)) {
     return unavailable
   }
   const capturedAt = row.captured_at
@@ -94,19 +110,11 @@ export async function readRawOutputList(
 
     const records = await client.query<RecordRow>(
       `
-      SELECT turn_count::text AS turn, provider, settled_state, captured_at,
-        CASE WHEN octet_length(meta) <= $5 THEN meta END AS meta
+      SELECT turn_count::text AS turn, provider, settled_state, captured_at, meta
       FROM agent_session_raw_output
-      WHERE attempt_id = $1
-        AND turn_count BETWEEN $2 AND $3
-        AND captured_at >= now() - make_interval(days => $4)`,
-      [
-        attemptId,
-        firstTurn.toString(),
-        turnCount.toString(),
-        RAW_OUTPUT_RETENTION_DAYS,
-        META_MAX_BYTES,
-      ],
+      WHERE ${STORED_ROW}
+        AND turn_count BETWEEN $5 AND $6`,
+      [attemptId, ...STORED_ROW_PARAMETERS, firstTurn.toString(), turnCount.toString()],
     )
     const recordByTurn = new Map(records.rows.map((row) => [row.turn, row]))
 
@@ -152,22 +160,19 @@ export async function readRawOutputTurn(
       fail('raw_output_not_found', 404)
     }
 
-    // Text past the writer's own limits is never sent to the API, so a bad row costs nothing.
-    const result = await client.query<RecordRow & { capture: string | null }>(
+    const result = await client.query<RecordRow & { capture: string }>(
       `
-      SELECT turn_count::text AS turn, provider, settled_state, captured_at,
-        CASE WHEN octet_length(meta) <= $4 THEN meta END AS meta,
-        CASE WHEN octet_length(capture) <= $5 THEN capture END AS capture
+      SELECT turn_count::text AS turn, provider, settled_state, captured_at, meta, capture
       FROM agent_session_raw_output
-      WHERE attempt_id = $1
-        AND turn_count = $2
-        AND captured_at >= now() - make_interval(days => $3)`,
-      [attemptId, turn.toString(), RAW_OUTPUT_RETENTION_DAYS, META_MAX_BYTES, CAPTURE_MAX_BYTES],
+      WHERE ${STORED_ROW}
+        AND octet_length(capture) <= $5
+        AND turn_count = $6`,
+      [attemptId, ...STORED_ROW_PARAMETERS, CAPTURE_MAX_BYTES, turn.toString()],
     )
     const row = result.rows[0]
     const unavailable = { turn: turn.toString(), available: false as const }
     const summary = turnSummary(turn.toString(), row)
-    if (!row || row.capture === null || !summary.available) {
+    if (!row || !summary.available) {
       return unavailable
     }
 
