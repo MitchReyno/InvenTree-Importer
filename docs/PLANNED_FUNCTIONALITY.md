@@ -139,6 +139,26 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 - Prerequisites: BI-016 (`settings-debug-mode`) for the Settings › Agents structure (#226) and agent-setting sealing (#227), both merged. Read BI-010 before changing the Codex tool surface. Requalifying needs Mitch's fresh go-ahead for a live provider run.
 - OpenSpec: [simplify-vm-agent-web-and-setup](../openspec/changes/archive/2026-11-23-simplify-vm-agent-web-and-setup/)
 
+#### BI-042 — Write approved imports to a real InvenTree
+
+Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Add a qualified write profile for a real InvenTree that keeps the executor's guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). The executor's stock barcode attribution works only on the fake, because InvenTree's stock-create API has no writable barcode, so the plan must choose how real creates are attributed and verified. Qualify it on the local development InvenTree before any external server, and check the fake against the real server's behaviour.
+
+- Change: `write-to-real-inventree`
+- Status: Proposed — captured with a brief; planned in full when picked up.
+- Size: Unknown
+- Prerequisites: Unknown — not assessed. [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree to qualify against. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support) and [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
+
+#### BI-043 — Import parity with the CLI
+
+The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records: stock batch, tags, packaging, condition, notes and price; category and parameter template creation; datasheets on the ManufacturerPart, with mirroring and page ranges; provenance attachments; the import archive; and parameter changes on existing Parts. Purchase orders stay with BI-005 and descriptions with BI-015.
+
+- Change: `import-parity-with-cli`
+- Status: Proposed — captured with a brief; planned in full when picked up.
+- Size: Unknown
+- Prerequisites: Unknown — not assessed. Can be built and tested on the fake before [BI-042](#bi-042--write-approved-imports-to-a-real-inventree).
+- OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
+
 ## Fixes
 
 ### High
