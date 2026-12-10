@@ -243,7 +243,7 @@ test('a closed keeper refuses every start before Docker is called', async (t) =>
   assert.deepEqual(await w.calls(), [])
 })
 
-test('admission opens only for the installed digest, and a start must match the installation', async (t) => {
+test('admission opens only for the installed digest, and a malformed installation is refused', async (t) => {
   const w = await world(t)
   await w.startKeeper()
   assert.deepEqual((await w.request(['open', 'b'.repeat(64)])).answer, {
@@ -251,10 +251,22 @@ test('admission opens only for the installed digest, and a start must match the 
     error: 'digest_mismatch',
   })
   assert.equal((await w.request(['open', DIGEST])).code, 0)
-  const other = w.client(['launch', runId(3), 'claude', 'plain', 'file', w.guestDir, 'other:tag'], {
+  for (const [guestDir, image] of [
+    [w.guestDir, 'bad image'],
+    ['relative/guest', 'runner:test'],
+    [`${w.guestDir}/../elsewhere`, 'runner:test'],
+  ]) {
+    const refused = w.client(['launch', runId(3), 'claude', 'plain', 'file', guestDir, image], {
+      input: '',
+    })
+    assert.match((await refused.done).stderr, /invalid_request/)
+  }
+  // A qualification run's own guest directory and image are admitted while the keeper is open.
+  const other = w.client(['launch', runId(3), 'none', 'plain', 'file', w.root, 'runner:other'], {
     input: '',
   })
-  assert.match((await other.done).stderr, /installation_mismatch/)
+  assert.equal((await other.done).code, 0)
+  assert.ok((await w.calls())[0].includes('runner:other'))
 })
 
 test("a launcher's death stops its run, and an overdue stop from another connection ends the attach", async (t) => {

@@ -105,4 +105,4 @@ await chmod(options.socket, 0o600)
 setInterval(() => {
   keeper.journal.pruneRecords().catch(() => undefined)
 }, RECORD_PRUNE_INTERVAL_MS).unref()
-log({ event: 'listening', ...keeper.status() })
+log({ event: 'listening', ...(await keeper.status()) })

@@ -116,6 +116,9 @@ cleanup() {
     done
   fi
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
+  if [[ -n $keeper_opened ]]; then
+    bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn close
+  fi
   if [[ -n "$app_image" ]]; then bounded "$(remaining)" /dev/null docker rm -f "$app"; fi
   bounded "$(remaining)" /dev/null docker rm -f "$db"
 
@@ -206,6 +209,21 @@ EOF
   export PATH="$state/bin:$PATH"
 }
 
+# The VM's turn keeper admits no turn while closed, which it is after `pnpm vm:setup`. The run opens
+# it for the image digest it was installed with, and closes it again at cleanup only if it opened it.
+keeper_opened=''
+open_keeper() {
+  local status digest
+  if ! status=$("$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn status); then
+    echo "smoke: VM $vm has no turn keeper; run pnpm vm:setup first" >&2
+    return 1
+  fi
+  if [[ $status == *'"open":true'* ]]; then return 0; fi
+  digest=$(sed -n 's/.*"digest":"\([0-9a-f]\{64\}\)".*/\1/p' <<< "$status")
+  "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn open "$digest" >/dev/null || return 1
+  keeper_opened=1
+}
+
 # Starts the relay with the given lanes, replacing a running one.
 start_relay() {
   if [[ ${INTAKE_VM_STATUS_FORWARDING:-} != 0 ]]; then
@@ -213,6 +231,7 @@ start_relay() {
     return 1
   fi
   stop_relay
+  open_keeper || return 1
   export INTAKE_TEST_VM_RELAY_TURNS=$1
   # Its error output, guest launches included, is kept for the tests to read.
   INTAKE_VM_RELAY_TURNS=$1 "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &

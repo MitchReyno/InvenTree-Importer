@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   DELIVERIES,
+  GUEST_DIR,
+  IMAGE,
   KINDS,
   ROUTES,
   RUN_ID,
@@ -52,6 +54,11 @@ function checkStartRequest(request) {
     ROUTES.has(request.route) &&
     KINDS.has(request.kind) &&
     DELIVERIES.has(request.delivery) &&
+    typeof request.guest_dir === 'string' &&
+    GUEST_DIR.test(request.guest_dir) &&
+    !request.guest_dir.split('/').includes('..') &&
+    typeof request.image === 'string' &&
+    IMAGE.test(request.image) &&
     !(request.kind === 'tools' && request.route === 'none')
   if (!valid) {
     throw new KeeperError('invalid_request')
@@ -132,10 +139,6 @@ export class TurnKeeper {
     if (!this.admission.open) {
       throw new KeeperError('closed')
     }
-    const config = this.config
-    if (request.image !== config?.image || request.guest_dir !== config?.guest_dir) {
-      throw new KeeperError('installation_mismatch')
-    }
     if (this.runs.has(request.run_id)) {
       throw new KeeperError('duplicate_run')
     }
@@ -144,8 +147,9 @@ export class TurnKeeper {
       route: request.route,
       kind: request.kind,
       delivery: request.delivery,
-      guest_dir: config.guest_dir,
-      image: config.image,
+      // The relay's own installation: the managed one, or a qualification run's.
+      guest_dir: request.guest_dir,
+      image: request.image,
       phase: 'creating',
       ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
     }
@@ -421,10 +425,12 @@ export class TurnKeeper {
     }
   }
 
-  status() {
+  /** Admission, the installed digest as the refresh helper last wrote it, and the journaled runs. */
+  async status() {
+    const config = await this.journal.config()
     return {
       open: this.admission.open,
-      digest: this.config?.digest ?? null,
+      digest: config?.digest ?? null,
       runs: [...this.runs.values()].map(({ entry }) => ({
         run_id: entry.run_id,
         phase: entry.phase,

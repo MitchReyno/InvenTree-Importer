@@ -8,6 +8,9 @@ export const KINDS = new Set(['plain', 'tools'])
 export const DELIVERIES = new Set(['inline', 'file'])
 /** Run identities are the relay's random UUIDs; nothing else reaches a container name or path. */
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** A launch's private guest directory and runner image, as the relay checks its own arguments. */
+export const GUEST_DIR = /^\/[a-zA-Z0-9_./-]+$/
+export const IMAGE = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]+$/
 
 const GUEST_ENTRY = ['node', '--import', 'tsx', 'src/agents/shared-vm/guest-main.ts']
 const WORKER_ENTRY = ['node', '--import', 'tsx', 'src/agents/shared-vm/tool-worker.ts']
