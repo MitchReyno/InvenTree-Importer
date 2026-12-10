@@ -167,7 +167,7 @@ None yet.
   - Task 2.5 stays unchecked until the timings are attached at publication; the note now says they go in the PR description.
   - Round 1's entry had a time later than round 2's; it now carries the round 1 fix commit's time.
   - Checks: `guest-bundle-imports` and `build-guest` pass, and Prettier. The stopping rule ends the loop here; the round 3 fixes were not reviewed again.
-- **2026-12-10T21:40+11:00, archive (task 3).** PR-1 merged as [#549](https://github.com/MitchReyno/InvenTree-Importer/pull/549) and PR-2 as [#555](https://github.com/MitchReyno/InvenTree-Importer/pull/555), each after green CI including the full PostgreSQL and process tiers. Their timing evidence is in each PR description's Evidence section, and `prepared-vm-guests` (BI-036) links both as its starting point. `prepared-vm-guests`, `automatic-qualification-cleanup` (BI-037) and `vm-checkout-ownership` (BI-039) now link to the archived change. Every open item below is a filed known issue or is owned by one of those three changes. Neither PR's last review round covered its final head: tasks 1.7 and 2.6 name the reviewed commits and what came after.
+- **2026-12-10T21:40+11:00, archive (task 3).** PR-1 merged as [#549](https://github.com/MitchReyno/InvenTree-Importer/pull/549) and PR-2 as [#555](https://github.com/MitchReyno/InvenTree-Importer/pull/555), each after green CI including the full PostgreSQL and process tiers. Their timing evidence is in each PR description's Evidence section, and `prepared-vm-guests` (BI-036) links both as its starting point. `prepared-vm-guests`, `automatic-qualification-cleanup` (BI-037) and `vm-checkout-ownership` (BI-039) now link to the archived change. Every open item below is a filed known issue or is owned by one of those three changes. Neither PR's last review round covered its final head, so a post-merge review (GPT-6.2 Sol) covered both tails: PR-1's 887a5fad to 27b3b8cc and PR-2's 8b11ec51 to f1f8e761, each including its merge of `main`. It found nothing blocking. Both merges kept both parents' edits, and none of the four guest entries has a runtime path to `session-runner.ts`, `src/db/`, `pg` or `drizzle-orm`. Its two findings were the wording of tasks 1.7 and 2.6, which now record both reviews.
 
 ## Plan review
 
@@ -453,8 +453,8 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 ## Open items
 
-- **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
-- **Two checkouts on one VM:** deferred limit; enforcement owned by `vm-checkout-ownership` (BI-039).
+- **Automatic qualification cleanup:** deferred to [`automatic-qualification-cleanup`](../../automatic-qualification-cleanup/) (BI-037) with round 21's open findings.
+- **Two checkouts on one VM:** deferred limit; enforcement owned by [`vm-checkout-ownership`](../../vm-checkout-ownership/) (BI-039).
 - **Known issue from PR-2:** [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554) (a turn cancelled just after its guest starts can end as an unconfirmed reap; no `TODO`, since the cause is not yet located at one code site).
 - **Known issues from PR-1:** [#539](https://github.com/MitchReyno/InvenTree-Importer/issues/539) (a relay once stayed running after `SIGTERM`), [#540](https://github.com/MitchReyno/InvenTree-Importer/issues/540) (the status pump treats a Lima multiplexing warning as a failed start; `TODO(#540)` in `relay.mjs`), [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546) (qualification witness or marker left after an interrupted row; `TODO(#546)` in `witness.sh`), [#548](https://github.com/MitchReyno/InvenTree-Importer/issues/548) (a computed dynamic import of a `.ts` file passes the bundle build; `TODO(#548)` in `build-guest.cjs`).
-- **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
+- **Prepared guests:** moved to [`prepared-vm-guests`](../../prepared-vm-guests/) (BI-036) with round 5's four open findings; not reviewed until it is picked up.

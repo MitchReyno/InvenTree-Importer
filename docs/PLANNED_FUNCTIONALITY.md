@@ -291,7 +291,7 @@ VM qualification is run by hand, and after a failed or timed-out row the operato
 
 #### BI-039 — One checkout owns the agent VM at a time
 
-Every checkout on a machine points the agent VM at the same runner tag, and nothing stops one checkout from refreshing the image while another checkout's relays are using it. Once BI-038 requires launchers and runner from the same version, that makes the first checkout's guests fail before they greet. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
+Every checkout on a machine points the agent VM at the same runner tag, and nothing stops one checkout from refreshing the image while another checkout's relays are using it. Since BI-038, launchers and runner must come from the same version: if the refresh puts an image without the guest bundles under a checkout whose launchers start bundles, that checkout's next guest fails before it greets. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
 
 - Change: `vm-checkout-ownership`
 - Status: Proposed — deferred limit from BI-038's plan review; planned in full when picked up.
