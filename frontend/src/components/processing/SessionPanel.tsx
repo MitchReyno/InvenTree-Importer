@@ -98,7 +98,9 @@ export function SessionPanel({
           load={client.failure}
         />
       )}
-      {failed && rawOutput && <RawOutputButton attemptId={current.id} reader={rawOutput} />}
+      {current && FAILED_SESSION_STATES.has(sessionState) && rawOutput && (
+        <RawOutputButton attemptId={current.id} reader={rawOutput} />
+      )}
       <section aria-label="Agent session">
         {latest ? (
           <VisuallyHidden role="status" aria-live="polite">

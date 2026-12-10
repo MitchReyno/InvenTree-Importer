@@ -16,7 +16,8 @@ export function RawOutputButton({
   /** Names the session where several rows offer the button. */
   subject?: string
 }) {
-  const [open, setOpen] = useState(false)
+  // The attempt the operator opened, kept so a row that moves to a new attempt doesn't switch it.
+  const [openFor, setOpenFor] = useState<string>()
 
   return (
     <>
@@ -24,12 +25,16 @@ export function RawOutputButton({
         size="sm"
         variant="ghost"
         aria-label={subject ? `Raw output: ${subject}` : undefined}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpenFor(attemptId)}
       >
         Raw output
       </Button>
-      {open && (
-        <RawOutputDialog attemptId={attemptId} reader={reader} onClose={() => setOpen(false)} />
+      {openFor && (
+        <RawOutputDialog
+          attemptId={openFor}
+          reader={reader}
+          onClose={() => setOpenFor(undefined)}
+        />
       )}
     </>
   )

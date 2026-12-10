@@ -7,18 +7,27 @@ import type {
   RawOutputTurnListDto,
   RawOutputTurnSummaryDto,
 } from '@invimport/contracts'
-import { Button, Dialog, Spinner } from '#/components/ui'
+import { Button, Dialog, SegmentedControl, Spinner } from '#/components/ui'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 /** The two reads the dialog makes: an attempt's turn list, and one turn's text when it's shown. */
 export type RawOutputReader = {
-  rawOutput: (attemptId: string) => Promise<RawOutputTurnListDto>
-  rawOutputTurn: (attemptId: string, turn: string) => Promise<RawOutputTurnDto>
+  rawOutput: (attemptId: string, signal?: AbortSignal) => Promise<RawOutputTurnListDto>
+  rawOutputTurn: (
+    attemptId: string,
+    turn: string,
+    signal?: AbortSignal,
+  ) => Promise<RawOutputTurnDto>
 }
 
 type Stream = 'stdout' | 'stderr'
+
+const STREAMS = [
+  { id: 'stdout', label: 'stdout' },
+  { id: 'stderr', label: 'stderr' },
+]
 
 const STATE_WORDS: Record<string, string> = {
   finished: 'finished',
@@ -31,7 +40,11 @@ const STATE_WORDS: Record<string, string> = {
   cancelled: 'cancelled',
 }
 
-/** Read only while the dialog is open: nothing is kept once it closes, and nothing retries. */
+/**
+ * Read only while the dialog is open: closing cancels a read in flight (each read takes its
+ * query's signal) and keeps nothing, and nothing retries. Live refreshes may read again while
+ * it's open; the text shown always follows the list's latest availability.
+ */
 const OPEN_ONLY = { retry: false, gcTime: 0, staleTime: Infinity } as const
 
 function bytes(count: number) {
@@ -107,12 +120,12 @@ export function RawOutputDialog({
   const scope = useServerScope()
   const [chosenTurn, setChosenTurn] = useState<string>()
   const [stream, setStream] = useState<Stream>('stdout')
+  const [copyMessage, setCopyMessage] = useState<string>()
   const turnSelectId = useId()
-  const panelId = useId()
 
   const list = useQuery({
     queryKey: serverQueryKey(scope, 'raw-output-list', attemptId),
-    queryFn: () => reader.rawOutput(attemptId),
+    queryFn: ({ signal }) => reader.rawOutput(attemptId, signal),
     ...OPEN_ONLY,
   })
   const turns = list.data?.turns ?? []
@@ -121,16 +134,22 @@ export function RawOutputDialog({
   const shownSummary = turns.find((turn) => turn.turn === shownTurn)
   const turnRead = useQuery({
     queryKey: serverQueryKey(scope, 'raw-output-turn', attemptId, shownTurn ?? 'none'),
-    queryFn: () => reader.rawOutputTurn(attemptId, shownTurn!),
+    queryFn: ({ signal }) => reader.rawOutputTurn(attemptId, shownTurn!, signal),
     enabled: shownSummary?.available === true,
     ...OPEN_ONLY,
   })
-  const turnText = turnRead.data?.available ? turnRead.data : undefined
+  // A turn the latest list reads as unavailable shows no text, even one read before it expired.
+  const turnText = shownSummary?.available && turnRead.data?.available ? turnRead.data : undefined
   const shownText = turnText ? turnText[stream] : ''
   const olderHidden = list.data ? BigInt(list.data.turn_count) > BigInt(turns.length) : false
 
   async function copyShown() {
-    await navigator.clipboard.writeText(shownText)
+    try {
+      await navigator.clipboard.writeText(shownText)
+      setCopyMessage(`Copied ${stream}.`)
+    } catch {
+      setCopyMessage("Couldn't copy: the browser refused clipboard access.")
+    }
   }
 
   return (
@@ -188,20 +207,13 @@ export function RawOutputDialog({
             )}
             {turnText && (
               <>
-                <Tabs role="tablist" aria-label="Stream">
-                  {(['stdout', 'stderr'] as const).map((name) => (
-                    <Button
-                      key={name}
-                      size="sm"
-                      variant={name === stream ? 'secondary' : 'ghost'}
-                      role="tab"
-                      aria-selected={name === stream}
-                      aria-controls={panelId}
-                      onClick={() => setStream(name)}
-                    >
-                      {name}
-                    </Button>
-                  ))}
+                <Toolbar>
+                  <SegmentedControl
+                    label="Stream"
+                    options={STREAMS}
+                    value={stream}
+                    onChange={(id) => setStream(id as Stream)}
+                  />
                   <Actions>
                     <Button size="sm" variant="ghost" onClick={() => void copyShown()}>
                       Copy
@@ -214,8 +226,9 @@ export function RawOutputDialog({
                       Download
                     </Button>
                   </Actions>
-                </Tabs>
-                <Output id={panelId} role="tabpanel" aria-label={stream} tabIndex={0}>
+                </Toolbar>
+                {copyMessage && <Muted role="status">{copyMessage}</Muted>}
+                <Output aria-label={stream} tabIndex={0}>
                   {shownText || <Muted as="span">Nothing was printed to {stream}.</Muted>}
                 </Output>
                 {outputNotes(turnText.meta).length > 0 && (
@@ -266,7 +279,7 @@ const Muted = styled.p`
   color: ${color.muted};
 `
 
-const Tabs = styled.div`
+const Toolbar = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import {
+  assertRawOutputCapture,
   conforms,
   RAW_OUTPUT_LIST_MAX_TURNS,
   type RawOutputTurnDto,
@@ -16,7 +17,8 @@ interface RecordRow {
   turn: string
   provider: string
   settled_state: string
-  captured_at: Date
+  /** A `Date`, or a number for PostgreSQL's `infinity`, which the column accepts. */
+  captured_at: unknown
   meta: string
 }
 
@@ -45,6 +47,11 @@ function turnSummary(turn: string, row: RecordRow | undefined): RawOutputTurnSum
   if (!row) {
     return unavailable
   }
+  const capturedAt = row.captured_at
+  const validTime = capturedAt instanceof Date && !Number.isNaN(capturedAt.getTime())
+  if (!validTime) {
+    return unavailable
+  }
   let meta: unknown
   try {
     meta = JSON.parse(row.meta)
@@ -56,7 +63,7 @@ function turnSummary(turn: string, row: RecordRow | undefined): RawOutputTurnSum
     available: true,
     provider: row.provider,
     settled_state: row.settled_state,
-    captured_at: row.captured_at.toISOString(),
+    captured_at: capturedAt.toISOString(),
     meta,
   }
   return conforms('RawOutputTurnSummary', summary)
@@ -156,7 +163,22 @@ export async function readRawOutputTurn(
       return unavailable
     }
     const { stdout, stderr } = (text ?? {}) as { stdout?: unknown; stderr?: unknown }
-    const read = { ...summary, stdout, stderr }
-    return conforms('RawOutputTurn', read) ? (read as RawOutputTurnDto) : unavailable
+    const candidate = { ...summary, stdout, stderr }
+    if (!conforms('RawOutputTurn', candidate)) {
+      return unavailable
+    }
+    const read = candidate as Extract<RawOutputTurnDto, { available: true }>
+    // The writer's own rules, byte limits and no text when withheld, checked on what was stored.
+    const { stdout: stdoutTotals, stderr: stderrTotals, ...flags } = read.meta
+    try {
+      assertRawOutputCapture({
+        stdout: { text: read.stdout, ...stdoutTotals },
+        stderr: { text: read.stderr, ...stderrTotals },
+        ...flags,
+      })
+    } catch {
+      return unavailable
+    }
+    return read
   })
 }

@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Pool } from 'pg'
+import { RAW_OUTPUT_STDOUT_MAX_BYTES } from '@invimport/contracts'
 import type { RawOutputMetaDto, RawOutputTurnDto, RawOutputTurnListDto } from '@invimport/contracts'
 import { processingFixture, type ProcessingFixtureOptions } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
@@ -51,19 +52,21 @@ async function store(
   fixture: Fixture,
   attempt: string,
   turn: number,
-  options: { daysAgo?: number; capture?: string; meta?: string } = {},
+  options: { daysAgo?: number; capture?: string; meta?: string; capturedAt?: string } = {},
 ) {
   await fixture.db.pool.query(
     `
     INSERT INTO agent_session_raw_output
       (attempt_id, turn_count, provider, settled_state, meta, capture, captured_at)
-    VALUES ($1, $2, 'claude', 'failed', $3, $4, now() - make_interval(days => $5))`,
+    VALUES ($1, $2, 'claude', 'failed', $3, $4,
+      COALESCE($6::timestamptz, now() - make_interval(days => $5)))`,
     [
       attempt,
       turn,
       options.meta ?? JSON.stringify(META),
       options.capture ?? JSON.stringify({ stdout: `stdout ${turn}`, stderr: `err ${turn}` }),
       options.daysAgo ?? 0,
+      options.capturedAt ?? null,
     ],
   )
 }
@@ -339,4 +342,30 @@ test("a stored record reads back with the provider's message kept and a known va
   assert.match(read.stdout, /quota canary-7f3a exceeded for token \[redacted: CANARY_SECRET\]/)
   assert.equal(JSON.stringify(read).includes(secret), false)
   assert.equal(read.meta.redactions, 1)
+})
+
+test('rows the writer would never store read as unavailable, never as an error', async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 3)
+  // PostgreSQL takes `infinity`, which passes the cutoff and isn't a date.
+  await store(fixture, attempt, 1, { capturedAt: 'infinity' })
+  const withheld = { ...META, withheld: 'credentials_unestablished' }
+  await store(fixture, attempt, 2, { meta: JSON.stringify(withheld) })
+  // Within the schema's UTF-16 length, over the writer's UTF-8 byte limit.
+  const wide = '€'.repeat(Math.floor(RAW_OUTPUT_STDOUT_MAX_BYTES / 3) + 1)
+  await store(fixture, attempt, 3, { capture: JSON.stringify({ stdout: wide, stderr: '' }) })
+
+  const read = await list(fixture, attempt)
+
+  assert.deepEqual(
+    read.turns.map((item) => [item.turn, item.available]),
+    [
+      ['3', true],
+      ['2', true],
+      ['1', false],
+    ],
+  )
+  for (const number of ['1', '2', '3']) {
+    assert.deepEqual(await turn(fixture, attempt, number), { turn: number, available: false })
+  }
 })

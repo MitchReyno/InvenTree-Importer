@@ -84,7 +84,7 @@ export function AttemptDivider({
           load={loadFailure}
         />
       )}
-      {failed && rawOutput && (
+      {FAILED_SESSION_STATES.has(attempt.session_state ?? '') && rawOutput && (
         <div>
           <RawOutputButton attemptId={attempt.id} reader={rawOutput} subject={title} />
         </div>

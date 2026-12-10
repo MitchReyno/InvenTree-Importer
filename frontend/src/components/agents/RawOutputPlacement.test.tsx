@@ -54,7 +54,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
   await user.click(button)
 
   expect(await screen.findByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith(S.attempt(1))
+  expect(read.rawOutput).toHaveBeenCalledWith(S.attempt(1), expect.any(AbortSignal))
   expect(failure).not.toHaveBeenCalled()
 })
 
@@ -97,13 +97,18 @@ test("a failed Processing row offers Raw output even when its failure's cause wa
   await user.click(screen.getByRole('button', { name: /^Raw output: / }))
 
   expect(await screen.findByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt)
+  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt, expect.any(AbortSignal))
 })
 
-function header(state: 'failed' | 'finished', read: RawOutputReader) {
+function header(
+  state: 'failed' | 'finished' | 'running',
+  read: RawOutputReader,
+  failure?: SessionFailureSummaryDto,
+) {
   const attempt = attemptHeader({
-    state: state === 'failed' ? 'failed' : 'ready',
+    state: { failed: 'failed', finished: 'ready', running: 'running' }[state] as 'failed',
     session_state: state,
+    ...(failure ? { failure } : {}),
   })
   return (
     <SessionPageHeader
@@ -160,7 +165,7 @@ test("an earlier failed attempt's divider opens that attempt's turns", async () 
   await user.click(screen.getByRole('button', { name: /^Raw output: Attempt 1/ }))
 
   expect(await screen.findByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt)
+  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt, expect.any(AbortSignal))
 })
 
 test("a failed session's drawer offers Raw output for its current attempt", async () => {
@@ -185,5 +190,20 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
   await user.click(await screen.findByRole('button', { name: 'Raw output' }))
 
   expect(await screen.findByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt)
+  expect(read.rawOutput).toHaveBeenCalledWith(H.attempt, expect.any(AbortSignal))
+})
+
+test('a failed session in debug mode offers Raw output both beside its failure and in the debug block', () => {
+  act(() => debugModeController().setEnabled(true))
+  render(header('failed', reader()))
+
+  expect(screen.getAllByRole('button', { name: 'Raw output' })).toHaveLength(2)
+  const block = screen.getByRole('group', { name: 'Debug: Session' })
+  expect(within(block).getByRole('button', { name: 'Raw output' })).toBeInTheDocument()
+})
+
+test('a running turn with a retained diagnostic, as a pending reap leaves, offers no Raw output with debug off', () => {
+  render(header('running', reader(), FAILURE))
+
+  expect(screen.queryByRole('button', { name: 'Raw output' })).not.toBeInTheDocument()
 })

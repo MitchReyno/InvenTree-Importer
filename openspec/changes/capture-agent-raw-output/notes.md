@@ -468,3 +468,18 @@ PR-D pre-review impact check (at `d0b35e6c`):
 - Persisted state: none added or changed. The reads only select; `RAW_OUTPUT_RETENTION` changed only in its comment.
 - Sibling sites, found with `grep -rn "loadFailure=\|load={client.failure}\|loadFailure: client.failure\|failure: client.failure"` over `frontend/src` (tests excluded): `SessionPanel.tsx:98` (drawer, via its client), `ProcessingWorkspace.tsx:772` (row recovery), `:1052` (session page), `:1582` (drawer client), `SessionPage.tsx:197` (conversation), `ConversationRow.tsx:50` (divider), `AgentSessionTable.tsx:79` (row cell), `AgentSessions.tsx:368` (table). Each now also passes the raw output reader. `components/processing/fixtures/ProcessingProof.tsx` builds a client without the reads, so it offers no button.
 - Adversarial pass over the dialog's two reads: a sweep between the list and the turn read leaves the turn read `available: false`, which the dialog shows as no output saved; a new turn after the list was read isn't listed until the dialog reopens; a scope change gives new query keys; debug mode off unmounts the debug entry's dialog; the dialog is bound to the attempt it opened for, so a session moving to a new attempt doesn't change it.
+
+PR-D review round 1 (GPT-6.2 Sol, at `e0778ef7`): eight findings, all fixed.
+
+1. High: a stored `captured_at` of `infinity` (the column takes it; `pg` returns a number) made both reads 500. Both now read a non-date as unavailable.
+2. High: the turn read validated only the reply's schema, which allows text beside `withheld` and multibyte text over the byte limit. It now applies `assertRawOutputCapture` to what was stored. PG regression covers 1 and 2; reverting both fixes fails it.
+3. High: closing during a read didn't cancel it, so a late reply could fill the cache and a quick reopen joined the old read. Both client methods take an `AbortSignal`, and the queries pass theirs, so TanStack cancels an unobserved read.
+4. Medium: a live refresh could mark a turn unavailable while its earlier text stayed shown and exportable. Text and export now follow the latest list's availability.
+5. Medium: the header hid its debug entry on failed sessions, and a retained diagnostic on a running turn (a pending reap) showed the ordinary entry with debug off. The debug block now offers it for every session; the ordinary entry, the drawer's and the dividers' follow the attempt's session state alone, as the rows' `needsRecovery` and `NEEDS_RECOVERY` already did.
+6. Medium: an open dialog followed its row to a new attempt. The button now keeps the attempt it was clicked for.
+7. Low: a refused copy was silent; it now shows a status, as `DevToolActions` does.
+8. Low: the stream tabs declared ARIA tabs without their keyboard behaviour. The stream switch is now `SegmentedControl` (roving focus, pressed state), with Copy and Download outside it.
+
+Each UI fix has a test that fails when the fix is reverted (signal pass-through, the availability gate, the attempt pin, the header's state rule).
+
+Pre-round-2 impact check: the clients' new `signal` parameter is optional, and `rawOutputReader` passes the methods through, as the drawer's client does. The raw output button's failed rule now matches across all five sites (rows by `needsRecovery`/`NEEDS_RECOVERY`, drawer, header and dividers by `FAILED_SESSION_STATES` on the session state); the failure details' own rule is unchanged. The server's new checks only turn more rows unavailable; no read path changed authority or cutoff.

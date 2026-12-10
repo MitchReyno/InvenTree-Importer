@@ -20,17 +20,19 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
         }),
       ),
     /** An attempt's newest turns and which hold raw output, without text. */
-    rawOutput: (attemptId: string) =>
+    rawOutput: (attemptId: string, signal?: AbortSignal) =>
       successfulData(
         client.GET('/api/v1/agent-sessions/{attemptId}/raw-output', {
           params: { path: { attemptId } },
+          signal,
         }),
       ),
     /** One turn's redacted raw output, read only when the turn is shown. */
-    rawOutputTurn: (attemptId: string, turn: string) =>
+    rawOutputTurn: (attemptId: string, turn: string, signal?: AbortSignal) =>
       successfulData(
         client.GET('/api/v1/agent-sessions/{attemptId}/raw-output/{turn}', {
           params: { path: { attemptId, turn } },
+          signal,
         }),
       ),
     settings: () => successfulData(client.GET('/api/v1/agent-settings')),

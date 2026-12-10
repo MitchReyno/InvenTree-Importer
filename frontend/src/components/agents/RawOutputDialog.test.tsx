@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type {
@@ -78,9 +78,9 @@ test('nothing is read until the dialog opens, and the newest turn is shown first
 
   const dialog = await screen.findByRole('dialog', { name: /Raw output/ })
   expect(within(dialog).getByText('stdout of turn 2')).toBeInTheDocument()
-  expect(read.rawOutput).toHaveBeenCalledWith('attempt')
+  expect(read.rawOutput).toHaveBeenCalledWith('attempt', expect.any(AbortSignal))
   expect(read.rawOutputTurn).toHaveBeenCalledTimes(1)
-  expect(read.rawOutputTurn).toHaveBeenCalledWith('attempt', '2')
+  expect(read.rawOutputTurn).toHaveBeenCalledWith('attempt', '2', expect.any(AbortSignal))
 })
 
 test("a current failure's turn, the newest, is selected even when it has no saved output", async () => {
@@ -112,18 +112,18 @@ test('choosing an older turn reads only that turn', async () => {
   await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Turn' }), '1')
 
   expect(await within(dialog).findByText('stdout of turn 1')).toBeInTheDocument()
-  expect(read.rawOutputTurn.mock.calls).toEqual([
+  expect(read.rawOutputTurn.mock.calls.map((call) => call.slice(0, 2))).toEqual([
     ['attempt', '2'],
     ['attempt', '1'],
   ])
 })
 
-test('stderr shows on its own tab', async () => {
+test('stderr shows when chosen', async () => {
   const read = reader({ turn_count: '1', turns: [summary('1')] }, { '1': text('1') })
   const { user, dialog } = await open(read)
   await within(dialog).findByText('stdout of turn 1')
 
-  await user.click(within(dialog).getByRole('tab', { name: 'stderr' }))
+  await user.click(within(dialog).getByRole('button', { name: 'stderr' }))
 
   expect(within(dialog).getByText('stderr of turn 1')).toBeInTheDocument()
   expect(within(dialog).queryByText('stdout of turn 1')).not.toBeInTheDocument()
@@ -243,4 +243,68 @@ test('closing keeps nothing: no read stays cached, and opening again reads afres
   await within(reopened).findByText('stdout of turn 1')
   expect(read.rawOutput).toHaveBeenCalledTimes(2)
   expect(read.rawOutputTurn).toHaveBeenCalledTimes(2)
+})
+
+test('closing while a read is in flight cancels it and keeps nothing', async () => {
+  const read = reader({ turn_count: '0', turns: [] })
+  const signals: (AbortSignal | undefined)[] = []
+  read.rawOutput.mockImplementation(
+    (_attempt, signal) =>
+      new Promise((_resolve, reject) => {
+        signals.push(signal)
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      }),
+  )
+  const cache = createServerQueryClient()
+  const { user, dialog } = await open(read, cache)
+  await waitFor(() => expect(signals).toHaveLength(1))
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+  await waitFor(() => expect(signals[0]?.aborted).toBe(true))
+  await waitFor(() => expect(cache.getQueryCache().getAll()).toHaveLength(0))
+  await user.click(screen.getByRole('button', { name: 'Raw output' }))
+  await waitFor(() => expect(read.rawOutput).toHaveBeenCalledTimes(2))
+})
+
+test('a turn the refreshed list reads as expired shows no text and no export', async () => {
+  const available = { turn_count: '1', turns: [summary('1')] }
+  const expired = { turn_count: '1', turns: [{ turn: '1', available: false as const }] }
+  const read = reader(available, { '1': text('1') })
+  const cache = createServerQueryClient()
+  const { dialog } = await open(read, cache)
+  await within(dialog).findByText('stdout of turn 1')
+
+  read.rawOutput.mockResolvedValue(expired)
+  await act(() => cache.invalidateQueries())
+
+  expect(await within(dialog).findByText(/No output is saved for this turn/)).toBeInTheDocument()
+  expect(within(dialog).queryByText('stdout of turn 1')).not.toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+})
+
+test('a refused copy says so', async () => {
+  const read = reader({ turn_count: '1', turns: [summary('1')] }, { '1': text('1') })
+  const { user, dialog } = await open(read)
+  await within(dialog).findByText('stdout of turn 1')
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+
+  await user.click(within(dialog).getByRole('button', { name: 'Copy' }))
+
+  expect(
+    await within(dialog).findByText("Couldn't copy: the browser refused clipboard access."),
+  ).toBeInTheDocument()
+})
+
+test('an open dialog stays on the attempt it opened for when the row moves to a new one', async () => {
+  const read = reader({ turn_count: '0', turns: [] })
+  const user = userEvent.setup()
+  const { rerender } = render(<RawOutputButton attemptId="first" reader={read} />)
+  await user.click(screen.getByRole('button', { name: 'Raw output' }))
+  await screen.findByText('This session has no turns yet.')
+
+  rerender(<RawOutputButton attemptId="second" reader={read} />)
+
+  expect(screen.getByRole('dialog', { name: /Raw output/ })).toBeInTheDocument()
+  expect(read.rawOutput.mock.calls.map((call) => call[0])).toEqual(['first'])
 })

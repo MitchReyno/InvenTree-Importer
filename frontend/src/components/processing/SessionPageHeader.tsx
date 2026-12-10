@@ -52,8 +52,8 @@ export function SessionPageHeader({
     ordered[ordered.length - 1]
   const count = session.attempts.length
   const pill = attemptPill(current)
-  const failed =
-    current.failure !== undefined || FAILED_SESSION_STATES.has(current.session_state ?? '')
+  // By the attempt's state alone: a retained diagnostic can sit on a running turn (a pending reap).
+  const failed = FAILED_SESSION_STATES.has(current.session_state ?? '')
   return (
     <Header aria-labelledby={headingId}>
       <TitleRow>
@@ -87,7 +87,7 @@ export function SessionPageHeader({
         ]}
       >
         {/* Any session's output, in debug mode; the button and its dialog close with the block. */}
-        {!failed && rawOutput && (
+        {rawOutput && (
           <div>
             <RawOutputButton attemptId={current.id} reader={rawOutput} />
           </div>
