@@ -613,20 +613,6 @@ When a provider's most recently queued session, in either sign-in mode, used its
 - **WHEN** the card renders
 - **THEN** no "Last session couldn't sign in" warning shows.
 
-## REMOVED Requirements
-
-### Requirement: Agent settings save as they change
-
-**Reason**: Settings › Agents now saves with one page Save, so controls no longer save on their own.
-
-**Migration**: "Agent settings save with one page Save", "Save refuses an invalid agent settings page" and "Agent settings saves report their outcome" replace it. The other Settings pages keep their own saving behaviour.
-
-### Requirement: Agent settings text keeps an explicit Save
-
-**Reason**: Text fields are part of the page draft, saved by the same page Save as every other setting.
-
-**Migration**: "Agent settings save with one page Save" covers text fields. Discard restores the saved text.
-
 ### Requirement: Effort beside every model picker
 
 Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels and no saved effort SHALL show a disabled "No effort levels". Picking a model that the current sign-in's list says lacks the chosen level SHALL set Effort to Default and say so under the row.
@@ -666,3 +652,67 @@ Every model picker in Settings › Agents SHALL have an Effort select beside it,
 - **GIVEN** the Claude provider card
 - **WHEN** the operator picks Opus 5.5 and High under "Default model and effort"
 - **THEN** both are saved, and steps on Default run Claude's default model at High.
+
+### Requirement: One searchable model picker
+
+Each step's provider and model SHALL be chosen with one searchable dropdown, the same component as Capture's batch settings pickers, listing Default and every model of both providers grouped by provider and searchable by name or ID. Picking a model picks its provider. Each provider card's Default model SHALL use the same picker, listing only that provider's models.
+
+#### Scenario: Search and pick
+
+- **GIVEN** Claude and Codex both on
+- **WHEN** the operator opens Research's picker and types "son"
+- **THEN** Claude's Sonnet is offered under Claude, and picking it sets Research to Claude with that model in the draft, saved by the page Save.
+
+#### Scenario: A provider's default model
+
+- **GIVEN** the Codex card
+- **WHEN** the operator opens its Default model
+- **THEN** the same searchable picker as Capture's batch settings opens, listing only Codex's models plus an exact-ID option, and picking one changes the draft, saved by the page Save.
+
+### Requirement: Instructions for each step
+
+Each agent step in "Provider and model per step" (Examine, Research and Images) SHALL have optional instructions of at most 1,000 characters, counted as typed characters, edited in the page draft and saved by the page Save, with Discard. The count SHALL turn amber from 900. Typing SHALL stop at 1,000, and a paste SHALL be cut there with a message. Saving the page with an empty box SHALL remove them. "Instructions for every new batch" SHALL stay as it is.
+
+#### Scenario: Empty step
+
+- **GIVEN** Examine has no instructions
+- **WHEN** the step rows render
+- **THEN** Examine shows one quiet "Instructions for Examine" button, which opens an empty box with focus in it.
+
+#### Scenario: Save instructions for one step
+
+- **GIVEN** the operator types "Open the manufacturer's own datasheet before any distributor page." into Research's box
+- **WHEN** they choose the page's Save changes
+- **THEN** the text is saved with the settings revision check, and the box shows it with "Read by new Research sessions, after the app's own rules." and a count of 66 / 1,000.
+
+#### Scenario: Paste past the limit
+
+- **GIVEN** Images' box holding 950 characters
+- **WHEN** the operator pastes 200 more
+- **THEN** the box holds the first 1,000, the count reads 1,000 / 1,000 in amber, and "1,000 characters is the most a step can hold. The pasted text was cut at 1,000." is announced.
+
+#### Scenario: Too long from another client
+
+- **GIVEN** a settings save carrying 1,001 characters for Research
+- **WHEN** it reaches the server
+- **THEN** it is refused as invalid agent settings, and nothing is saved.
+
+#### Scenario: Clear the instructions
+
+- **GIVEN** Research has saved instructions
+- **WHEN** the operator empties the box and saves the page
+- **THEN** Research has no instructions, and its row shows the "Instructions for Research" button again.
+
+## REMOVED Requirements
+
+### Requirement: Agent settings save as they change
+
+**Reason**: Settings › Agents now saves with one page Save, so controls no longer save on their own.
+
+**Migration**: "Agent settings save with one page Save", "Save refuses an invalid agent settings page" and "Agent settings saves report their outcome" replace it. The other Settings pages keep their own saving behaviour.
+
+### Requirement: Agent settings text keeps an explicit Save
+
+**Reason**: Text fields are part of the page draft, saved by the same page Save as every other setting.
+
+**Migration**: "Agent settings save with one page Save" covers text fields. Discard restores the saved text.
