@@ -294,7 +294,18 @@ async function main() {
         put: post('AgentSettingsUpdate', 'AgentSettingsSaveResult', '200', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/agent-sessions/{attemptId}/failures/{failureId}': {
-        get: get('SessionFailure', CAPTURE_TIMEOUT_MS),
+        get: {
+          ...get('SessionFailure', CAPTURE_TIMEOUT_MS),
+          parameters: [
+            {
+              name: 'job_id',
+              in: 'query',
+              description:
+                "The lot whose view of the session the recovery is for: the attempt's own job by default, or a lot of its group.",
+              schema: Id,
+            },
+          ],
+        },
       },
       '/api/v1/agent-sessions': {
         get: {

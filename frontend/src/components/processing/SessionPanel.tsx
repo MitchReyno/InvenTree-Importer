@@ -89,6 +89,7 @@ export function SessionPanel({
         <SessionFailureDetails
           key={`${current.id}:${current.failure?.id ?? 'legacy'}`}
           attemptId={current.id}
+          jobId={job.id}
           failure={current.failure}
           load={client.failure}
         />
@@ -123,6 +124,7 @@ export function SessionPanel({
         attemptId={attemptId ?? UNPINNED_SESSION}
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
+        continuation={current?.continuation}
         newestInboxSeq={newestInboxSeq(entries)}
         sendUnavailable={sendReason(attemptId, live, session)}
         // TODO(#466): also wait for the Processing read and refuse in an archived batch.

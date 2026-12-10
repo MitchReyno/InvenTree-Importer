@@ -160,15 +160,14 @@ export async function appendSessionInbox(
     fail('update_required', 409)
   }
   // TODO(#459): the named session is checked here but not stored, so delivery follows the lot.
-  if (
-    submission.attemptId &&
-    !(await readsLot(client, submission.lineageId, submission.attemptId))
-  ) {
-    fail('session_not_reading', 409)
-  }
-  // An archived batch takes no new input, so nothing wakes a session for it.
-  if (job.archived) {
-    fail('batch_archived', 409)
+  const refusal = await inboxRefusal(
+    client,
+    submission.lineageId,
+    submission.attemptId,
+    job.archived,
+  )
+  if (refusal) {
+    fail(refusal, 409)
   }
   const last = await executeDatabaseQuery(
     db
@@ -459,6 +458,26 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
       ),
   )
   return rows[0]
+}
+
+/**
+ * Why the inbox refuses a new item on a lot job's lineage, naming `attemptId` when a page sends to
+ * one session, or null when it takes it. The session must read the lot (`readsLot`); an archived
+ * batch takes no new input, so nothing wakes a session for it. Session reads call this too.
+ */
+export async function inboxRefusal(
+  client: PoolClient,
+  jobId: string,
+  attemptId: string | undefined,
+  archived: boolean,
+): Promise<'session_not_reading' | 'batch_archived' | null> {
+  if (attemptId && !(await readsLot(client, jobId, attemptId))) {
+    return 'session_not_reading'
+  }
+  if (archived) {
+    return 'batch_archived'
+  }
+  return null
 }
 
 /**

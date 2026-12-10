@@ -1,6 +1,6 @@
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { WORK_STATE, type WorkState } from '#/components/ui'
-import { mostPressing, workState } from '#/header/workSegments'
+import { mostPressing, sessionAwareState, workPill, workState } from '#/header/workSegments'
 import { processingStepFor } from '#/navigation/batch-route'
 import type { WorkStep } from './source'
 
@@ -29,11 +29,17 @@ export type LotStep = {
 
 export type LotSteps = { lotId: string; label: string; steps: Record<LotStage, LotStep> }
 
-/** A lot step's word: a lot queued without a session yet says it waits for one. */
+/**
+ * A lot step's word: a lot queued without a session yet says it waits for one, and an interrupted
+ * one says Interrupted, as its job's card does.
+ */
 export function lotStepWord(step: LotStep) {
-  return step.state === 'queued' && step.job?.state === 'unclaimed'
-    ? 'Waiting for a session'
-    : WORK_STATE[step.state].word
+  if (step.state === 'queued' && step.job?.state === 'unclaimed') {
+    return 'Waiting for a session'
+  }
+  const own = step.job ? workPill(step.job.state, step.job.session_state ?? null).label : undefined
+
+  return own ?? WORK_STATE[step.state].word
 }
 
 /** A replaced or stopped attempt yields to another job for the same subject and step. */
@@ -58,7 +64,7 @@ function lotStep(jobs: Job[], lot: Lot, step: LotStage, paused: boolean): LotSte
   if (!job) {
     return { state: 'not_started', job: null, partId: null, hasOutput: false }
   }
-  const state = workState(job.state, { paused })
+  const state = workState(sessionAwareState(job.state, job.session_state), { paused })
 
   return {
     state,
@@ -114,7 +120,9 @@ export function stepSummary(
     const lead = examineJobs.find((job) => job.subject_id === null && job.session_state)
     const states = lead
       ? [workState(lead.session_state ?? lead.state, { paused })]
-      : examineJobs.map((job) => workState(job.state, { paused }))
+      : examineJobs.map((job) =>
+          workState(sessionAwareState(job.state, job.session_state), { paused }),
+        )
     const state = mostPressing(states) ?? 'not_started'
     const text = rows.length ? `${plural(rows.length, 'lot')} formed` : 'No lots formed yet'
     return { text, state }

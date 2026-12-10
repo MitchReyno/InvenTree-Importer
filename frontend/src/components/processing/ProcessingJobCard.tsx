@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import { questionView, type CaptureSnapshotDto, type ProcessingJobDto } from '@invimport/contracts'
+import { continuationNeedsSaying, continuationNote } from '#/processing/continuation'
 import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
 import {
   Heading,
@@ -13,7 +14,7 @@ import {
   Pill,
   StatePill,
 } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+import { workPill } from '#/header/workSegments'
 import { ProcessingSources } from './ProcessingSources'
 
 type Job = ProcessingJobDto
@@ -25,6 +26,22 @@ const STATE_REASON: Partial<Record<Job['state'], string>> = {
   interrupted: 'Interrupted. Start a new attempt to continue.',
   cancelled: 'Cancelled.',
   superseded: 'Its inputs changed since it ran.',
+}
+
+/**
+ * Why the job's session isn't moving and how it continues, from the read's continuation; an
+ * interrupted session says so first.
+ */
+function sessionReason(job: Job) {
+  if (!continuationNeedsSaying(job.continuation, job.session_state)) {
+    return undefined
+  }
+  const advice = continuationNote(job.continuation)
+  if (advice === null) {
+    return undefined
+  }
+  const interrupted = job.session_state === 'interrupted' && !job.continuation.stopped
+  return interrupted ? `Interrupted. ${advice}` : advice
 }
 
 /** Why a candidate stopped being current, in the operator's terms. */
@@ -88,7 +105,9 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
-  const reason = STATE_REASON[job.state]
+  // TODO(#544): on a server without continuations, an interrupted card falls back to "Start a new
+  // attempt", though a message may continue the session.
+  const reason = sessionReason(job) ?? STATE_REASON[job.state]
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'
@@ -108,7 +127,7 @@ export function ProcessingJobCard({
             />
           )}
         </Title>
-        <StatePill state={workState(job.state, { paused })} />
+        <StatePill {...workPill(job.state, job.session_state ?? null, { paused })} />
       </Row>
       <Small>{attemptLine}</Small>
       {earlier}

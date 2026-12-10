@@ -40,6 +40,7 @@ import {
 import { decodeJobInput, isSessionInput } from './session-input.ts'
 import { agentSessions } from '#/agents/schema.ts'
 import { mediaVersions } from '#/media/schema.ts'
+import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 import { verifyRetainedResearchSources } from './research-sources.ts'
@@ -394,6 +395,15 @@ export async function processingSnapshot(
       })
     : new Map<string, StartFreshEligibilityDto>()
 
+  const continuations = await readContinuations(
+    client,
+    config,
+    retainedJobs
+      .filter((job) => sessionStates.get(job.attemptId))
+      .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
+    eligibility,
+  )
+
   const groupedProposals = await proposalsByJob(
     client,
     retainedJobs.map((job) => job.id),
@@ -448,6 +458,7 @@ export async function processingSnapshot(
   const jobs: ProcessingJobDto[] = []
   for (const job of retainedJobs) {
     const sessionState = sessionStates.get(job.attemptId)
+    const continuation = continuations.get(viewKey({ attemptId: job.attemptId, jobId: job.id }))
     const latestStatus = statuses.get(job.attemptId)
     const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
     const state = currentJobState(job, currency)
@@ -489,6 +500,7 @@ export async function processingSnapshot(
       ),
       ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
       ...(sessionState ? { session_state: sessionState } : {}),
+      ...(continuation ? { continuation } : {}),
       ...(latestStatus ? { latest_status: latestStatus } : {}),
       ...(sessionState ? { earlier_sessions: earlier.get(job.id) ?? 0 } : {}),
       ...(eligibility.has(job.id) ? { start_fresh: eligibility.get(job.id)! } : {}),

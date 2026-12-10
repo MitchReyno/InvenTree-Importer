@@ -2,7 +2,7 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { space } from '#/theme/generated/tokens'
-import type { SessionStateDto } from '@invimport/contracts'
+import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import {
   HistoryChanged,
@@ -12,6 +12,11 @@ import {
 } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
 import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
+import {
+  continuationEnded,
+  continuationNeedsSaying,
+  continuationNote,
+} from '#/processing/continuation'
 import {
   dropPendingSend,
   hasPendingSend,
@@ -30,6 +35,10 @@ interface Props {
   batchId: string
   jobId: string
   state: SessionStateDto
+  /** How the session continues, from the latest read; the line above the box says it. */
+  continuation?: SessionContinuationDto
+  /** A lot's label, so advice to message another lot can name it. */
+  lotLabel?: (lotId: string) => string | undefined
   /** The session every send names; `send` must name the same one. */
   attemptId: string
   /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
@@ -118,17 +127,32 @@ async function deliver(
   }
 }
 
-const confirmation: Partial<Record<SessionStateDto, string>> = {
-  running: 'Queued. The agent receives it during this turn.',
-  failed: 'Queued. This session stopped with an error, so start a fresh session to continue.',
-  resume_unavailable:
-    'Queued. This session cannot be resumed, so start a fresh session to continue.',
-  waiting_for_login: 'Queued. Sign the agent in again, then start a fresh session to continue.',
-}
+/**
+ * What a send confirms: only that it is queued. What happens next is the line above the box, from
+ * the latest read, so it changes when a pause or Resume lands.
+ */
+export const CHAT_CONFIRMATION = 'Queued.'
 
-/** What a queued message means for a session in this state. */
-export function chatConfirmation(state: SessionStateDto) {
-  return confirmation[state] ?? 'Queued. The session resumes to answer.'
+/**
+ * The line above the message box: how the session continues now, and whether Start fresh goes
+ * with it. Absent where nothing needs saying.
+ */
+export function nextStep(
+  state: SessionStateDto,
+  continuation: SessionContinuationDto | undefined,
+  lotLabel?: (lotId: string) => string | undefined,
+): { text: string; fresh: boolean } | undefined {
+  if (!continuationNeedsSaying(continuation, state)) {
+    return undefined
+  }
+  const text = continuationNote(continuation, lotLabel)
+  if (text === null) {
+    return undefined
+  }
+  // Start fresh replaces a stopped session, and an interrupted one a message would also resume.
+  const interrupted = state === 'interrupted' && continuation.action === 'message'
+  const fresh = continuation.action === 'fresh' || (interrupted && !continuation.lot)
+  return { text: interrupted ? `This session was interrupted. ${text}` : text, fresh }
 }
 
 /**
@@ -141,6 +165,8 @@ export function SessionChatPanel({
   batchId,
   jobId,
   state,
+  continuation,
+  lotLabel,
   send,
   refresh,
   newestInboxSeq = 0,
@@ -163,7 +189,10 @@ export function SessionChatPanel({
 
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
-  const cancelled = state === 'cancelled'
+  // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
+  const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
+  const closed = cancelled || continuationEnded(continuation)
+  const next = nextStep(state, continuation, lotLabel)
   const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
 
   const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
@@ -173,13 +202,13 @@ export function SessionChatPanel({
   const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
     setRefused(outcome === 'refused' ? text : null)
     if (outcome === 'saved') {
-      setMessage(chatConfirmation(state))
+      setMessage(CHAT_CONFIRMATION)
     }
   }
 
   const submit = (text: string): boolean => {
     if (
-      cancelled ||
+      closed ||
       sendBlocked ||
       hasPendingSend(storeKey) ||
       (gate !== undefined && gate.blocked() !== null)
@@ -206,32 +235,24 @@ export function SessionChatPanel({
 
   return (
     <Panel>
-      {cancelled ? (
+      {next && (
         <Paragraph>
-          This session was cancelled.{' '}
-          <Button
-            type="button"
-            onClick={startFresh}
-            disabled={freshDisabled}
-            disabledReason={freshReason}
-          >
-            Start a fresh session
-          </Button>
+          {next.text}
+          {next.fresh && (
+            <>
+              {' '}
+              History and queued messages will be kept.{' '}
+              <Button
+                type="button"
+                onClick={startFresh}
+                disabled={freshDisabled || hasPendingSend(storeKey)}
+                disabledReason={freshReason}
+              >
+                Start a fresh session
+              </Button>
+            </>
+          )}
         </Paragraph>
-      ) : (
-        ['resume_unavailable', 'failed', 'interrupted', 'waiting_for_login'].includes(state) && (
-          <Paragraph>
-            This session needs a fresh conversation. History and queued messages will be kept.{' '}
-            <Button
-              type="button"
-              onClick={startFresh}
-              disabled={freshDisabled || hasPendingSend(storeKey)}
-              disabledReason={freshReason}
-            >
-              Start a fresh session
-            </Button>
-          </Paragraph>
-        )
       )}
       {/* A retry repeats the saved request, so it recovers the receipt or learns the message
           wasn't sent even where a new one can't go: after the lot moved on, or a cancel. */}
@@ -269,25 +290,25 @@ export function SessionChatPanel({
         messages={[]}
         draft={draft}
         onDraftChange={setDraft}
-        onSend={cancelled ? () => {} : submit}
-        disabled={cancelled}
-        sendDisabled={cancelled || sendBlocked || hasPendingSend(storeKey)}
+        onSend={closed ? () => {} : submit}
+        disabled={closed}
+        sendDisabled={closed || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}
         maxLength={4096}
       />
-      {cancelled && draft.trim() !== '' && (
+      {closed && draft.trim() !== '' && (
         <Paragraph>
           <Button type="button" variant="ghost" onClick={() => setDraft('')}>
             Discard draft
           </Button>
         </Paragraph>
       )}
-      {!cancelled && pending?.status === 'unconfirmed' && (
+      {!closed && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {!cancelled && message && <Small role="status">{message}</Small>}
+      {!closed && message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }

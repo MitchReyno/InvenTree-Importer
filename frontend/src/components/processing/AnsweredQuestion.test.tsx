@@ -22,7 +22,11 @@ function show(questions: ProcessingQuestionDto[], withLot = true) {
   const items = questions.map((question) => ({
     batchId: F.batch,
     question,
-    line: answeredLine({ question, sessionState: 'running', stage: 'Examine' }),
+    line: answeredLine({
+      question,
+      continuation: { action: 'running', needs: [] },
+      stage: 'Examine',
+    }),
     stage: 'Examine',
     sessionHref,
     ...(withLot ? { lot } : {}),

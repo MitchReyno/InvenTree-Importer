@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../generated/client.ts'
-import { CLIENT_LEVEL, validate } from '../src/index.ts'
+import { CLIENT_LEVEL, READ_LEVEL, validate } from '../src/index.ts'
 import type { ProcessingAnswerDto, ProcessingStartDto } from '../src/processing.ts'
 
 const id = '10000000-0000-4000-8000-000000000001'
@@ -94,6 +94,7 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
       'content-type': 'application/json',
       'idempotency-key': id,
       'x-intake-client-level': String(CLIENT_LEVEL),
+      'x-intake-read-level': String(READ_LEVEL),
       'x-intake-csrf': 'owned-csrf',
     })
   }

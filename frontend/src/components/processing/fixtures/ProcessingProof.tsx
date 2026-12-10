@@ -8,7 +8,9 @@ import type {
   ProcessingQuestionDto,
   ProcessingSnapshotDto,
   SessionHistoryEntryDto,
+  SessionStateDto,
 } from '@invimport/contracts'
+import { continuationAdvice } from '@invimport/contracts'
 import { useState } from 'react'
 import { createAnswerOutcomes, sentAnswerValues } from '#/processing/answer-outcomes'
 import { GlobalStyle } from '#/components/GlobalStyle'
@@ -20,6 +22,7 @@ import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './questi
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { heyyySessions, HEYYY_LOT, HEYYY_NAMES } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
+import { serverContinuation } from '#/test/continuation'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { Main, PageContent } from '#/components/AppLayout'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
@@ -323,10 +326,15 @@ const snapshot = (withSessions: boolean) =>
       job(
         4,
         'images',
-        'failed',
+        imagesState,
         lot(1),
         withSessions
-          ? { session_state: 'failed', attempt_number: '3', start_fresh: { allowed: true } }
+          ? {
+              session_state: imagesState,
+              attempt_number: '3',
+              start_fresh: { allowed: true },
+              ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
+            }
           : {},
       ),
       ...(withSessions
@@ -414,7 +422,48 @@ function session(n: number, stage: string, subject: string | null, extra: object
   })
 }
 
-const failure: SessionFailureDto = {
+/**
+ * `?images=interrupted`: the Images session's host CLI stopped, so it settled `interrupted`
+ * (`session-runner.ts` settles an unwrapped `agent_process_failed` so);
+ * `?images=vm-crash`: the same crash on a VM, which settles `failed`. Every read gives the
+ * advice for the session's continuation now (`shownFailure`); the stored diagnostic keeps the
+ * writer's own text.
+ */
+const imagesVariant = new URLSearchParams(location.search).get('images')
+const imagesCrash =
+  imagesVariant === 'interrupted'
+    ? {
+        state: 'interrupted' as const,
+        // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.ts` give these.
+        host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
+      }
+    : imagesVariant === 'vm-crash'
+      ? {
+          state: 'failed' as const,
+          host: undefined,
+        }
+      : null
+const imagesState = imagesCrash?.state ?? 'failed'
+
+/** Under a crash variant, the Images session's answered question it hadn't read when it stopped. */
+function unreadAnswer() {
+  const prompt = 'Is the bag label the part’s own?'
+  return {
+    ...question(4, lot(1), prompt),
+    state: 'answered',
+    revision: '2',
+    answer: {
+      answer_id: id(97),
+      answered_at: '2026-11-07T01:40:00.000Z',
+      values: [{ step_id: 'answer', prompt, text: 'Yes, it came off the reel', truncated: false }],
+      effects: [],
+      delivery: { state: 'waiting', read_at: null },
+    },
+    session_history: true,
+  }
+}
+
+const providerFailure: SessionFailureDto = {
   id: id(90),
   category: 'provider_network',
   summary: 'The provider connection or protocol failed.',
@@ -435,6 +484,40 @@ const failure: SessionFailureDto = {
   truncated: false,
   // The provider's own reason, as an oversized image would be refused.
   provider_error: { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 },
+}
+
+const failure: SessionFailureDto = imagesCrash
+  ? {
+      ...providerFailure,
+      category: 'interrupted',
+      summary: 'The provider CLI stopped before the turn finished.',
+      code: imagesCrash.state === 'interrupted' ? 'agent_process_failed' : 'agent_turn_failed',
+      causes:
+        imagesCrash.state === 'interrupted'
+          ? []
+          : [{ code: 'agent_process_failed', summary: 'The Claude process stopped unexpectedly.' }],
+      // As `sessionFailure` stores a CLI crash; reads replace it with the advice for now.
+      recovery:
+        'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
+      provider_error: undefined,
+    }
+  : providerFailure
+
+/**
+ * The failure as the server's reads give it now: an interruption's advice is its session's
+ * continuation's (`recoveryFor` in `agents/failure-model.ts`), so it follows the fixture's pause.
+ */
+function shownFailure(): SessionFailureDto {
+  if (failure.category !== 'interrupted') {
+    return failure
+  }
+  const continuation = continuationOf(imagesState, imagesState)
+  return { ...failure, recovery: continuationAdvice(continuation) ?? failure.recovery }
+}
+
+/** A failure as the list and history reads summarise it (`SessionFailureSummary`). */
+function failureSummary({ id, category, summary, recovery, details_available }: SessionFailureDto) {
+  return { id, category, summary, recovery, details_available }
 }
 
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
@@ -527,33 +610,50 @@ const fixtureSessions = (supported: boolean) => {
     supported
       ? [
           session(4, 'images', lot(1), {
-            state: 'failed',
-            session_state: 'failed',
+            state: imagesState,
+            session_state: imagesState,
+            // The history read's host profile, which the list reads from the same attempt.
+            ...(imagesCrash?.host
+              ? { runs_on: imagesCrash.host.runs_on, web: imagesCrash.host.web }
+              : {}),
             occupies_lane: false,
             progress: 'settled',
             finished_at: failure.timestamp,
             state_since: failure.timestamp,
             failure: {
-              ...failure,
+              ...failureSummary(shownFailure()),
               failed_at: failure.timestamp,
-              cause: {
-                code: 'agent_turn_failed',
-                provider: 'claude',
-                provider_error: failure.provider_error,
-              },
+              cause: imagesCrash
+                ? { code: 'agent_process_failed', provider: 'claude' }
+                : {
+                    code: 'agent_turn_failed',
+                    provider: 'claude',
+                    provider_error: failure.provider_error,
+                  },
             },
             attempt_number: 3,
             start_fresh: { allowed: true },
             earlier_attempt_count: 2,
             earlier_attempts: [2, 1].map((number) => ({
               attempt_id: id(40 + number),
+              job_id: id(4),
               number,
+              occupies_slot: false,
               state: 'superseded' as const,
               session_state: 'failed' as const,
               queued_at: '2026-11-06T07:00:00.000Z',
               ended_at: `2026-11-06T07:${number}5:00.000Z`,
               failure: {
-                ...failure,
+                ...failureSummary(failure),
+                // Under a crash variant, the refused setups the history lists for these attempts
+                // (`session-history.ts`), not the newest attempt's crash.
+                ...(imagesCrash
+                  ? {
+                      category: 'configuration' as const,
+                      summary: 'The native session configuration was not accepted.',
+                      recovery: 'Check the supported CLI version and configuration.',
+                    }
+                  : {}),
                 id: id(92 + number),
                 cause: {
                   code: 'agent_admission_unavailable' as const,
@@ -577,7 +677,20 @@ const fixtureSessions = (supported: boolean) => {
           }),
         ]
       : []
-  ).map((item) => (paused.has(item.batch_id) ? { ...item, paused: true as const } : item))
+  )
+    .map((item) => (paused.has(item.batch_id) ? { ...item, paused: true as const } : item))
+    .map((item) => ({
+      ...item,
+      continuation: continuationOf(item.state, item.session_state),
+      ...(item.lots
+        ? {
+            lots: item.lots.map((lot) => ({
+              ...lot,
+              continuation: continuationOf(lot.state, item.session_state),
+            })),
+          }
+        : {}),
+    }))
   return sessionList({
     paused_batch_ids: [...paused],
     sessions: rows,
@@ -615,6 +728,47 @@ const pauseClient = {
   },
 }
 
+/**
+ * How a session continues as the server's reads give it (`decideContinuation`), with this
+ * fixture's pause: no fixture lot is held while its session takes messages, so none goes through
+ * a peer, and every job's own attempt is its current one.
+ */
+function continuationOf(
+  attemptState: ProcessingSnapshotDto['jobs'][number]['state'],
+  sessionState: SessionStateDto | null | undefined,
+  current = true,
+) {
+  return serverContinuation({
+    sessionState,
+    attemptState,
+    current,
+    paused: paused.has(batch.id),
+  })
+}
+
+/** Each history attempt's continuation, and its group lots', as the history read gives them. */
+function withContinuations(read: ReturnType<typeof fixtureHistory>) {
+  return async (batch: string, jobId: string, before?: string) => {
+    const page = await read(batch, jobId, before)
+    const attempts = page.session.attempts.map((attempt) => {
+      const current = attempt.id === page.session.current_attempt_id
+      return {
+        ...attempt,
+        continuation: continuationOf(attempt.state, attempt.session_state, current),
+        ...(attempt.lots
+          ? {
+              lots: attempt.lots.map((lot) => ({
+                ...lot,
+                continuation: continuationOf(lot.state, attempt.session_state, current),
+              })),
+            }
+          : {}),
+      }
+    })
+    return { ...page, session: { ...page.session, attempts } }
+  }
+}
+
 /** Under `?groups`, the Research session's attempts list the group's lots, as the history read does. */
 function withGroupLots(read: ReturnType<typeof fixtureHistory>) {
   if (!groups) {
@@ -637,6 +791,51 @@ function withGroupLots(read: ReturnType<typeof fixtureHistory>) {
   }
 }
 
+/** The history read the proof serves, with the variant's crash and the group's lots. */
+export function proofHistory() {
+  return withContinuations(
+    withGroupLots(
+      fixtureHistory({ batchId, id, lot }, examineAnswerEntry, {
+        state: imagesState,
+        session_state: imagesState,
+        ...(imagesCrash
+          ? {
+              failure: {
+                id: failure.id,
+                category: failure.category,
+                summary: failure.summary,
+                recovery: shownFailure().recovery,
+                details_available: true,
+                cause: { code: 'agent_process_failed', provider: 'claude' },
+              },
+              ...(imagesCrash.host ?? {}),
+            }
+          : {}),
+      }),
+    ),
+  )
+}
+
+/** The Processing read the proof serves, as the server gives it under the current pause. */
+export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
+  const read = snapshot(withSessions)
+  return {
+    ...read,
+    jobs: read.jobs.map((job) =>
+      job.session_state
+        ? { ...job, continuation: continuationOf(job.state, job.session_state) }
+        : job,
+    ),
+    ...(paused.has(batch.id) ? { paused: true } : {}),
+  }
+}
+
+/** The Agents list read the proof serves. */
+export const proofSessions = (supported: boolean) => fixtureSessions(supported)
+
+/** The failure details read, as `failure` serves it. */
+export const proofFailure = () => shownFailure()
+
 export function ProcessingProof() {
   const view = useHashRoute('overview')
   const sessions = !view.endsWith('-fixture')
@@ -655,16 +854,13 @@ export function ProcessingProof() {
   const page = processingLink?.step ?? view.replace('-fixture', '')
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
-  const history = withGroupLots(fixtureHistory({ batchId, id, lot }, examineAnswerEntry))
+  const history = proofHistory()
   const client = {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
-      return {
-        ...snapshot(sessions),
-        ...(paused.has(batch.id) ? { paused: true } : {}),
-      }
+      return proofSnapshot(sessions)
     },
-    failure: async () => failure,
+    failure: async () => shownFailure(),
     start: async () => {
       throw new Error('fixture commands are disabled')
     },
@@ -701,6 +897,14 @@ export function ProcessingProof() {
     chat: async () => {
       throw new Error('fixture commands are disabled')
     },
+    // The crash variants show Start fresh offered; the command itself stays disabled.
+    ...(imagesCrash
+      ? {
+          replaceSession: async () => {
+            throw new Error('fixture commands are disabled')
+          },
+        }
+      : {}),
   }
 
   return (
@@ -724,7 +928,7 @@ export function ProcessingProof() {
                 key={view}
                 client={{
                   sessions: async () => fixtureSessions(sessions),
-                  failure: async () => failure,
+                  failure: async () => shownFailure(),
                   settings: async () => savedSettings,
                   ...pauseClient,
                 }}
