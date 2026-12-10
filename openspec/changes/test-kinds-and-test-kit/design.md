@@ -20,7 +20,7 @@ Repository facts the design relies on:
   - The Test jobs typecheck and run the fast tests.
   - `lint.yml`'s `typecheck` job does the same checks only for static-only changes, where the Test jobs are skipped. It also runs three policy tests (`event-kinds`, `session-failures`, `capture-boundaries`).
 - **The intake server** serves the built UI from `FRONTEND_ASSETS` (`src/main.ts:289`, `src/api/frontend-assets.ts`).
-- **knip** (`knip.json`) declares `tests/**` entries per package, so moved files stay covered by its globs.
+- **knip** (`knip.json`) declares test entries per package. intake-server and media-decoder use recursive `tests/**/*.ts` entries. contracts uses `tests/*.ts`, which misses nested files, so PR-B makes it recursive. `test-kit` and `e2e` get workspace entries when they are added.
 
 ## Goals and constraints
 
@@ -142,7 +142,12 @@ Tests stay colocated, because the frontend guidelines and existing structure put
   - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
-- **Each file runs once.** A check in task 1 lists each project's collected files (`vitest list --filesOnly --project <name>`). It asserts that the union equals the baseline file list and that no file appears twice.
+- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.mjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
+  - The one-time migration comparisons are separate checks:
+    - task 1 compares with the base commit's list;
+    - task 3 compares with the base list through its old-to-new path map;
+    - task 7 compares its splits through a split map.
+  - So later additions and splits pass the permanent gate.
 - **Restoration:** `restoreMocks`, `unstubGlobals` and `unstubEnvs` become true for every project. The three files that leave stubs in place are fixed in the same PR.
 
 ### Placement is enforced by a capability check, with ESLint for fast feedback
@@ -221,7 +226,11 @@ Rejected:
 - **Pinned counts.** The `ci` counts are written as a table in the kit, one row per harness, copied from task 1's baseline. They are not derived from a formula.
 - **Logged counts.** Each harness logs the tuples it actually executed: mode, seed and step count. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
-- **Regression seeds stay.** When a hand-rolled harness is ported to fast-check, the seeds that ever caught a defect stay as a fixed regression list that runs in every profile.
+- **The legacy corpus stays in required CI.**
+  - A seed only means something with the generator that consumed it. So porting a harness to fast-check reuses no seed numbers.
+  - The old generator and its seed loops keep running in the `ci` profile; for `raw-output-property.test.ts` that is both 400-seed loops.
+  - fast-check runs alongside, additively.
+  - The legacy corpus is removed only by a later, separately reviewed change, which shows that the replacement finds the same recorded defects and mutations. A nightly pass alone is never enough.
 - **#484.** The synthetic lead's sequence test today runs every mode and seed inside one test with the fast tier's 60 s timeout.
   - It becomes one **top-level** test per mode and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every mode, seed and step count of the `ci` profile still runs, in the same order. The executed tuples are compared with the baseline's.
@@ -247,14 +256,20 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | `profile` | `TEST_PROFILE` resolution and per-profile counts | Per-file seed knobs |
 | `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
 | `helpers` | `sha256Hex`, `freePort`, `until` (bounded polling with a named deadline), `deferred` | 8 `sha`, 4 `freePort`, 5 `until` copies |
-| `owned` | `owned(t)`: a stack of disposers run in reverse order from one `t.after`, which waits for each and reports every disposal failure | #425's out-of-order `t.after` disposal |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. The existing regressions (`tests/owned-resources.test.ts`) move with it. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
 
 - **`@invimport/contracts/testing`** is a new subpath export, built only from test-safe modules. It holds builders for the DTOs tests build most often: bootstrap, Capture batch and lot, Records projection, Processing state, session state and live envelopes.
 - **Every builder validates its result** with the contract's own validator, so a fixture cannot exceed a real limit.
-- **Revisions and cursors.** The builders that advance a revision also advance the stream cursor the way the server does: one cursor step per committed event, as `intake-server/src/db/authority.ts` and `capture/repository.ts` do. This addresses #522 and #557.
+- **Revisions and cursors are separate counters**, as on the server:
+  - The stream cursor advances once per **emitted event** (`intake-server/src/db/authority.ts`).
+  - Each revision (batch, lot, job) advances on its own rule.
+  - One transaction can raise several revisions and emit one `capture_changed` event (`capture/repository.ts:1246–1275`).
+  - An event can also be emitted with no Capture revision change (`processing/runner.ts:122–136`).
+  - The builders take explicit events and revision steps and never derive one from the other.
+  - This addresses #522 and #557.
 - **Records payloads** come from `projectRecords` itself (#523).
 
 The frontend's fake server stays at the injection seam:
@@ -276,7 +291,7 @@ Rejected:
 - **Moving `decideContinuation` into contracts so the frontend can run it.** It sits beside database code (`continuation.ts` imports `pg` and repository modules), and moving it would change production ownership in a test-only change.
 - **MSW.** See the proposal: the clients already take a transport.
 
-**fast-check proof of fit, part of task 4.** Port `raw-output-property.test.ts` (400 seeds) to the `sequence` module, then reintroduce the defect it was written to catch. The candidate defect and its commit are identified from that file's history before porting. The port is accepted if the `ci` profile finds the defect and the failure output replays it with one command. If not, the `sequence` module wraps the existing mulberry32 loop instead, with the same profile and output contract, and fast-check is not added.
+**fast-check proof of fit, part of task 4.** Write a fast-check version of `raw-output-property.test.ts`, alongside the legacy loops, which stay. Then reintroduce the defect the legacy test was written to catch. The candidate defect and its commit are identified from that file's history before porting. The port is accepted if the `ci` profile finds the defect and the failure output replays it with one command. If not, the `sequence` module wraps the existing mulberry32 loop instead, with the same profile and output contract, and fast-check is not added.
 
 ### Moving the files
 
@@ -338,6 +353,11 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - **CI:** the job's PostgreSQL service is configured as the test tiers' is.
   - **Locally:** `pnpm db:intake e2e` gains a route in `scripts/dev-services.cjs`. Like `test` and `test:process`, it ensures `bench-intake-test-pg` with `ensureTestPg` and passes its admin configuration on, but it starts the fixture instead of running a tier.
   - `stand-in-dispatcher.ts` is a Docker decoder stand-in and is not used.
+- **Teardown.**
+  - Playwright's `webServer` uses `gracefulShutdown` with `SIGTERM` and a bounded timeout.
+  - The fixture handles `SIGTERM` by stopping the consumer, runner and web child, confirming each has exited, and then disposing the decoder dispatcher and dropping the database, in reverse order, through the kit's `owned`.
+  - The `pnpm db:intake e2e` route spawns the fixture asynchronously and forwards signals; it does not use `spawnSync`.
+  - A test in the package covers both a passing run and a deliberately failed journey: afterwards no fixture process remains, and the database is gone.
 - **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
 - **Journeys:**
   1. Bootstrap, then create a batch and capture a line.
@@ -376,6 +396,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
   - `lint.yml`'s `typecheck` job runs only for static-only changes, where the Test jobs are skipped (`lint.yml:72–103`).
   - Together they typecheck every selected change once. The change keeps both.
 - **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. The coverage pattern is unchanged: policy tests run on every selected change, once.
+- **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture that copies `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need (`formatting.test.mjs:20–37`). It fails today, which may be why it runs nowhere in CI. PR-A repairs the fixture and proves `pnpm test:formatting` passes before adding its CI step.
 - **Tooling tests:** `test:tooling` runs `tooling/tests/*.test.{cjs,mjs}` by glob, and replaces the hand-kept `test:dev` list in the Intake job's "development supervisor policies" step.
   - Tests that need a tool installed later in that job are excluded from the glob by an explicit list in the script, and keep their own steps. Tests that CI already runs in their own step are excluded the same way, so nothing runs twice. Today the list is:
     - `openspec-overlap` (`test:openspec`, after the CLI install);
@@ -412,7 +433,7 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 | The classification is right | The check passes on the moved tree; a reviewer reads `classification.json` | Grep-based and reviewed, so not proof that every file's kind is ideal |
 | Budgets and profiles | Unit tests of `report.mjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
 | Kit helpers | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL. | In-memory behaviour |
-| Builders produce real states | Each builder's output validates. The revision-to-cursor rule is checked against a PG functional test that commits Capture edits and reads the head. | Server behaviour cited and checked once at the real seam |
+| Builders produce real states | Each builder's output validates. A PG functional parity test checks the builders' event and revision model against the server: an ordinary Capture edit, a transaction raising several revisions with one event, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam |
 | Parity vectors | The server unit test over the vectors fails when one expected value is changed (mutation) | Server rule against the shared table |
 | fast-check fit | The ported harness finds the reintroduced historical defect in the `ci` profile and replays it from the printed `{ seed, path }` | One harness; others are proven as each is ported |
 | Splits keep coverage | Name multisets as for moves, plus the added unit cases; spot mutations of one rule per split file still fail a test | Per split file |

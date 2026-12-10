@@ -146,3 +146,29 @@ Impact check of these fixes, before round 4:
   - The proposal's evidence still lists the gitignored baseline as a problem, now as a deferred limit.
   - Task 8 and the PR-H row no longer mention it.
 - **`deep.yml` PR trigger.** It runs on PRs that touch `test-kit/` or the workflow itself, which adds a CI cost to those PRs only. It is not a required check.
+
+### Round 4 (2026-12-11, GPT-6.2 Sol, reviewed `21c576e9`)
+
+Seven blocking findings and one minor. All were accepted and fixed in the next commit.
+
+1. **`formatting.test.mjs`'s fixture lacks `typed-rules.mjs`, so the test would fail as a required step.**
+   - Fixed: PR-A repairs the fixture and proves it passes before adding the step.
+2. **The kit's `owned` would have reversed the existing retain-on-failure guarantee.**
+   - Fixed: the existing `ownedResources` helper and its regressions move into the kit unchanged.
+3. **Revisions and cursors were tied together.**
+   - Fixed: the builders model events and revisions separately, and the PG parity check covers several revisions with one event, and an event with no revision change.
+4. **Reusing seeds with a different generator does not keep the cases.**
+   - Fixed: the legacy corpora keep running in `ci`, and fast-check is added beside them. Removing a legacy corpus is left to a later reviewed change.
+5. **The permanent collection gate would reject later additions.**
+   - Fixed: a permanent check against the current inventory; the migration comparisons are one-off, through path maps.
+6. **End-to-end teardown was unowned.**
+   - Fixed: graceful `SIGTERM` shutdown with ordered disposal, an asynchronous route, and a teardown test for a passing and a failing run.
+7. **contracts' knip entry glob isn't recursive.**
+   - Fixed in PR-B, with `lint:unused` passing without baseline growth. Knip entries are added for `test-kit` and `e2e`.
+8. **Minor: the screenshot follow-up wasn't in the index.** Added to BI-041.
+
+Impact check of these fixes:
+
+- **`owned` reuse.** The readers of `owned-resources.ts` are its existing users (`grep -rln "ownedResources" intake-server/tests`). They move to the kit import in PR-D, and the old module is removed only once no importer remains.
+- **Legacy corpora kept.** The `ci` count table and the executed-tuple comparison now cover the legacy loops exactly as before, so they are unaffected. fast-check runs add CI time, which the budget report shows.
+- **Knip.** PR-B changes the contracts entry. `test-kit` and `e2e` are new workspaces whose entries are added in their own PRs. intake-server and media-decoder entries are already recursive.

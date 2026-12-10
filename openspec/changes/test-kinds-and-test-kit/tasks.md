@@ -124,7 +124,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 1.4 Frontend Vitest projects and mock restoration.
   - [ ] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` list and setup scoped to jsdom.
-  - [ ] 1.4.2 A check, run in CI, that each project's collected files are disjoint and their union equals the 1.1.3 baseline.
+  - [ ] 1.4.2 The permanent collection check against the current checkout's test inventory, run in CI, plus the one-time comparison with the 1.1.3 baseline.
   - [ ] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
 
 - [ ] 1.5 Scripts and CI.
@@ -133,6 +133,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling, including a tooling-only change.
   - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
   - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
+  - [ ] 1.5.6 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
 - [ ] 1.6 Testing documentation.
   - [ ] 1.6.1 Write the root `TESTING.md`.
@@ -186,7 +187,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 2.3 GREEN: move the files.
   - [ ] 2.3.1 Run `move.mjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
-  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job.
+  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline.
   - [ ] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
   - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
@@ -231,7 +232,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 3.2 GREEN: rename the files, remove the temporary list, run every project.
 
-- [ ] 3.3 Compare the Vitest name multisets with task 1's baseline, and run the collected-file check.
+- [ ] 3.3 Compare the Vitest name multisets with task 1's baseline, and the collected files through the old-to-new path map. The permanent collection check passes.
 
 - [ ] 3.4 Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
@@ -254,7 +255,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `TEST_PROFILE=ci` set in every CI job that runs tests.
   - Each harness logs the (mode, seed, steps) tuples it executed.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
-  - The files listed in #425 moved onto `owned`.
+  - The existing `ownedResources` helper and its regressions moved into the kit unchanged; the files listed in #425 moved onto it.
   - The seven harnesses' knobs read the profile; `SEQUENCE_SEED` replays one seed.
   - The synthetic lead's sequence test split into one top-level test per mode and seed chunk, keeping every mode, seed and order.
   - `.github/workflows/deep.yml` with `timeout-minutes` per job.
@@ -266,7 +267,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach:
   - Kit modules are written test-first. RED cases:
-    - `owned` with a failing and a waiting disposer, asserting reverse order and reporting both failures;
+    - `owned`, already covered by the moved `owned-resources.test.ts` regressions: one for retain-on-failure, one for `continuePastFailure`;
     - the fake pool refusing unknown SQL;
     - `until` reporting its named deadline;
     - `profile` rejecting unknown values and choosing `ci` under `CI`.
@@ -291,7 +292,7 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 4.3 GREEN: the kit modules pass. Add `fast-check` pinned exactly, with its license and version in the PR body.
 
 - [ ] 4.4 fast-check proof of fit.
-  - [ ] 4.4.1 Port `raw-output-property.test.ts` to the `sequence` module, keeping its regression seeds.
+  - [ ] 4.4.1 Write a fast-check version of `raw-output-property.test.ts` beside its legacy loops, which keep running in `ci`.
   - [ ] 4.4.2 Reintroduce the defect and confirm that the `ci` profile finds it and that the printed `{ seed, path }` replays it.
   - [ ] 4.4.3 Record the decision in `notes.md`. If the proof fails, swap the module to the mulberry32 fallback with the same interface and remove the dependency.
 
@@ -334,7 +335,7 @@ Verification rows are numbered in the order of the design's verification table.
 - Acceptance: design section on the shared test kit (the contracts and frontend parts); verification rows 6 and 7.
 
 - TDD approach:
-  - Builder tests come first: invalid overrides throw, and a revision advance moves the cursor.
+  - Builder tests come first: invalid overrides throw, events advance the cursor, and revisions advance independently of it.
   - The vector test is checked by mutation: changing one expected continuation fails it.
   - Fake transport tests:
     - an unrouted request fails the test;
@@ -347,7 +348,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `pnpm --filter @invimport/contracts test`
   - `pnpm test:frontend`
   - `pnpm test:intake`
-  - one PG functional test that commits Capture edits and checks the head-to-revision rule the builders follow.
+  - the PG functional parity test from the design: an ordinary edit, several revisions with one event, and an event with no Capture revision change.
 
 - Risks and decisions: the vector table may not express every continuation case in DTO terms. Group cases stay hand-set in the frontend fake, as `continuation.ts` does today, and each is listed in the PR body.
 
@@ -377,7 +378,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `synthetic-lead.test.ts`:
     - split by behaviour area (retries, stale proposals, counts, removal and Undo, notes, checkpoints, the sequence test), with the shared world in `tests/support/`;
     - the `support/synthetic-lead-batch.ts` exports reused instead of redefined;
-    - its sequence harness moved onto the kit's `sequence` module, keeping its regression seeds and a fixed-seed replay of the old sequences until the new one has run in `deep`.
+    - a fast-check sequence test added beside the legacy harness, which keeps running in the `ci` profile; removing the legacy corpus is out of scope for this change.
   - The stage-outputs test: split by stage, with the repeated "X stales what relied on it" variants as one table-driven test per stage.
 
 - Prerequisites: task 4.
@@ -461,7 +462,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Scope and approach:
   - New `e2e/` workspace package with `@playwright/test` pinned exactly.
-  - The `e2e-server.ts` fixture from the design and its `pnpm db:intake e2e` route. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
+  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` and `test-kit` knip workspace entries are added. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
   - The five journeys from the design.
   - `check-request-targets.cjs` serves a synthetic bootstrap, so every route mounts, and asserts that Settings and Agents mounted before auditing. It keeps its dev-client, CSS and modulepreload checks, and `chrome.cjs` stays.
   - The screenshot scripts stay unchanged (deferred; see the design's risks). Build the UI image if the new package changed any image input.
@@ -488,7 +489,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN.
+- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. The teardown test covers a passing run and a failed journey: no process left, database dropped.
 
 - [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
