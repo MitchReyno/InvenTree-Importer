@@ -1,20 +1,30 @@
 import type { PoolClient } from 'pg'
-import { CRASHED_TURN_LIMIT } from '@invimport/contracts'
+import { CRASHED_TURN_LIMIT, type SessionStateDto } from '@invimport/contracts'
+
+/** Settled states that end a crash streak: the turn ran and the session can go on from it. */
+const CLEAN_SETTLEMENTS = new Set<SessionStateDto>(['finished', 'waiting_input', 'queued'])
 
 /**
- * Whether the `agent_session` row named by `session` (a table name or alias) is crash-limited: a
- * retained failure for each of its last `CRASHED_TURN_LIMIT` turns. A turn that finished, or a
- * startup timeout the runner requeued, has no failure row and breaks the run; a fresh attempt
- * starts with none. Of the states the sweep wakes, only `interrupted` can end a failed turn, so the
- * sweep never queues such a session again (`resumeOwed`, the sweep's waiting page), and its
- * continuation is Start fresh.
+ * `agent_session.crash_streak` after a turn that ran settles in `state`, in the settlement's own
+ * transaction: an interruption adds one, a clean settlement clears it, and any other outcome
+ * leaves it. A requeued admission timeout or unstarted turn is not a settlement and never calls
+ * this, so neither can end a streak; nor can a failure diagnostic that wasn't kept.
+ */
+export function crashStreakAfter(state: SessionStateDto, streak: number) {
+  if (state === 'interrupted') {
+    return streak + 1
+  }
+  return CLEAN_SETTLEMENTS.has(state) ? 0 : streak
+}
+
+/**
+ * Whether the `agent_session` row named by `session` (a table name or alias) is crash-limited: its
+ * last `CRASHED_TURN_LIMIT` settled turns ended interrupted. A crash-limited session is
+ * `interrupted`, since a streak ends only in a settlement; the sweep never queues it again
+ * (`resumeOwed`, the sweep's pages), and its continuation is Start fresh.
  */
 export function crashLimitSql(session: string) {
-  // A failure row is never above the turn count, and there is one per turn at most.
-  return `((SELECT count(*) FROM public.agent_session_failure crashed
-             WHERE crashed.attempt_id = ${session}.attempt_id
-               AND crashed.turn_count > ${session}.turn_count - ${CRASHED_TURN_LIMIT})
-           >= ${CRASHED_TURN_LIMIT})`
+  return `(${session}.crash_streak >= ${CRASHED_TURN_LIMIT})`
 }
 
 /** Whether the attempt's session is crash-limited (`crashLimitSql`). */

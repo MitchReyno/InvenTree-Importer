@@ -12,7 +12,8 @@ import {
 import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { pendingGroups, wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import {
@@ -25,6 +26,7 @@ import {
   sessionState,
   jobRevision,
   send,
+  sendItem,
   scriptedRunner,
   type Probe,
   probe,
@@ -592,7 +594,56 @@ test("a failure's details give the advice the viewing lot's history gives, and o
   assert.equal((await details(other.rows[0].id)).status, 404)
 })
 
-test('a group whose turns keep crashing on a lot message stops waking and needs Start fresh', async (t) => {
+const ITEM_ID = /Inbox item ([0-9a-f-]{36})/g
+
+/** A group turn that takes its pending items, reports their delivery, then crashes. */
+function crashAfterReading(offered: string[][]): SessionDriver {
+  return async (turn) => {
+    const ids: string[] = []
+    for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+      ids.push(...[...item.text.matchAll(ITEM_ID)].map((match) => match[1]))
+      turn.onDelivered(item.seq)
+    }
+    offered.push(ids)
+    throw new NativeSessionError('agent_process_failed')
+  }
+}
+
+/** Crashes the group's turns on a message from `sender` until it is crash-limited. */
+async function crashGroupToLimit(
+  batch: GroupBatch,
+  runner: Awaited<ReturnType<typeof scriptedRunner>>,
+  attemptId: string,
+  sender: string,
+) {
+  const { fixture, batchId } = batch
+  const sent = await sendItem(fixture, batchId, sender, attemptId, 'Check the marking again')
+  assert.equal(sent.answer, 'accepted')
+  const offered: string[][] = []
+  const rounds: string[] = []
+  for (let round = 1; round <= CRASHED_TURN_LIMIT; round += 1) {
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    rounds.push(
+      enqueued.includes(attemptId)
+        ? await runner.claim(attemptId, crashAfterReading(offered))
+        : 'not woken',
+    )
+  }
+  // The arranged turn crashed first, so the limit is reached one round early.
+  assert.deepEqual(rounds, [
+    ...Array.from({ length: CRASHED_TURN_LIMIT - 1 }, () => 'interrupted'),
+    'not woken',
+  ])
+  assert.deepEqual(
+    offered,
+    Array.from({ length: CRASHED_TURN_LIMIT - 1 }, () => [sent.itemId]),
+    'each crashed turn took the same message',
+  )
+  return sent.itemId!
+}
+
+test('a group whose turns keep crashing on a lot message stops waking, and Start fresh restarts one lot', async (t) => {
   const { batch, runner, members, attemptId } = await arrangeGroup(t, {
     ...LIVE,
     outcome: 'interrupted',
@@ -601,21 +652,7 @@ test('a group whose turns keep crashing on a lot message stops waking and needs 
   })
   const { fixture, batchId } = batch
   const sender = members[1].job_id
-  assert.equal(await send(fixture, batchId, sender, attemptId), 'accepted')
-  const crash: SessionDriver = async () => {
-    throw new NativeSessionError('agent_process_failed')
-  }
-  const rounds: string[] = []
-  for (let round = 1; round <= CRASHED_TURN_LIMIT; round += 1) {
-    const { enqueued, scheduler } = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    rounds.push(enqueued.includes(attemptId) ? await runner.claim(attemptId, crash) : 'not woken')
-  }
-  // The arranged turn crashed first, so the limit is reached one round early.
-  assert.deepEqual(rounds, [
-    ...Array.from({ length: CRASHED_TURN_LIMIT - 1 }, () => 'interrupted'),
-    'not woken',
-  ])
+  const first = await crashGroupToLimit(batch, runner, attemptId, sender)
   assert.equal(await sessionState(fixture, attemptId), 'interrupted')
   // Every lot's view says to start a fresh session, and a further message wakes nothing.
   for (const member of members) {
@@ -624,9 +661,86 @@ test('a group whose turns keep crashing on a lot message stops waking and needs 
       { action: 'fresh', needs: [], stopped: 'crashed' },
     )
   }
-  assert.equal(await send(fixture, batchId, sender, attemptId), 'accepted')
+  const further = await sendItem(fixture, batchId, sender, attemptId, 'One more thing')
+  assert.equal(further.answer, 'accepted')
   const { enqueued, scheduler } = recordingScheduler()
   await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
   assert.deepEqual(enqueued, [])
+  // Start fresh moves only the sender's lot to a new group, which is given its unread messages.
   assert.equal(await replace(fixture, batchId, sender, attemptId), 'accepted')
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const moved = await fixture.db.pool.query<{ current_attempt_id: string | null }>(
+    'SELECT current_attempt_id FROM processing_job WHERE id=$1',
+    [sender],
+  )
+  const restarted = moved.rows[0].current_attempt_id
+  assert.ok(restarted && restarted !== attemptId, 'the lot has a new session')
+  const given: string[] = []
+  const settled = await runner.claim(restarted, async (turn, context) => {
+    given.push(...[...turn.text.matchAll(ITEM_ID)].map((match) => match[1]))
+    for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+      given.push(...[...item.text.matchAll(ITEM_ID)].map((match) => match[1]))
+      turn.onDelivered(item.seq)
+    }
+    await syntheticSessionDriver(turn, context)
+  })
+  assert.ok(['finished', 'waiting_input'].includes(settled), `the restarted lot's turn: ${settled}`)
+  assert.deepEqual([...new Set(given)].sort(), [first, further.itemId!].sort())
+  // The other lots stay on the stopped group until each is started fresh.
+  for (const member of members.filter((member) => member.job_id !== sender)) {
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, member.job_id, attemptId, member.lot_id),
+      { action: 'fresh', needs: [], stopped: 'crashed' },
+    )
+  }
+})
+
+test("crash-limited groups take no place in the sweep's page of groups", async (t) => {
+  const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+    ...LIVE,
+    outcome: 'interrupted',
+    held: [],
+    viewer: 0,
+  })
+  const { fixture, batchId } = batch
+  await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+  // The batch's Images group, healthy, becomes the newer of the two with a message waiting.
+  const images = await fixture.db.pool.query<{ job_id: string; attempt_id: string }>(
+    `SELECT j.id AS job_id, j.current_attempt_id AS attempt_id FROM processing_job j
+      WHERE j.batch_id=$1 AND j.stage='images' ORDER BY j.id`,
+    [batchId],
+  )
+  const healthy = images.rows[0]
+  assert.ok(
+    images.rows.every((row) => row.attempt_id === healthy.attempt_id),
+    'one Images group',
+  )
+  // A turn that reads what it is given, then the synthetic agent's own work.
+  const reads: SessionDriver = async (turn, context) => {
+    for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+      turn.onDelivered(item.seq)
+    }
+    await syntheticSessionDriver(turn, context)
+  }
+  const idle = ['finished', 'waiting_input']
+  assert.ok(idle.includes(await runner.claim(healthy.attempt_id, reads)), 'its first turn')
+  // Woken for a message after the stopped group's last wake, so it is queued the later.
+  assert.equal(await send(fixture, batchId, healthy.job_id, healthy.attempt_id), 'accepted')
+  const { enqueued, scheduler } = recordingScheduler()
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+  assert.deepEqual(enqueued, [healthy.attempt_id])
+  assert.ok(idle.includes(await runner.claim(healthy.attempt_id, reads)), 'its woken turn')
+  assert.equal(await send(fixture, batchId, healthy.job_id, healthy.attempt_id), 'accepted')
+  const lineages = await fixture.db.pool.query<{ attempt_id: string; lineage_id: string }>(
+    'SELECT attempt_id, lineage_id FROM processing_lot_group WHERE attempt_id = ANY($1::uuid[])',
+    [[attemptId, healthy.attempt_id]],
+  )
+  const lineageOf = new Map(lineages.rows.map((row) => [row.attempt_id, row.lineage_id]))
+  // Both have a message past their cursor; only the healthy one may take the one place.
+  assert.deepEqual(await pendingGroups(fixture.runner.pool, fixture.config, 1), [
+    lineageOf.get(healthy.attempt_id),
+  ])
+  assert.deepEqual(await pendingGroups(fixture.runner.pool, fixture.config, 2), [
+    lineageOf.get(healthy.attempt_id),
+  ])
 })

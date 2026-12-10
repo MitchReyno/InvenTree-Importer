@@ -89,6 +89,9 @@ async function liveWorkflow(scheduler: DBOSClient, workflowID: string) {
   return status ? LIVE_WORKFLOW.has(status.status) : undefined
 }
 
+/** How many waiting lineages, and how many groups, one sweep pass wakes at most. */
+const WAKE_PAGE = 20
+
 /**
  * Makes sure every session that has work to do has a live workflow. Sessions waiting, finished
  * or interrupted with inbox items after their cursor are re-queued, except a crash-limited one
@@ -146,7 +149,7 @@ export async function wakePendingSessions(
         ),
       )
       .orderBy(asc(agentSessions.sessionLineageId))
-      .limit(20),
+      .limit(WAKE_PAGE),
   )
   // Idle sessions owed a turn in a mode they acknowledged, whatever their inbox holds.
   const owed = await pool.query<{ lineage_id: string }>(
@@ -252,7 +255,7 @@ export async function wakePendingSessions(
  * work on now. A held lot's items don't count, unless its `match` item ends the wait, and a
  * crash-limited group's don't either (`resumeOwed`).
  */
-async function pendingGroups(pool: Pool, config: ProcessingConfig) {
+export async function pendingGroups(pool: Pool, config: ProcessingConfig, page = WAKE_PAGE) {
   const idle = await pool.query<{ attempt_id: string }>(
     `SELECT s.attempt_id FROM public.agent_session s
      JOIN public.processing_lot_group g ON g.attempt_id=s.attempt_id
@@ -284,13 +287,13 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   for (const row of idle.rows) {
     const pending = await transaction(pool, async (client) => {
       const group = await lotGroupOf(client, row.attempt_id)
-      // As `queueSessionResume` decides, so a group it won't queue takes no place in the 20.
+      // As `queueSessionResume` decides, so a group it won't queue takes no place in the page.
       const owed = group && (await resumeOwed(client, group.attemptId, group.lineageId, group))
       return owed ? group.lineageId : undefined
     })
     if (pending) {
       lineages.push(pending)
-      if (lineages.length >= 20) {
+      if (lineages.length >= page) {
         break
       }
     }

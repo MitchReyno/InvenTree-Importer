@@ -8,15 +8,17 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { appendSessionInbox } from './tools/inbox.ts'
 import { activeMediaGroups } from '#/media/context.ts'
+import { crashLimitSql } from './session/crash-limit.ts'
 
 /** Each live session's instruction destinations. Group members keep their own inboxes. */
-const liveInstructions = `SELECT s.attempt_id, s.session_state, w.batch_id,
+const liveInstructions = `SELECT s.attempt_id, s.session_state, ${crashLimitSql('s')} AS crash_limited,
+    w.batch_id,
     CASE WHEN w.group_lineage_id IS NULL THEN s.session_lineage_id ELSE w.job_id END AS lineage_id
   FROM public.processing_lot_work w JOIN public.agent_session s ON s.attempt_id=w.attempt_id
   WHERE s.session_lineage_id IS NOT NULL AND s.session_state NOT IN ('cancelling','cancelled','failed')
     AND (w.group_lineage_id IS NULL OR w.membership_state='active')`
 
-/** Sessions the wake sweep resumes when an unread inbox item arrives. */
+/** Sessions the wake sweep resumes when an unread inbox item arrives, unless crash-limited. */
 const WOKEN = new Set(['waiting_input', 'finished', 'interrupted'])
 
 /**
@@ -58,11 +60,16 @@ export async function deliverInstructions(
     const { rows: destinations } = await client.query<{
       attempt_id: string
       session_state: string
+      crash_limited: boolean
       lineage_id: string
     }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
-    const sessions = new Map<string, string>()
+    // Each session, and whether the wake sweep will wake it for the instruction.
+    const sessions = new Map<string, boolean>()
     for (const destination of destinations) {
-      sessions.set(destination.attempt_id, destination.session_state)
+      sessions.set(
+        destination.attempt_id,
+        WOKEN.has(destination.session_state) && !destination.crash_limited,
+      )
       const lineage = destination.lineage_id
       const saved = await instructionsFor(client, batchId, lineage, instructions)
       const given = await client.query<{ id: string }>(
@@ -85,7 +92,7 @@ export async function deliverInstructions(
     }
     return {
       sessions: sessions.size,
-      woken: [...sessions.values()].filter((state) => WOKEN.has(state)).length,
+      woken: [...sessions.values()].filter(Boolean).length,
     }
   })
 }

@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` only at read level 1. Failure reads SHALL keep their shape, render an interruption's `recovery` from it when it gives advice, and otherwise keep the stored recovery (as for `resources` or `provider_network`).
+The server alone SHALL work out how a session continues, from the runner's gates (inbox, delivery, wake sweep, claim), pause, archive and Start fresh's eligibility. Processing, session list and history reads SHALL carry it as `continuation` by read level: none at 0 or unset, `failed` for `crashed` at 1, all at 2. Failure reads SHALL keep their shape, render an interruption's `recovery` from it when it advises, and otherwise keep the stored one (as for `resources` or `provider_network`).
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -128,7 +128,7 @@ The server alone SHALL work out how a session continues, from the runner's own g
 
 ### Requirement: A session whose turns keep crashing waits for Start fresh
 
-The wake sweep SHALL NOT queue an `interrupted` session whose last three turns each ended in a retained failure, for any pending item, new message, owed mode or group repair. Its continuation SHALL be `fresh`, stopped `crashed`. Start fresh SHALL replace it, keeping its inbox and cursor.
+The wake sweep SHALL NOT queue an `interrupted` session whose last three settled turns each ended interrupted, for any pending item, new message, owed mode or group repair. Only a turn that settles finished, waiting for input or queued for its next message, or a new attempt, SHALL end that run; a turn requeued after an admission timeout, and a failure whose diagnostic wasn't kept, SHALL NOT. Its continuation SHALL be `fresh`, stopped `crashed`.
 
 #### Scenario: The same message crashes the CLI each time
 
@@ -154,11 +154,43 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three turns e
 - **WHEN** the wake sweep runs with an item pending
 - **THEN** it queues the session, because only one turn since the finished one crashed
 
+#### Scenario: An admission timeout between crashes
+
+- **GIVEN** a session that crashed twice, then had a turn whose CLI didn't start in time, so the runner put it back in the queue
+- **WHEN** its next turn crashes
+- **THEN** the sweep doesn't queue it again, because the timeout didn't end the run
+
+#### Scenario: A crash whose diagnostic couldn't be kept
+
+- **GIVEN** a session whose crashed turn settles `interrupted` while its failure diagnostic is refused
+- **WHEN** the crashes reach three
+- **THEN** the sweep stops waking it as if every diagnostic had been kept
+
 #### Scenario: An older tab reads the stopped session
 
 - **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1
 - **WHEN** it reads that session
 - **THEN** its continuation is `fresh`, stopped `failed`, which it can validate
+
+### Requirement: A wake decides under the locks settlement takes
+
+A wake SHALL take the locks a turn's settlement takes before it reads what it decides on, and SHALL read the session again and compare it with what it planned before it queues it, so a turn that settles meanwhile can't add a turn past the crash limit.
+
+#### Scenario: A turn settles while a wake decides
+
+- **GIVEN** a session that crashed twice, and a wake that has found it owed a turn
+- **WHEN** another worker queues it, its third turn crashes and settles before the first wake writes
+- **THEN** no fourth turn starts: the first wake either decides after that settlement and refuses, or before the second wake and the turn it queues for
+
+### Requirement: Start fresh restarts one lot of a stopped group
+
+Start fresh SHALL restart only the lot it is pressed for, in a new session given that lot's unread messages. The session's other lots SHALL stay on it, stopped, until each is started fresh.
+
+#### Scenario: Start fresh from a group's lot
+
+- **GIVEN** a lot group whose turns keep crashing on a message from one of its lots
+- **WHEN** the operator starts a fresh session for that lot
+- **THEN** that lot's next session is given the unread message, and the group's other lots still read `fresh`, stopped `crashed`
 
 ### Requirement: Every surface renders the session's continuation
 
@@ -173,8 +205,20 @@ Every surface that says how a session continues SHALL render only the continuati
 #### Scenario: A build that doesn't read continuations
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
-- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+- **WHEN** it reads Processing, the Agents list or a history without declaring a read level
+- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it
+
+#### Scenario: A newer tab on a server older than continuations
+
+- **GIVEN** a tab declaring read level 2, and a server from before continuations, which ignores the level
+- **WHEN** the tab reads a session
+- **THEN** no read carries `continuation`, so the tab gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+
+#### Scenario: A newer tab on a server at read level 1
+
+- **GIVEN** a tab declaring read level 2, and a server that knows read level 1 but not `crashed`
+- **WHEN** the tab reads a session
+- **THEN** each read carries the continuation in the level-1 vocabulary, which the tab validates, since every level-1 value is also a level-2 value
 
 #### Scenario: A pill kept as history
 

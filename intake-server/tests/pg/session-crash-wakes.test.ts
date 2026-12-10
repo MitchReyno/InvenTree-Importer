@@ -1,15 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CRASHED_TURN_LIMIT, READ_LEVEL_HEADER } from '@invimport/contracts'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { deliverInstructions } from '#/agents/instructions.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { queueSessionResume, type SessionDriver } from '#/agents/session/session-runner.ts'
+import {
+  MAX_STARTUP_RETRIES,
+  queueSessionResume,
+  type SessionDriver,
+} from '#/agents/session/session-runner.ts'
 import { transaction } from '#/db/database.ts'
 import {
   generator,
@@ -20,15 +27,92 @@ import {
   type Runner,
   scriptedRunner,
   send,
+  sendItem,
   sessionState,
 } from '../support/continuation.ts'
 
 /** The sweep's page of waiting lineages (`wakePendingSessions`). */
 const WAITING_PAGE = 20
 
-/** A turn whose CLI stops, which a host runner settles `interrupted`. */
-const crashes: SessionDriver = async () => {
-  throw new NativeSessionError('agent_process_failed')
+const ITEM_ID = /Inbox item ([0-9a-f-]{36})/
+
+/**
+ * A turn whose CLI takes the pending items, reports their delivery and then stops, which a host
+ * runner settles `interrupted` with the items still unread. Each turn's item IDs go to `offered`.
+ */
+function crashesAfterReading(offered: string[][] = []): SessionDriver {
+  return async (turn) => {
+    const ids: string[] = []
+    for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+      ids.push(ITEM_ID.exec(item.text)?.[1] ?? item.text)
+      turn.onDelivered(item.seq)
+    }
+    offered.push(ids)
+    throw new NativeSessionError('agent_process_failed')
+  }
+}
+
+const crashes = crashesAfterReading()
+
+/** A turn whose provider CLI doesn't accept its setup in time; the runner puts it back in the queue. */
+const timesOut: SessionDriver = async () => {
+  throw new NativeSessionError('agent_admission_timeout')
+}
+
+/**
+ * A storage fault on the failure diagnostic, for the attempts listed: the insert raises, which
+ * `retainSessionFailure` survives, so the turn settles with no failure row.
+ */
+async function diagnosticFaults(fixture: Fixture) {
+  await fixture.db.pool.query(`
+    CREATE TABLE IF NOT EXISTS test_refused_failure(attempt_id uuid PRIMARY KEY);
+    CREATE OR REPLACE FUNCTION test_refuse_failure() RETURNS trigger
+      LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM test_refused_failure r WHERE r.attempt_id = NEW.attempt_id) THEN
+        RAISE EXCEPTION 'diagnostic refused';
+      END IF;
+      RETURN NEW;
+    END $$;
+    DROP TRIGGER IF EXISTS test_refuse_failure ON agent_session_failure;
+    CREATE TRIGGER test_refuse_failure BEFORE INSERT ON agent_session_failure
+      FOR EACH ROW EXECUTE FUNCTION test_refuse_failure();`)
+  return async (attemptId: string, refused: boolean) => {
+    await fixture.db.pool.query(
+      refused
+        ? 'INSERT INTO test_refused_failure VALUES($1) ON CONFLICT DO NOTHING'
+        : 'DELETE FROM test_refused_failure WHERE attempt_id=$1',
+      [attemptId],
+    )
+  }
+}
+
+async function failureRows(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query(
+    'SELECT 1 FROM agent_session_failure WHERE attempt_id=$1',
+    [attemptId],
+  )
+  return rows.rowCount
+}
+
+async function crashStreak(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query<{ crash_streak: number; turn_count: string }>(
+    'SELECT crash_streak, turn_count::text FROM agent_session WHERE attempt_id=$1',
+    [attemptId],
+  )
+  return { streak: rows.rows[0].crash_streak, turns: Number(rows.rows[0].turn_count) }
+}
+
+/** One sweep, then a claim with `driver` if the sweep woke the attempt; 'not woken' otherwise. */
+async function wakeAndClaim(
+  fixture: Fixture,
+  runner: Runner,
+  attemptId: string,
+  driver: SessionDriver,
+) {
+  const { enqueued, scheduler } = recordingScheduler()
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+  return enqueued.includes(attemptId) ? await runner.claim(attemptId, driver) : 'not woken'
 }
 
 /** A turn that reads everything delivered and finishes. */
@@ -50,22 +134,25 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
     const batchId = capture.batch.id
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     assert.equal(await runner.claim(session.attempt, finishes), 'finished')
-    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    const sent = await sendItem(fixture, batchId, session.job, session.attempt, 'Check again')
+    assert.equal(sent.answer, 'accepted')
+    const offered: string[][] = []
     const rounds: string[] = []
     for (let round = 0; round < CRASHED_TURN_LIMIT + 2; round += 1) {
-      const { enqueued, scheduler } = recordingScheduler()
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-      if (!enqueued.includes(session.attempt)) {
-        rounds.push('not woken')
-        continue
-      }
-      rounds.push(await runner.claim(session.attempt, crashes))
+      rounds.push(
+        await wakeAndClaim(fixture, runner, session.attempt, crashesAfterReading(offered)),
+      )
     }
     assert.deepEqual(rounds, [
       ...Array.from({ length: CRASHED_TURN_LIMIT }, () => 'interrupted'),
       'not woken',
       'not woken',
     ])
+    // Each crashed turn took the same message and left it unread.
+    assert.deepEqual(
+      offered,
+      Array.from({ length: CRASHED_TURN_LIMIT }, () => [sent.itemId]),
+    )
     const failures = await fixture.db.pool.query(
       'SELECT turn_count FROM agent_session_failure WHERE attempt_id=$1',
       [session.attempt],
@@ -103,7 +190,17 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
       undefined,
     )
     assert.equal(await sessionState(fixture, session.attempt), 'interrupted')
-    // Start fresh continues it, and its first turn reads both messages.
+    // A saved instruction reaches it, but isn't counted as one that wakes it.
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the two resistor packets apart.', fixture.identity.actor],
+    )
+    assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+      sessions: 1,
+      woken: 0,
+    })
+    // Start fresh continues it, and its first turn reads both messages and the instruction.
     assert.equal(await replace(fixture, batchId, session.job, session.attempt), 'accepted')
     const fresh = await fixture.db.pool.query<{ current_attempt_id: string }>(
       'SELECT current_attempt_id FROM processing_job WHERE id=$1',
@@ -117,7 +214,262 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
       }
     })
     assert.equal(settled, 'finished')
-    assert.equal(read, 2)
+    assert.equal(read, 3)
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('admission timeouts and refused diagnostics between crashes do not end the crash run', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const refuse = await diagnosticFaults(fixture)
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    const rounds = [
+      await wakeAndClaim(fixture, runner, session.attempt, crashes),
+      await wakeAndClaim(fixture, runner, session.attempt, timesOut),
+      await wakeAndClaim(fixture, runner, session.attempt, crashes),
+      await wakeAndClaim(fixture, runner, session.attempt, timesOut),
+    ]
+    await refuse(session.attempt, true)
+    rounds.push(await wakeAndClaim(fixture, runner, session.attempt, crashes))
+    await refuse(session.attempt, false)
+    rounds.push(await wakeAndClaim(fixture, runner, session.attempt, crashes))
+    assert.deepEqual(rounds, [
+      'interrupted',
+      'queued',
+      'interrupted',
+      'queued',
+      'interrupted',
+      'not woken',
+    ])
+    assert.deepEqual(await crashStreak(fixture, session.attempt), {
+      streak: CRASHED_TURN_LIMIT,
+      turns: 6,
+    })
+    assert.equal(await failureRows(fixture, session.attempt), CRASHED_TURN_LIMIT - 1)
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, session.job, session.attempt, 'mixed run'),
+      { action: 'fresh', needs: [], stopped: 'crashed' },
+    )
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a clean turn that settles queued for a message sent during it ends the crash run', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash < CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    // The next turn reads everything and finishes, but a message arrives while it runs.
+    const answersLate: SessionDriver = async (turn, context) => {
+      await finishes(turn, context)
+      assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    }
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, answersLate), 'queued')
+    assert.equal((await crashStreak(fixture, session.attempt)).streak, 0)
+    // So the limit takes three more crashes.
+    assert.equal(await runner.claim(session.attempt, crashes), 'interrupted')
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'not woken')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a turn the next supervisor recovers from a lost worker counts toward the crash run', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash < CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    // The third turn's worker stops answering while it holds the slot.
+    let stop!: () => void
+    const stopped = new Promise<void>((resolve) => (stop = resolve))
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.deepEqual(enqueued, [session.attempt])
+    const lost = runner.claim(session.attempt, async () => {
+      await stopped
+      throw new NativeSessionError('agent_process_failed')
+    })
+    for (
+      let waited = 0;
+      (await sessionState(fixture, session.attempt)) !== 'running';
+      waited += 25
+    ) {
+      assert.ok(waited < 30_000, 'the third turn started')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    // The next supervisor finds its slot started nothing outside a worker, releases it and
+    // interrupts the session.
+    const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
+    try {
+      const outcomes = await recoverHeldCapacity(owner, fixture.config)
+      assert.deepEqual(
+        outcomes.map((outcome) => [outcome.attemptId, outcome.released]),
+        [[session.attempt, true]],
+      )
+    } finally {
+      owner.release(true)
+    }
+    stop()
+    await lost
+    assert.equal(await sessionState(fixture, session.attempt), 'interrupted')
+    assert.equal((await crashStreak(fixture, session.attempt)).streak, CRASHED_TURN_LIMIT)
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'not woken')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+/**
+ * A pool whose transactions run `landing` once, right after the first query whose text includes
+ * `marker` returns, before the transaction's next statement.
+ */
+function landingAfterQuery(pool: Pool, marker: string, landing: () => Promise<void>) {
+  const state = { landed: false }
+  const wrapClient = (client: PoolClient) =>
+    new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return async (...args: unknown[]) => {
+            const result = await (target.query as (...given: unknown[]) => Promise<unknown>)(
+              ...args,
+            )
+            const text =
+              typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text
+            if (!state.landed && text?.includes(marker)) {
+              state.landed = true
+              await landing()
+            }
+            return result
+          }
+        }
+        const value = Reflect.get(target, property, target) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  const wrapped = new Proxy(pool, {
+    get(target, property) {
+      if (property === 'connect') {
+        return async () => wrapClient(await target.connect())
+      }
+      const value = Reflect.get(target, property, target) as unknown
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { pool: wrapped, state }
+}
+
+/** Waits until `work` has finished or some connection waits for a lock, so another can go on. */
+async function finishedOrBlocked(fixture: Fixture, work: Promise<unknown>) {
+  let done = false
+  void work.then(
+    () => (done = true),
+    () => (done = true),
+  )
+  for (let waited = 0; waited < 30_000; waited += 25) {
+    const waiting = await fixture.db.pool.query<{ waiting: number }>(
+      'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+    )
+    if (done || waiting.rows[0].waiting > 0) {
+      return done ? 'finished' : 'blocked'
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('the landing neither finished nor waited for a lock')
+}
+
+test("a turn that settles between a wake's decision and its write adds no turn past the limit", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash < CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    // Another worker's wake queues the session and its third turn crashes, all landing after the
+    // first wake found the session owed a turn and before that wake writes.
+    let other: Promise<string> | undefined
+    let landing = ''
+    const stale = landingAfterQuery(
+      fixture.runner.pool,
+      'AS limited FROM public.agent_session',
+      async () => {
+        other = (async () => {
+          const queued = await transaction(fixture.runner.pool, (client) =>
+            queueSessionResume(client, session.job),
+          )
+          return queued ? await runner.claim(session.attempt, crashes) : 'not queued'
+        })()
+        landing = await finishedOrBlocked(fixture, other)
+      },
+    )
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(stale.pool, fixture.config, scheduler)
+    assert.equal(stale.state.landed, true, 'the other wake landed inside the first')
+    const otherOutcome = await other!
+    // The worker claims whatever the first wake queued.
+    const firstOutcome = enqueued.includes(session.attempt)
+      ? await runner.claim(session.attempt, crashes)
+      : 'not woken'
+    assert.deepEqual(
+      [landing, otherOutcome, firstOutcome].sort(),
+      landing === 'blocked'
+        ? ['blocked', 'interrupted', 'not queued'].sort()
+        : ['finished', 'interrupted', 'not woken'].sort(),
+      'exactly one third turn ran',
+    )
+    assert.deepEqual(await crashStreak(fixture, session.attempt), {
+      streak: CRASHED_TURN_LIMIT,
+      turns: CRASHED_TURN_LIMIT + 1,
+    })
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'not woken')
   } finally {
     await runner.dispose()
     await fixture.dispose()
@@ -184,7 +536,8 @@ const SEQUENCE_SEED = Number(process.env.CRASH_SEQUENCE_SEED ?? 527)
 const SEQUENCES = Number(process.env.CRASH_SEQUENCES ?? 8)
 const SEQUENCE_STEPS = Number(process.env.CRASH_SEQUENCE_STEPS ?? 16)
 
-type Turn = 'crash' | 'finish'
+/** A crash, a finished turn, an admission timeout, or a crash whose diagnostic is refused. */
+type Turn = 'crash' | 'finish' | 'timeout' | 'unkept'
 type Landing = 'nothing' | 'message' | 'fresh'
 type Step =
   | { event: 'message' }
@@ -192,6 +545,13 @@ type Step =
   | { event: 'fresh'; turn: Turn }
 
 const RESUMABLE = new Set(['waiting_input', 'finished', 'interrupted'])
+
+const DRIVERS: Record<Turn, SessionDriver> = {
+  crash: crashes,
+  finish: finishes,
+  timeout: timesOut,
+  unkept: crashes,
+}
 
 /** Runs the sweep on a pool whose first transaction waits for `landing`, then the sweep's write. */
 function landingBeforeFirstWrite(pool: Pool, landing: () => Promise<void>) {
@@ -224,6 +584,10 @@ interface Tracked {
   attempt: string
   /** The model's count of consecutive crashed turns of the current attempt. */
   run: number
+  /** The model's count of admission timeouts in a row. */
+  timeouts: number
+  /** Refuses, or stops refusing, an attempt's failure diagnostics (`diagnosticFaults`). */
+  refuse: (attemptId: string, refused: boolean) => Promise<void>
   /** Turn counts of attempts that reached the limit, which must never grow. */
   limited: Map<string, number>
 }
@@ -234,20 +598,6 @@ async function sessionRow(fixture: Fixture, attemptId: string) {
     [attemptId],
   )
   return { state: rows.rows[0].session_state, turns: Number(rows.rows[0].turn_count) }
-}
-
-/** Consecutive turns, counted down from the latest, that each kept a failure. */
-async function storedRun(fixture: Fixture, attemptId: string, turns: number) {
-  const rows = await fixture.db.pool.query<{ turn: string }>(
-    'SELECT turn_count::text AS turn FROM agent_session_failure WHERE attempt_id=$1',
-    [attemptId],
-  )
-  const failed = new Set(rows.rows.map((row) => Number(row.turn)))
-  let run = 0
-  while (run < turns && failed.has(turns - run)) {
-    run += 1
-  }
-  return run
 }
 
 async function pendingItems(fixture: Fixture, jobId: string) {
@@ -264,6 +614,10 @@ async function pendingItems(fixture: Fixture, jobId: string) {
 /** Whether the gates, by the model, let the sweep queue the current session now. */
 async function sweepWakes(fixture: Fixture, tracked: Tracked) {
   const { state } = await sessionRow(fixture, tracked.attempt)
+  // A queued session gets a workflow from the sweep whatever its run: only a settlement queues it.
+  if (state === 'queued') {
+    return true
+  }
   const limited = state === 'interrupted' && tracked.run >= CRASHED_TURN_LIMIT
   return RESUMABLE.has(state) && !limited && (await pendingItems(fixture, tracked.job)) > 0
 }
@@ -281,26 +635,46 @@ async function startFresh(fixture: Fixture, tracked: Tracked) {
   )
   tracked.attempt = current.rows[0].current_attempt_id
   tracked.run = 0
+  tracked.timeouts = 0
   return true
 }
 
 /** The first turn of a fresh attempt, which its command workflow claims, not the sweep. */
 async function firstTurn(fixture: Fixture, runner: Runner, tracked: Tracked, turn: Turn) {
-  const settled = await runner.claim(tracked.attempt, turn === 'crash' ? crashes : finishes)
-  settleModel(tracked, turn, settled)
+  await claimTurn(runner, tracked, tracked.attempt, turn)
   if (turn === 'finish') {
     assert.equal(await pendingItems(fixture, tracked.job), 0, 'the fresh turn read every message')
   }
 }
 
-function settleModel(tracked: Tracked, turn: Turn, settled: string) {
-  assert.equal(settled, turn === 'crash' ? 'interrupted' : 'finished', `a ${turn} turn settles`)
-  tracked.run = turn === 'crash' ? tracked.run + 1 : 0
+/** Claims one turn of `attemptId` ending as `turn` says, and settles the model to match. */
+async function claimTurn(runner: Runner, tracked: Tracked, attemptId: string, turn: Turn) {
+  await tracked.refuse(attemptId, turn === 'unkept')
+  const settled = await runner.claim(attemptId, DRIVERS[turn])
+  await tracked.refuse(attemptId, false)
+  const expected = {
+    crash: 'interrupted',
+    unkept: 'interrupted',
+    finish: 'finished',
+    timeout: tracked.timeouts < MAX_STARTUP_RETRIES ? 'queued' : 'failed',
+  }[turn]
+  assert.equal(settled, expected, `a ${turn} turn settles`)
+  if (settled === 'interrupted') {
+    tracked.run += 1
+  }
+  if (settled === 'finished') {
+    tracked.run = 0
+  }
+  tracked.timeouts = settled === 'queued' ? tracked.timeouts + 1 : 0
 }
 
 async function checkInvariants(fixture: Fixture, tracked: Tracked, label: string) {
   const { state, turns } = await sessionRow(fixture, tracked.attempt)
-  assert.equal(await storedRun(fixture, tracked.attempt, turns), tracked.run, `${label}: the run`)
+  assert.equal(
+    (await crashStreak(fixture, tracked.attempt)).streak,
+    tracked.run,
+    `${label}: the run`,
+  )
   assert.ok(tracked.run <= CRASHED_TURN_LIMIT, `${label}: no turn past the limit`)
   for (const [attempt, limitedTurns] of tracked.limited) {
     assert.equal((await sessionRow(fixture, attempt)).turns, limitedTurns, `${label}: ${attempt}`)
@@ -312,7 +686,9 @@ async function checkInvariants(fixture: Fixture, tracked: Tracked, label: string
   const expected =
     state === 'interrupted' && tracked.run >= CRASHED_TURN_LIMIT
       ? { action: 'fresh', needs: [], stopped: 'crashed' }
-      : { action: pending > 0 || state === 'queued' ? 'queued' : 'message', needs: [] }
+      : state === 'failed'
+        ? { action: 'fresh', needs: [], stopped: 'failed' }
+        : { action: pending > 0 || state === 'queued' ? 'queued' : 'message', needs: [] }
   assert.deepEqual(
     await readContinuation(fixture, tracked.batchId, tracked.job, tracked.attempt, label),
     expected,
@@ -321,7 +697,15 @@ async function checkInvariants(fixture: Fixture, tracked: Tracked, label: string
 }
 
 function nextStep(random: ReturnType<typeof generator>): Step {
-  const turn = random.pick(['crash', 'crash', 'crash', 'finish'] as const)
+  const turn = random.pick([
+    'crash',
+    'crash',
+    'crash',
+    'unkept',
+    'timeout',
+    'timeout',
+    'finish',
+  ] as const)
   const roll = random.pick([
     'message',
     'sweep',
@@ -394,11 +778,7 @@ async function runStep(fixture: Fixture, runner: Runner, tracked: Tracked, step:
     assert.equal(woke, true, 'the sweep woke a session its gates wake')
   }
   if (woke) {
-    settleModel(
-      tracked,
-      step.turn,
-      await runner.claim(swept, step.turn === 'crash' ? crashes : finishes),
-    )
+    await claimTurn(runner, tracked, swept, step.turn)
   }
 }
 
@@ -410,8 +790,9 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
     toolUrl: 'http://127.0.0.1:1/unused',
   })
   const random = generator(SEQUENCE_SEED)
-  const seen = { limited: 0, fresh: 0, landed: 0, refusedAtLimit: 0 }
+  const seen = { limited: 0, fresh: 0, landed: 0, refusedAtLimit: 0, timeouts: 0, unkept: 0 }
   try {
+    const refuse = await diagnosticFaults(fixture)
     for (let sequence = 0; sequence < SEQUENCES; sequence += 1) {
       const capture = await fixture.seedCapture()
       const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
@@ -420,6 +801,8 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
         job: session.job,
         attempt: session.attempt,
         run: 0,
+        timeouts: 0,
+        refuse,
         limited: new Map(),
       }
       const steps: Step[] = []
@@ -435,6 +818,8 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
           seen.refusedAtLimit += atLimit && step.event === 'sweep' ? 1 : 0
           seen.fresh += attempt === tracked.attempt ? 0 : 1
           seen.landed += step.event === 'sweep' && step.landing !== 'nothing' ? 1 : 0
+          seen.timeouts += step.event !== 'message' && step.turn === 'timeout' ? 1 : 0
+          seen.unkept += step.event !== 'message' && step.turn === 'unkept' ? 1 : 0
           await checkInvariants(fixture, tracked, `step ${index}`)
         }
         seen.limited += tracked.limited.size
@@ -449,6 +834,7 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
     }
     process.stdout.write(`crash sequences seen: ${JSON.stringify(seen)}\n`)
     assert.ok(seen.limited > 0, 'some sequence reached the limit')
+    assert.ok(seen.timeouts > 0 && seen.unkept > 0, 'timeouts and refused diagnostics were drawn')
   } finally {
     await runner.dispose()
     await fixture.dispose()

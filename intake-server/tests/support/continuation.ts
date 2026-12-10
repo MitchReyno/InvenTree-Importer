@@ -140,7 +140,7 @@ export async function send(
 }
 
 /** A chat send, with the inbox item it made when the inbox took it. */
-async function sendItem(
+export async function sendItem(
   fixture: Fixture,
   batchId: string,
   jobId: string,

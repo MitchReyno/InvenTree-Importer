@@ -38,6 +38,7 @@ import {
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
+import { crashStreakAfter } from './crash-limit.ts'
 import { groupBrief, type LotOpeningInput } from './group-opening.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -501,11 +502,12 @@ export async function interruptSessionState(
   if (!changed) {
     return 'unchanged'
   }
-  // A turn that started and was interrupted ends a run of startup timeouts.
+  // A turn that started and was interrupted ends a run of startup timeouts and adds to the crash
+  // streak (`crashStreakAfter`).
   await executeDatabaseQuery(
     queryDatabase(client)
       .update(agentSessions)
-      .set({ startupTimeouts: 0 })
+      .set({ startupTimeouts: 0, crashStreak: sql`${agentSessions.crashStreak} + 1` })
       .where(eq(agentSessions.attemptId, session.attemptId)),
   )
   await retainSessionFailure(
@@ -607,27 +609,36 @@ export async function settleCancelledIdleSessions(pool: Pool, config: Processing
 export async function queueSessionResume(client: PoolClient, given: string) {
   // An item for a lot a group holds wakes the group's session.
   const lineageId = await sessionLineageFor(client, given)
-  const group = await lotGroupOfLineage(client, lineageId)
-  const sessions = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        attemptId: agentSessions.attemptId,
-        state: agentSessions.sessionState,
-        batchId: processingAttempts.batchId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .where(eq(agentSessions.sessionLineageId, lineageId))
-      .orderBy(sql`${processingAttempts.number} DESC`)
-      .limit(1),
-  )
-  const session = sessions[0]
-  if (!session?.state || !RESUMABLE.includes(session.state)) {
+  const planned = await latestSession(client, lineageId)
+  if (!planned?.state || !RESUMABLE.includes(planned.state)) {
     return undefined
   }
-  // The batch row orders this against an ungroup that withdraws the only pending item: with the
-  // share lock held, a session with nothing left to deliver isn't woken.
-  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
+  // Settlement's locks, in its order: the batch (which also orders this against an ungroup that
+  // withdraws the only pending item), the group's jobs, the job and attempt, then the session. A
+  // turn that settles meanwhile is then either wholly before the reads below or after the write.
+  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [planned.batchId])
+  await lockGroupJobs(client, planned.attemptId)
+  await client.query(
+    `SELECT 1 FROM public.processing_job
+      WHERE id=(SELECT job_id FROM public.processing_attempt WHERE id=$1) FOR UPDATE`,
+    [planned.attemptId],
+  )
+  await client.query('SELECT 1 FROM public.processing_attempt WHERE id=$1 FOR UPDATE', [
+    planned.attemptId,
+  ])
+  await client.query('SELECT 1 FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE', [
+    planned.attemptId,
+  ])
+  // The plan again from fresh reads: the same latest attempt, still idle, still owed a turn.
+  const session = await latestSession(client, lineageId)
+  if (
+    session?.attemptId !== planned.attemptId ||
+    !session.state ||
+    !RESUMABLE.includes(session.state)
+  ) {
+    return undefined
+  }
+  const group = await lotGroupOfLineage(client, lineageId)
   if (!(await resumeOwed(client, session.attemptId, lineageId, group))) {
     return undefined
   }
@@ -648,6 +659,24 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   )
   await publish(client, session.batchId, 'processing_changed')
   return session.attemptId
+}
+
+/** The lineage's latest session: its attempt, state and batch. */
+async function latestSession(client: PoolClient, lineageId: string) {
+  const sessions = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        attemptId: agentSessions.attemptId,
+        state: agentSessions.sessionState,
+        batchId: processingAttempts.batchId,
+      })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .where(eq(agentSessions.sessionLineageId, lineageId))
+      .orderBy(sql`${processingAttempts.number} DESC`)
+      .limit(1),
+  )
+  return sessions[0]
 }
 
 /** Aborts the turn when its attempt is no longer running, for example after a cancel. */
@@ -1596,6 +1625,7 @@ export async function runSessionTurn(
             turnCount: agentSessions.turnCount,
             state: agentSessions.sessionState,
             startupTimeouts: agentSessions.startupTimeouts,
+            crashStreak: agentSessions.crashStreak,
           })
           .from(agentSessions)
           .where(eq(agentSessions.attemptId, attemptId))
@@ -1680,8 +1710,14 @@ export async function runSessionTurn(
       await executeDatabaseQuery(
         queryDatabase(client)
           .update(agentSessions)
-          // A turn that settled any other way ends a run of startup timeouts.
-          .set({ progress: 'settled', finishedAt: new Date(), startupTimeouts: 0 })
+          // A turn that settled any other way ends a run of startup timeouts. The crash streak
+          // follows the state settled, not whether its diagnostic was kept.
+          .set({
+            progress: 'settled',
+            finishedAt: new Date(),
+            startupTimeouts: 0,
+            crashStreak: crashStreakAfter(settled, sessionNow[0].crashStreak),
+          })
           .where(eq(agentSessions.attemptId, attemptId)),
       )
       await publish(client, current.batchId, 'processing_changed')

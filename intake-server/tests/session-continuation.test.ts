@@ -8,6 +8,7 @@ import {
   type LotGate,
 } from '#/agents/session/continuation.ts'
 import type { GroupMember } from '#/agents/session/group-members.ts'
+import { crashStreakAfter } from '#/agents/session/crash-limit.ts'
 
 /**
  * The action for a current session of one job in a live batch, written out by hand from the
@@ -366,4 +367,14 @@ test('an idle session the sweep wakes with no new message reads as queued', () =
     ),
     { action: 'queued', needs: ['resume_agents'] },
   )
+})
+
+test('the crash streak grows on an interruption, clears on a clean settlement and keeps otherwise', () => {
+  assert.equal(crashStreakAfter('interrupted', 2), 3)
+  for (const clean of ['finished', 'waiting_input', 'queued'] as const) {
+    assert.equal(crashStreakAfter(clean, 2), 0, clean)
+  }
+  for (const other of ['failed', 'cancelled', 'resume_unavailable', 'waiting_for_login'] as const) {
+    assert.equal(crashStreakAfter(other, 2), 2, other)
+  }
 })

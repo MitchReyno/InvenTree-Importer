@@ -38,8 +38,8 @@ export const SESSION_CONTINUATION_STEPS = ['resume_agents', 'unarchive', 'sign_i
 export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as const
 
 /**
- * Consecutive turns that ended in a failure after which an `interrupted` session no longer wakes:
- * only Start fresh continues it, as `crashed`.
+ * Settled turns in a row that ended `interrupted` after which the session no longer wakes: only
+ * Start fresh continues it, one lot at a time, as `crashed`.
  */
 export const CRASHED_TURN_LIMIT = 3
 
@@ -117,7 +117,7 @@ const STOPPED_WORDS: Record<(typeof SESSION_STOPPED_CAUSES)[number], string> = {
   failed: "This session can't continue.",
   resume_unavailable: "This session can't be resumed.",
   waiting_for_login: "This session can't continue.",
-  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message.`,
+  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts for this lot only, with its unread messages; any other lot in this session needs its own.`,
 }
 
 const LOT_WORDS = {

@@ -1141,3 +1141,77 @@ Each on the worktree file, restored from a copy taken before it and checked with
 
 The sweep reads its candidates, then queues each in its own transaction. Events that can land between them: a message (the session stays limited; `resumeOwed` refuses), Start fresh (the old attempt is retired; `queueSessionResume` finds the new lineage's state instead), a crashing or finishing turn (only a queued session can claim, so none can run between a limited session's read and its write). The sequence test injects message and Start fresh at that point; a turn can't land there for a session the sweep has not queued.
 
+## 2026-12-10T22:03+11:00 — #527 review round 1 (at f586a15f)
+
+The review found four blockers and two verification gaps; all six are fixed here. Its scope and bar were the brief's: no unbounded wake loop, and a blocking finding is one a real worker reaches in normal use.
+
+### Findings and decisions
+
+1. **High: admission timeouts broke the derived run.** A requeued admission timeout writes no failure row, so one timeout every two crashes kept the loop alive. A refused diagnostic insert, which `retainSessionFailure` survives by design, did the same (the review's out-of-scope note; the same rule covers it). Rule: only a clean settlement or a new attempt ends a run; the absence of a diagnostic is not evidence of recovery. No authoritative per-turn outcome existed to derive from: the failure rows have the gap above, and `agent_session_raw_output` is written after the settlement commits and may be dropped. So the run is stored: `agent_session.crash_streak` (migration `0069`), set only in the transaction that writes the state it follows. `crashStreakAfter` (`session/crash-limit.ts`) holds the rule; the settlement and `interruptSessionState` write it. design.md's #527 section has the state table. This departs from round 0's "derived, not stored" choice, above.
+2. **Important: a stale sweep could queue a fourth turn during takeover.** `queueSessionResume` now takes settlement's locks in settlement's order (batch shared, the group's jobs, the attempt's job, the attempt, the session row) before it reads anything it decides on, then reads the lineage's latest session again, compares it with the plan (same attempt, still idle) and asks `resumeOwed`. A settlement that lands meanwhile waits for the wake's commit, or is wholly before the reads.
+3. **Important: group Start fresh.** Read `session-replacement.ts` and `supersede.ts`: Start fresh on a `/7` group's lot restarts only that lot (`restartLot` queues it for the next group); the group keeps its other lots, and the last lot's Start fresh supersedes the group's attempt. Every peer still reads `fresh`, stopped `crashed`, and can be started fresh, so the operator can always finish the recovery: per lot, no group-wide replacement. The spec and the `crashed` sentence now say so ("A fresh session starts for this lot only, with its unread messages; any other lot in this session needs its own."). Messages sent from the lot are on its own lineage and go with it; items on the group's own lineage stay with the group.
+4. **Important: spec read levels.** The requirement now states all three levels (none at 0 or unset, `failed` for `crashed` at 1, all at 2), and two scenarios separate a server older than continuations (no field) from a level-1 server (the level-1 vocabulary, a subset of level 2's).
+5. **M7.** `pendingGroups` is exported with a page size (default `WAKE_PAGE`, 20), and a new regression passes 1: a crash-limited Research group with a pending message is older than the batch's healthy Images group, and only the healthy one takes the place.
+6. **RED.** See "RED setup" below. The crash drivers now take the pending items, report their delivery and then crash; the regression asserts each crashed turn was offered the same item ID.
+
+Also fixed: the trailing blank line at the end of this file, and `deliverInstructions`' `woken` count, which counted a crash-limited session as one the sweep wakes (found by the sibling search below).
+
+### RED setup
+
+RED for the regression ran on a563030c with the new `tests/pg/session-crash-wakes.test.ts` and this shim, nothing else:
+
+- In the test file, `import { CRASHED_TURN_LIMIT, READ_LEVEL_HEADER } from '@invimport/contracts'` becomes `import { READ_LEVEL_HEADER } from '@invimport/contracts'` plus `const CRASHED_TURN_LIMIT = 3`, since a563030c exports no such constant.
+- In `tests/support/continuation.ts`, `async function sendItem(` becomes `export async function sendItem(`.
+
+Run alone with `--test-name-pattern='same message'`: the rounds were `['interrupted' ×5]` against `['interrupted' ×3, 'not woken' ×2]`. Round 0's RED ran before the contracts export existed, with the same local constant in the test.
+
+### Mutations (round 1)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp`; every restore compared identical.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| R1 | An admission-timeout requeue clears the streak | the admission-timeout and refused-diagnostic regression; the sequence test |
+| R2 | `crashLimitSql` back to round 0's failure-row count | the same regression |
+| R3 | `interruptSessionState` doesn't add to the streak | the lost-worker regression |
+| R4 | `queueSessionResume` takes none of settlement's locks | the forced-order takeover regression (a fourth turn ran) |
+| R5 | `queueSessionResume` uses its unlocked read as the re-read | survives, as an equivalent mutant. With the locks held, `resumeOwed` reads afresh and `setSessionState` writes only from a resumable state and refuses a cancelled or replaced attempt, so every case the re-read catches is refused anyway. Kept as the explicit plan check the review asked for. |
+| R6 | `deliverInstructions` counts a crash-limited session as woken | the single-session regression |
+| R7 | A clean settlement to `queued` keeps the streak | survived the first batch; killed by the new regression "a clean turn that settles queued for a message sent during it ends the crash run" |
+| M1–M3, M5, M6 | Round 0's, on the new predicate | each killed as before (M6 now raises the streak threshold) |
+| M7 | `pendingGroups` back to `groupNeedsWake` | the group page regression |
+| M1 (groups) | `resumeOwed` guard off | the group regression |
+
+### Pre-review impact check
+
+- **Readers of `crash_streak` (through `crashLimitSql`).** `resumeOwed`, and so `queueSessionResume`, `pendingGroups` and both `readGates` wakes projections; the sweep's pending-inbox page; `readFacts` for the continuation; `liveInstructions` in `instructions.ts`, whose `woken` count now leaves crash-limited sessions out (the instruction relay reads the same view and ignores the column).
+- **Writers, by search.** `git grep -nE "startupTimeouts: 0|startupTimeouts \}|crashStreak"` in `session-runner.ts`, the sibling counter's writers:
+  - `interruptSessionState`: a turn lost with its worker; adds one. Applies.
+  - The claim's withdrawn-wake path (`resumeWithdrawn`): no turn ran; leaves the streak. Not a settlement.
+  - The settlement's final update: `crashStreakAfter(settled, …)`. Applies.
+  - `requeueStartupTimeout`: leaves the streak (R1). `requeueUnstartedTurn`: leaves it, and writes nothing to it.
+  - A new attempt's row (`session-attempts.ts` inserts): the column default, 0.
+- **Queue writers, by search.** `git grep -nE "setSessionState\([^)]*'queued'|sessionState: 'queued'"` under `intake-server/src`:
+  - `queueSessionResume`: the fix applies.
+  - `requeueUnstartedTurn`, `requeueStartupTimeout` and the settlement's `queued` for a pending message: all inside the settlement transaction, under its locks and supervisor fence. Not applicable.
+  - `session-attempts.ts:292` and `:415`: a new attempt's first row. Not applicable.
+  - The claim's `setSessionState(…, ['queued'])` calls move a session out of `queued`, never into it.
+  - `wakePendingSessions`' workflow pass for queued sessions enqueues a workflow, not a state; a claim still needs `queued`, and only one claim can take it.
+- **What moved.** `queueSessionResume` reads its plan, then locks, then reads again; `resumeOwed` now runs under the locks, so a wake holds the job and session rows for its duration. `pendingGroups` takes a page size. The `crashed` sentence is longer.
+- **Set and cleared in another transaction?** The streak is written only with the state it follows, in the same transaction, and read under the session row's lock by the wake. The continuation reads it without that lock, as it reads the state; both come from one committed snapshot.
+
+### Adversarial pass
+
+A sweep pass reads its candidates (the pending-inbox page, the owed modes, the group page, each group checked in its own transaction), then for each one runs `queueSessionResume`: plan read, locks, re-read, `resumeOwed`, conditional write, wake record, commit. The worker then enqueues, and a claim runs the turn, whose settlement writes state and streak together.
+
+- **Between the candidate read and the plan read.** A message adds work (harmless). Start fresh makes a new latest attempt: the re-read finds a different attempt and refuses. A settlement from another worker is in the streak the locked reads see. A cancellation leaves a state that isn't resumable.
+- **Between the plan read and the locks.** The same events, all caught by the re-read under the locks. The forced-order regression lands a whole wake, claim and settlement just after the eligibility read (R4).
+- **Under the locks.** Settlement, Start fresh and a cancellation wait on the job or session row. A message append doesn't change what the wake decides, beyond adding work.
+- **After the commit, before the claim.** A second wake finds `queued` and refuses. Start fresh can replace the queued session; the claim then finds the attempt replaced. Only one claim moves `queued` to `running`.
+- **Settlement.** An admission timeout requeues with the streak unchanged (R1); a refused diagnostic settles `interrupted` and counts (the regression; the generator's `unkept` turn); a clean turn that ends `queued` clears it (R7).
+- **Takeover.** The old worker's wake serialises with the new worker's settlement on the same rows (R4); the old worker's own settlement is refused by its fence, as before.
+- **Generator.** The sequence test draws crashes, refused-diagnostic crashes, admission timeouts (including a third in a row, which fails the session), finished turns, messages and Start fresh, with a message or Start fresh landing between the sweep's candidate read and its wake transaction. The forced-order regression covers a whole settlement inside the wake transaction.
+
+### Open items
+
+- Planned worker restarts count toward the limit. A draft known issue (Medium) went to the coordinator; nothing is filed from this change.
