@@ -314,12 +314,19 @@ The bar is bounded, not absolute. Capture shares the worker's process, event loo
 
 - **Capture work comes after settlement, in small units (#533).**
   - The live tap only copies and counts bytes. The head keeps raw lines within its byte budget, chosen by raw size, as the ring's are. A line over the per-line limit is counted, not copied. Once the capture cutoff passes, the tap keeps nothing more.
-  - All parsing and redaction runs in `finalize`, which starts only after settlement, in units of at most one line, which is at most the per-line limit (`STEP_MAX_BYTES`). Stderr is redacted line by line, not as one string. The loop yields between units.
+  - All parsing and redaction runs in `finalize`, which starts only after settlement. Its units go through one worker-wide capture queue, which runs one unit per event-loop turn (`setImmediate`), so several recorders finalizing at once still take turns with every other callback.
+  - A stdout unit is one line, at most `STEP_MAX_BYTES`. Stderr stays one unit, at most its 64 KiB, because redaction must see across line breaks: the `Bearer` matcher spans them.
+  - The coordinator's trailer parse (at most the frame limit) and the store's serialization (at most `CAPTURE_MAX_BYTES`) are units too.
+  - The live tap's work per stdout chunk is bounded by the chunk's size: one copy per kept line and constant work per ring eviction.
   - `liveWalkBytes` and the head rescan go.
-  - Bound: capture can delay another turn's event handling by at most one unit. The largest unit's time is measured on the dev machine and recorded in the PR; the test checks the size cap, not a time.
+  - Bound: capture can delay another turn's event handling by at most one unit. Each unit kind's largest size is capped, and its time is measured on the dev machine and recorded in the PR. Tests check the caps and that units run one per event-loop turn, not wall time.
   - `AgentChild` still parses each operational frame before settlement, as it must.
 - **The coordinator reads a trailer only after settlement.** The coordinator's trailer hand-off waits for the runner's settlement commit, within the cutoff, so no trailer is parsed or checked in the worker before the turn has settled. The guest and the tool worker send their terminal frame before taking their record. Their own trailer reads may run before the host commits; they run in the VM, one process per turn, and can't delay a host turn.
-- **One raw output connection, opened at startup, never replaced.** At startup, before it claims any work, the worker opens its turn pool to its maximum and keeps those connections open. It then opens the one raw output connection, only if the login role, the database and the server each have room for it beyond the worker's whole budget (task 7.2 inventories that budget). Raw output never opens another connection. Losing that connection for any reason (a store cut at its deadline, a sweep error, an idle disconnect) ends raw output for the process, logged as `raw_output_disabled`. The pool's admission closes before the client is released, so a queued checkout fails instead of dialing.
+- **One raw output connection, opened last at startup, never replaced.**
+  - The worker opens every connection it needs before raw output's: the turn pool and the writer pool to their maxima, kept open; DBOS and the scheduler client. DBOS recovery claims work inside `DBOS.launch()`, so the budget is counted after launch, from connections actually held, and raw output's connection is opened before the worker's own claim loop starts.
+  - The raw output connection opens only if the login role, the database and the server each still have room for it.
+  - It is a single `pg.Client`, not a pool, behind a queue the writer and the sweep share, owned by raw output. Raw output never opens another connection.
+  - Losing the client for any reason (a store cut at its deadline, a sweep error, an idle disconnect) fails every queued task and ends raw output for the process, logged as `raw_output_disabled`.
 - **Events written off the event loop.** Raw output events (storage reports, `raw_output_queue_full`, `raw_output_dropped`) go to a sink:
   - it holds at most 64 events and writes one at a time with asynchronous `fs.write` on fd 2, on libuv's thread pool;
   - when full, it drops events and later reports how many were dropped;
@@ -328,7 +335,9 @@ The bar is bounded, not absolute. Capture shares the worker's process, event loo
 **Accepted limits**, recorded in the PR and not filed as defects:
 
 - At full server capacity, a turn or writer connection that must reconnect may find no slot while raw output holds its one connection. Deployments size `max_connections` for the worker's budget; the startup check refuses raw output when they don't.
-- Capture can delay another turn's event handling by one unit (one line's parse or redaction) at a time.
+- Capture can delay another turn's event handling by one unit at a time: a line, the stderr text, the trailer parse or the serialization, each size-capped.
+- A blocked stderr can keep one libuv thread-pool thread busy with an event write. Turns' own file operations share that pool (four threads by default), so they run with one fewer until the write completes.
+- DBOS recovery at startup may claim work before raw output's connection is open. Those turns are recorded only if the connection opens; otherwise they settle without a record.
 - At shutdown, one event write already in flight to a blocked stderr can outlive the sink's deadline.
 
 Rejected:

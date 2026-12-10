@@ -250,20 +250,21 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - the adapter's real result-and-drain path with a success frame just before the deadline, with capture active at that moment (asserted) and with capture off: both settle the success;
   - the recorder parses no frame before settlement (a counting stub);
   - no bytes are kept after the cutoff;
-  - every finalize unit's input is at most `STEP_MAX_BYTES`, stderr included;
+  - every capture unit is within its kind's cap, and units from two recorders finalizing at once run one per event-loop turn (the queue's order is observed);
+  - a token split across stderr lines after `Bearer`, and across input chunks, is still replaced;
   - a head budget edge case: a large frame that becomes a short marker, followed by small lines;
   - the existing fixtures' record text is unchanged, or each change is explained.
 
-  GREEN: the raw head, the cutoff stop, line-sized units, and removing `liveWalkBytes` and the head rescan. Measure the largest unit's time on the dev machine and record it.
-- [ ] 7.2 The startup budget. First list every pool and client the worker opens, with its maximum (turn pool, writer pool, DBOS, scheduler client, raw output), and where DBOS recovery runs relative to the check. RED, against real PostgreSQL:
-  - with the role, database or server one short, raw output stays off and is logged, and turns run;
-  - with room, the turn pool and the raw output connection open before work is claimed and stay open.
+  GREEN: the raw head, the cutoff stop, the worker-wide capture queue, and removing `liveWalkBytes` and the head rescan. Measure each unit kind's largest time on the dev machine and record it.
+- [ ] 7.2 The startup budget. First list every pool and client the worker opens, with its maximum (turn pool, writer pool, DBOS, scheduler client, raw output), and where DBOS recovery runs. RED, against real PostgreSQL with non-superuser logins:
+  - with the role, database or server one short of raw output's connection, raw output stays off and is logged, and turns, including DBOS recovery and a writer-backed tool call, run;
+  - with room, every other connection is open and held before raw output's opens, and raw output's opens before the claim loop starts.
 
-  GREEN: the startup order and the check.
-- [ ] 7.3 Losing the raw output connection ends raw output for the process. RED: for a store cut, a sweep error and an idle disconnect, a sweep already queued never dials (connection attempts counted), nothing later opens a connection, and `raw_output_disabled` is logged once. GREEN: close admission before the release, then end the pool and stop the writer and the sweep.
+  GREEN: the startup order, the pools kept open, and the check.
+- [ ] 7.3 Losing the raw output connection ends raw output for the process. RED: for a store cut, a sweep error and an idle disconnect, a sweep already queued fails without dialing, nothing later attempts a connection (attempts counted, refused ones included, while the old backend is still present), and `raw_output_disabled` is logged once. GREEN: the single client and its queue, replacing the raw output pool.
 - [ ] 7.4 The coordinator waits for settlement. RED: with the settlement commit held, a trailer that has arrived is not parsed until the commit; after a refused or failed settlement, or at shutdown, the socket is closed and the record dropped. GREEN: the hand-off waits on the runner's settlement, within the cutoff. Also, the guest and tool worker take their record only after their terminal send.
-- [ ] 7.5 The event sink. RED: unit tests for the order, the 64-event bound, the dropped count and dropping on shutdown, with an `fs.write` stand-in held in flight. GREEN: the sink, used by every raw output event.
-- [ ] 7.6 Switch `RAW_OUTPUT_RETENTION` to `true`, sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
+- [ ] 7.5 The event sink. RED: unit tests for the order, the 64-event bound, the dropped count and dropping on shutdown, with an `fs.write` stand-in held in flight; and a process test with stderr blocked, where a turn's own file I/O still completes. GREEN: the sink, used by every raw output event.
+- [ ] 7.6 Switch `RAW_OUTPUT_RETENTION` to `true`, check the delta specs against this plan's bounds and accepted limits (amended for round 3), sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
 - [ ] 7.7 After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog and searched for the guest-local capability. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
 ## Delivery evidence and lifecycle follow-up

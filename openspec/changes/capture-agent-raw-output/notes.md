@@ -553,3 +553,14 @@ PR-E plan review round 2 (at `bc1ec74a`): five blockers, in the same two classes
 The loop wasn't converging, because the guarantee "raw output never affects a turn" isn't reachable while capture shares the worker's process and database. Mitch chose a bounded bar (2026-12-11): stated, tested bounds (one-line work units, one connection opened at startup and never replaced, a bounded event sink), with the remaining windows recorded as accepted limits in `design.md`.
 
 Round 2's Medium (the head is chosen by raw size while its budget counted redacted text) is now part of the plan: the head is chosen by raw size, with a boundary test in 7.1.
+
+PR-E plan review round 3 (at `c0bdbd7b`, under the bounded bar): six findings, folded into the plan.
+
+1. Startup counted pools that weren't open yet: every other connection now opens and is held first, counted after DBOS launch.
+2. Ending a node-postgres pool doesn't fail checkouts already queued: raw output now uses one `pg.Client` behind its own queue.
+3. A per-recorder unit cap isn't a worker-wide bound: one capture queue runs one unit per event-loop turn, and the trailer parse and the serialization are units with caps too.
+4. Line-by-line stderr redaction would reopen a leak across a `Bearer` line break: stderr stays one 64 KiB unit, with a split-token test.
+5. A blocked event write ties up a libuv thread that turn file I/O shares: now an accepted limit, with a process test that turn I/O still completes.
+6. The delta specs contradicted the plan: amended (no record when raw output is off, units after settlement, storage and sweep stop when the connection is lost).
+
+Out of scope: #428's self-overlapping known-secret scan (existing issue).
