@@ -30,6 +30,8 @@ const REFERENCES_QUERY = `
 // GitHub's closing keywords, any case, before #n, owner/repo#n or an issue URL.
 const CLOSING_KEYWORD =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)(\d+)/gi
+// Room for a long-lived integration branch's commit messages; Node's default is 1 MiB.
+const MAX_COMMIT_MESSAGE_BYTES = 64 * 1024 * 1024
 const ADVICE =
   'Only the pull request that delivers the fix may close an issue. Write "Planned fix for #n" or "Related: #n" instead of a closing keyword (fix, close, resolve and their forms, with or without a colon) in the PR title, body and commit messages, and remove any manual link to the issue.'
 
@@ -148,9 +150,10 @@ function commitMessages(root, event) {
   const listed = spawnSync('git', ['log', '--format=%B%x00', `${base}..${head}`, '--'], {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: MAX_COMMIT_MESSAGE_BYTES,
   })
-  if (listed.status !== 0) {
-    throw new Error(`git log failed: ${listed.stderr}`)
+  if (listed.error || listed.status !== 0) {
+    throw new Error(`git log failed: ${listed.error ? listed.error.message : listed.stderr}`)
   }
   return listed.stdout.split('\0')
 }
