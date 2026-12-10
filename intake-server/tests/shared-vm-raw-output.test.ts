@@ -114,6 +114,8 @@ async function pair(t: TestContext) {
   t.after(() => reader.destroy())
   await once(reader, 'connect')
   const [sender] = await accepted
+  // The receiver closes with bytes unread on purpose, which the sender may see as a reset.
+  sender.on('error', () => {})
   t.after(() => sender.destroy())
   return { reader, frames: new Frames(reader), sender }
 }
