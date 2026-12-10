@@ -8,11 +8,30 @@ None.
 
 ## Unexpected challenges
 
-None yet.
+- **2026-12-11T07:59+11:00, the seeded test found a stale drag.** A press that can't pan, such as at Fit, left an earlier pending drag in place. The next move then panned and swallowed the click. Every press now ends any earlier drag. There is a regression test.
+- **2026-12-11T07:59+11:00, the seed search found an over-strict invariant.** "An anchor never applies after another zoom change" failed when a button chose the very zoom the wheel had asked for. That anchor is correct, so the invariant now covers a different zoom only. Twenty seeds pass.
+- **2026-12-11T07:59+11:00, the browser check found a stale hand cursor.** It updated only on pointer moves, so after a wheel zoom or Fit it was wrong until the mouse moved. The zoom layout effect now applies the same cursor rule. There is a regression test.
+- **jsdom limit:** `toHaveStyle` doesn't read custom properties, so the dialog test reads `--zoom` directly.
 
 ## Decisions made during implementation
 
-None yet.
+- **2026-12-11T07:59+11:00, the drag row (round 6 wording point):** a drag is set only by a pannable press. That means a primary mouse button, on an overflowing scroller, inside the stage and off any scrollbar band.
+- **2026-12-11T07:59+11:00, browser check (headless Chrome, fixture pages):**
+  - **Viewer:**
+    - six forward notches over a mark reached 299% and were prevented. The mark stayed under the pointer vertically (0.699 for 0.70). Horizontally it settled at 0.709, since the picture stays centred until it overflows sideways;
+    - a drag panned by (+60, +40), with no dragstart and no selection;
+    - a backward wheel at Fit scrolled the page;
+    - a ctrl-wheel at Fit was prevented both ways;
+    - a document read down and up inside the stage, then zoomed at its top;
+    - a page scroll passing over the viewer kept scrolling at 100%;
+    - + from 173% went to 200%.
+  - **Dialog:**
+    - the wheel went to 173% with a rounded label;
+    - a pinch went to 200%;
+    - a drag panned;
+    - a still click focused the stage, and ArrowLeft panned;
+    - Whole photo kept the zoom;
+    - Fit then ArrowRight showed picture 2.
 
 ## Review loop
 
@@ -127,6 +146,40 @@ None yet.
   - D4 was read top to bottom after the edit;
   - "Pending anchor" in the state table, "anchor" in D3 and the sequence invariants now all agree on the Whole photo discard;
   - the acceptance scenario names were checked against the deltas, by script.
+
+- **2026-12-11T08:02+11:00, PR-A review scope and bar.**
+  - **Scope:** `media/zoom.ts`, `media/wheel-gesture.ts`, `media/usePanZoom.ts` and their tests; the evidence viewer and question picture dialog wiring; `components/ui/pan-cursor.ts`; `frontend/ARCHITECTURE.md`; this change's notes and tasks; BI-047's status. The behaviour must meet the photo-framing and capture-media deltas.
+  - **Event combinations it must handle:**
+    - every D2 input;
+    - gesture continuation and a ctrl change;
+    - a non-cancelable first event;
+    - pointer leaving mid-gesture;
+    - two wheels between renders;
+    - a button or Fit between a wheel and its render;
+    - page, picture or Whole photo changes;
+    - a replaced scroller mid-drag;
+    - a still press;
+    - touch, pen and other buttons;
+    - scrollbar presses, classic and overlay;
+    - Safari gesture events;
+    - failed images.
+  - **Non-goals:** touch pinch, touch pan and pen drag.
+  - **Bar for a blocking finding:** a defect an operator reaches in normal use of either preview, a broken guideline rule, or a doc or spec claim the code doesn't meet.
+- **2026-12-11T08:02+11:00, pre-review adversarial pass (round 1).** Within one wheel event, the hook calls these in order:
+  1. `startsGesture`;
+  2. `choosesPreview` (it reads the scroll sizes);
+  3. `claimGesture`, then adding the window listener;
+  4. `applyWheel`, which marks the event, prevents it, then `zoomAround` sets the anchor, the target and `onZoom`.
+
+  Then React renders, and the layout effect applies or discards the anchor and refreshes the cursor. Events that can land between those calls:
+  - **another wheel before the render:** covered by "two wheels before a render";
+  - **a button or Fit:** covered by "button after a wheel";
+  - **a page or picture change:** covered by "page change at Fit" and the contentKey test;
+  - **a scroller replacement:** covered by "scroller replaced";
+  - **the pointer leaving:** covered by the window-continuation test;
+  - **a press, move or release:** covered by the pointer events in the generator.
+
+  Twenty seeds pass.
 
 ## Open items
 

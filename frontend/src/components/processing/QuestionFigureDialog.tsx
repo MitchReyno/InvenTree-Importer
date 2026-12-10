@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import {
   Button,
@@ -9,10 +9,14 @@ import {
   MinusIcon,
   ModalFrame,
   ModalTitle,
+  panCursor,
   PlusIcon,
+  ratioStyle,
   Switch,
 } from '#/components/ui'
 import type { QuestionFigureSize } from '#/media/types'
+import { usePanZoom } from '#/media/usePanZoom'
+import { stepZoom } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
 import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
 import {
@@ -38,9 +42,10 @@ type Props = QuestionFiguresProps & {
   onClose: () => void
 }
 
-/** Zoom levels relative to the picture fitted to the stage. */
-const ZOOM_LEVELS = [100, 150, 200, 300, 400]
+/** Zoom as a scale of the picture fitted to the stage; the buttons step between these levels. */
+const ZOOM_LEVELS = [1, 1.5, 2, 3, 4]
 const FIT = ZOOM_LEVELS[0]
+const ZOOM_RANGE = { min: FIT, max: ZOOM_LEVELS[ZOOM_LEVELS.length - 1] }
 /** The stage's height; a fitted picture is as large as fits in it. */
 const STAGE_HEIGHT = 'min(60vh, 560px)'
 
@@ -77,6 +82,17 @@ export function QuestionFigureDialog({
     : figureAspect(figure)
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
+  const percent = Math.round(zoom * 100)
+  const holdStage = useCallback((element: HTMLElement | null) => {
+    stage.current = element instanceof HTMLDivElement ? element : null
+  }, [])
+  const panZoom = usePanZoom({
+    zoom,
+    onZoom: setZoom,
+    range: ZOOM_RANGE,
+    contentKey: `${shown}:${whole}`,
+    alsoRef: holdStage,
+  })
 
   function show(next: number) {
     if (next < 0 || next >= count) {
@@ -88,8 +104,7 @@ export function QuestionFigureDialog({
   }
 
   function zoomBy(direction: 1 | -1) {
-    const position = ZOOM_LEVELS.indexOf(zoom)
-    setZoom(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, position + direction))])
+    setZoom(stepZoom(zoom, ZOOM_LEVELS, direction))
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -135,17 +150,17 @@ export function QuestionFigureDialog({
           <Main>
             <StageFrame>
               <Stage
-                ref={stage}
+                ref={panZoom}
                 data-testid="figure-stage"
                 tabIndex={zoom === FIT ? -1 : 0}
                 role="region"
                 aria-label={
                   zoom === FIT
                     ? 'Picture'
-                    : `Picture at ${zoom}%; use the arrow keys to move around it`
+                    : `Picture at ${percent}%; drag or use the arrow keys to move around it`
                 }
               >
-                <Canvas $ratio={aspect.width / aspect.height} $zoom={zoom / 100}>
+                <Canvas $ratio={aspect.width / aspect.height} style={ratioStyle('--zoom', zoom)}>
                   {whole ? (
                     <FigureWholePage figure={figure} batchId={batchId} />
                   ) : (
@@ -185,11 +200,11 @@ export function QuestionFigureDialog({
                 >
                   <MinusIcon />
                 </Tool>
-                <Level aria-live="polite">{zoom}%</Level>
+                <Level aria-live="polite">{percent}%</Level>
                 <Tool
                   type="button"
                   aria-label="Zoom in"
-                  aria-disabled={zoom === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+                  aria-disabled={zoom >= ZOOM_RANGE.max}
                   onClick={() => zoomBy(1)}
                 >
                   <PlusIcon />
@@ -338,13 +353,18 @@ const Stage = styled.div`
     outline: ${ring.width} solid ${color.accent};
     outline-offset: calc(-1 * ${ring.width});
   }
+  ${panCursor}
 `
 
-/** Auto margins centre a fitted picture and keep every edge of a zoomed one scrollable. */
-const Canvas = styled.div<{ $ratio: number; $zoom: number }>`
+/**
+ * Auto margins centre a fitted picture and keep every edge of a zoomed one scrollable. Zoom comes
+ * in as `--zoom` so a smooth zoom doesn't generate a class per value.
+ */
+const Canvas = styled.div<{ $ratio: number }>`
   flex: none;
   margin: auto;
-  width: calc(min(100%, ${STAGE_HEIGHT} * ${({ $ratio }) => $ratio}) * ${({ $zoom }) => $zoom});
+  width: calc(min(100%, ${STAGE_HEIGHT} * ${({ $ratio }) => $ratio}) * var(--zoom));
+  user-select: none;
 `
 
 const PageBadge = styled.span`
