@@ -85,7 +85,8 @@ class FrameQueue {
 }
 
 /**
- * Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors.
+ * Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors;
+ * only a session turn's capture keeps a bounded, redacted copy, for its raw output record.
  *
  * The interpreter of `child-lifecycle.ts`: each process, stream, timer and app event is stamped
  * with `performance.now()` and applied by `transition`, the next state is stored, and only then

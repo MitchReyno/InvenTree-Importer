@@ -43,7 +43,7 @@ Included:
 - Text is kept only on the Claude VM subscription route (best effort: the stored token is read at start and at the end, and every `sk-ant-` token is matched by pattern) and on host API-key routes. Codex VM subscription, host subscription and unknown routes keep only totals (withheld), because their credentials can change in ways the app can't see, or aren't visible to it at all.
 - Transport on the VM path, handed off at every return and error boundary from the adapter through the tool worker, supervisor and guest to the coordinator. Each receiver checks the record again. VM turns recovered from the journal or cancelled after a disconnect have no record.
 - A new table holding one row per attempt and turn:
-  - written in a savepoint when the runner settles the turn;
+  - written in its own transaction just after the runner settles the turn;
   - unreadable after 14 days, and deleted by a sweep in the agent worker;
   - left out of application archives.
 - Two scoped reads: a list of an attempt's turns with whether output is available, and one turn's text. A missing record reads as unavailable, with no reason.

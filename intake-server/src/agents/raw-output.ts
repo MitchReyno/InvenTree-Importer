@@ -214,6 +214,11 @@ export class RawOutputRecorder implements ChildOutputTap {
   private stderrReadBytes = 0
   private stderrRefusedBytes = 0
 
+  /** The CLI whose output this records. */
+  get provider() {
+    return this.options.provider
+  }
+
   constructor(private readonly options: RawOutputRecorderOptions) {
     this.redactor = new Redactor(options.secrets, options.homes)
     this.now = options.now ?? (() => performance.now())
@@ -666,6 +671,8 @@ export class RawOutputRecorder implements ChildOutputTap {
  */
 export class RawOutputSink {
   private recorder: RawOutputRecorder | undefined
+  /** The CLI of the recorder collected, kept after `take` for the record's storage. */
+  provider: RawOutputProvider | undefined
   /** Set by the first `take`: the sink hands over at most one record. */
   private taken = false
   private readonly stop = new AbortController()
@@ -682,6 +689,7 @@ export class RawOutputSink {
       return
     }
     this.recorder = recorder
+    this.provider = recorder.provider
   }
 
   /** The finished record, waiting at most `waitMs` and never past the cutoff. */
