@@ -464,7 +464,7 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 - Change: `test-kinds-and-test-kit`
 - Status: Planned
 - Size: L — about 600 files moved, a test-kit package, builders and a fake transport, five large files split, and an end-to-end package, in eight delivery PRs and a final sync-and-archive PR; no product change.
-- Prerequisites: None. The move PRs touch every TypeScript test path, so other changes' open branches pick up the renames on their next merge from `main`.
+- Prerequisites: None. The move PRs rename most TypeScript test paths, so other changes' open branches pick up the renames on their next merge from `main`.
 - OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
 
 #### BI-011 — Remove unused legacy code

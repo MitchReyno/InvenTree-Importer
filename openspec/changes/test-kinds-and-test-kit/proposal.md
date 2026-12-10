@@ -19,14 +19,14 @@ The outcome sought is a suite where each test's kind is visible from its path an
 
   | Issues | Fixed by |
   | --- | --- |
-  | #414 tier speed unverified | the timing reports |
   | #425 fixtures disposed before their users | the kit's owned-resource disposal |
   | #484 sequence-test timeout under load | the deep tier's seed split |
   | #418, #419, #456, #557 | the `App.test.tsx` split onto the fake transport |
   | #522, #523 | contract-validated builders that advance revisions and cursors as the server does |
-  | #497 request-target check never loads Settings or Agents | the end-to-end stack serving a real bootstrap |
+  | #497 request-target check never loads Settings or Agents | a synthetic bootstrap in the existing check, plus an end-to-end route journey against the real server |
 
 - Related known issues this change does not close:
+  - #414, the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier CI measurement is a current snapshot, not that comparison.
   - The flaky process and real-time tests (#390, #391, #392, #426, #505, #513). They move into a tier that matches what they start, but their races are their own.
   - The sequence-oracle gaps (#398–#401, #482, #503, #536, #551, #552, #467, #470). The shared harness makes these cheaper to fix, but each needs a domain change.
   - The missing real-boundary tests (#408, #416, #421, #468, #499, #509, #524, #531, #537), which the "one real test per seam" rule covers going forward.
@@ -73,8 +73,7 @@ These counts were measured on `main` at `1f428c9f` (2026-12-11). They come from 
   - `frontend/scripts/check-screenshots.cjs` uses a gitignored baseline and is not in CI. `check-masthead-mask.cjs` is not in CI either.
   - The Docker smoke scripts in `tooling/deployment/tests/*.sh` are not wired to any script or workflow.
 - **Plumbing.**
-  - `lint.yml` and `test.yml` both typecheck every package.
-  - `lint.yml:103` runs three intake tests.
+  - Typecheck and three policy tests run in the Test jobs for code changes, and in `lint.yml`'s `typecheck` job only for static-only changes (`lint.yml:72–103`). This is not duplication, and it stays.
   - The root `test:dev` script lists 22 tooling tests by hand.
   - `frontend/vite.config.ts` sets no `restoreMocks` or `unstubGlobals`, and three files stub globals without restoring them.
   - Vitest's default include also runs `frontend/scripts/*.test.mjs` under jsdom.
@@ -84,7 +83,7 @@ These counts were measured on `main` at `1f428c9f` (2026-12-11). They come from 
 
 In scope, for `intake-server`, `frontend`, `contracts`, `media-decoder` and the Node tooling tests:
 
-1. **Taxonomy and enforcement.** One written taxonomy (unit, integration, functional, system, policy, plus frontend component and feature tests), with environment as a separate tag. Directory layout and file naming per package. ESLint rules and a placement check that fail when a test's imports or name disagree with its kind. Speed budgets, checked in CI from the JUnit and Vitest reports.
+1. **Taxonomy and enforcement.** One written taxonomy (unit, integration, functional, system, policy, plus frontend component and feature tests), with the CI tier kept as a separate path segment. Directory layout and file naming per package. A placement check that fails when what a test can start disagrees with its kind or tier. It reads capabilities (database, process, network, Docker, real timers) through support modules, and ESLint flags direct imports for fast feedback. Speed budgets, checked in CI from the JUnit and Vitest reports.
 2. **Mechanical moves.** Every existing test moved to its kind, with runner scripts, CI tiers and every document and active plan that cites a moved path updated. No test bodies change apart from import paths.
 3. **Shared test kit.**
    - A seeded sequence harness.
@@ -96,7 +95,7 @@ In scope, for `intake-server`, `frontend`, `contracts`, `media-decoder` and the 
 4. **Splitting the outlier files.** The five largest test files are split by behaviour onto the kit, and some rule checks are pushed down from feature level to unit tests where a unit can observe the rule.
 5. **End-to-end layer.** A few Playwright journeys run the built UI against the intake server, PostgreSQL and the existing fake inventory in CI. The screenshot proofs are either moved into that layer with committed baselines or retired.
 
-Also in scope: a deep CI job, scheduled and manually dispatchable, for high seed counts and the slowest equivalence checks; removing the duplicate typecheck; a glob for the tooling tests; and Vitest mock and global restoration.
+Also in scope: a deep CI job, scheduled and manually dispatchable, for high seed counts and the slowest equivalence checks; a glob for the tooling tests; CI path selection for the new packages; and Vitest mock and global restoration.
 
 Non-goals:
 
@@ -114,16 +113,16 @@ The existing stack covers most of this. Directories, ESLint `no-restricted-impor
 
 | Option and version | Goal fit and strengths | Limitations, risks and adoption cost | Primary evidence (checked 2026-12-11) | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| **fast-check 4.11.0** (MIT) for sequence tests | Model-based testing with async commands (`fc.commands`, `asyncModelRun`). It prints a `{ seed, path }` that replays one failing run, and it shrinks the executed command list. `fc.scheduler` controls when wrapped promises resolve, which is how the project's rule about injecting events between an agent's calls within a turn can be tested directly. `fc.configureGlobal` sets the run count per tier. Framework-agnostic, so it works under both `node:test` and Vitest. | Migrating an existing hand-rolled generator onto it changes the sequences explored, so current seeds stop replaying. The docs site defaults to the 5.x preview; 4.x docs are at v4.fast-check.dev. It is one more dev dependency. | [model-based testing](https://fast-check.dev/docs/advanced/model-based-testing/), [race conditions](https://fast-check.dev/docs/advanced/race-conditions/), [global settings](https://fast-check.dev/docs/configuration/global-settings/); `npm view fast-check` | Whether it finds the bugs the hand-rolled harnesses found. Task 3 ports one harness and replays a known historical defect before the decision is final. |
+| **fast-check 4.11.0** (MIT) for sequence tests | Model-based testing with async commands (`fc.commands`, `asyncModelRun`). It prints a `{ seed, path }` that replays one failing run, and it shrinks the executed command list. `fc.scheduler` controls when wrapped promises resolve, which is how the project's rule about injecting events between an agent's calls within a turn can be tested directly. `fc.configureGlobal` sets the run count per tier. Framework-agnostic, so it works under both `node:test` and Vitest. | Migrating an existing hand-rolled generator onto it changes the sequences explored, so current seeds stop replaying. The docs site defaults to the 5.x preview; 4.x docs are at v4.fast-check.dev. It is one more dev dependency. | [model-based testing](https://fast-check.dev/docs/advanced/model-based-testing/), [race conditions](https://fast-check.dev/docs/advanced/race-conditions/), [global settings](https://fast-check.dev/docs/configuration/global-settings/); `npm view fast-check` | Whether it finds the bugs the hand-rolled harnesses found. Task 4 ports one harness and replays a known historical defect before the decision is final. |
 | **Custom shared harness** (extract the existing mulberry32 loop into the kit) | Keeps today's sequences and seeds exactly; no dependency; tiny. | No shrinking, no scheduler; each test still writes its own interleaving logic, which is the part that keeps finding bugs late. | `intake-server/tests/raw-output-property.test.ts:17`, `synthetic-lead.test.ts:4648` | None. This is the fallback if fast-check fails its proof of fit. |
-| **@playwright/test 1.65.2** (Apache-2.0) for end-to-end tests | Starts several web servers before the run (`webServer` array, each with a URL to wait on and `reuseExistingServer`). Has a test runner, traces, and screenshot assertions with committed baselines. The project's demo-recording skills already use Playwright. | Adds browser downloads to CI (cacheable). Screenshot baselines depend on the platform, so they are generated and checked on the CI image only. | [web server](https://playwright.dev/docs/test-webserver); `npm view @playwright/test` | Whether the intake server, Vite and fake inventory start within CI's limits; task 5 proves one journey before adding the rest. |
+| **@playwright/test 1.65.2** (Apache-2.0) for end-to-end tests | Starts several web servers before the run (`webServer` array, each with a URL to wait on and `reuseExistingServer`). Has a test runner, traces, and screenshot assertions with committed baselines. The project's demo-recording skills already use Playwright. | Adds browser downloads to CI (cacheable). Screenshot baselines depend on the platform, so they are generated and checked on the CI image only. | [web server](https://playwright.dev/docs/test-webserver); `npm view @playwright/test` | Whether the intake server, serving the built UI from `FRONTEND_ASSETS` with the owned inventory fake, starts within CI's limits; task 8 proves one journey before adding the rest. |
 | **Raw DevTools Protocol scripts** (`frontend/scripts/chrome.cjs`, existing) | Already present; no dependency. | No runner, waiting, isolation, traces or baseline management; the existing scripts are not in CI, which is part of the problem. | `frontend/scripts/check-screenshots.cjs` | – |
 | **MSW 3.0.10** (MIT) for the frontend fake server | Intercepts `fetch` in Node with `setupServer` from `msw/node`, and has Vitest examples. | The frontend's clients already take an injected transport (`ApiClientsProvider`, the contracts client `transport`), and only 11 files stub `fetch` directly. MSW would intercept below that seam and add a dependency to replace a few stubs. Its docs do not say how it behaves under jsdom. | [docs](https://mswjs.io/docs/), [quick start](https://mswjs.io/docs/quick-start); `frontend/src/test/render.tsx` | – |
-| **Contract-checked fake transport** (custom, in the kit) | Uses the existing injection seam and validates every request and reply with `@invimport/contracts`, which meets the rule that fixtures must be states the real system can produce. | Custom code to maintain; the route table has to be built. | `contracts/src/client.ts`; root `CODE_GUIDELINES.md` "Testing and tools" | Route coverage needed by `App.test.tsx`, checked in task 3. |
+| **Contract-checked fake transport** (custom, in the kit) | Uses the existing injection seam and validates every request and reply with `@invimport/contracts`, which meets the rule that fixtures must be states the real system can produce. | Custom code to maintain; the route table has to be built. | `contracts/src/client.ts`; root `CODE_GUIDELINES.md` "Testing and tools" | Route coverage needed by `App.test.tsx`, checked in task 5. |
 
 Recommendations:
 
-- **Sequence tests:** adopt fast-check, after one existing harness is ported and replays a historical defect (task 3). Existing harnesses migrate when their files are split, not all at once, so their current seeds keep working until then. If the proof fails, the kit extracts the custom harness instead.
+- **Sequence tests:** adopt fast-check, after one existing harness is ported and replays a historical defect (task 4). Existing harnesses migrate when their files are split, not all at once. The seeds that ever caught a defect stay as fixed regression seeds after each port. If the proof fails, the kit extracts the custom harness instead.
 - **End-to-end:** adopt Playwright, and retire the raw DevTools screenshot script once its proofs move into the end-to-end layer.
 - **Frontend fake server:** use a custom contract-checked fake transport; reject MSW for now.
 
@@ -154,4 +153,4 @@ None. The change declares `skip_specs: true`: it reorganises tests, adds test in
 - **Assumption:** the intake-server layout is kind first, then environment. For example, `tests/functional/pg/` holds functional tests that need PostgreSQL. The alternative, environment first, keeps CI globs simpler but hides the kind again. The design records the layout.
 - **Assumption:** the end-to-end layer runs only in CI and on demand, not in `pnpm test`.
 - **Open:** when the move PRs land. They touch every intake test path, so they are best merged in a quiet window between other changes' PRs. The recommendation is to merge each move PR on the day it is green.
-- **Open, decided in task 3:** fast-check or the custom harness.
+- **Open, decided in task 4:** fast-check or the custom harness.
