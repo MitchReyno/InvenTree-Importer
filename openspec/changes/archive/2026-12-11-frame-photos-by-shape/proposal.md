@@ -11,7 +11,7 @@ The requested design is the "Photos of any shape" section on the Proposals page 
 ## Change identity and linked items
 
 - Change: `frame-photos-by-shape`
-- Item: BI-044 — Frame photos by shape, in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Item: BI-044 — Frame photos by shape, in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Current behavior and evidence
 

@@ -111,6 +111,7 @@ export function LotEvidence({
     (observation) => members.has(observation.id) && observation.status === 'active',
   ).length
   const files = media ? `${evidence.length} file${evidence.length === 1 ? '' : 's'}` : null
+  // TODO(#614): the list remounts when media first loads and moves it into the viewer's rail.
   const observationList = (
     <LotObservations batch={batch} lot={lot} edit={edit} disabled={editDisabled} />
   )

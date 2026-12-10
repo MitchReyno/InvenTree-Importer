@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md); reuse recommendation: custom CSS on the existing stack, no new dependency.
 - Design: [design.md](design.md) (D1–D8).
 - Specs: [photo-framing](specs/photo-framing/spec.md), a new capability; MODIFIED deltas for [capture-media](specs/capture-media/spec.md) and [processing-workspace](specs/processing-workspace/spec.md).
-- Change name: `frame-photos-by-shape`; item BI-044 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Change name: `frame-photos-by-shape`; item BI-044 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
 
@@ -86,7 +86,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [x] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`, and have `lotCrops` ask for the tile's width when the tile fits its crop; run the tests.
 
-- [ ] 2.4 Inspect the screenshot diff and attach the changed shots to the PR.
+- [x] 2.4 Inspect the screenshot diff and attach the changed shots to the PR.
 
 ## 3. Capture justified rows
 
@@ -230,11 +230,11 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Verification: `pnpm openspec:overlap --change frame-photos-by-shape`, strict validation of the change and main specs, and no unchecked box in `tasks.md`.
 
-- [ ] 8.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
+- [x] 8.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
 
-- [ ] 8.2 Run the overlap check, then sync the three deltas: `photo-framing` (new), `capture-media` and `processing-workspace`.
+- [x] 8.2 Run the overlap check, then sync the three deltas: `photo-framing` (new), `capture-media` and `processing-workspace`.
 
-- [ ] 8.3 Record final open items in `notes.md`, linking a follow-up backlog item for each deferred limit still unbuilt (chip padding, the cited line); archive the change and update the index link and BI-044's status.
+- [x] 8.3 Record final open items in `notes.md`, linking a follow-up backlog item for each deferred limit still unbuilt (chip padding, the cited line); archive the change and update the index link and BI-044's status.
 
 ## Delivery evidence and lifecycle follow-up
 

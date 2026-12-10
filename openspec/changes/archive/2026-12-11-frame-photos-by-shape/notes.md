@@ -172,8 +172,23 @@ PR-A (tasks 1 and 2), PR-B (task 3) and PR-C (tasks 4 and 5) merged; PR-D (tasks
 
 - **2026-12-11T06:44+11:00, PR-D code review round 4 (c677f78f):** nothing blocking and no findings. Every caller names the chip's fallback, and the range-diff since round 3 shows only the chip fix, its test and these notes.
 
+- **2026-12-11T07:00+11:00, PR-Z review round 1 (fc01b4d5):** one blocking finding, fixed: archive PRs are named `docs(<change>): sync specs and archive`. Also fixed:
+  - the index links in the archived proposal and tasks now account for the archive's extra folder;
+  - BI-045 and BI-046 say their prerequisite is satisfied, and BI-045 is sized M;
+  - #614 and #615 are linked as related.
+  The reviewer confirmed that the synced requirements match the deltas exactly.
+
 ## Open items
 
-- Chip padding is deferred (design D3).
-- Documents open at the page's top, not at the cited line (design risks).
-- The viewer with classic scrollbars (task 4.4) is unchecked in a browser: headless Chrome kept overlay scrollbars.
+All four PRs merged: #603, #609, #610 and #612.
+
+- **Chip padding (design D3):** not built. Follow-up BI-045 (`pad-region-chips`).
+- **Opening a document at the cited line (design risks):** not built. Follow-up BI-046 (`open-evidence-at-cited-observation`).
+- **#614:** Review's observation list remounts when the lot's media first loads (`TODO(#614)` in `LotEvidence.tsx`).
+- **#615:** the evidence viewer's image area remounts when the rail changes side (`TODO(#615)` in `EvidenceViewer.tsx`).
+- **#616:** the viewer's fit with classic scrollbars is unchecked in a browser.
+- **#617:** a question picture's blurred copy keeps the failed URL after a retry (`TODO(#617)` in `FigureTile.tsx`).
+- **Repeated photo fallback:** recorded in `docs/tech-debt.md` under "Other findings".
+- **Not filed:**
+  - Phone question strips scroll sideways with four thumbnails, by design.
+  - A browser without `:has()` shows no ring on the viewer's image area. The app already requires `:has()` for focus rings.

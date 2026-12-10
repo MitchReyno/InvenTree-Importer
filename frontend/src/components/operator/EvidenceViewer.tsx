@@ -291,6 +291,7 @@ export function EvidenceViewer({
                 <Scroller
                   // A new page opens at its top, and a stage the rail narrows is measured again
                   // before it paints.
+                  // TODO(#615): a resize that moves the rail remounts this, losing focus and scroll.
                   key={`${page.preview_id}:${beside}`}
                   ref={measureScroller}
                   role="group"

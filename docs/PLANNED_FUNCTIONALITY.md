@@ -264,10 +264,10 @@ Settings › Agents saves each control as it changes and each credential as its 
 Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
 
 - Change: `frame-photos-by-shape`
-- Status: In progress
+- Status: Done — plan merged in #602; PR-A to PR-D merged in #603, #609, #610 and #612, each with its captures on the PR. Open defects are #614 to #617; chip padding and opening at the cited line moved to BI-045 and BI-046.
 - Size: L — shared frame components and geometry applied across about fifteen image surfaces, in four PRs after the plan.
 - Prerequisites: None.
-- OpenSpec: [frame-photos-by-shape](../openspec/changes/frame-photos-by-shape/)
+- OpenSpec: [frame-photos-by-shape](../openspec/changes/archive/2026-12-11-frame-photos-by-shape/)
 
 #### BI-009 — Local development InvenTree
 
@@ -430,6 +430,26 @@ Today the app throws away what the provider CLI prints, so a failed or surprisin
 - Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
 - Prerequisites: None.
 - OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
+
+#### BI-045 — Pad region chips with context
+
+Region chips and crops show exactly the region, so a tight region loses the edges that help an operator recognise it. The approved design pads each chip by about 12 % of the region on every side, clamped to the page. This needs a padding parameter on the observation crop route and chips that keep their width rule with the padding included. Deferred from BI-044.
+
+- Change: `pad-region-chips`
+- Status: Proposed
+- Size: M — a padding parameter on the crop route with its contract and cache key, and the chip's frame.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [pad-region-chips](../openspec/changes/pad-region-chips/)
+
+#### BI-046 — Open a document at the cited observation
+
+The evidence viewer opens a tall document page at its top, so an operator inspecting an observation near the bottom has to scroll to find it. The viewer should be told which observation is being inspected and open the page scrolled to it, with the region in view. Deferred from BI-044.
+
+- Change: `open-evidence-at-cited-observation`
+- Status: Proposed
+- Size: S — passing the inspected observation to the viewer and scrolling its stage.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [open-evidence-at-cited-observation](../openspec/changes/open-evidence-at-cited-observation/)
 
 ## Maintenance
 
