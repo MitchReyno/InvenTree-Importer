@@ -34,6 +34,7 @@ export const REMOVAL_DEADLINE_MS = 60_000
  * How long a drain waits for the runs it stopped: a removal's deadline, the attempt that finds it
  * overdue, the restart with its call sweep, and a last attempt, with their retry waits.
  */
+// TODO(#583): doesn't count a start still creating its containers when the drain stops it.
 export const DRAIN_REMOVAL_MS =
   REMOVAL_DEADLINE_MS +
   2 * (REMOVE_TIMEOUT_MS + LIST_TIMEOUT_MS + RETRY_MAX_MS) +
@@ -519,9 +520,13 @@ export class TurnKeeper {
    */
   async removeContainers(entry) {
     const names = entryContainers(entry)
-    let generation = this.restartGeneration
-    let since = this.now()
+    let generation
+    let since
     await this.untilSucceeded('removal', async () => {
+      // Nothing seen before a recovery ends counts, and the deadline starts after it.
+      while (this.dockerRecovery) {
+        await this.dockerRecovery.catch(() => undefined)
+      }
       if (this.restartGeneration !== generation) {
         generation = this.restartGeneration
         since = this.now()
@@ -531,7 +536,7 @@ export class TurnKeeper {
         ['ps', '-a', '--no-trunc', '--format', '{{.Names}}', '--filter', 'name=bench-t'],
         { timeoutMs: LIST_TIMEOUT_MS },
       )
-      if (this.restartGeneration !== generation) {
+      if (this.restartGeneration !== generation || this.dockerRecovery) {
         return { code: null, stderr: 'Docker restarted during the attempt' }
       }
       if (listed.code === 0 && !listed.truncated) {

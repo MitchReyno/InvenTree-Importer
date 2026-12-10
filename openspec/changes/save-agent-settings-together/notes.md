@@ -779,3 +779,27 @@ Round 11 confirmed the #547 port (the exact `"1"` label check, and one inspected
 - `restartGeneration` is incremented only where a recovery begins (`recoverDocker`), and read only by `removeContainers`. Startup recovery restarts before any removal and doesn't need it.
 - `recoverDocker` has two causes now, `uncertain_create` and `removal_overdue`. Both fence, kill running calls, restart, then stop the fenced runs.
 - `now` is used only for the removal deadline; the retry waits still use real timers.
+
+## 2026-12-11T15:30+11:00 — PR-A0 review round 12 (GPT-6.2 Sol, b4ca5559), real VM on the merged head
+
+On b4ca5559 the real VM (`bench-agent-m1-local`) passed:
+
+- `vm:setup` on every step, ending with admission open for the new digest;
+- the `controlled` smoke, with a `controlled-lifecycle` runner built from the merged checkout. Its label is `0`, and every worker and peer got `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=0` and the inspected image ID;
+- the default smoke: sealed Claude and Codex sessions, the synthetic worker, and the launch check;
+- a direct tool launch with the personal runner (label `"1"`). Egress, worker and peer ran `sha256:8d8a6a9a…`, the worker and peer got `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1`, and the run was removed with a record.
+
+Round 12 confirmed the #547 port again.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | A teardown that began during a restart took the new generation, and its deadline could pass during that recovery. Its late result then restarted Docker again and ended a turn started afterwards. | Each removal attempt first waits out any recovery under way. Its generation and deadline are taken after that, and a result is stale if a recovery is under way or has begun since. Regression: B stopped during a held restart, its deadline passing before the restart returns, then C started and B's late result arriving. One restart, and C runs. b4ca5559's keeper restarts twice. |
+| 2 | The drain budget doesn't count a start still creating its containers when the drain stops it. | **Known issue #583** (Bug, Medium), `TODO(#583)` at `DRAIN_REMOVAL_MS`. |
+| 3 | The sequence model computes a teardown result at delivery, not when the engine ran the call. | **Known issue #584** (Testing, Medium), `TODO(#584)` at `answerTeardown`; the two hand-written stale-result regressions cover the case meanwhile. |
+
+Both stale-result regressions now stop every run and wait for each removal to settle before their state directory goes. Without that, a removal still retrying after cleanup kept the test process alive.
+
+**Impact check before round 13:**
+
+- `removeContainers` is the only place an attempt waits on `dockerRecovery`. The recovery never waits on a removal (it fences, sweeps, restarts, then stops runs in the background), so the wait can't deadlock. Overdue escalation calls `recoverDocker` and returns; the next attempt waits for that recovery.
+- `finishRemoval` already awaited the covering restart before `removeContainers`, so uncertain runs are unchanged.

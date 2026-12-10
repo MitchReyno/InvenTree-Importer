@@ -96,6 +96,7 @@ class Engine {
     }
   }
 
+  // TODO(#584): the result comes from the engine at delivery, not from when the engine ran the call.
   /** Answers a teardown call as the engine stands now; stalled, or `rm` wedged, it times out. */
   answerTeardown(call) {
     const [verb, ...rest] = call.args
@@ -733,6 +734,96 @@ test("a teardown result from before a restart doesn't start another one", async 
     await settle()
     assert.equal(restarts, 1)
     assert.ok(keeper.runs.has(request(3).run_id), 'C still runs')
+    await keeper.stop(request(3).run_id)
+    // Every removal settles before the state directory goes.
+    while (keeper.runs.size > 0) await settle()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(turnsDir, { recursive: true, force: true })
+  }
+})
+
+test('a teardown begun during a restart waits for it, so its late result starts no other', async () => {
+  const [{ TurnKeeper, REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
+    import(join(KEEPER_DIR, 'keeper.mjs')),
+    import(join(KEEPER_DIR, 'journal.mjs')),
+  ])
+  const root = await mkdtemp(join(tmpdir(), 'keeper-during-'))
+  const turnsDir = await mkdtemp('/tmp/ks-')
+  try {
+    let clock = 0
+    let restarts = 0
+    let finishRestart
+    let heldListing
+    let holdListings = true
+    const lost = new Set()
+    const containers = new Set()
+    const keeper = new TurnKeeper({
+      journal: new Journal(join(root, 'state')),
+      docker: async (args) => {
+        const name = args[args.indexOf('--name') + 1]
+        if (args[0] === 'create') {
+          if (lost.has(name)) return { code: null, stdout: '', stderr: 'timed out' }
+          containers.add(name)
+          return { code: 0, stdout: '', stderr: '' }
+        }
+        if (args[0] === 'rm') {
+          for (const removed of args.slice(2)) containers.delete(removed)
+          return { code: 0, stdout: '', stderr: '' }
+        }
+        if (holdListings) {
+          holdListings = false
+          return new Promise((answer) => (heldListing = answer))
+        }
+        return { code: 0, stdout: [...containers].join('\n') + '\n', stderr: '' }
+      },
+      // The restart takes a while: it returns when the test says.
+      restartDocker: () => {
+        restarts += 1
+        // Only the first restart is held; a second one, the failure this checks for, returns.
+        if (restarts > 1) return Promise.resolve({ code: 0, stdout: '', stderr: '' })
+        return new Promise(
+          (done) => (finishRestart = () => done({ code: 0, stdout: '', stderr: '' })),
+        )
+      },
+      turnsDir,
+      ownsGuestFiles: false,
+      now: () => clock,
+    })
+    await keeper.recover()
+    await writeFile(join(root, 'state/config.json'), JSON.stringify({ digest: DIGEST }))
+    await keeper.open(DIGEST)
+    const request = (n) => ({
+      run_id: `00000000-0000-4000-8000-00000000000${n}`,
+      route: 'claude',
+      kind: 'plain',
+      delivery: 'file',
+      guest_dir: join(root, 'guest'),
+      image: 'bench-intake-runner:test',
+    })
+    const settle = () => delay(50)
+    await keeper.start(request(1), { gone: false })
+    // A's create is lost: a restart begins and is held.
+    lost.add(`bench-turn-${request(2).run_id}`)
+    await assert.rejects(keeper.start(request(2), { gone: false }))
+    while (!finishRestart) await settle()
+    // B is stopped during the restart, and its deadline passes before the restart returns.
+    const stopped = keeper.stop(request(1).run_id)
+    await settle()
+    clock += REMOVAL_DEADLINE_MS + 1000
+    finishRestart()
+    while (keeper.dockerRecovery) await settle()
+    await keeper.start(request(3), { gone: false })
+    // B's first listing, issued only after the restart, then answers late, timed out.
+    while (!heldListing) await settle()
+    heldListing({ code: null, stdout: '', stderr: 'timed out' })
+    await stopped
+    await settle()
+    assert.equal(restarts, 1)
+    assert.ok(keeper.runs.has(request(3).run_id), 'C still runs')
+    await keeper.stop(request(3).run_id)
+    // Every removal settles before the state directory goes.
+    while (keeper.runs.size > 0) await settle()
   } finally {
     await rm(root, { recursive: true, force: true })
     await rm(turnsDir, { recursive: true, force: true })
