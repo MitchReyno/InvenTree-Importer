@@ -159,6 +159,7 @@ function attention(fixture: Fixture) {
   return attentionReader(fixture.api.pool, config, async (batchId) => ({
     match: undefined,
     matchWork: undefined,
+    stageWork: undefined,
     records: { records: [] } as unknown as BatchRecordsDto,
     processing: await jobs.read(batchId),
   }))

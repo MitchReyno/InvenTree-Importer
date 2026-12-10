@@ -19,7 +19,7 @@ export function attentionReader(
   const manual = manualRepository(pool, manualConfig)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
-    const [operatorReview, workspace, { records, processing, match, matchWork }] =
+    const [operatorReview, workspace, { records, processing, match, matchWork, stageWork }] =
       await Promise.all([review.read(batchId), manual.workspace(batchId), readRecords(batchId)])
 
     return projectAttention({
@@ -30,6 +30,7 @@ export function attentionReader(
       records,
       match,
       ...(matchWork ? { matchWork } : {}),
+      ...(stageWork ? { stageWork } : {}),
     })
   }
 }

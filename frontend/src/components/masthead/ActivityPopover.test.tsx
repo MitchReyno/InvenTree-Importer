@@ -197,6 +197,7 @@ describe('ActivityPopover stage rows', () => {
             match_work: {
               examine: { ...quiet, questions: 1, unsettled: 1 },
               research: quiet,
+              open_questions: 1,
               held: { research: hold, images: hold },
             },
           },
@@ -234,6 +235,7 @@ describe('ActivityPopover stage rows', () => {
             match_work: {
               examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
               research: { ...quiet, searching: 1, unsettled: 1 },
+              open_questions: 2,
               held: { research: { choice: 2, other: 0 }, images: { choice: 2, other: 0 } },
             },
           },

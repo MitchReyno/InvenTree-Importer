@@ -30324,6 +30324,7 @@
                   "required": [
                     "examine",
                     "research",
+                    "open_questions",
                     "held"
                   ],
                   "properties": {
@@ -30390,6 +30391,11 @@
                           "type": "integer"
                         }
                       }
+                    },
+                    "open_questions": {
+                      "minimum": 0,
+                      "maximum": 100000,
+                      "type": "integer"
                     },
                     "held": {
                       "additionalProperties": false,
@@ -30752,6 +30758,7 @@
                 "required": [
                   "examine",
                   "research",
+                  "open_questions",
                   "held"
                 ],
                 "properties": {
@@ -30818,6 +30825,11 @@
                         "type": "integer"
                       }
                     }
+                  },
+                  "open_questions": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
                   },
                   "held": {
                     "additionalProperties": false,
@@ -350176,6 +350188,7 @@
         "required": [
           "examine",
           "research",
+          "open_questions",
           "held"
         ],
         "properties": {
@@ -350242,6 +350255,11 @@
                 "type": "integer"
               }
             }
+          },
+          "open_questions": {
+            "minimum": 0,
+            "maximum": 100000,
+            "type": "integer"
           },
           "held": {
             "additionalProperties": false,

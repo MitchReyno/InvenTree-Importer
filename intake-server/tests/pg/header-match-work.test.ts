@@ -150,6 +150,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, searching: 2, unsettled: 2 },
       research: zero,
+      open_questions: 0,
       held: { research: { choice: 0, other: 2 }, images: { choice: 0, other: 2 } },
     },
     'searching',
@@ -171,6 +172,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: zero,
+      open_questions: 1,
       held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
     },
     'packet A asks, packet B is clear',
@@ -202,6 +204,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, searching: 1, unsettled: 1 },
+      open_questions: 1,
       held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 1 } },
     },
     'packet B searched again after its Research',
@@ -213,6 +216,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, unavailable: 1, unsettled: 1 },
+      open_questions: 1,
       held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 1 } },
     },
     'packet B’s search couldn’t reach InvenTree',
@@ -234,6 +238,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, unavailable: 1, unsettled: 1 },
+      open_questions: 1,
       held: { research: { choice: 1, other: 1 }, images: { choice: 1, other: 1 } },
     },
     'packet B’s Research requeued after it ran',

@@ -31,6 +31,7 @@ const scope = {
   target_context_id: fixtureScope.targetContextId,
 }
 const batchId = '10000000-0000-4000-8000-000000000001'
+const otherBatch = '10000000-0000-4000-8000-000000000002'
 const id = '20000000-0000-4000-8000-000000000002'
 
 function connection(): ConnectionStatusDto {
@@ -924,6 +925,58 @@ test('inside a Match batch with no agent work, the pill draws its bars from Matc
         match_work: {
           examine: { ...quiet, questions: 1, unsettled: 1 },
           research: quiet,
+          open_questions: 1,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
+test('another batch’s running job doesn’t take the pill from the open batch’s Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // Another batch is running Research: the pill stays on the open batch.
+    work: processingWork().work.map((item) => ({ ...item, batch_id: otherBatch })),
+    active_sessions: processingWork().active_sessions.map((session) => ({
+      ...session,
+      batch_id: otherBatch,
+    })),
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+          inventory: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          open_questions: 1,
           held: { research: hold, images: hold },
         },
       },

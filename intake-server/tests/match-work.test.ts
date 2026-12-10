@@ -60,13 +60,14 @@ test('Match work counts each live lot under its owning stage', () => {
     lots,
     questions,
     jobs: [job(lotC, 'research', 'ready')],
-    researchRan: new Set([lotC]),
+    researchOwned: new Set([lotC]),
     liveLotIds: new Set([lotA, lotB, lotC, lotD]),
   })
   validate('MatchWork', work)
   assert.deepEqual(work, {
     examine: { questions: 1, searching: 1, unavailable: 0, unsettled: 3 },
     research: { questions: 0, searching: 0, unavailable: 1, unsettled: 1 },
+    open_questions: 1,
     // Only lotA waits on a choice; lotC's Research is done, so only its Images is held.
     held: { research: { choice: 1, other: 2 }, images: { choice: 1, other: 3 } },
   })
@@ -81,12 +82,13 @@ test('settled lots whose stages finished count nowhere', () => {
     lots,
     questions: [],
     jobs: [],
-    researchRan: none,
+    researchOwned: none,
     liveLotIds: new Set([lotA, lotB]),
   })
   assert.deepEqual(work, {
     examine: zero,
     research: zero,
+    open_questions: 0,
     held: { research: noHold, images: noHold },
   })
 })
@@ -96,11 +98,28 @@ test('a question counts as the Match read lists it, as the heading counts it', (
     lots: [{ lot_id: lotC, state: 'question', waits: ['research', 'images'] }],
     questions: [{ lot_id: lotC, state: 'open' }],
     jobs: [],
-    researchRan: none,
+    researchOwned: none,
     liveLotIds: new Set(),
   })
   assert.deepEqual(work.examine, { ...zero, questions: 1 })
   assert.deepEqual(work.held, { research: noHold, images: noHold })
+})
+
+test('a question kept through a new search or a failed one counts for the heading, not the row', () => {
+  for (const state of ['searching', 'unavailable'] as const) {
+    const work = matchWork({
+      lots: [{ lot_id: lotA, state, waits: ['research', 'images'] }],
+      questions: [{ lot_id: lotA, state: 'open' }],
+      jobs: [],
+      researchOwned: none,
+      liveLotIds: new Set([lotA]),
+    })
+    assert.equal(work.open_questions, 1, state)
+    assert.equal(work.examine.questions, 0, state)
+    assert.equal(work.examine[state], 1, state)
+    // The successors wait for the search, not for a choice.
+    assert.deepEqual(work.held.research, { choice: 0, other: 1 }, state)
+  }
 })
 
 test('a stage is held until it finishes the lot, whatever the stored waits say', () => {
@@ -111,7 +130,7 @@ test('a stage is held until it finishes the lot, whatever the stored waits say',
     lots: [rechecked],
     questions: [],
     jobs: [job(lotA, 'research', 'unclaimed'), job(lotA, 'images', 'queued')],
-    researchRan: none,
+    researchOwned: none,
     liveLotIds: live,
   })
   assert.deepEqual(queued.held, {
@@ -123,7 +142,7 @@ test('a stage is held until it finishes the lot, whatever the stored waits say',
     lots: [rechecked],
     questions: [],
     jobs: [job(lotA, 'research', 'ready'), job(lotA, 'images', 'ready')],
-    researchRan: live,
+    researchOwned: live,
     liveLotIds: live,
   })
   assert.deepEqual(done.held, { research: noHold, images: noHold })
@@ -134,7 +153,8 @@ test('a stage is held until it finishes the lot, whatever the stored waits say',
     { lot_id: lotA, state: 'decided', waits: ['images'] },
   ] satisfies Lot[]) {
     assert.deepEqual(
-      matchWork({ lots: [lot], questions: [], jobs: [], researchRan: none, liveLotIds: live }).held,
+      matchWork({ lots: [lot], questions: [], jobs: [], researchOwned: none, liveLotIds: live })
+        .held,
       { research: noHold, images: { choice: 0, other: 1 } },
       lot.state,
     )
@@ -146,12 +166,13 @@ test('a held lot after Something else waits on the operator’s choice', () => {
     lots: [{ lot_id: lotA, state: 'held', waits: ['research', 'images'] }],
     questions: [{ lot_id: lotA, state: 'answered' }],
     jobs: [],
-    researchRan: none,
+    researchOwned: none,
     liveLotIds: new Set([lotA]),
   })
   assert.deepEqual(work, {
     examine: { ...zero, unsettled: 1 },
     research: zero,
+    open_questions: 0,
     held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
   })
 })
@@ -196,7 +217,7 @@ test('Match work keeps its counting rules for any mix of lots, jobs and Research
         .filter(() => next() < 0.7)
         .map((stage) => job(id, stage, pick(JOB_STATES))),
     )
-    const researchRan = new Set(ids.filter(() => next() < 0.4))
+    const researchOwned = new Set(ids.filter(() => next() < 0.4))
     const liveLotIds = new Set(ids.filter(() => next() < 0.9))
     const questions: Question[] = lots
       .filter(() => next() < 0.5)
@@ -208,10 +229,10 @@ test('Match work keeps its counting rules for any mix of lots, jobs and Research
       seed,
       lots,
       jobs,
-      ran: [...researchRan],
+      ran: [...researchOwned],
       live: [...liveLotIds],
     })
-    const work = matchWork({ lots, questions, jobs, researchRan, liveLotIds })
+    const work = matchWork({ lots, questions, jobs, researchOwned, liveLotIds })
     validate('MatchWork', work)
 
     const lotById = new Map(lots.map((lot) => [lot.lot_id, lot]))
@@ -237,15 +258,20 @@ test('Match work keeps its counting rules for any mix of lots, jobs and Research
     }
     // Research having run never hands a lot back to Examine.
     for (const lot of lots) {
-      if (matchOwningStage(lot, researchRan) === 'research') {
+      if (matchOwningStage(lot, researchOwned) === 'research') {
         assert.equal(
-          matchOwningStage(lot, new Set([...researchRan, lot.lot_id])),
+          matchOwningStage(lot, new Set([...researchOwned, lot.lot_id])),
           'research',
           sequence,
         )
       }
     }
     const openQuestions = questions.filter((question) => question.state === 'open').length
-    assert.equal(work.examine.questions + work.research.questions, openQuestions, sequence)
+    assert.equal(work.open_questions, openQuestions, sequence)
+    // Only a question whose lot can answer it now decides a row.
+    const answerable = questions.filter(
+      (question) => question.state === 'open' && lotById.get(question.lot_id)?.state === 'question',
+    ).length
+    assert.equal(work.examine.questions + work.research.questions, answerable, sequence)
   }
 })

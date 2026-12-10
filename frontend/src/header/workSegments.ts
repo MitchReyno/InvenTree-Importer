@@ -338,6 +338,14 @@ export type StageCause =
   | 'match_unsettled'
   | 'not_started'
 
+/** The causes an agent session stands behind, whose status line can explain the row. */
+const AGENT_CAUSES = new Set<StageCause>([
+  'failed',
+  'agent_running',
+  'agent_waiting',
+  'agent_queued',
+])
+
 const CAUSE_STATE: Record<StageCause, WorkState> = {
   failed: 'failed',
   agent_running: 'working',
@@ -530,9 +538,7 @@ export function stageSearching(stage: Stage, counts: BatchCounts | undefined) {
 /** The questions a batch's heading counts: its agents' and, for a Match batch, Match's. */
 export function batchQuestions(counts: BatchCounts) {
   const agents = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
-  return (
-    agents + (counts.match ? counts.match.examine.questions + counts.match.research.questions : 0)
-  )
+  return agents + (counts.match?.open_questions ?? 0)
 }
 
 /**
@@ -566,11 +572,27 @@ const ENDED_ATTEMPTS = new Set(['cancelled', 'superseded'])
  * A stage's newest agent status line, from its current, uncancelled attempts in the header's
  * bounded active-session list. A cancelled attempt still holding a slot never supplies it.
  */
-export function stageStatus(stage: Stage, sessions: readonly Session[]) {
+export function stageStatus(stage: Stage, sessions: readonly Session[], shown?: StageStep) {
+  // A finished row gives its reason: a listed session's line may predate the counts.
+  if (shown?.state === 'done') {
+    return undefined
+  }
+  const cause = shown?.cause
+  // A counted row shows only the line of a session behind its cause; Match, a pause or a hold
+  // give their own reason.
+  if (cause && !AGENT_CAUSES.has(cause)) {
+    return undefined
+  }
   return sessions
     .filter(
       (session) =>
-        stageOf(session.stage) === stage && session.current && !ENDED_ATTEMPTS.has(session.state),
+        stageOf(session.stage) === stage &&
+        session.current &&
+        !ENDED_ATTEMPTS.has(session.state) &&
+        (!cause ||
+          workState(session.state as RetainedState, {
+            occupiesLane: session.occupies_lane,
+          }) === CAUSE_STATE[cause]),
     )
     .map((session) => session.latest_status)
     .filter((status) => status !== null)

@@ -949,6 +949,23 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Ownership history:** `researchRanLots` reads attempt rows, which a requeue supersedes but never deletes; retention deletes a batch's attempts only with the batch.
 - **Ordering:** in `stageCause`, a Match hold outranks queued agent work, since the jobs it holds are themselves queued; a pause outranks agent waits and holds, but not Match's questions or searches.
 
+### PR-G2b review round 3 (Codex gpt-6.2-sol, `548b8e88`, 2026-12-10)
+
+- **Five blocking, the same rule (one winning cause, from one snapshot) at its edges.** Mitch chose to fix all five and keep running rounds until none block.
+  - **Fixed — the attention read's lot total and stage counts came from Review's snapshot while Match work came from Records'.** The records reader now returns `stageWork` (live lots and stage counts) from its transaction, and the projection uses it. Test: a projection whose Review read disagrees with the snapshot.
+  - **Fixed — a question kept through Check again still decided the row.** A stage's `questions` now count only answerable questions (lot state `question`); `open_questions` counts every open one for the heading. Tests: a retained question behind a pending and a failed search, in `matchWork` and on the rows; the property test checks both counts.
+  - **Fixed — identifying, then Check again before Research was claimed, moved the lot to Examine.** Ownership also reads the lot's `identify` outcome history (`researchOwnedLots`). PG regression: a paused batch's identifying lot, rechecked before any claim, stays Research's (red without the fix).
+  - **Fixed — a running group's line explained a failed row.** `stageStatus` takes the row's step and shows only a session whose state matches an agent cause. Test: a failed row beside a running session gives its reason, or the failed session's line.
+  - **Fixed — another batch's running job took the chip from the open batch's Match work.** `shownWork` keeps the open batch when it has Match work and no listed job. Test: an unrelated running job (red without the fix).
+
+### PR-G2b pre-review impact check (round 4)
+
+- **Readers of `questions` and `open_questions`:** searched `questions` under `match_work`/`MatchWork` in `frontend/src` and `intake-server/src`: `stageCause` (answerable, per stage), `matchReason`, `stageCountText` and `batchQuestions` (now `open_questions`). The attention heading counts `matchQuestionItems`, every open question, matching `open_questions`.
+- **Readers of ownership:** `matchOwningStage` is called only by `matchWork` and tests; `researchOwnedLots` only by `readMatchWork`, inside each read's transaction.
+- **Readers of `stageWork`:** only `projectAttention`; the fallback to Review's count remains for a source without processing.
+- **`stageStatus` callers:** searched `stageStatus(` in `frontend/src`: `StageRow` only. An uncounted row (no cause) keeps the newest line, as before.
+- **`shownWork` callers:** the chip only; the popover lists the open batch from `hasMatchWork` already.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

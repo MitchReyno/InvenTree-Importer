@@ -2,6 +2,7 @@ import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   batchPaused,
+  batchQuestions,
   batchStages,
   stageLinkStep,
   stageSearching,
@@ -246,6 +247,37 @@ describe('stage rows', () => {
     ]
     expect(stageStatus('research', held)).toBeUndefined()
   })
+
+  it('gives a counted row only the line of a session behind its cause', () => {
+    // One Research group failed while another runs: the failed row gives its own reason.
+    const running = [session({})]
+    const failed = processingSegments(
+      [],
+      counts({ research: { jobs: 2, failed: 1, running: 1 } }),
+      false,
+    )
+    expect(failed[1].cause).toBe('failed')
+    expect(stageStatus('research', running, failed[1])).toBeUndefined()
+    const failing = [
+      ...running,
+      session({
+        state: 'failed',
+        occupies_lane: false,
+        latest_status: { text: 'Couldn’t read the datasheet', at: '2026-11-23T02:00:00.000Z' },
+      }),
+    ]
+    expect(stageStatus('research', failing, failed[1])?.text).toBe('Couldn’t read the datasheet')
+    const working = processingSegments([], counts({ research: { jobs: 1, running: 1 } }), false)
+    expect(stageStatus('research', running, working[1])?.text).toBe('Reading the datasheet')
+    // A finished row gives its reason; an uncounted one keeps the newest line.
+    const done = processingSegments(
+      [],
+      counts({ research: { jobs: 12, ready: 12, ready_lots: 12 } }),
+      false,
+    )
+    expect(stageStatus('research', running, done[1])).toBeUndefined()
+    expect(stageStatus('research', running)?.text).toBe('Reading the datasheet')
+  })
 })
 
 describe('workPill', () => {
@@ -329,14 +361,19 @@ describe('Match within Examine and Research', () => {
       examine?: Partial<typeof quiet>
       research?: Partial<typeof quiet>
       held?: { research?: Partial<Held>; images?: Partial<Held> }
+      /** Every open question; by default the ones the stages can answer. */
+      open_questions?: number
     },
     steps: Parameters<typeof counts>[0] = {},
   ): BatchCounts {
     const held = (stage: 'research' | 'images') => ({ choice: 0, other: 0, ...match.held?.[stage] })
 
+    const examine = { ...quiet, ...match.examine }
+    const research = { ...quiet, ...match.research }
     const work: MatchWorkDto = {
-      examine: { ...quiet, ...match.examine },
-      research: { ...quiet, ...match.research },
+      examine,
+      research,
+      open_questions: match.open_questions ?? examine.questions + research.questions,
       held: { research: held('research'), images: held('images') },
     }
     return { ...counts(steps), match: work }
@@ -496,6 +533,29 @@ describe('Match within Examine and Research', () => {
     expect(stageLinkStep('examine', steps[0])).toBe('examine')
     expect(stageLinkStep('inventory', steps[3])).toBe('inventory')
     expect(stageReason('examine', steps[0], earlier)).toBe('1 question waiting for your answer')
+  })
+
+  it('shows a question kept through a new search as the search, and still counts it in the heading', () => {
+    // Check again on an asked lot: the question stays open but can't be answered until it settles.
+    for (const state of ['searching', 'unavailable'] as const) {
+      const rechecked = matchCounts(
+        {
+          examine: { [state]: 1, unsettled: 1 },
+          open_questions: 1,
+          held: { research: { other: 1 } },
+        },
+        readyLead,
+      )
+      expect(row(rechecked, 0)).toMatchObject({
+        link: 'match',
+        reason:
+          state === 'searching'
+            ? 'Searching InvenTree for 1 lot'
+            : 'InvenTree couldn’t be searched for 1 lot',
+      })
+      expect(row(rechecked, 1).reason).toBe('1 lot waiting for Match')
+      expect(batchQuestions(rechecked)).toBe(1)
+    }
   })
 
   it('keeps every row’s state, pill, reason and link on one cause, for any mix', () => {

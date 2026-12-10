@@ -20,16 +20,21 @@ export function matchSettled(state: MatchLotDto['state'] | undefined) {
 }
 
 /**
- * The batch's lots whose Research has run: claimed into an attempt at least once. Attempt
- * membership is kept when a failed group requeues the job, so a lot never goes back to Examine.
+ * The batch's lots whose Match belongs to Research: Research has been claimed for them at least
+ * once, or Match has routed them to Research to identify. Both are kept in history (attempt
+ * membership survives a requeue; outcomes are never rewritten), so a lot never goes back to Examine.
  */
-export async function researchRanLots(client: PoolClient, batchId: string) {
+export async function researchOwnedLots(client: PoolClient, batchId: string) {
   const rows = await client.query<{ lot_id: string }>(
     `SELECT DISTINCT j.subject_id AS lot_id FROM public.processing_job j
      WHERE j.batch_id=$1 AND j.stage='research' AND j.subject_id IS NOT NULL
        AND (EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.job_id=j.id)
          OR EXISTS (SELECT 1 FROM public.processing_attempt a
-                    WHERE a.job_id=j.id AND a.state NOT IN ('queued','waiting_for_capacity')))`,
+                    WHERE a.job_id=j.id AND a.state NOT IN ('queued','waiting_for_capacity')))
+     UNION
+     SELECT DISTINCT o.lot_id FROM public.processing_match_outcome o
+     JOIN public.processing_match m ON m.lot_id=o.lot_id
+     WHERE m.batch_id=$1 AND convert_from(o.outcome_bytes,'UTF8')::jsonb #>> '{basis,kind}' = 'identify'`,
     [batchId],
   )
 
@@ -42,9 +47,9 @@ export async function researchRanLots(client: PoolClient, batchId: string) {
  */
 export function matchOwningStage(
   lot: Pick<MatchLotDto, 'lot_id' | 'state'>,
-  researchRan: ReadonlySet<string>,
+  researchOwned: ReadonlySet<string>,
 ): MatchOwningStage {
-  if (lot.state === 'identifying' || researchRan.has(lot.lot_id)) {
+  if (lot.state === 'identifying' || researchOwned.has(lot.lot_id)) {
     return 'research'
   }
 
@@ -80,8 +85,8 @@ function waitsOnChoice(lot: MatchWorkLot | undefined) {
 
 /**
  * A batch's Match work for the activity popover, from one snapshot of its lots, jobs and Match:
- * each live lot's searches, failed searches and unsettled Match under the stage that owns it, open
- * questions as the Match read lists them (as the heading counts them), and, per successor stage,
+ * each live lot's searches, failed searches, unsettled Match and answerable questions under the
+ * stage that owns it, every open question as the Match read lists it (as the heading counts them), and, per successor stage,
  * the live lots it hasn't finished that Match holds it for, split by whether they wait on the
  * operator's choice. A live lot with no Match row yet is unsettled under Examine.
  */
@@ -89,12 +94,13 @@ export function matchWork(sources: {
   lots: readonly MatchWorkLot[]
   questions: readonly MatchWorkQuestion[]
   jobs: readonly MatchWorkJob[]
-  researchRan: ReadonlySet<string>
+  researchOwned: ReadonlySet<string>
   liveLotIds: ReadonlySet<string>
 }): MatchWorkDto {
   const work: MatchWorkDto = {
     examine: emptyStageWork(),
     research: emptyStageWork(),
+    open_questions: 0,
     held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
   }
   const lotById = new Map(sources.lots.map((lot) => [lot.lot_id, lot]))
@@ -118,7 +124,7 @@ export function matchWork(sources: {
     if (matchSettled(lot.state)) {
       continue
     }
-    const own = work[matchOwningStage(lot, sources.researchRan)]
+    const own = work[matchOwningStage(lot, sources.researchOwned)]
     own.unsettled += 1
     if (lot.state === 'searching') {
       own.searching += 1
@@ -130,8 +136,14 @@ export function matchWork(sources: {
 
   for (const question of sources.questions) {
     const lot = lotById.get(question.lot_id)
-    if (question.state === 'open' && lot) {
-      work[matchOwningStage(lot, sources.researchRan)].questions += 1
+    if (question.state !== 'open' || !lot) {
+      continue
+    }
+    work.open_questions += 1
+    // A question kept through a new search, or one that couldn't run, can't be answered until it
+    // settles, so the row shows the search, not the question.
+    if (lot.state === 'question') {
+      work[matchOwningStage(lot, sources.researchOwned)].questions += 1
     }
   }
 
@@ -145,7 +157,7 @@ export function matchWork(sources: {
 export async function readMatchWork(
   client: PoolClient,
   batchId: string,
-  sources: Omit<Parameters<typeof matchWork>[0], 'researchRan'>,
+  sources: Omit<Parameters<typeof matchWork>[0], 'researchOwned'>,
 ) {
-  return matchWork({ ...sources, researchRan: await researchRanLots(client, batchId) })
+  return matchWork({ ...sources, researchOwned: await researchOwnedLots(client, batchId) })
 }

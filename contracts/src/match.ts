@@ -293,7 +293,7 @@ const workCount = Type.Integer({ minimum: 0, maximum: 100000 })
 
 /** One stage's share of a batch's Match work: the live lots whose Match belongs to it. */
 const MatchStageWork = object({
-  /** Open match questions. */
+  /** Open match questions the operator can answer now: their lot isn't searching again or unavailable. */
   questions: workCount,
   /** Lots being searched. */
   searching: workCount,
@@ -312,6 +312,8 @@ const MatchStageHeld = object({ choice: workCount, other: workCount })
 export const MatchWork = object({
   examine: MatchStageWork,
   research: MatchStageWork,
+  /** Every open match question, as the Match read lists it and the heading counts it. */
+  open_questions: workCount,
   /**
    * Per successor stage, the live lots it hasn't finished that Match holds it for: for the
    * operator's choice (a question or Something else), or for anything else Match is doing.

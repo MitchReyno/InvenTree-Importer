@@ -82,7 +82,11 @@ export function ActivityIndicator({
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
   const summary = workSummary({ data, batchId, batchTitle: cached.title, unavailable, fresh })
-  const preferred = shownWork(data, batchId, summary)
+  // The open batch's Match work is its own Processing work, so it is shown before another batch's.
+  const openMatch =
+    !!batchId &&
+    hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? cached.attention : undefined))
+  const preferred = shownWork(data, batchId, summary, openMatch)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
   const shown = useCachedBatchReads(ownBatch ? undefined : preferred?.batch_id)
@@ -101,11 +105,8 @@ export function ActivityIndicator({
   // Processing work is agent work, so a fresh desktop pill for it leads with the AI mark. The phone
   // button is the agents status button, so it always carries it.
   const showMark = layout !== 'bar' || (fresh && preferred?.kind === 'processing')
-  // With no work listed, the open batch's Match work still draws its Processing bars.
-  const matchOnly =
-    !preferred &&
-    !!batchId &&
-    hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
+  // With no work of its own listed, the open batch's Match work still draws its Processing bars.
+  const matchOnly = !preferred && openMatch
   const barsBatch = matchOnly ? batchId : preferred?.batch_id
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
   const segments =
@@ -226,7 +227,12 @@ function shownWork(
   data: HeaderWorkDto | undefined,
   batchId: string | undefined,
   summary: WorkSummary,
+  openMatch = false,
 ) {
+  // An open batch with Match work but no job of its own listed keeps the pill on itself.
+  if (batchId && openMatch && !data?.work.some((item) => item.batch_id === batchId)) {
+    return undefined
+  }
   if (batchId || !data) {
     return preferredWork(data, batchId)
   }

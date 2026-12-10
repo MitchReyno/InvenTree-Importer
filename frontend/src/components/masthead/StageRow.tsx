@@ -36,10 +36,8 @@ export function StageRow({
 }) {
   const count = stageCountText(stage, counts)
   const linkStep = stageLinkStep(stage, step)
-  // A finished stage gives its reason: a listed session's line may predate the counts. So does a
-  // row Match decides, so its line says why it links to Match.
-  const status =
-    step.state === 'done' || linkStep === 'match' ? undefined : stageStatus(stage, sessions)
+  // Only a session behind the row's cause gives its line; otherwise the cause's reason shows.
+  const status = stageStatus(stage, sessions, step)
 
   return (
     <li>

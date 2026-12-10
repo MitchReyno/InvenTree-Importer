@@ -10614,6 +10614,7 @@ export interface components {
                         unavailable: number;
                         unsettled: number;
                     };
+                    open_questions: number;
                     held: {
                         research: {
                             choice: number;
@@ -10684,6 +10685,7 @@ export interface components {
                         unavailable: number;
                         unsettled: number;
                     };
+                    open_questions: number;
                     held: {
                         research: {
                             choice: number;
@@ -66683,6 +66685,7 @@ export interface components {
                 unavailable: number;
                 unsettled: number;
             };
+            open_questions: number;
             held: {
                 research: {
                     choice: number;
