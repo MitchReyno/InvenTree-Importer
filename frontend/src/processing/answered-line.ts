@@ -4,9 +4,10 @@ import {
   type AnswerDeliveryDto,
   type AnswerEffectDto,
   type ProcessingQuestionDto,
-  type SessionStateDto,
+  type SessionContinuationDto,
 } from '@invimport/contracts'
 import type { AnswerValueLine, ConfirmedAnswer } from './answer-outcomes'
+import { deliveryNote } from './continuation'
 
 /** The clock while the answer waits in the session's inbox, the tick once the session read it. */
 export type AnsweredIcon = 'clock' | 'tick' | 'saved' | 'answered'
@@ -34,8 +35,8 @@ type LineInput = {
   question: ProcessingQuestionDto
   /** This tab's confirmed answer, shown until a read returns the question answered. */
   confirmed?: ConfirmedAnswer
-  /** The asking session's state, which says whether it reads its inbox soon. */
-  sessionState?: SessionStateDto
+  /** How the asking job's session continues, which says when it reads its inbox. */
+  continuation?: SessionContinuationDto
   /** The asking session's stage name, as the operator sees it: "Examine". */
   stage: string
 }
@@ -49,14 +50,15 @@ function answerWords(question: ProcessingQuestionDto, values: AnswerValueLine[])
   return { verb: choice ? ('You chose' as const) : ('You answered' as const), text }
 }
 
-function deliveryWords(delivery: AnswerDeliveryDto, stage: string, sessionState?: SessionStateDto) {
+function deliveryWords(
+  delivery: AnswerDeliveryDto,
+  stage: string,
+  continuation: SessionContinuationDto | undefined,
+) {
   if (delivery.state === 'read') {
     return `${stage} read it`
   }
-  // A session reads its inbox while it runs; otherwise only once it is resumed.
-  return sessionState === 'running'
-    ? `waiting for ${stage} to read it`
-    : `${stage} will read it when it resumes`
+  return deliveryNote(continuation, stage)
 }
 
 function deliveryIcon(delivery: AnswerDeliveryDto | null): AnsweredIcon {
@@ -71,7 +73,7 @@ function deliveryIcon(delivery: AnswerDeliveryDto | null): AnsweredIcon {
 export function answeredLine({
   question,
   confirmed,
-  sessionState,
+  continuation,
   stage,
 }: LineInput): AnsweredLine {
   const title = questionView(question).title
@@ -106,7 +108,7 @@ export function answeredLine({
     }
   }
   const delivery = summary.delivery ?? null
-  const status = delivery ? deliveryWords(delivery, stage, sessionState) : null
+  const status = delivery ? deliveryWords(delivery, stage, continuation) : null
   if ('values_omitted' in summary) {
     return {
       ...base,

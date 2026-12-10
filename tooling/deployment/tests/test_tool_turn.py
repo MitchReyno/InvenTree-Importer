@@ -2,33 +2,52 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "bridge/tool-turn.sh"
+BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
+# What relay.mjs runs with `sh -c`: the launch-record helper, then the launcher.
+SCRIPT = (BRIDGE / "launch-record.sh").read_text() + (BRIDGE / "tool-turn.sh").read_text()
 RUN_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
-# Logs each call and binds the worker socket when the worker container starts.
+WORKER = "node --no-experimental-strip-types --enable-source-maps dist/guest/tool-worker.mjs"
+SUPERVISOR = "node --no-experimental-strip-types --enable-source-maps dist/guest/guest-main.mjs"
+EGRESS = "python3 /opt/guest-tools/guest-egress.py"
+# What the supervisor container writes to its standard output: the guest's side of the turn.
+GUEST_BYTES = "guest-bytes"
+# The ID the fake engine gives the tag; every container runs it.
+IMAGE_ID = "sha256:0123abcd"
+
+# Logs each call and binds the worker socket when the worker container starts. Its interpreter
+# comes from FAKE_PYTHON, an absolute path, so the launcher's own PATH can leave Python out.
 FAKE_DOCKER = r'''#!/bin/sh
 printf '%s\n' "$*" >> "$DOCKER_LOG"
-python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$DOCKER_ARGS"
+"$FAKE_PYTHON" -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$DOCKER_ARGS"
 case "$*" in
   "image inspect "*)
     # The tag's image ID and its handshake label, which FAKE_LABEL sets; unset is no label.
     printf 'sha256:%s %s\n' "$FAKE_IMAGE_ID" "${FAKE_LABEL-}"
     exit 0;;
-  *" node --import tsx src/agents/shared-vm/tool-worker.ts")
+  *" node --no-experimental-strip-types --enable-source-maps dist/guest/tool-worker.mjs")
     for arg in "$@"; do
       case "$arg" in *:/run/turn) rpc=${arg%%:/run/turn};; esac
     done
-    python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$rpc/worker.sock"
+    "$FAKE_PYTHON" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$rpc/worker.sock"
     echo worker-id;;
+  *" node --no-experimental-strip-types --enable-source-maps dist/guest/guest-main.mjs")
+    echo guest-bytes;;
 esac
 exit 0
 '''
+
+# The tools a stock agent VM gives the launcher besides the fakes: Alpine's busybox applets, and
+# no Python, Node or jq.
+STOCK_VM_TOOLS = ("sh", "mktemp", "rm", "mkdir", "grep", "head", "mv", "sleep", "sed", "cat", "tr")
 
 
 # Creates directories for `install -d` and ignores ownership and mode, which need root.
@@ -56,12 +75,12 @@ def exposes(source, policy):
 
 
 class ToolTurnMounts(unittest.TestCase):
-    def run_turn(self, provider="claude", delivery=None, label=None):
+    def run_turn(self, provider="claude", delivery=None, guest_name="guest-dir", label=None):
         # One root per run, so a test can run a turn for each provider.
         root = Path(self.directory.name) / provider
         root.mkdir()
         # No document reader runs in the guest: a turn needs no reader socket.
-        guest = root / "guest-dir"
+        guest = root / guest_name
         guest.mkdir()
         bin_dir = root / "bin"
         bin_dir.mkdir()
@@ -69,35 +88,67 @@ class ToolTurnMounts(unittest.TestCase):
             path = bin_dir / name
             path.write_text(body)
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        stock = root / "stock"
+        stock.mkdir()
+        for name in STOCK_VM_TOOLS:
+            found = shutil.which(name)
+            self.assertIsNotNone(found, name)
+            (stock / name).symlink_to(found)
         log = root / "docker.log"
         self.arguments = root / "docker-args.jsonl"
-        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "DOCKER_LOG": str(log),
+        env = {"PATH": f"{bin_dir}:{stock}", "DOCKER_LOG": str(log),
                "DOCKER_ARGS": str(self.arguments), "TMPDIR": str(root),
-               "FAKE_IMAGE_ID": "0123abcd"}
-        env.pop("FAKE_LABEL", None)
+               "FAKE_PYTHON": sys.executable, "FAKE_IMAGE_ID": "0123abcd"}
         if label is not None:
             env["FAKE_LABEL"] = label
-        args = ["sh", str(SCRIPT), str(guest), "runner:test", provider, RUN_ID]
+        args = ["sh", "-c", SCRIPT, "tool-turn", str(guest), "runner:test", provider, RUN_ID]
         if delivery is not None:
             args.append(delivery)
-        subprocess.run(args,
-                       env=env, check=True, capture_output=True, timeout=60)
-        return [line for line in log.read_text().splitlines() if line.startswith("run ")]
+        result = subprocess.run(args, env=env, check=True, capture_output=True, timeout=60)
+        self.stdout = result.stdout.decode()
+        self.stderr = result.stderr.decode()
+        self.log = log.read_text()
+        return [line for line in self.log.splitlines() if line.startswith("run ")]
+
+    def launch_records(self):
+        """The `guest_launch` records the launcher wrote to its standard error."""
+        records = []
+        for line in self.stderr.splitlines():
+            if line.startswith("{"):
+                record = json.loads(line)
+                if record.get("event") == "guest_launch":
+                    records.append(record)
+        return records
+
+    def run_calls(self):
+        """The arguments of each `docker run` the fake engine received, in order."""
+        calls = [json.loads(line) for line in self.arguments.read_text().splitlines()]
+        return [call for call in calls if call[:1] == ["run"]]
+
+    def test_every_container_starts_from_its_bundle(self):
+        for provider in ("claude", "codex"):
+            with self.subTest(provider=provider):
+                runs = self.run_turn(provider)
+                self.assertTrue(self.container(runs, "").endswith(f" {IMAGE_ID} " + WORKER))
+                self.assertTrue(self.container(runs, "-peer").endswith(f" {IMAGE_ID} " + SUPERVISOR))
+                self.assertTrue(self.container(runs, "-egress").endswith(f" {IMAGE_ID} " + EGRESS))
+                for run in runs:
+                    self.assertNotIn("tsx", run)
+                    self.assertNotIn(".ts ", run + " ")
 
     def endpoints(self):
         """The worker's and the supervisor's argument lists, in launch order."""
-        runs = [json.loads(line) for line in self.arguments.read_text().splitlines()]
-        worker = next(a for a in runs if a[-1] == "src/agents/shared-vm/tool-worker.ts")
-        supervisor = next(a for a in runs if a[-1] == "src/agents/shared-vm/guest-main.ts")
+        runs = self.run_calls()
+        worker = next(a for a in runs if a[-1] == "dist/guest/tool-worker.mjs")
+        supervisor = next(a for a in runs if a[-1] == "dist/guest/guest-main.mjs")
         return worker, supervisor
 
     def test_every_container_runs_the_inspected_image_id(self):
         self.run_turn(label="1")
-        runs = [json.loads(line) for line in self.arguments.read_text().splitlines()
-                if line.startswith('["run"')]
+        runs = self.run_calls()
         self.assertEqual(len(runs), 3)
         for args in runs:
-            self.assertIn("sha256:0123abcd", args)
+            self.assertIn(IMAGE_ID, args)
             self.assertNotIn("runner:test", args)
 
     def test_the_handshake_follows_the_image_label(self):
@@ -109,6 +160,39 @@ class ToolTurnMounts(unittest.TestCase):
                 self.run_turn(label=label)
                 for args in self.endpoints():
                     self.assertIn(f"INTAKE_VM_RAW_OUTPUT_HANDSHAKE={expected}", args)
+
+    def test_each_container_start_is_recorded_on_stderr_with_its_exact_arguments(self):
+        for provider in ("claude", "codex"):
+            with self.subTest(provider=provider):
+                self.run_turn(provider)
+                records = self.launch_records()
+                self.assertEqual([record["role"] for record in records],
+                                 ["egress", "worker", "supervisor"])
+                self.assertEqual(
+                    [record["name"] for record in records],
+                    [f"bench-tool-{RUN_ID}-egress", f"bench-tool-{RUN_ID}",
+                     f"bench-tool-{RUN_ID}-peer"],
+                )
+                for record in records:
+                    self.assertEqual(record["run_id"], RUN_ID)
+                    self.assertEqual(record["image"], IMAGE_ID)
+                # Compared with what the engine was actually handed, captured apart from the log.
+                self.assertEqual([record["args"] for record in records], self.run_calls())
+
+    def test_standard_output_carries_only_the_guest_and_cleanup_removes_the_exact_worker(self):
+        for provider in ("claude", "codex"):
+            with self.subTest(provider=provider):
+                self.run_turn(provider)
+                self.assertEqual(self.stdout, GUEST_BYTES + "\n")
+                self.assertIn("rm -f worker-id\n", self.log)
+
+    def test_records_escape_quotes_backslashes_and_control_characters(self):
+        self.run_turn("claude", guest_name='guest "q\\x\ny\x01z\x1b')
+        records = self.launch_records()
+        self.assertEqual(len(records), 3, self.stderr)
+        self.assertEqual([record["args"] for record in records], self.run_calls())
+        worker = records[1]["args"]
+        self.assertTrue(any('guest "q\\x\ny\x01z\x1b/tool-sessions:' in arg for arg in worker), worker)
 
     def test_file_delivery_reaches_only_the_tool_worker(self):
         for provider in ("claude", "codex"):

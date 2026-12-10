@@ -16,14 +16,48 @@ case $INTAKE_TEST_TOOL_PROVIDER in
 esac
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+source "$root/tooling/deployment/tests/dispatch/witness.sh"
 guest install -d -m 0700 -o 1000 -g 1000 "$dir/tool-sessions"
 fixture=$(guest mktemp -d "$dir/tool-sessions/qualification.XXXXXXXX")
 db="bench-tool-test-$(openssl rand -hex 6)"
 relay=''
+launch_log=$(mktemp)
+started_log=$(mktemp)
+# The relay's own teardown: a guest-exit timer of up to 60 s already armed, then 10 s for removal.
+RELAY_EXIT_S=90
+# Signals the relay and waits for it to exit; fails if it is still running after RELAY_EXIT_S.
+stop_relay() {
+  local pid=$relay
+  relay=''
+  kill "$pid" 2>/dev/null || true
+  for ((waited = 0; waited < RELAY_EXIT_S; waited++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 1
+  done
+  # The next case must not start beside it.
+  echo "live-tools: relay $pid still running ${RELAY_EXIT_S}s after it was stopped" >&2
+  return 1
+}
+# Checks the turn's launches once the relay has stopped. A container named as the end marker,
+# started last, proves the Docker witness still captured events at the end of the run.
+check_launches() {
+  local marker="bench-witness-end-$(openssl rand -hex 6)"
+  stop_relay
+  witness_finish "$marker" "$image" || return 1
+  node "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$launch_log" "$started_log" "$marker"
+}
 cleanup() {
-  if [[ -n $relay ]]; then kill "$relay" 2>/dev/null || true; fi
+  local status=$?
+  if [[ -n $relay ]] && ! stop_relay; then
+    status=1
+  fi
+  if ! witness_stop; then
+    status=1
+  fi
   docker rm -f "$db" >/dev/null 2>&1 || true
   guest rm -rf "$fixture"
+  rm -f "$launch_log" "$started_log"
+  exit "$status"
 }
 trap cleanup EXIT
 guest chown 1000:1000 "$fixture"
@@ -63,9 +97,13 @@ for i in {1..45}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev
 port=$(docker port "$db" 5432/tcp | cut -d: -f2)
 export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:$port/postgres" INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox
 export INTAKE_VM_PORT=${INTAKE_VM_PORT:-14319} INTAKE_VM_BUILTIN_TOOLS=1
-node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" &
+# Docker's list of the containers that start from now on is the launch check's witness.
+witness_start "$started_log" "/tmp/bench-witness-$(openssl rand -hex 6).pid"
+# Its error output, guest launches included, is kept for the launch check.
+node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$dir" "$image" 2> >(tee -a "$launch_log" >&2) &
 relay=$!
 (cd "$root/intake-server" && node --import tsx --test tests/process/shared-vm-tools.test.ts)
+check_launches
 inspect_fixture python3 - "$INTAKE_TEST_TOOL_WEB" "$pdf_sha256" "$INTAKE_TEST_TOOL_PROVIDER" "$INTAKE_TEST_FETCH_TITLE" <<'PY'
 import hashlib
 import sys

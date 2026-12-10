@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { clearPending } from '#/processing/pending-messages'
@@ -9,6 +9,7 @@ import {
   validate,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
+  type SessionContinuationDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -33,6 +34,7 @@ import {
   reply,
   status,
 } from '#/test/session-history'
+import { ALL_HELD } from '#/test/continuation'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 const scope: ServerScope = {
@@ -112,9 +114,13 @@ afterEach(() => {
   clearUnsavedDrafts()
 })
 
-function client(pages: SessionHistoryDto | ((before?: string) => Promise<SessionHistoryDto>)) {
+type HistoryPages = (before?: string, attemptId?: string) => Promise<SessionHistoryDto>
+
+function client(pages: SessionHistoryDto | HistoryPages) {
   const read = typeof pages === 'function' ? pages : () => Promise.resolve(pages)
-  const history = vi.fn((_batchId: string, _jobId: string, before?: string) => read(before))
+  const history = vi.fn((_batchId: string, _jobId: string, before?: string, attemptId?: string) =>
+    read(before, attemptId),
+  )
   return {
     read: vi.fn().mockResolvedValue(snapshot),
     start: vi.fn(),
@@ -300,17 +306,56 @@ test('a lot that left a still-running group can’t message it from its page, an
       held: false,
     },
   ]
+  // The server names the lot to send from instead (`decideContinuation`).
+  const continuation: SessionContinuationDto = {
+    action: 'message',
+    needs: [],
+    lot: { standing: 'departed', via: { job_id: other, lot_id: other } },
+  }
   const processing = client(
-    history([status(1, 5, 'Reading the other lot')], { attempts: [attemptHeader({ lots })] }),
+    history([status(1, 5, 'Reading the other lot')], {
+      attempts: [attemptHeader({ lots, session_state: 'finished', continuation })],
+    }),
   )
   mount(processing)
 
   const composer = await screen.findByRole('textbox', { name: /^Message/ })
   await userEvent.type(composer, 'Check again{Enter}')
   expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText('This session isn’t reading this lot’s messages.')).toBeVisible()
   expect(
-    screen.getByText('This lot has left this session. Send messages from a lot still in it.'),
+    screen.getByText(
+      /This lot has left the session, so the session doesn't read its messages\. Send the message from .*, a lot still in this session\./,
+    ),
   ).toBeVisible()
+})
+
+test('with every lot of its group held, a lot’s page says no lot can message it, and nothing else', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [H.job, other].map((id) => ({
+    job_id: id,
+    lot_id: id === H.job ? H.lot : other,
+    state: 'running' as const,
+    membership: 'active' as const,
+    held: true,
+  }))
+  const processing = client(
+    history([status(1, 5, 'Waiting')], {
+      attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
+    }),
+  )
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  await userEvent.type(composer, 'Check again{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText('This session isn’t reading this lot’s messages.')).toBeVisible()
+  expect(
+    screen.getByText(
+      "Match holds this lot, so the session doesn't read its messages. No lot in the session can take a message now; it goes on once Match clears one.",
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/send (the message )?from/i)).toBeNull()
 })
 
 test('a one-lot group’s page keeps its lot’s title and says when Match holds the lot', async () => {
@@ -1004,4 +1049,116 @@ test('a not-found read replaces history read earlier', async () => {
 
   expect(await screen.findByText('This session was not found.')).toBeInTheDocument()
   expect(screen.queryByText('Reading the slip')).toBeNull()
+})
+
+test('after Start fresh, reopening the replaced session shows it as history with no way to continue it', async () => {
+  const user = userEvent.setup()
+  const host = { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null }
+  const crashed = {
+    id: H.failure,
+    category: 'interrupted' as const,
+    summary: 'The provider CLI stopped before the turn finished.',
+    // As `latestSessionFailures` gives it while the session is interrupted and current.
+    recovery: 'Send the session a message to continue it, or start a fresh session.',
+    details_available: true,
+    failed_at: at(3),
+  }
+  const interrupted = attemptHeader({
+    ...host,
+    state: 'interrupted',
+    session_state: 'interrupted',
+    failure: crashed,
+  })
+  const before = structuredClone(snapshot)
+  Object.assign(before.jobs[0], {
+    state: 'interrupted',
+    session_state: 'interrupted',
+    questions: [],
+  })
+  validate('ProcessingSnapshot', before)
+
+  let pages: HistoryPages = async () =>
+    history([status(1, 1, 'Working')], { attempts: [interrupted] })
+
+  const processing = client((older, attemptId) => pages(older, attemptId))
+  processing.read.mockResolvedValue(before)
+  processing.replaceSession.mockResolvedValue({
+    batch_id: H.batch,
+    job_ids: [H.job],
+    attempt_ids: [H.attempt2],
+  })
+  const first = mount(processing)
+  await user.click(await screen.findByRole('button', { name: 'Start a fresh session' }))
+  await waitFor(() => expect(processing.replaceSession).toHaveBeenCalledTimes(1))
+  expect(processing.replaceSession.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt })
+
+  // Start fresh supersedes the old attempt and moves the job on (`session-replacement.ts`); the
+  // idle sweep leaves the old session interrupted, and the read projects its advice.
+  const after = structuredClone(before)
+  Object.assign(after.jobs[0], {
+    state: 'queued',
+    session_state: 'queued',
+    attempt_id: H.attempt2,
+    attempt_number: '2',
+    revision: '3',
+  })
+  validate('ProcessingSnapshot', after)
+  processing.read.mockResolvedValue(after)
+  const replaced = {
+    ...interrupted,
+    state: 'superseded' as const,
+    failure: {
+      ...crashed,
+      recovery: "A newer session took over from this one, so this one won't continue.",
+    },
+  }
+  const fresh = attemptHeader({
+    ...host,
+    id: H.attempt2,
+    number: 2,
+    queued_at: at(5),
+    state: 'queued',
+    session_state: 'queued',
+    started_because: 'after_failure',
+  })
+  const both = history([status(1, 1, 'Working')], { attempts: [replaced, fresh] })
+  // A pinned read names the pinned session as its current one (`agents/tools/history.ts`).
+  pages = async (_older, attemptId) =>
+    attemptId ? { ...both, session: { ...both.session, current_attempt_id: attemptId } } : both
+  first.cache.clear()
+  cleanup()
+  mount(processing, undefined, H.attempt)
+
+  // The pinned attempt's continuation says it is replaced; the failure's recovery agrees.
+  const tookOver = "A newer session took over from this one, so this one won't continue."
+  expect((await screen.findAllByText(tookOver)).some((node) => node.tagName === 'P')).toBe(true)
+  expect(screen.getByText(/moved on from this session/)).toBeVisible()
+  expect(screen.getByRole('region', { name: /^Research/ })).toHaveTextContent('Replaced')
+  expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
+  expect(screen.queryByText(/send a message to continue|send the session a message/i)).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+})
+
+test('a history from a server before continuations shows no advice it can’t back, and lets the lot send', async () => {
+  // A new tab on a server from before read levels: the read has no `continuation` anywhere.
+  const read = history([status(1, 5, 'Stopped')], {
+    attempts: [attemptHeader({ state: 'interrupted', session_state: 'interrupted' })],
+  })
+  const old: SessionHistoryDto = {
+    ...read,
+    session: {
+      ...read.session,
+      attempts: read.session.attempts.map(({ continuation: _dropped, ...attempt }) => attempt),
+    },
+  }
+  expect(JSON.stringify(old)).not.toContain('"continuation"')
+  const processing = client(old)
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  // No next step: what continues the session is the server's to say, and this one doesn't.
+  expect(screen.queryByText(/send the session a message/i)).toBeNull()
+  expect(screen.queryByText('This session isn’t reading this lot’s messages.')).toBeNull()
+  await userEvent.type(composer, 'Check again{Enter}')
+  await waitFor(() => expect(processing.chat).toHaveBeenCalled())
 })
