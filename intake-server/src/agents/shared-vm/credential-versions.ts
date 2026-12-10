@@ -13,7 +13,8 @@ const STORE_FILE = 'store.json'
 const SECRET_FILE = 'secret'
 const INCOMING_PREFIX = '.incoming-'
 
-export type CheckedBy = 'provider' | 'shape_only' | 'imported'
+/** How a version was checked; `unchecked` is a token today's `save` stored without a check. */
+export type CheckedBy = 'provider' | 'shape_only' | 'imported' | 'unchecked'
 
 export interface VersionFacts {
   version_id: string
@@ -100,7 +101,11 @@ function decodeState(value: unknown): StoreState {
 function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
   const record = value as Partial<VersionRecord> | null
   const checked = record?.checked
-  const knownCheck = checked === 'provider' || checked === 'shape_only' || checked === 'imported'
+  const knownCheck =
+    checked === 'provider' ||
+    checked === 'shape_only' ||
+    checked === 'imported' ||
+    checked === 'unchecked'
   const count = record?.model_count
   const validCount = count === null || (Number.isSafeInteger(count) && count! >= 0)
   if (

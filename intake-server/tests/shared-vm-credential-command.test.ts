@@ -1,13 +1,12 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 import { connect as connectNet } from 'node:net'
 import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
-import { DatabaseSync } from 'node:sqlite'
 import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN } from '@invimport/contracts'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
@@ -15,17 +14,14 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import {
-  CLAUDE_STORE_FILENAME,
-  credentialStore,
-  readClaudeToken,
-} from '#/agents/shared-vm/claude-credential.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
-  claudeCommandRunner,
+  claudeVersionRunner,
   codexCommandRunner,
+  legacyRevision,
   serveCredentialCommands,
   type CommandRunner,
 } from '#/agents/shared-vm/credential-command.ts'
@@ -96,11 +92,32 @@ async function commandService(
   return socketPath
 }
 
-async function claudeStore(t: TestContext, root: string) {
-  const directory = join(root, 'store')
-  await mkdir(directory)
-  const store = credentialStore(directory)
-  t.after(() => store.close())
+/** Claude's token versions, with a keeper that holds nothing and a check that accepts. */
+async function claudeStore(_t: TestContext, root: string) {
+  const directory = join(root, 'claude-versions', 'token')
+  const versions = new VersionStore(directory)
+  const runner = claudeVersionRunner({
+    store: versions,
+    check: async () => ({ outcome: 'accepted', modelCount: 1 }),
+    keeper: { retire: async () => 'retired', release: async () => {} },
+  })
+  const store = {
+    directory,
+    versions,
+    runner,
+    async revision() {
+      return legacyRevision(await versions.list())
+    },
+    /** The default version's token, as the turn keeper would mount it, or undefined. */
+    async token() {
+      const chosen = (await versions.list()).default
+      return chosen ? readFile(join(versions.path(chosen), 'secret'), 'utf8') : undefined
+    },
+    async save(secret: string) {
+      const id = await versions.createSecret({ secret, checked: 'unchecked', modelCount: null })
+      await versions.setDefault(id)
+    },
+  }
   return { directory, store }
 }
 
@@ -156,8 +173,8 @@ test('the guest accepts the token shape the contract accepts, and no other', () 
 test('a paired save at the current revision is stored and answered without the token', async (t) => {
   const root = await scratch(t, 'cmd-save-')
   const { bridge, port } = await coordinator(t, root)
-  const { directory, store } = await claudeStore(t, root)
-  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  const { store } = await claudeStore(t, root)
+  const socketPath = await commandService(t, root, 'claude', store.runner)
   await relay(t, socketPath, port)
 
   const read = await bridge.credentialCommand({ provider: 'claude', action: 'read' }, 2000)
@@ -170,26 +187,26 @@ test('a paired save at the current revision is stored and answered without the t
   )
   assert.ok(saved.outcome === 'saved')
   assert.notEqual(saved.revision, read.revision)
-  assert.equal(saved.revision, store.status().revision)
+  assert.equal(saved.revision, await store.revision())
   assert.ok(!JSON.stringify(saved).includes(token))
   // Later launches read the new token.
-  assert.equal(readClaudeToken(directory), token)
+  assert.equal(await store.token(), token)
 
   const removed = await bridge.credentialCommand(
     { provider: 'claude', action: 'remove', revision: saved.revision },
     2000,
   )
   assert.ok(removed.outcome === 'removed')
-  assert.equal(readClaudeToken(directory), undefined)
+  assert.equal(await store.token(), undefined)
 })
 
 test('a save at a stale revision writes nothing and is not success', async (t) => {
   const root = await scratch(t, 'cmd-stale-')
   const { bridge, port } = await coordinator(t, root)
-  const { directory, store } = await claudeStore(t, root)
-  const first = store.status().revision
-  assert.equal(store.change(first, token), true)
-  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  const { store } = await claudeStore(t, root)
+  const first = await store.revision()
+  await store.save(token)
+  const socketPath = await commandService(t, root, 'claude', store.runner)
   await relay(t, socketPath, port)
 
   const stale = await bridge.credentialCommand(
@@ -197,17 +214,16 @@ test('a save at a stale revision writes nothing and is not success', async (t) =
     2000,
   )
   assert.deepEqual(stale, { provider: 'claude', outcome: 'stale' })
-  assert.equal(readClaudeToken(directory), token)
+  assert.equal(await store.token(), token)
 })
 
 test('a remove the store fails is unavailable: the revision stays and no output names the error', async (t) => {
   const root = await scratch(t, 'cmd-fail-')
   const { bridge, port } = await coordinator(t, root)
   const { directory, store } = await claudeStore(t, root)
-  const saved = store.status().revision
-  assert.equal(store.change(saved, token), true)
-  const revision = store.status().revision
-  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  await store.save(token)
+  const revision = await store.revision()
+  const socketPath = await commandService(t, root, 'claude', store.runner)
   await relay(t, socketPath, port)
   let output = ''
   const capture = (chunk: string | Uint8Array) => {
@@ -217,40 +233,38 @@ test('a remove the store fails is unavailable: the revision stays and no output 
   t.mock.method(process.stdout, 'write', capture)
   t.mock.method(process.stderr, 'write', capture)
 
-  // The database error names the token, so any echo of it would show.
-  const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME))
-  t.after(() => db.close())
-  db.exec(
-    `CREATE TRIGGER fixture_error BEFORE UPDATE ON credential BEGIN SELECT RAISE(ABORT, '${token}'); END`,
-  )
+  // A store that can't be written: the remove fails before the default moves.
+  await chmod(directory, 0o500)
+  t.after(() => chmod(directory, 0o700).catch(() => undefined))
   const failed = await bridge.credentialCommand(
     { provider: 'claude', action: 'remove', revision },
     2000,
   )
 
   assert.deepEqual(failed, { provider: 'claude', outcome: 'unavailable' })
-  assert.equal(store.status().revision, revision)
-  assert.equal(readClaudeToken(directory), token)
+  await chmod(directory, 0o700)
+  assert.equal(await store.revision(), revision)
+  assert.equal(await store.token(), token)
   assert.equal(output.includes(token), false)
 
   // The failed write left nothing open: the same remove now succeeds.
-  db.exec('DROP TRIGGER fixture_error')
   const removed = await bridge.credentialCommand(
     { provider: 'claude', action: 'remove', revision },
     2000,
   )
   assert.ok(removed.outcome === 'removed')
-  assert.equal(readClaudeToken(directory), undefined)
+  assert.equal(await store.token(), undefined)
 })
 
 test('only the paired coordinator gets a command through, and nothing changes otherwise', async (t) => {
   const root = await scratch(t, 'cmd-impostor-')
   await pairedCertificates(root)
-  const { directory, store } = await claudeStore(t, root)
-  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  const { store } = await claudeStore(t, root)
+  const socketPath = await commandService(t, root, 'claude', store.runner)
   const other = join(root, 'other')
   await mkdir(other)
   await pairedCertificates(other)
+  const impostorRevision = await store.revision()
 
   // A server with the guest's own identity, and one from another pairing: neither is the paired
   // coordinator, so the guest's handshake fails and no greeting or answer is sent.
@@ -270,7 +284,7 @@ test('only the paired coordinator gets a command through, and nothing changes ot
           credential_command: {
             provider: 'claude',
             action: 'save',
-            revision: store.status().revision,
+            revision: impostorRevision,
             token,
           },
         })
@@ -286,7 +300,7 @@ test('only the paired coordinator gets a command through, and nothing changes ot
     await relayed.closed
     assert.deepEqual(received, [], 'the guest answered an impostor')
   }
-  assert.equal(readClaudeToken(directory), undefined)
+  assert.equal(await store.token(), undefined)
 })
 
 test('an older or missing guest refuses the change, which changes nothing', async (t) => {
@@ -328,7 +342,7 @@ test('a second command while one runs is refused busy, and nothing is queued', a
   const run: CommandRunner = async (command) => {
     runs.push(command.action)
     await held
-    return claudeCommandRunner(store)(command)
+    return store.runner(command)
   }
   const socketPath = await commandService(t, root, 'claude', run)
   await relay(t, socketPath, port)
@@ -336,7 +350,7 @@ test('a second command while one runs is refused busy, and nothing is queued', a
   const first = bridge.credentialCommand({ provider: 'claude', action: 'read' }, 5000)
   await waitFor(() => runs.length === 1, 'the first command')
   const second = await bridge.credentialCommand(
-    { provider: 'claude', action: 'remove', revision: store.status().revision },
+    { provider: 'claude', action: 'remove', revision: await store.revision() },
     5000,
   )
   assert.deepEqual(second, { provider: 'claude', outcome: 'busy' })
@@ -349,17 +363,17 @@ test('a second command while one runs is refused busy, and nothing is queued', a
 test('a command past its deadline is dropped, and the change the guest commits stays', async (t) => {
   const root = await scratch(t, 'cmd-late-')
   const { bridge, port } = await coordinator(t, root)
-  const { directory, store } = await claudeStore(t, root)
+  const { store } = await claudeStore(t, root)
   let finished = false
   const run: CommandRunner = async (command) => {
     await delay(400)
-    const answer = await claudeCommandRunner(store)(command)
+    const answer = await store.runner(command)
     finished = true
     return answer
   }
   const socketPath = await commandService(t, root, 'claude', run)
   await relay(t, socketPath, port)
-  const revision = store.status().revision
+  const revision = await store.revision()
 
   const late = await bridge.credentialCommand(
     { provider: 'claude', action: 'save', revision, token },
@@ -368,8 +382,8 @@ test('a command past its deadline is dropped, and the change the guest commits s
   assert.deepEqual(late, { provider: 'claude', outcome: 'timeout' })
   // The guest's work was not cancelled: it saves, and a following read shows the new revision.
   await waitFor(() => finished, 'the guest to finish')
-  assert.equal(readClaudeToken(directory), token)
-  assert.notEqual(store.status().revision, revision)
+  assert.equal(await store.token(), token)
+  assert.notEqual(await store.revision(), revision)
 })
 
 test('a Codex start answers the device code, and a cancel ends that sign-in', async (t) => {

@@ -20,14 +20,15 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
+import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
 } from '#/agents/shared-vm/credential-status.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import { claudeCommandRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
+import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.ts'
 
 const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
@@ -194,13 +195,14 @@ test(
     await mkdir(sockets)
     await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
     await chmod(join(bin, 'limactl'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
+    const versions = new VersionStore(join(root, 'claude-versions', 'token'))
     const server = await startCommandService(
       'claude',
-      claudeCommandRunner(claude),
+      claudeVersionRunner({
+        store: versions,
+        check: async () => ({ outcome: 'accepted', modelCount: 1 }),
+        keeper: { retire: async () => 'retired', release: async () => {} },
+      }),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.command.sock'),
     )
@@ -226,7 +228,10 @@ test(
       5000,
     )
     assert.ok(saved.outcome === 'saved', JSON.stringify(saved))
-    assert.equal(readClaudeToken(store), token)
+    // The token is the new default version, which turns mount.
+    const chosen = (await versions.list()).default
+    assert.ok(chosen)
+    assert.equal(await readFile(join(versions.path(chosen), 'secret'), 'utf8'), token)
   },
 )
 

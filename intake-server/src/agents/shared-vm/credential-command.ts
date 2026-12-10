@@ -1,6 +1,7 @@
 // The paired command endpoint of a guest credential process: the one way to change a Claude token
 // or a ChatGPT sign-in. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
+import { createHash } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { once } from 'node:events'
@@ -10,10 +11,19 @@ import { Frames } from './frames.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
 import { ENDED_EXPIRED, type CodexAccount } from './codex-login.ts'
-import type { credentialStore } from './claude-credential.ts'
 import type { StatusProvider } from './provider-status.ts'
+import {
+  VERSION_ID_PATTERN,
+  VersionLimitError,
+  type CheckedBy,
+  type StoreState,
+  type VersionStore,
+} from './credential-versions.ts'
+import type { TokenCheck } from './claude-token-check.ts'
 
-export const COMMAND_PROTOCOL = 'bench-credential-command/1'
+export const COMMAND_PROTOCOL = 'bench-credential-command/2'
+/** A version 1 guest's greeting, recognised so a version 2 worker can answer it as outdated. */
+export const LEGACY_COMMAND_PROTOCOL = 'bench-credential-command/1'
 /** Beside the status socket, in the credential container's private `/tmp`. */
 export const COMMAND_SOCKET = '/tmp/bench-status/command.sock'
 /** Room for a Claude token of the longest accepted shape. */
@@ -30,6 +40,30 @@ export type ClaudeCommand =
   | { provider: 'claude'; action: 'read' }
   | { provider: 'claude'; action: 'save'; revision: string; token: string }
   | { provider: 'claude'; action: 'remove'; revision: string }
+  | { provider: 'claude'; action: 'check'; kind: 'token'; token: string }
+  | { provider: 'claude'; action: 'list'; kind: 'token' }
+  | {
+      provider: 'claude'
+      action: 'delete'
+      kind: 'token'
+      version_id: string
+      in_use_row_exists: boolean
+    }
+
+/** A kind's default as the guest's store records it, so the worker can keep the newest. */
+export interface DefaultFact {
+  version_id: string | null
+  epoch: string
+  generation: number
+}
+
+/** A listed version: its ID, how it was checked and its model count, never its secret. */
+export interface ListedVersion {
+  version_id: string
+  age_ms: number
+  checked: CheckedBy
+  model_count: number | null
+}
 
 export type CodexAction = 'status' | 'start' | 'cancel' | 'disconnect'
 export type CodexCommand = { provider: 'codex'; action: CodexAction; login_id?: string }
@@ -41,9 +75,25 @@ export type CredentialCommand = ClaudeCommand | CodexCommand
  * answers what `CodexAccount.action` returned. `busy` means another command is running here.
  */
 export type GuestCommandAnswer =
-  | { provider: 'claude'; outcome: 'read'; saved: boolean; revision: string }
-  | { provider: 'claude'; outcome: 'saved' | 'removed'; revision: string }
+  | { provider: 'claude'; outcome: 'read'; saved: boolean; revision: string; default: DefaultFact }
+  | { provider: 'claude'; outcome: 'saved' | 'removed'; revision: string; default: DefaultFact }
   | { provider: 'claude'; outcome: 'stale' }
+  | {
+      provider: 'claude'
+      outcome: 'held'
+      version_id: string
+      model_count: number
+      checked: 'provider'
+    }
+  | { provider: 'claude'; outcome: 'refused' | 'version_limit' | 'in_use' | 'is_default' }
+  | { provider: 'claude'; outcome: 'deleted'; version_id: string }
+  | {
+      provider: 'claude'
+      outcome: 'versions'
+      kind: 'token'
+      default: DefaultFact
+      versions: ListedVersion[]
+    }
   | {
       provider: 'codex'
       outcome: 'pending'
@@ -104,6 +154,43 @@ function claudeCommand(command: Record<string, unknown>): ClaudeCommand | undefi
   ) {
     return { provider: 'claude', action: 'save', revision, token }
   }
+  return claudeVersionCommand(command)
+}
+
+/** The version 2 commands: check a token into a held version, list versions, delete one. */
+function claudeVersionCommand(command: Record<string, unknown>): ClaudeCommand | undefined {
+  if (command.kind !== 'token') {
+    return undefined
+  }
+  const token = command.token
+  if (
+    command.action === 'check' &&
+    typeof token === 'string' &&
+    CLAUDE_TOKEN_PATTERN.test(token) &&
+    hasExactly(command, ['provider', 'action', 'kind', 'token'])
+  ) {
+    return { provider: 'claude', action: 'check', kind: 'token', token }
+  }
+  if (command.action === 'list' && hasExactly(command, ['provider', 'action', 'kind'])) {
+    return { provider: 'claude', action: 'list', kind: 'token' }
+  }
+  const versionId = command.version_id
+  const inUse = command.in_use_row_exists
+  if (
+    command.action === 'delete' &&
+    typeof versionId === 'string' &&
+    VERSION_ID_PATTERN.test(versionId) &&
+    typeof inUse === 'boolean' &&
+    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'in_use_row_exists'])
+  ) {
+    return {
+      provider: 'claude',
+      action: 'delete',
+      kind: 'token',
+      version_id: versionId,
+      in_use_row_exists: inUse,
+    }
+  }
   return undefined
 }
 
@@ -155,27 +242,135 @@ function refusal(
   return undefined
 }
 
+function defaultFact(value: unknown): DefaultFact | undefined {
+  const fact = record(value)
+  const chosen = fact?.version_id
+  const validChoice =
+    chosen === null || (typeof chosen === 'string' && VERSION_ID_PATTERN.test(chosen))
+  if (
+    !fact ||
+    !validChoice ||
+    typeof fact.epoch !== 'string' ||
+    !VERSION_ID_PATTERN.test(fact.epoch) ||
+    !Number.isSafeInteger(fact.generation) ||
+    (fact.generation as number) < 0 ||
+    !hasExactly(fact, ['version_id', 'epoch', 'generation'])
+  ) {
+    return undefined
+  }
+  return {
+    version_id: chosen as string | null,
+    epoch: fact.epoch,
+    generation: fact.generation as number,
+  }
+}
+
+const MAX_LISTED_VERSIONS = 32
+
+function listedVersions(value: unknown): ListedVersion[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_LISTED_VERSIONS) {
+    return undefined
+  }
+  const versions: ListedVersion[] = []
+  for (const entry of value) {
+    const version = record(entry)
+    const checked = version?.checked
+    const knownCheck =
+      checked === 'provider' ||
+      checked === 'shape_only' ||
+      checked === 'imported' ||
+      checked === 'unchecked'
+    const count = version?.model_count
+    const validCount = count === null || (Number.isSafeInteger(count) && (count as number) >= 0)
+    if (
+      !version ||
+      typeof version.version_id !== 'string' ||
+      !VERSION_ID_PATTERN.test(version.version_id) ||
+      !Number.isSafeInteger(version.age_ms) ||
+      (version.age_ms as number) < 0 ||
+      !knownCheck ||
+      !validCount ||
+      !hasExactly(version, ['version_id', 'age_ms', 'checked', 'model_count'])
+    ) {
+      return undefined
+    }
+    versions.push({
+      version_id: version.version_id,
+      age_ms: version.age_ms as number,
+      checked: checked as CheckedBy,
+      model_count: count as number | null,
+    })
+  }
+  return versions
+}
+
 function claudeAnswer(answer: Record<string, unknown>): GuestCommandAnswer | undefined {
   const outcome = answer.outcome
   const revision = answer.revision
   const validRevision = typeof revision === 'string' && uuid.test(revision)
-  if (outcome === 'stale' && hasExactly(answer, ['provider', 'outcome'])) {
+  const fact = defaultFact(answer.default)
+  if (
+    (outcome === 'stale' ||
+      outcome === 'refused' ||
+      outcome === 'version_limit' ||
+      outcome === 'in_use' ||
+      outcome === 'is_default') &&
+    hasExactly(answer, ['provider', 'outcome'])
+  ) {
     return { provider: 'claude', outcome }
   }
   if (
     outcome === 'read' &&
     validRevision &&
+    fact &&
     typeof answer.saved === 'boolean' &&
-    hasExactly(answer, ['provider', 'outcome', 'saved', 'revision'])
+    hasExactly(answer, ['provider', 'outcome', 'saved', 'revision', 'default'])
   ) {
-    return { provider: 'claude', outcome, saved: answer.saved, revision }
+    return { provider: 'claude', outcome, saved: answer.saved, revision, default: fact }
   }
   if (
     (outcome === 'saved' || outcome === 'removed') &&
     validRevision &&
-    hasExactly(answer, ['provider', 'outcome', 'revision'])
+    fact &&
+    hasExactly(answer, ['provider', 'outcome', 'revision', 'default'])
   ) {
-    return { provider: 'claude', outcome, revision }
+    return { provider: 'claude', outcome, revision, default: fact }
+  }
+  const versionId = answer.version_id
+  const validVersion = typeof versionId === 'string' && VERSION_ID_PATTERN.test(versionId)
+  if (
+    outcome === 'deleted' &&
+    validVersion &&
+    hasExactly(answer, ['provider', 'outcome', 'version_id'])
+  ) {
+    return { provider: 'claude', outcome, version_id: versionId }
+  }
+  const count = answer.model_count
+  if (
+    outcome === 'held' &&
+    validVersion &&
+    Number.isSafeInteger(count) &&
+    (count as number) >= 0 &&
+    answer.checked === 'provider' &&
+    hasExactly(answer, ['provider', 'outcome', 'version_id', 'model_count', 'checked'])
+  ) {
+    return {
+      provider: 'claude',
+      outcome,
+      version_id: versionId,
+      model_count: count as number,
+      checked: 'provider',
+    }
+  }
+  const versions = listedVersions(answer.versions)
+  if (
+    outcome === 'versions' &&
+    answer.kind === 'token' &&
+    fact &&
+    versions &&
+    hasExactly(answer, ['provider', 'outcome', 'kind', 'default', 'versions'])
+  ) {
+    return { provider: 'claude', outcome, kind: 'token', default: fact, versions }
   }
   return refusal(answer, 'claude')
 }
@@ -222,29 +417,178 @@ function codexAnswer(answer: Record<string, unknown>): GuestCommandAnswer | unde
 /** Runs one command on this guest. It is never aborted: a sign-in can commit partway through. */
 export type CommandRunner = (command: CredentialCommand) => Promise<GuestCommandAnswer>
 
-type ClaudeStore = ReturnType<typeof credentialStore>
+/** The turn keeper's retire socket (design decision 7): it refuses a version a run's journal names. */
+export interface RetireClient {
+  retire(versionId: string): Promise<'retired' | 'in_use'>
+  release(versionId: string): Promise<void>
+}
 
-/** Claude's commands against its token store. A stale revision writes nothing. */
-export function claudeCommandRunner(store: ClaudeStore): CommandRunner {
+export interface ClaudeVersionRunnerOptions {
+  store: VersionStore
+  /** The models-endpoint check, through the Anthropic-only egress. */
+  check: (token: string) => Promise<TokenCheck>
+  keeper: RetireClient
+  now?: () => Date
+}
+
+/**
+ * The revision today's app reads and saves at, worked out from the store's epoch and generation,
+ * so any change of default makes an older revision stale.
+ */
+export function legacyRevision(state: StoreState) {
+  const hex = createHash('sha256').update(`${state.epoch}:${state.generation}`).digest('hex')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join('-')
+}
+
+function defaultOf(state: StoreState): DefaultFact {
+  return { version_id: state.default, epoch: state.epoch, generation: state.generation }
+}
+
+/**
+ * Deletes a version: the keeper retires it first, so no turn mounts it, then it is removed and
+ * released. A version a run's journal names is refused, as is the default without an in-use row.
+ */
+async function deleteVersion(
+  options: ClaudeVersionRunnerOptions,
+  versionId: string,
+  inUseRowExists: boolean,
+): Promise<'deleted' | 'in_use' | 'is_default'> {
+  const state = (await options.store.list()).default
+  if (state === versionId && !inUseRowExists) {
+    return 'is_default'
+  }
+  if ((await options.keeper.retire(versionId)) === 'in_use') {
+    return 'in_use'
+  }
+  const removed = await options.store.remove(versionId, { inUseRowExists })
+  if (removed === 'is_default') {
+    // The default moved to this version after the check above, so it is kept and usable.
+    await options.keeper.release(versionId)
+    return 'is_default'
+  }
+  await options.keeper.release(versionId)
+  return 'deleted'
+}
+
+/**
+ * Today's save and remove, until PR-D removes them: a save stores the token as a version and makes
+ * it the default, a remove moves the default to none. The version replaced is deleted when no
+ * turn holds it, since the server's clean-up doesn't exist yet.
+ */
+async function legacyChange(
+  options: ClaudeVersionRunnerOptions,
+  revision: string,
+  token: string | null,
+): Promise<GuestCommandAnswer> {
+  const before = await options.store.list()
+  if (legacyRevision(before) !== revision) {
+    return { provider: 'claude', outcome: 'stale' }
+  }
+  let replacement: string | null = null
+  if (token !== null) {
+    replacement = await options.store.createSecret({
+      secret: token,
+      checked: 'unchecked',
+      modelCount: null,
+    })
+  }
+  const after = await options.store.setDefault(replacement)
+  if (before.default !== null) {
+    await deleteVersion(options, before.default, true)
+  }
+  return {
+    provider: 'claude',
+    outcome: token === null ? 'removed' : 'saved',
+    revision: legacyRevision(after),
+    default: defaultOf(after),
+  }
+}
+
+async function checkToken(
+  options: ClaudeVersionRunnerOptions,
+  token: string,
+): Promise<GuestCommandAnswer> {
+  const result = await options.check(token)
+  if (result.outcome !== 'accepted') {
+    return { provider: 'claude', outcome: result.outcome }
+  }
+  try {
+    const versionId = await options.store.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: result.modelCount,
+    })
+    return {
+      provider: 'claude',
+      outcome: 'held',
+      version_id: versionId,
+      model_count: result.modelCount,
+      checked: 'provider',
+    }
+  } catch (error) {
+    if (error instanceof VersionLimitError) {
+      return { provider: 'claude', outcome: 'version_limit' }
+    }
+    throw error
+  }
+}
+
+async function listVersions(options: ClaudeVersionRunnerOptions): Promise<GuestCommandAnswer> {
+  const listed = await options.store.list()
+  const now = (options.now ?? (() => new Date()))().getTime()
+  return {
+    provider: 'claude',
+    outcome: 'versions',
+    kind: 'token',
+    default: defaultOf(listed),
+    versions: listed.versions.map((version) => ({
+      version_id: version.version_id,
+      age_ms: Math.max(0, now - Date.parse(version.created_at)),
+      checked: version.checked,
+      model_count: version.model_count,
+    })),
+  }
+}
+
+/** Claude's commands against its token versions. */
+export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): CommandRunner {
   return async (command) => {
     if (command.provider !== 'claude') {
       return { provider: 'claude', outcome: 'unavailable' }
     }
-    if (command.action === 'read') {
-      const status = store.status()
-      return {
-        provider: 'claude',
-        outcome: 'read',
-        saved: status.configured,
-        revision: status.revision,
+    switch (command.action) {
+      case 'read': {
+        const listed = await options.store.list()
+        return {
+          provider: 'claude',
+          outcome: 'read',
+          saved: listed.default !== null,
+          revision: legacyRevision(listed),
+          default: defaultOf(listed),
+        }
+      }
+      case 'save':
+        return legacyChange(options, command.revision, command.token)
+      case 'remove':
+        return legacyChange(options, command.revision, null)
+      case 'check':
+        return checkToken(options, command.token)
+      case 'list':
+        return listVersions(options)
+      case 'delete': {
+        const outcome = await deleteVersion(options, command.version_id, command.in_use_row_exists)
+        if (outcome === 'deleted') {
+          return { provider: 'claude', outcome, version_id: command.version_id }
+        }
+        return { provider: 'claude', outcome }
       }
     }
-    const token = command.action === 'save' ? command.token : null
-    if (!store.change(command.revision, token)) {
-      return { provider: 'claude', outcome: 'stale' }
-    }
-    const outcome = command.action === 'save' ? 'saved' : 'removed'
-    return { provider: 'claude', outcome, revision: store.status().revision }
   }
 }
 

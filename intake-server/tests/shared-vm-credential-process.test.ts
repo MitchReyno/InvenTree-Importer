@@ -8,7 +8,14 @@ import { connect as connectNet, Server } from 'node:net'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
 import { startCredentialProcess } from '#/agents/shared-vm/credential-process.ts'
+import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+
+/** A turn keeper that holds no version. */
+const idleKeeper: RetireClient = {
+  retire: async () => 'retired',
+  release: async () => {},
+}
 
 async function scratch(t: TestContext) {
   // Short: a Unix socket path is limited to about 100 bytes.
@@ -20,6 +27,7 @@ async function scratch(t: TestContext) {
 function paths(root: string, pairDirectory = join(root, 'bench-guest')) {
   return {
     claudeStore: join(root, 'store'),
+    claudeVersions: join(root, 'claude-versions'),
     codexState: join(root, 'codex'),
     pairDirectory,
     statusSocket: join(root, 's', 's.sock'),
@@ -70,7 +78,7 @@ for (const provider of ['claude', 'codex'] as const) {
     await mkdir(join(root, 'store'))
     const where = paths(root)
     const { targets } = await listened(t, () =>
-      startCredentialProcess(provider, where, async () => undefined),
+      startCredentialProcess(provider, where, async () => undefined, idleKeeper),
     )
 
     const expected = [where.statusSocket, where.commandSocket]
@@ -90,7 +98,9 @@ test('a fresh Claude credential process answers a paired status read from the st
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
   t.after(() => bridge.close())
   const where = paths(root)
-  await listened(t, () => startCredentialProcess('claude', where, async () => undefined))
+  await listened(t, () =>
+    startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+  )
 
   await relayStatus(t, where.statusSocket, port)
   const status = await bridge.providerStatus()
@@ -102,7 +112,12 @@ test('a credential process without its pairing listens nowhere', async (t) => {
   const root = await scratch(t)
   await mkdir(join(root, 'store'))
   const { targets, servers } = await listened(t, () =>
-    startCredentialProcess('claude', paths(root, join(root, 'missing')), async () => undefined),
+    startCredentialProcess(
+      'claude',
+      paths(root, join(root, 'missing')),
+      async () => undefined,
+      idleKeeper,
+    ),
   )
   assert.deepEqual(targets, [])
   assert.deepEqual(servers, [])
