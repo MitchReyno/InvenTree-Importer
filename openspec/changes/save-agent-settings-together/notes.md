@@ -710,3 +710,21 @@ The final phase keeps a stall only while a lost create is unfenced. A stall that
 - Both are set to In progress, as is every issue this change will fix: #402, #404, #475, #495, #496, #502.
 - Mixed-version non-goal (decision 10): relays from a checkout older than the keeper are not supported while a refresh runs.
 - Other plans that still cite the removed `tool-turn.sh` are updated by their own changes.
+
+## 2026-12-11T09:30+11:00 — PR-A0 review round 9 (GPT-6.2 Sol, 73f747d8), merge of main
+
+Mitch chose (2026-12-11): fix finding 2, merge main with #547's handshake ported, defer finding 1 as a known issue, then review once more and merge when clean.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The first install ends a legacy relay's Docker calls but not a `tool-turn.sh` shell paused between them, which can launch after the fence. | **Deferred** (Mitch): #575, Medium, `TODO(#575)` in `install.sh`. Only a VM's one-time upgrade to the keeper can reach it. |
+| 2 | A fenced run whose killed call's result is seen only after the restart finished started a second restart, ending a turn admitted in between. | `fencedBy` maps each fenced run to the restart that fenced it until the run is removed; its removal awaits that restart instead of starting another. Model: a killed call's result can be held past the restart (`killedCallReturns`), and every restart must have a create lost since the last one began. 73f747d8's keeper fails seed 8 with a second restart; the fix passes seeds 1–300. |
+| 3 | Merging main: #547 added the raw output handshake to `tool-turn.sh`, which this PR deletes. | Ported into the keeper. `inspectImage` makes one `docker image inspect` per tool launch, for the image ID and the `io.bench-intake.raw-output-handshake` label. Every tool container runs that ID; the worker and the peer get `INTAKE_VM_RAW_OUTPUT_HANDSHAKE` = 1 only for a label of `1`. Launch records name the ID. An image that can't be inspected starts nothing. Tests: ID and handshake for labels `1`, `0`, missing and `yes`; a failed inspection is refused. The `controlled-lifecycle` image's label `0` keeps it on the legacy sequence. |
+
+Merge: `tool-turn.sh` and `test_tool_turn.py` stay deleted. Live references to `tool-turn.sh` in `intake-server/src/agents/ARCHITECTURE.md` and `native-turn.ts` now name the keeper; other changes' plans still cite it.
+
+**Impact check before round 10:**
+
+- `fencedBy` is set where runs are fenced (`recoverDocker`), read in `finishRemoval`, and cleared in `removeRun`. A completed restart's promise resolves at once. Startup recovery passes `dockerRestarted` and doesn't read the map.
+- `inspectImage` is called only by `createToolTurn`, before any container. `launch` records take the image from the launch spec, which defaults to the entry's tag for plain turns. `check-launches.cjs` finds the record's image in its arguments, and both now name the ID.
+- Every test fake now answers `image inspect`: the process test's Docker and the sequence engine.

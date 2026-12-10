@@ -45,6 +45,7 @@ keeper_answers() {
 # container and any create in flight; then remove every turn container. No relay runs (the host
 # checked).
 hard_fence() {
+  # TODO(#575): a legacy tool-turn shell paused between Docker calls survives this and can launch later.
   pkill -9 -f "$launch_calls" 9>&- || true
   if pgrep -f "$launch_calls" >/dev/null 2>&1; then
     echo turn_launches_remain >&2
