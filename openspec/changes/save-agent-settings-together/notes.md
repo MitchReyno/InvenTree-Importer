@@ -234,3 +234,20 @@ Mitch decided on 2026-12-10 that this change doesn't need mixed-version compatib
 - two spec scenarios.
 
 All are updated. The remaining "older" hits are about model groups. The epoch is read by prepare, status, turn records, the catalogue fence and readiness, all named in its state row.
+
+## 2026-12-10T19:30+11:00 — Plan review round 6 (572709ae): no critical findings; stopped for a decision
+
+GPT-6.2 Sol found no critical issues and 8 important ones. They are not fixed yet: the loop has passed its stopping point, so I'm asking Mitch.
+
+| # | Finding | Class |
+| --- | --- | --- |
+| 1 | Codex turns still open `/run/codex-state/use.lock` (`session-adapters.ts:457-463`), which the generation-only mount drops; a generation needs a pin from path resolution to teardown. | Delivery ownership |
+| 2 | `pnpm dev` also refreshes a stale image (`vm-setup.cjs:225-279,360-388`), and Pause all is per scope; the drain needs a VM-wide admission fence on both refresh paths. | Lock-step cutover |
+| 3 | `guest-turn.ts:111-128` refuses API-key attempts before the worker, and the API-key child gets no loopback proxy (`environment.ts:84-91`). | Route contract (round 2's class) |
+| 4 | A removal or sign-out leaves bare absence, so a crash before the epoch write can't be replayed. | Recovery, invariant 1 |
+| 5 | Recovery reaches an intent only through its own scope; a restart against another target context can't drain it. Claims after a driver dies, and `forget` after the tombstone expires, are unspecified. | Recovery, invariant 2 |
+| 6 | The spec still dedupes guest commands by `save_id`, and receipts are global (`settings.ts:244-268`); one reconciliation lookup across intent, receipt and abort outcome is needed. | Recovery, stable identity |
+| 7 | Validation and readiness can read opposite credential states during a delayed apply; a settings-only save in that scope isn't refused as busy. | Recovery, epoch projection |
+| 8 | API-key "Check again" has no request path; today only Codex has `refresh` (`coordinator.ts:655-666`). | Task coverage |
+
+Round 6 also confirmed that the two-phase commit is viable, and that the `page_save` gate, PR-D's removal ordering and the archive ordering hold.
