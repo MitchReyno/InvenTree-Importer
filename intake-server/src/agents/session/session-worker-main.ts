@@ -278,14 +278,14 @@ async function main() {
       store,
       imageOperations: configuredImageOperations(process.env),
     })
-    // Raw output work runs only if the role has room for its connection beside a full turns' pool.
-    // Read before any dispatch, within its own deadline, on a connection that goes back to the turns.
-    const rawOutputRoom = await rawOutputConnectionAvailable(db.pool, shutdown.signal)
+    // With retention off no raw output work runs, so it opens no connection. On, it runs only if
+    // the role has room for its connection beside a full turns' pool, read before any dispatch,
+    // within its own deadline, on a connection that goes back to the turns.
+    const rawOutputRoom =
+      RAW_OUTPUT_RETENTION && (await rawOutputConnectionAvailable(db.pool, shutdown.signal))
     // Records are stored only while the store's connection can't log a bound value.
     const storesRawOutput =
-      RAW_OUTPUT_RETENTION &&
-      rawOutputRoom &&
-      (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
+      rawOutputRoom && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
     if (storesRawOutput) {
       rawOutputWriter = startRawOutputWriter(rawOutputDb.pool, shutdown.signal)
     }

@@ -328,3 +328,7 @@ Round 6 (GPT-6.2 Sol, on `06702205`): three blocking findings and one minor one.
 - Fixed (Minor): the spec's storage requirement now allows a lost record when the writer is full, blocked or stopping, with a scenario for it.
 
 Round 6 is the fourth round in a row on the class "raw output work competes with turns", after the round-5 design change. Stopped to ask Mitch rather than patch further.
+
+Round-6 decision (Mitch, 2026-12-10): gate all raw output work on retention. With `RAW_OUTPUT_RETENTION` off, as it is for all of PR-B, the worker runs no connection-limit check, writer or sweep and never opens the raw output connection, so PR-B adds no runtime load. The two open round-6 cases (database and server connection limits; finalization on the event loop) are limits of retention being on, recorded in design.md's "Risks and open decisions" and in task 6.4.1, which must settle them before PR-D switches retention on.
+
+Round-7 impact check: `rawOutputRoom` now requires `RAW_OUTPUT_RETENTION`; its readers are `storesRawOutput` (already required it) and the sweep start (now off with retention). Search `grep -rn "rawOutputConnectionAvailable\|startRawOutputSweep\|rawOutputDb" intake-server/src`: the worker only; `rawOutputDb` is still created and closed, but a `pg.Pool` connects only on first query, so with retention off it opens nothing. The PG tests call the check, writer and sweep directly, so they still cover them. Docs updated: design.md, ARCHITECTURE.md, deployment guide.
