@@ -34,6 +34,8 @@ import { AgentsSkeleton } from './AgentsSkeleton'
 import { AgentSessionTable } from './AgentSessionTable'
 import { LoadMore } from './LoadMore'
 import type { FailureLoader } from './SessionFailureDetails'
+import type { RawOutputReader } from './RawOutputDialog'
+import { rawOutputReader } from '#/agents/raw-output'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 
 export type BatchNames = {
@@ -47,6 +49,8 @@ type Props = {
   client: {
     sessions: SessionListRead
     failure?: FailureLoader
+    rawOutput?: RawOutputReader['rawOutput']
+    rawOutputTurn?: RawOutputReader['rawOutputTurn']
     settings: () => Promise<AgentSettingsDto>
     /** Pauses or resumes one batch's sessions; absent where this setup cannot. */
     pause?: (batchId: string, paused: boolean) => Promise<unknown>
@@ -362,6 +366,7 @@ export function AgentSessions({ client, batches }: Props) {
                       rows={batchRows}
                       names={batchNames}
                       loadFailure={client.failure}
+                      rawOutput={rawOutputReader(client)}
                     />
                   )}
                   {batchRows.length < batch.matching && (

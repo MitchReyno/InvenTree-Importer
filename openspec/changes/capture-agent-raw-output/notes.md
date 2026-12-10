@@ -454,3 +454,11 @@ Task 5 (reads):
 - A row whose `meta`, provider or state doesn't validate reads as unavailable in both reads, and the turn read also treats a malformed `capture` that way, so a bad row is never a 500.
 - Grants (5.3): the API role already has `SELECT` on `agent_session_raw_output` (PR-B); the PG tests read through the routes as that role. Both reads run in `READ ONLY` transactions and the routes are `GET`s calling only them, so no write path is reachable from the routes.
 - The list's "never selects `capture`" is checked on the SQL each statement sends (a spied pool), matching the column as a whole word, since `captured_at` contains it.
+
+Task 6 (button and dialog):
+
+- The dialog always defaults to the newest turn. The design's "the failure's own turn, else the newest" is the same rule: the list gives `failure_turn` only for the current turn, which is always the newest listed, so a separate `fromFailure` branch was dead code (its mutant survived) and was removed. `failure_turn` stays in the contract as designed.
+- The cache test holds the query client and checks no raw output query survives closing; the app's `refetchOnMount: 'always'` meant "reads afresh on reopen" alone couldn't show the cache was dropped (that mutant survived first).
+- The reader travels as a prop beside `loadFailure` (the `client.failure` pattern), as `rawOutput` on the Agents table and cell, `RowRecovery`, the session page, its conversation rows and dividers, and the drawer's client.
+- Departure: tests and code were written together per component rather than all tests first; each placement and dialog rule has a test, and the dialog's cache and default-turn rules were checked by mutation.
+- "Provider message text in raw output" is checked at the server boundary by `raw-output-reads.test.ts`: the real recorder redacts a rate-limit assistant frame, `retainRawOutput` stores it and the route reads back the message with the known value replaced. Its test's secret must share no 10-character piece with the message, or the leak check withholds the whole line (the first version did). Departure: the controlled Claude VM turn for that scenario is not added here. PR-C's `raw-output` smoke proves VM records cross the hops, and the scenario's end-to-end check moves to PR-E's real-turn verification with retention on.

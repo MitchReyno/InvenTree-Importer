@@ -11,6 +11,8 @@ import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from '#/agents/raw-output-reads.ts'
+import { RawOutputRecorder } from '#/agents/raw-output.ts'
+import { retainRawOutput } from '#/agents/raw-output-storage.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -296,3 +298,45 @@ function spyOnQueries(pool: Pool, statements: string[]): Pool {
     },
   })
 }
+
+test("a stored record reads back with the provider's message kept and a known value replaced", async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  // Shares no 10-character piece with the message, which the leak check would withhold whole.
+  const secret = 'inert-secret-4b9d02e7f1a3c5'
+  const recorder = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [{ value: secret, label: 'CANARY_SECRET' }],
+  })
+  recorder.providerStarted()
+  // The assistant error frame a rate-limited Claude turn prints before its failing result.
+  const frame = {
+    type: 'assistant',
+    error: 'rate_limit',
+    message: {
+      role: 'assistant',
+      content: [{ type: 'text', text: `quota canary-7f3a exceeded for token ${secret}` }],
+    },
+  }
+  const line = Buffer.from(JSON.stringify(frame))
+  recorder.stdoutChunk(line.length + 1)
+  recorder.stdoutLine(line, frame)
+  const capture = await recorder.finalize(new AbortController().signal, performance.now() + 5_000)
+  assert.ok(capture)
+  const stored = await retainRawOutput(fixture.runner.pool, {
+    attemptId: attempt,
+    turn: 1n,
+    provider: 'claude',
+    state: 'failed',
+    capture,
+  })
+  assert.equal(stored, 'stored')
+
+  const read = await turn(fixture, attempt, '1')
+
+  assert.ok(read.available)
+  assert.match(read.stdout, /quota canary-7f3a exceeded for token \[redacted: CANARY_SECRET\]/)
+  assert.equal(JSON.stringify(read).includes(secret), false)
+  assert.equal(read.meta.redactions, 1)
+})

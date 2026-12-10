@@ -26,10 +26,16 @@ import type {
   MatchBatchAnswerDto,
   MatchCheckDto,
   MatchCheckReceiptDto,
+  RawOutputTurnDto,
+  RawOutputTurnListDto,
 } from '@invimport/contracts'
 
 export interface ProcessingClient {
   failure?(attemptId: string, failureId: string): Promise<SessionFailureDto>
+  /** An attempt's newest turns and which hold raw output, without text. */
+  rawOutput?(attemptId: string): Promise<RawOutputTurnListDto>
+  /** One turn's redacted raw output. */
+  rawOutputTurn?(attemptId: string, turn: string): Promise<RawOutputTurnDto>
   read(batchId: string): Promise<ProcessingSnapshotDto>
   start(
     batchId: string,
