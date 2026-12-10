@@ -16,6 +16,10 @@ FAKE_DOCKER = r'''#!/bin/sh
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$DOCKER_ARGS"
 case "$*" in
+  "image inspect "*)
+    # The tag's image ID and its handshake label, which FAKE_LABEL sets; unset is no label.
+    printf 'sha256:%s %s\n' "$FAKE_IMAGE_ID" "${FAKE_LABEL-}"
+    exit 0;;
   *" node --import tsx src/agents/shared-vm/tool-worker.ts")
     for arg in "$@"; do
       case "$arg" in *:/run/turn) rpc=${arg%%:/run/turn};; esac
@@ -52,7 +56,7 @@ def exposes(source, policy):
 
 
 class ToolTurnMounts(unittest.TestCase):
-    def run_turn(self, provider="claude", delivery=None):
+    def run_turn(self, provider="claude", delivery=None, label=None):
         # One root per run, so a test can run a turn for each provider.
         root = Path(self.directory.name) / provider
         root.mkdir()
@@ -68,13 +72,43 @@ class ToolTurnMounts(unittest.TestCase):
         log = root / "docker.log"
         self.arguments = root / "docker-args.jsonl"
         env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "DOCKER_LOG": str(log),
-               "DOCKER_ARGS": str(self.arguments), "TMPDIR": str(root)}
+               "DOCKER_ARGS": str(self.arguments), "TMPDIR": str(root),
+               "FAKE_IMAGE_ID": "0123abcd"}
+        env.pop("FAKE_LABEL", None)
+        if label is not None:
+            env["FAKE_LABEL"] = label
         args = ["sh", str(SCRIPT), str(guest), "runner:test", provider, RUN_ID]
         if delivery is not None:
             args.append(delivery)
         subprocess.run(args,
                        env=env, check=True, capture_output=True, timeout=60)
         return [line for line in log.read_text().splitlines() if line.startswith("run ")]
+
+    def endpoints(self):
+        """The worker's and the supervisor's argument lists, in launch order."""
+        runs = [json.loads(line) for line in self.arguments.read_text().splitlines()]
+        worker = next(a for a in runs if a[-1] == "src/agents/shared-vm/tool-worker.ts")
+        supervisor = next(a for a in runs if a[-1] == "src/agents/shared-vm/guest-main.ts")
+        return worker, supervisor
+
+    def test_every_container_runs_the_inspected_image_id(self):
+        self.run_turn(label="1")
+        runs = [json.loads(line) for line in self.arguments.read_text().splitlines()
+                if line.startswith('["run"')]
+        self.assertEqual(len(runs), 3)
+        for args in runs:
+            self.assertIn("sha256:0123abcd", args)
+            self.assertNotIn("runner:test", args)
+
+    def test_the_handshake_follows_the_image_label(self):
+        for label, expected in (("1", "1"), ("0", "0"), (None, "0"), ("yes", "0")):
+            with self.subTest(label=label):
+                self.directory.cleanup()
+                self.directory = TemporaryDirectory(prefix="tt-", dir="/tmp")
+                self.addCleanup(self.directory.cleanup)
+                self.run_turn(label=label)
+                for args in self.endpoints():
+                    self.assertIn(f"INTAKE_VM_RAW_OUTPUT_HANDSHAKE={expected}", args)
 
     def test_file_delivery_reaches_only_the_tool_worker(self):
         for provider in ("claude", "codex"):
