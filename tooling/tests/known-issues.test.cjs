@@ -263,13 +263,13 @@ test('commit messages are read from the pull request base to its head', () => {
 })
 
 /** Runs the check as CI does, with `gh` replaced by a script that records its arguments and prints `reply`. */
-function runClosingCheck({ event, changesCode, reply, eventTitle = 'docs: a plan' }) {
+function runClosingCheck({ event, changesCode, reply, eventTitle = 'docs: a plan', body = '' }) {
   const root = mkdtempSync(join(tmpdir(), 'closing-references-'))
   try {
     const eventPath = join(root, 'event.json')
     // An empty commit range: this repository's own history is not under test here.
     const sha = git(__dirname, 'rev-parse', 'HEAD')
-    const pullRequest = { number: 42, title: eventTitle, base: { sha }, head: { sha } }
+    const pullRequest = { number: 42, title: eventTitle, body, base: { sha }, head: { sha } }
     writeFileSync(eventPath, JSON.stringify({ pull_request: pullRequest }))
     writeFileSync(join(root, 'reply.json'), JSON.stringify(reply))
     const argsPath = join(root, 'gh-args')
@@ -362,4 +362,15 @@ test('the closing check reads the live title, not the one in the triggering even
   })
 
   assert.equal(rerun.status, 0, rerun.stderr)
+})
+
+test('a keyword GitHub does not link, such as one in fenced output in the body, does not count', () => {
+  const run = runClosingCheck({
+    event: 'pull_request',
+    changesCode: 'false',
+    reply: referencesReply([]),
+    body: 'Output:\n\n```\nFixes #999997\n```',
+  })
+
+  assert.equal(run.status, 0, run.stderr)
 })
