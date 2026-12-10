@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or settled. Capture work SHALL run after settlement, in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. Capture work SHALL run after settlement, in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
 
 #### Scenario: No record without a confirmed start or capture time
 

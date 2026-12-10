@@ -226,9 +226,9 @@ Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, 
 2. `ALTER ROLE ... SET log_parameter_max_length` in the runner's grant batch would stop a provisioner without that superuser right from granting the rest. It is now a separate last step that logs `raw_output_parameter_logging_unset` on 42501 and rethrows anything else; unit tests cover both.
 3. Verbose `auto_explain` could print bound values in a custom plan. The store now refuses while `auto_explain.log_min_duration` is set in the session, and forces generic plans for its transaction; a PG test turns `auto_explain` on for the role.
 4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
-6. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
-7. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
-8. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
+5. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
+6. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
+7. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
 
 Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
 
@@ -432,12 +432,12 @@ Review loop ended after round 5 (Mitch, 2026-12-10). Known limit of the `control
 
 Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on a test build with retention on. Departure from "an isolated dev build": instead of `pnpm dev`, a local harness that was never committed ran the smoke world against a throwaway Postgres, with the worker's raw output writer passed in (the effect of `RAW_OUTPUT_RETENTION` on), and started the two personal relays as `pnpm dev` does (`tooling/dev/vm.cjs`), with this branch's `personal` runner image under its own tag and status forwarding off. Mitch's dev namespace, `personal-dev` image and personal services were untouched; the image was removed from the VM afterwards. Results, with each stored row searched for a 64-hex run (the guest-local capability's form, `mcp-proxy.ts`):
 
-| Turn | Outcome | Stored record | 64-hex runs |
-| --- | --- | --- | --- |
-| Claude subscription, `haiku` | `waiting_input` | text kept, 17,028 bytes | 0 |
-| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes | 0 |
-| Codex subscription, `gpt-6.1-sol` | `waiting_input` | withheld (`credentials_unestablished`) | 0 |
-| Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
+| Turn                                              | Outcome                        | Stored record                          | 64-hex runs |
+| ------------------------------------------------- | ------------------------------ | -------------------------------------- | ----------- |
+| Claude subscription, `haiku`                      | `waiting_input`                | text kept, 17,028 bytes                | 0           |
+| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes                 | 0           |
+| Codex subscription, `gpt-6.1-sol`                 | `waiting_input`                | withheld (`credentials_unestablished`) | 0           |
+| Codex subscription, a model the provider rejects  | `failed` (`agent_turn_failed`) | withheld                               | 0           |
 
 No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
 
@@ -541,6 +541,7 @@ PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
   3. node-postgres has no idle-only checkout.
 
   The loop wouldn't converge on these, so the design changed: Mitch chose a fixed budget opened once at startup, with raw output off for the process after any cut.
+
 - VM capture and trailer reads still ran before settlement: the order is now fixed at each hop, and the coordinator waits on settlement.
 - Writes to stderr on a file or terminal are synchronous in Node: the sink writes with asynchronous `fs.write`.
 - The live tap kept bytes after the cutoff: it now stops at the cutoff.
@@ -562,5 +563,20 @@ PR-E plan review round 3 (at `c0bdbd7b`, under the bounded bar): six findings, f
 4. Line-by-line stderr redaction would reopen a leak across a `Bearer` line break: stderr stays one 64 KiB unit, with a split-token test.
 5. A blocked event write ties up a libuv thread that turn file I/O shares: now an accepted limit, with a process test that turn I/O still completes.
 6. The delta specs contradicted the plan: amended (no record when raw output is off, units after settlement, storage and sweep stop when the connection is lost).
+
+Out of scope: #428's self-overlapping known-secret scan (existing issue).
+
+PR-E plan review round 4 (at `a8209497`): eight blockers, all wiring and test details under a design the reviewer now accepts:
+
+1. the guest's early read of the tool worker's trailer;
+2. DBOS's lazy pools;
+3. a cut backend's slot;
+4. stderr's 128 KiB redaction input;
+5. the copy bound per completed line;
+6. serialization caps;
+7. per-turn capture admission;
+8. a test-only cutoff for the #533 regression.
+
+Mitch chose (2026-12-11) to fold them into tasks.md as requirements and start building, with code review rounds checking each against the code, rather than run a fifth plan round. Also reconciled: the older pool description in the design, section 7's outcome, and the delta spec's settlement wording.
 
 Out of scope: #428's self-overlapping known-secret scan (existing issue).
