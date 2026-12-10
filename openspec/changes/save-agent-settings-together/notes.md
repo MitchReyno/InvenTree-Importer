@@ -7,7 +7,7 @@
 **Scope.** The plan artifacts: proposal, design, tasks, the three delta specs, and the BI-040 index entry. It covers:
 
 - the page save, with validation and outcome states;
-- held credentials and the ordered save with undo and resume;
+- held credentials and the ordered save with undo and resume (as first scoped; now credential versions chosen in one transaction, see the 21:30 entry);
 - API keys in the guest;
 - the Claude models-endpoint check and list, with their fallbacks;
 - the readiness strip;
@@ -317,3 +317,27 @@ GPT-6.2 Sol found no critical issues, 6 important and 1 minor, and confirmed tha
 - **The lane-per-version change** touches the coordinator in PR-A (task 2). Task 5's dispatch now reads the in-use row and starts no lane for `none`, and the verification table covers it.
 - **Readers of "held"** (search for `held`): the four-hold limit (decision 3), save validation (decision 2), clean-up (decision 4) and the state table row. All use the same definition.
 - **Removal without a guest:** the failure table, the spec scenario and task 5.2.6.
+
+## 2026-12-10T23:10+11:00 — Plan review round 8 (3b34b6cd)
+
+GPT-6.2 Sol found 1 critical, 7 important and 1 minor issue. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** Codex threads live under `CODEX_HOME`, so replacing a credential version, or a fresh API-key home, lost them. | Durable `codex-threads/<route>` stores are bind-mounted over the thread paths. The import moves existing threads; rollback copies them back. Task 2.1 confirms the paths from the pinned Codex source. |
+| 2 | `go default` had no match rule. | Three selectors (`<version_id>`, `default`, `probe`); `default` resolves once under the pin; a greeting binds to its offer; the per-turn command carries the resolved version; the relay's 16-byte start line grows. |
+| 3 | An unconfirmed Docker create escaped the label. | A `pending/<run_id>` record from before the create, reconciled with Docker by name; delete and the drain fail closed until then. |
+| 4 | Nothing triggered clean-up when the VM returned unattended. | The session worker runs clean-up on start, on reconnect and every ten minutes. |
+| 5 | A lost Codex completion reply stranded the sign-in. | The guest keeps `login_id → version_id` until the login's deadline, with no device code; hold records are idempotent by version. |
+| 6 | The `has` failure could hide a conflict or an unprovable outcome. | It is reported after the replay, pruning-watermark and revision checks; an unprovable outcome offers Reload. |
+| 7 | PR-C had two credential authorities. | PR-C refuses `credentials` and writes no in-use row; PR-D turns them on in the commit that removes today's commands. |
+| 8 | Two main requirements contradicted the change. | "Provider default sealed at queue time" is modified, so page saves refuse all-off while stored rows still load. Check again moves to a `recheck` command, leaving the status read read-only. |
+| 9 | Stale summaries. | The notes' original scope is labelled; the BI-040 size line is updated. |
+
+**Impact check:**
+
+- **Thread store:** touches the launchers (task 2), the import, rollback, and API-key turns (the `codex-api` home now holds threads only). A search for `codex-api` found decisions 6 and 7; both are updated.
+- **`recheck`:** added to the command table in decision 10 and to task 3; the status protocol stays read-only.
+- **Activation gate:** affects the PR-C and PR-D rows, task 5.2.5 and decision 10.
+
+**Classes:** findings 2 and 3 continue round 7's route-contract and Docker-lifecycle threads, and 4–6 continue its post-commit recovery thread, each narrower than before. The critical finding is new: a credential home also held durable state. I'm not proposing another design change.

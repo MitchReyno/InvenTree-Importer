@@ -165,14 +165,16 @@ read-only:              guest has(version_ids) for every hold the save chooses  
 txn: scope lock         pg_advisory_xact_lock on the settings scope (settings.ts:233-237), as today
 txn: VM credential lock pg_advisory_xact_lock on the paired VM's credentials, always after the scope lock
 txn: replay?            the receipt again, under the locks (settings.ts:244-315)       -> answer it
-txn: confirmed?         a remembered `has` failure now refuses: 503, or "held key lost"
+txn: pruned?            expected_revision below the pruning watermark (settings.ts:360-370) -> 409 save_outcome_unknown
 txn: check revision     expected_revision == current                                   else 412 conflict
+txn: confirmed?         a remembered `has` failure now refuses: 503, or "held key lost"
 txn: validate page      against the in-use rows and hold records read in this txn      else 422 with every problem
 txn: write              settings rows, receipt, in-use rows, hold records adopted or retired
 after commit:           invalidate the provider-status cache; schedule list reads for changed kinds; run clean-up
 ```
 
-- The receipt is looked up before any guest call and again under the locks, so a save that committed is answered as saved even if the guest is now offline or has since deleted the version.
+- The receipt is looked up before any guest call and again under the locks, so a save that committed is answered as saved even if the guest is now offline or has since deleted the version. A remembered `has` failure is reported only after the replay, pruning and revision checks, so a conflict or an unprovable outcome is never hidden behind a guest error.
+- When the outcome can't be proven (`save_outcome_unknown`), the bar says so and offers Reload, which shows the current settings; it never resends the save.
 - The `has` call is read-only and outside the transaction. It only catches a guest that lost a version, for instance after a VM reset; nothing else deletes an unexpired held version, because clean-up skips them (below).
 - A save that only removes credentials, or changes none, calls no guest: it writes `none` or nothing to the in-use rows, so it works while the agent VM is offline.
 - Validation reads the in-use rows in the same transaction that writes them, so a save never validates against a credential another save has already replaced.
@@ -180,7 +182,7 @@ after commit:           invalidate the provider-status cache; schedule list read
 - A lost answer is today's receipt replay: "Couldn't confirm" sends the same `save_id`, and the receipt answers it. A different payload under the same `save_id` is refused, as today.
 - Turns started after the commit use the new version: the manifest is built at dispatch from the in-use row (decision 6). Running turns keep the version they mounted.
 
-**Clean-up deletes what nothing uses.** It runs after a save or release commits, and on the settings and readiness reads at most every ten minutes. Under the VM credential lock it:
+**Clean-up deletes what nothing uses.** It runs after a save or release commits, on the settings and readiness reads, and in the session worker: on its start, whenever the paired guest's command connection comes back, and every ten minutes while it is connected. Each run is skipped if another ran in the last minute. So a removal made while the agent VM was offline is cleaned up when it returns, without anyone opening the app. Under the VM credential lock it:
 
 1. Lists the guest's versions per kind, with each one's age by the guest's clock and whether it is the default.
 2. Chooses, from the hold records and in-use rows read in its own transaction, the versions that are neither in use, nor an unexpired `held` or an `adopted` record, nor retired less than ten minutes ago. A default counts as retired when its kind's in-use row is first written. A version the server has no record of is chosen only if it is over an hour old: a check whose answer was lost or came after its deadline, which the server discards.
@@ -229,14 +231,15 @@ Timeouts, DNS failures, 429 and 5xx responses answer unavailable, not refused. T
 
 - On shared-VM profiles, `environment.ts` stops reading `host.env` for API keys.
 - The worker reads the in-use row when it dispatches an attempt (the guest default if there is none) and seals the `version_id` into the manifest. With `none` in use, it settles the attempt `waiting_for_login` and starts no lane.
-- **A lane is started for one attempt's version.** Today the coordinator starts a lane for a route and lets any waiting attempt of that route claim it (`coordinator.ts:785-818,896-930`). Instead, it starts a lane with `go <version_id>` (`lane-offers.ts:12`) for one waiting attempt and records the version on the peer when the guest greets with it. An attempt claims only an idle peer of its route and version. A peer whose mount failed greets with `credential_missing`, and its attempt settles `waiting_for_login` and retries with the in-use row read again.
+- **A lane is started for one attempt.** Today the coordinator starts a lane for a route and lets any waiting attempt of that route claim it (`coordinator.ts:785-818,896-930`). Instead, it starts a lane for one waiting attempt with one of three selectors in its start line (`lane-offers.ts:12`): `go <version_id>`, `go default` or `go probe`. The launcher resolves `default` once, under the pin, to a concrete version. The guest greets with the offer it was started for and the version it mounted, and only that attempt can claim it. The per-turn command carries the resolved version, which the worker checks against its mount and records for the attempt. A peer whose mount failed greets with `credential_missing`, and its attempt settles `waiting_for_login` and retries with the in-use row read again.
+- The relay's start-line reader caps a line at 16 bytes today (`relay.mjs:6,403-438`); it grows to fit `go <version_id>`, and a start line split across reads is tested.
 - **Probes need no credential.** The exact-journal and reap probes (`coordinator.ts:1202-1231`) start their lanes with `go probe`, which mounts no credential, and a probe peer serves any version of its route. So a reap still works after a sign-out or a deleted version.
 - The guest worker checks that the manifest names the version it mounted.
 - Both turn launchers, `tool-turn.sh` and the relay's plain-turn arguments, mount that one version, pinned (decision 7), into the provider's turn container only:
   - a Claude subscription turn mounts its token version read-only;
   - a Claude API-key turn mounts its key version read-only;
   - a Codex subscription turn mounts its sign-in version read-write (decision 7);
-  - a Codex API-key turn mounts its key version read-only and a fresh `codex-api` home.
+  - a Codex API-key turn mounts its key version read-only and the durable `codex-api` home, which holds no credential (decision 7).
 - The worker inside the turn reads the token from its mount, in place of today's `claude-store` read, and injects `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` from a key mount.
 - A version deleted between dispatch and mount fails the turn as `credential_missing`, as above. Clean-up leaves a retired version for ten minutes, so this needs a dispatch delayed that long.
 
@@ -260,7 +263,7 @@ Task 3 therefore owns the whole route contract:
 
 Plain and tool profiles are both covered.
 
-**Check again for a key.** Today Check again only re-reads stored status, and only Codex can be asked to refresh (`coordinator.ts:655-666`). A status request names the method and the version in use, and `refresh: true` for a key makes the guest check that version against its models endpoint, within the status request's deadline. The result is stored with that version, so a late refusal of an old key can never mark a replacement as refused. The page's Check again sends the method it shows (`useModelCatalog.ts:108-115` names only the provider today).
+**Check again for a key.** Today Check again only re-reads stored status, and only Codex can be asked to refresh (`coordinator.ts:655-666`). Check again for a key sends a `recheck(version_id)` command on the credential command endpoint, since the status read must change nothing (main spec "Status reads never change the guest"). The guest checks that version against its models endpoint within the command's deadline. The result is stored with that version, so a late refusal of an old key can never mark a replacement as refused. The page's Check again sends the method it shows (`useModelCatalog.ts:108-115` names only the provider today).
 
 **Credential uses outside turns.** Each credential has exactly these uses besides its own route's turns:
 
@@ -324,17 +327,21 @@ The specs name these uses, so "supplied only to …" stays true.
 
 - A device sign-in runs in a new home under `codex-versions/signin`, which no turn mounts. Once `account/read` confirms a ChatGPT account, the home is a version and the server records its hold.
 - Starting a sign-in is allowed while an account is in use.
+- **A completed login keeps its answer.** When a poll completes a login into a version, the guest records `login_id → version_id` until the login's own deadline, with no device code. A later poll for that login, under any dispatch key, answers the same version. The server records the hold idempotently by version ID, so a lost completion reply never strands an approved sign-in.
 - Sign-out is a save that sets the Codex sign-in row to `none`.
 
 **Turns**
 
 - Both launchers mount the version the manifest names at `/run/codex-state/account`, read-write, since Codex refreshes its tokens there. A running turn keeps its home, and no turn sees another version.
-- **A version is pinned while a turn uses it.** Today each Codex subscription turn holds a shared `flock` on `/run/codex-state/use.lock` inside the container (`session/session-adapters.ts:457-463`). Instead, the launcher takes a shared lock on `codex-versions/pins/<version_id>.lock`, checks that the version still exists, and creates the container with the Docker label `bench.credential-version=<version_id>`, holding the lock until creation is confirmed. Delete takes the same lock exclusively and without waiting, then refuses while any container, running or stopped but not removed, carries that label. So a launcher never mounts a version being deleted, and a launcher killed before its container is removed doesn't release the version, which today's overdue path can do (`relay.mjs:478-513`). The adapter drops its `flock` wrapper in PR-A. Claude and API-key versions are pinned the same way.
+- **Threads are not part of a version.** Codex keeps its conversation threads under `CODEX_HOME`, and later turns resume them with `thread/resume` (`session/session-adapters.ts:578-592`; [the pinned Codex's rollout store](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/rollout/src/recorder.rs#L1686-L1705)). Today they sit in `codex-state/account`, beside the sign-in. So each Codex route gets a durable thread store, `codex-threads/subscription` and `codex-threads/api_key`, which no version contains. The launcher bind-mounts it over the thread paths inside the turn's `CODEX_HOME`, so a thread outlives any sign-in or key replacement and any clean-up. Task 2.1 confirms the full list of thread paths (rollout sessions, archived sessions and any state database) from the pinned Codex source.
+- The first-start import moves today's threads out of `codex-state/account` into `codex-threads/subscription` before that home becomes a version. A Codex API-key turn uses the durable `codex-api` home, which holds threads only; its key comes from the environment.
+- **A version is pinned while a turn uses it.** Today each Codex subscription turn holds a shared `flock` on `/run/codex-state/use.lock` inside the container (`session/session-adapters.ts:457-463`). Instead, the launcher takes a shared lock on `codex-versions/pins/<version_id>.lock`, checks that the version still exists, and creates the container with the Docker label `bench.credential-version=<version_id>`, holding the lock until creation is confirmed. Delete takes the same lock exclusively and without waiting, then refuses while any container, running or stopped but not removed, carries that label. So a launcher never mounts a version being deleted, and a launcher killed before its container is removed doesn't release the version, which today's overdue path can do (`relay.mjs:478-513`).
+- **A create in flight holds its version too.** Before it asks Docker to create a container, the launcher writes `pending/<run_id>` naming the version and the container name, and removes it only once Docker has answered and the container is visible, or its creation is known to have failed. Delete and the refresh helper treat a pending record as holding its version and blocking the drain. A record whose launcher has gone is reconciled by asking Docker for its container by name: if the container exists, its label takes over; if Docker reports no such container and no create in progress after a bounded wait, the record is removed. Until then they fail closed. The adapter drops its `flock` wrapper in PR-A. Claude and API-key versions are pinned the same way.
 
 **Rollback to an older image.** The old image expects Codex's sign-in at `codex-state/account` and Claude's token in `claude-store`. The refresh helper (decision 10) runs a conversion while admission is closed:
 
 1. The server passes the resolution for each kind.
-2. Codex's in-use sign-in version is copied to `codex-state/account`, or none is left if signed out.
+2. Codex's in-use sign-in version is copied to `codex-state/account`, or none is left if signed out, and `codex-threads/subscription` is copied back into it, so the old image's turns can still resume their threads.
 3. Claude's in-use token is written to `claude-store` in its current format, or the token is removed if none.
 4. API keys have nowhere to go in the old image, which reads keys from the worker environment again.
 
@@ -390,7 +397,7 @@ Decided with Mitch on 2026-12-10: this change does not support mixing app and gu
 
 | Boundary | Today | This change | A mismatched pair |
 | --- | --- | --- | --- |
-| Credential commands | `bench-credential-command/1` | `/2`: `check`, `has`, `list`, `delete` and the Codex hold flow | The worker admits no command connection, so no command is sent; Settings says "Agent VM needs an update" |
+| Credential commands | `bench-credential-command/1` | `/2`: `check`, `recheck`, `has`, `list`, `delete` and the Codex hold flow | The worker admits no command connection, so no command is sent; Settings says "Agent VM needs an update" |
 | Model catalogue | `bench-model-catalog/1` | `/2`: requests name the method; answers carry `source` | No catalogue connection; lists read as from an outdated guest |
 | Provider status | today's status greeting | `bench-provider-status/2`: asked about a version; each fact names it | Status unknown, which never warns and never blocks a save |
 | Lane offers | `bench-lane/1` | `bench-lane/2 <provider> <subscription\|api_key\|none> <tools\|plain>` for every lane, started for one attempt with `go <version_id>`, or `go probe` for a credential-free probe | No lane is admitted, so turns wait as for a VM that isn't ready |
@@ -398,7 +405,7 @@ Decided with Mitch on 2026-12-10: this change does not support mixing app and gu
 - Support is decided by the connection that carries the operation, never by another peer's greeting, so an idle VM with no turn running is detected correctly.
 - The Codex hold flow uses `start_sign_in_hold`, `poll_sign_in_hold`, which completes an approved login into a version, never into use, and `cancel_sign_in_hold`, which abandons a pending login when its dialog closes.
 
-**Within the trunk.** PR-A to PR-D merge one at a time, and each merge deploys the app and guest from the same commit. So PR-A's guest still answers the commands today's app sends: the old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion stay, creating versions and moving the guest default (decision 3), until PR-D removes their last caller and the commands in the same commit. No in-use row exists before PR-D's client sends a page save, so turns follow the default and today's app keeps working. PR-C's page rules and `credentials` field apply only to requests marked `page_save: 1`, so PR-C works under today's autosave client; PR-D's client sends the marker and makes it required.
+**Within the trunk.** PR-A to PR-D merge one at a time, and each merge deploys the app and guest from the same commit. So PR-A's guest still answers the commands today's app sends: the old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion stay, creating versions and moving the guest default (decision 3), until PR-D removes their last caller and the commands in the same commit. No in-use row exists before PR-D's client sends a page save, so turns follow the default and today's app keeps working. PR-C's page rules apply only to requests marked `page_save: 1`, so PR-C works under today's autosave client. In PR-C the server refuses the `credentials` field and writes no in-use row, even for a marked request, so today's commands stay the only credential writers; PR-D turns credential changes on in the same commit that removes those commands, and makes the marker required.
 
 **Refreshing the agent VM.** Both paths that refresh the guest image go through one helper: `vm:setup`, and `pnpm dev`'s automatic refresh of a stale image (`tooling/dev/vm-setup.cjs:225-279,360-388`). When the image or launchers change, the helper:
 

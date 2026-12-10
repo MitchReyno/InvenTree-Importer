@@ -233,7 +233,7 @@ Settings › Agents saves each control as it changes and each credential as its 
 
 - Change: `save-agent-settings-together`
 - Status: Planned — proposal, specs, design and tasks are drafted; no implementation yet.
-- Size: XL — guest holds and API keys, an ordered save on the server with a readiness read, the Settings page and dialogs, and an app-wide strip, in five delivery PRs (PR-A to PR-E) and a final sync-and-archive PR.
+- Size: XL — guest credential versions and API keys, a one-transaction save choosing the versions in use with a readiness read, the Settings page and dialogs, and an app-wide strip, in five delivery PRs (PR-A to PR-E) and a final sync-and-archive PR.
 - Prerequisites: BI-035 (`route-frontend-through-intake-api`) is Done. None otherwise.
 - OpenSpec: [save-agent-settings-together](../openspec/changes/save-agent-settings-together/)
 
