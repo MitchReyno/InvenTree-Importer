@@ -116,8 +116,8 @@
 - [x] 2.2 RED: add the guard test and record its failure naming the database packages.
 - [x] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
 - [x] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row whose bundles changed. The VM rows ran on ffbbe47f; the review fixes after it were not requalified on the VM. L3 was not rerun: its `credential-main` and `catalog-main` bundles have the same code before and after this task (see `notes.md`).
-- [ ] 2.5 Measure both timing intervals before and after on the same four routes and two configurations as 1.6, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
-- [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
+- [x] 2.5 Measure both timing intervals before and after on the same four routes and two configurations as 1.6, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
+- [x] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
 
 ## 3. Archive
