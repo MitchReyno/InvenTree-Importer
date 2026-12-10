@@ -219,3 +219,25 @@ Impact check of these fixes:
 - **Variant IDs.** They change the tuple format in the baseline (task 1.1.4), the comparison in task 4.5.3 and the chunk names in 4.6. All three name the variant ID.
 - **`tier-baseline.yml`.** It is a new dispatch-only workflow and not a required check. It reuses `intake-database.yml` unchanged, so the shard settings cannot drift from PR CI.
 - **Theme tests.** Moving them to `unit-dom` keeps them in jsdom, as today, so the move changes only their project.
+
+### Round 7 (2026-12-11, GPT-6.2 Sol, reviewed `2589dbaf`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **The reusable database workflow checks out the triggering ref, so a dispatcher cannot test another SHA. A dispatch-only workflow also cannot be proved before merge.**
+   - Fixed: an optional `ref` input is threaded through every checkout, each report records its tested SHA, and a path-filtered PR trigger proves the workflow on PR-A.
+2. **A signal during an in-flight acquisition could drain the registry before that acquisition registered its disposer.**
+   - Fixed: one lifecycle owner blocks new acquisitions on a signal and settles the one in flight before draining, with a test for that interruption.
+3. **Placement misses I/O reached through application APIs such as `BlobStore`.**
+   - This is the same class as round 1's support-wrapper finding, at the application boundary. Its shared rule is that a test's capabilities include those of every effectful thing it can call.
+   - Following all of `src` would tag nearly everything `db`, so the fix is declared summaries for effectful `src` exports. A completeness policy test keeps them current, and a `BlobStore` control case checks the rule.
+4. **The contracts move's gates contradicted each other.**
+   - Fixed: the base's full result is compared with the union of the head's normal and deep commands, with the delta pinned to the one named case.
+5. **Minor: `test_ci_paths.py` derives its audit list by slicing the command, so it would go vacuous.**
+   - Fixed: it resolves the inventory from the files, with a negative control.
+
+Impact check of these fixes:
+
+- **`ref` input.** Readers: the three checkouts in `intake-database.yml` (`grep -n "actions/checkout" .github/workflows/intake-database.yml`). Every one takes the input. `ci.yml` passes no `ref`, so PR CI is unchanged.
+- **Effect summaries.** Readers: the capability map, and every test importing a summarised export. Tests already classified `integration` or above are unaffected. A unit test importing one, such as `media-blob.test.ts` if it were unit, would now fail, which is intended.
+- **Class check.** Findings 3 here and 3 in round 1 share a class: capabilities reached indirectly. The rule is now written once, in the design's capability section, and covers support code, kit exports and `src` exports. Any further boundary goes into the same table rather than a new mechanism.

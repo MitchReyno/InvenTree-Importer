@@ -115,10 +115,12 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 
 - **CI** keeps calling the same script names with the same shard arguments. The verification compares aggregate results per tier, summed across shards, because a file's shard can change when paths change.
 - **Baselines for the database tiers.** A docs-only commit on `main` runs no database shards, and shard reports expire after 14 days. So PR-A adds `tier-baseline.yml`:
-  - a `workflow_dispatch` workflow with a `sha` input;
-  - it checks out that SHA and calls the existing `intake-database.yml` with the same shard matrix;
-  - it uploads all seven JUnit reports (four PG, two parallel process, one serial process).
-  - PR-B dispatches it for its exact base and compares only when all seven reports exist. The full tiers stay off local machines.
+  - It is a `workflow_dispatch` workflow with a `sha` input.
+  - It calls the existing `intake-database.yml` with the same shard matrix.
+  - That reusable workflow gains an optional `ref` input, which every checkout in it uses. Without the input, every checkout uses the triggering ref, as today. Each shard records the SHA it actually tested in its report artifact.
+  - It uploads all seven JUnit reports (four PG, two parallel process, one serial process).
+  - It also has a `pull_request` trigger filtered to its own file and `intake-database.yml`, so PR-A proves it before merge: a dispatch-only workflow cannot run until it is on `main`. The first manual dispatch is made after PR-A merges and before PR-B starts.
+  - PR-B dispatches it for its exact base and compares only when all seven reports exist and each names that SHA. The full tiers stay off local machines.
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` (`tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/`) and `media-decoder` (`tests/unit/local/`, `tests/integration/local/`). Each has only the `local` tier and no area folders.
@@ -169,6 +171,10 @@ Two mechanisms enforce placement. Both work from **capabilities**: what a test c
 | `docker` | `support/docker` helpers and `INTAKE_MEDIA_DECODER_IMAGE` users |
 | `timers` | real `setTimeout` or `setInterval` waits, or `node:timers/promises` |
 | `fs-write` | filesystem writes or temporary directories: `mkdtemp`, `writeFile`, `mkdir`, `rm`, `rename` and their sync and promise forms. Reads stay allowed, so unit tests can read fixtures and policy tests can read source. |
+
+**Effectful application entry points.** Following every `src` import would tag nearly every test `db`, because repository modules import `pg` at runtime even when a test uses only their pure functions. So the map does not walk `src`. Instead, `tooling/test-placement/effects.cjs` declares capability summaries for the `src` exports that perform I/O when called. For example, `BlobStore` (`src/media/blob-store.ts:119–159`) is `fs-write`, and the process spawners are `process`. A test that imports a summarised export inherits its capabilities.
+- **Keeping the table complete.** A policy test fails when a `src` module that directly uses a write, process, network or database API exports something the table neither summarises nor marks as reviewed-pure.
+- **The control case.** A unit-placed test that imports the real `BlobStore`, without importing `node:fs` itself, must fail.
 
 For example, `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. A test file has its own direct capabilities plus those of every support module it imports.
 
@@ -243,6 +249,9 @@ Rejected:
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout.
 - **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
+  - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
+  - The local delta must be exactly the named equivalence case.
+  - Required CI must run that case once, with `--max-opt=1` kept on both commands.
 
 **Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget, and the jobs report to the workflow summary. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
 
@@ -359,6 +368,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by answering on a fixture-owned readiness URL that Playwright's `webServer.url` waits on.
   - **Startup ownership.**
     - The fixture installs its `SIGTERM` and `SIGINT` handling before it allocates anything.
+    - One lifecycle owner runs startup and shutdown. On a signal it stops further acquisitions, waits for any acquisition in flight to finish or roll back, and only then drains the registry. Database provisioning, listener start and role creation (`tests/support/database.ts:387–420`, `manual.ts:104–212`) are each one acquisition. The wait is bounded by its own deadline, inside Playwright's shutdown timeout.
     - It registers each disposer through `owned` as soon as that resource exists. `manualFixture()` and `manualProcess()` allocate the database, temporary directory, fake listener and children internally before returning a disposer (`tests/support/manual.ts:104–156`, `manual-process.ts:36–45`). They gain an optional `own` parameter and register each allocation through it as they make it, so a failure partway through their setup is still cleaned up. Their existing callers, which pass no `own`, keep today's behaviour.
     - It reaps each child with a deadline shorter than Playwright's shutdown timeout, so an interrupted startup is cleaned up as fully as a finished run. `manualProcess`'s unbounded wait for child exit is bounded for this use.
 - **Starting it.**
@@ -369,7 +379,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - Playwright's `webServer` uses `gracefulShutdown` with `SIGTERM` and a bounded timeout.
   - The fixture handles `SIGTERM` by stopping the consumer, runner and web child, confirming each has exited, and then disposing the decoder dispatcher and dropping the database, in reverse order, through the kit's `owned`.
   - The `pnpm db:intake e2e` route spawns the fixture asynchronously and forwards signals; it does not use `spawnSync`.
-  - A test in the package covers four cases: a passing run, a deliberately failed journey, a setup failure inside `manualFixture()` after the database is allocated, and a startup interrupted after the first child exists but before readiness. In each, afterwards no fixture process remains and the database is gone.
+  - A test in the package covers five cases: a passing run, a deliberately failed journey, a setup failure inside `manualFixture()` after the database is allocated, a signal arriving while an acquisition is still pending, and a startup interrupted after the first child exists but before readiness. In each, afterwards no fixture process remains and the database is gone.
 - **Ownership.** The fixture is always started fresh, locally and in CI, on a port it reserves; `reuseExistingServer` is off. If the port is taken, the run fails before any journey starts. A test in the package checks that a server already listening on the port receives no journey request.
 - **Journeys:**
   1. Bootstrap, then create a batch and capture a line.

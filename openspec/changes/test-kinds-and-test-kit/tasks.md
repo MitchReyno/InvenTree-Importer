@@ -118,7 +118,7 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
 - [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The capability map, type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
+  - [ ] 1.3.1 The capability map with `effects.cjs`'s summaries of effectful `src` exports, its completeness policy test, and the `BlobStore` unit-placement control. Type-only imports are excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
   - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
   - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
@@ -128,12 +128,13 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
 
 - [ ] 1.5 Scripts and CI.
-  - [ ] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py`, which asserts that step's command, is updated with it.
+  - [ ] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py` asserts that step's command and derives its audit list by slicing the command, so with `test:policy` it would check nothing. It is changed to resolve the audit inventory from the policy test files themselves, to assert that all three current audits are in it, and to fail a negative control with one audit missing.
   - [ ] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
   - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling, including a tooling-only change.
   - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
-  - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section. `tier-baseline.yml`, dispatched once against the PR-A base to prove it produces all seven reports.
-  - [ ] 1.5.6 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
+  - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
+  - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts.
+  - [ ] 1.5.7 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
 - [ ] 1.6 Testing documentation.
   - [ ] 1.6.1 Write the root `TESTING.md`.
@@ -187,7 +188,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 2.3 GREEN: move the files.
   - [ ] 2.3.1 Run `move.cjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
-  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline.
+  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Compare the base's full contracts result with the union of the head's normal and deep commands. The local delta is exactly that case, CI runs it once, and `--max-opt=1` stays on both commands. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline.
   - [ ] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
   - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
@@ -489,7 +490,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, and an interrupted startup: no process left, database dropped.
+- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The fixture has one lifecycle owner that blocks new acquisitions on a signal and settles the one in flight before draining. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, a signal during a pending acquisition, and an interrupted startup: no process left, database dropped.
 
 - [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
