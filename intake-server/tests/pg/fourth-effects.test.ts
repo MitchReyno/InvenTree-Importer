@@ -663,6 +663,82 @@ test('a resent link lost again offers settle_without_link, which keeps the stock
   }
 })
 
+/** A link and its resend both lost, leaving `settle_without_link` as the link's offer. */
+async function settleOffered(f: FourthEffects) {
+  const { runId, key } = await deferredLink(f)
+  await f.fixture.fake.fault('link_deferred')
+  const resend = await f.recover(runId, key, 'resend_link')
+  await f.apply(runId, { recoveryIds: [resend] })
+  await f.fixture.fake.fault('')
+  assert.equal(
+    (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
+    'settle_without_link',
+  )
+  return { runId, key }
+}
+
+test('a link that landed before the settle’s scan is confirmed instead of settled', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await settleOffered(f)
+    assert.equal(
+      await f.fixture.fake.commitDeferredLinks(),
+      1,
+      'the first lands, the resend is refused',
+    )
+    const settle = await f.recover(runId, key, 'settle_without_link')
+    const final = await f.apply(runId, { recoveryIds: [settle] })
+    assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+    const link = await stateOf(f, runId, key)
+    assert.deepEqual([link.certainty, link.conflict], ['confirmed', null])
+    await oneKeyOnOneItem(f)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('an unreadable scan at settle leaves the link unknown with its offers', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await settleOffered(f)
+    await f.fixture.fake.fault('scan_unreadable')
+    const settle = await f.recover(runId, key, 'settle_without_link')
+    const stopped = await f.apply(runId, { recoveryIds: [settle] })
+    await f.fixture.fake.fault('')
+    assert.equal(stopped.state, 'recovery_required', JSON.stringify(stopped))
+    const link = await stateOf(f, runId, key)
+    assert.deepEqual(
+      [link.certainty, link.conflict, link.verification],
+      ['unknown', null, 'unavailable'],
+    )
+    assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    await f.apply(runId, { recoveryIds: [verify] })
+    assert.equal(
+      (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
+      'settle_without_link',
+    )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a key on another item at settle records attribution_conflict', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await settleOffered(f)
+    await f.fixture.fake.fault('key_taken')
+    const settle = await f.recover(runId, key, 'settle_without_link')
+    const final = await f.apply(runId, { recoveryIds: [settle] })
+    await f.fixture.fake.fault('')
+    assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
+    const link = await stateOf(f, runId, key)
+    assert.deepEqual([link.certainty, link.conflict], ['none', 'attribution_conflict'])
+  } finally {
+    await f.dispose()
+  }
+})
+
 test('a resend proven not sent leaves the one resend unused', async () => {
   const f = await fourthEffectsFixture()
   try {

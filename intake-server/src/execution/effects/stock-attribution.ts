@@ -12,7 +12,7 @@ import {
 } from './effects-journal.ts'
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.ts'
-import { dependencyReady, type SupportedState } from './effects-state.ts'
+import { dependencyReady, supportedStates, type SupportedState } from './effects-state.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from './stock-scan.ts'
 
@@ -80,7 +80,7 @@ export async function applyStockLink(
     return 'continue'
   }
   if (recovery?.kind === 'settle_without_link') {
-    return settleWithoutLink(context, step, current, states)
+    return settleWithoutLink(deps, context, transport, step, recovery, current, states)
   }
   if (recovery?.kind === 'verify_effect') {
     await readBack(deps, context, transport, step, recovery, current.remotePks[0], barcode)
@@ -155,25 +155,51 @@ export async function applyStockLink(
 }
 
 /**
- * The operator's settle of a link that can make no other progress: it sends nothing and records
- * `link_not_attributed` against the read-back that found no owner, once a fresh read still offers
- * it. A lost link may still land afterwards (design "Risks and open decisions").
+ * The operator's settle of a link that can make no other progress. It scans the key once more, so
+ * a link that landed is confirmed and a key on another item is a conflict, and records
+ * `link_not_attributed` against that scan only if the journal, read again, still offers the
+ * settle. A link landing after the scan is the recorded risk (design "Risks and open decisions").
  */
 async function settleWithoutLink(
+  deps: ApplyDependencies,
   context: SupportedJournalContext,
+  transport: Transport,
   step: EffectOperation,
+  recovery: SupportedRecovery,
   current: SupportedState,
   states: SupportedState[],
 ): Promise<'continue' | 'stop'> {
-  const receipt = current.linkFacts?.receipt
-  if (linkRecovery(current, states) !== 'settle_without_link' || !receipt) {
+  if (linkRecovery(current, states) !== 'settle_without_link') {
+    return 'stop'
+  }
+  const scanId = await readBack(
+    deps,
+    context,
+    transport,
+    step,
+    recovery,
+    current.remotePks[0],
+    step.input.barcode,
+  )
+  const fresh = await supportedStates(context.pool, context.runId, context.plan)
+  const after = fresh.find((state) => state.operationKey === step.operationKey)
+  if (after?.conflict || after?.certainty === 'confirmed') {
+    return 'continue'
+  }
+  // Settle only on this scan's own finding of no owner; anything else leaves the link's offers.
+  const settles =
+    after !== undefined &&
+    scanId !== null &&
+    after.linkFacts?.receipt?.intentId === scanId &&
+    linkRecovery(after, fresh) === 'settle_without_link'
+  if (!settles) {
     return 'stop'
   }
   await recordSupportedConflict(
     context.pool,
     context.runId,
     step.operationKey,
-    receipt.intentId,
+    scanId,
     'link_not_attributed',
   )
   return 'continue'
@@ -207,7 +233,7 @@ async function readBack(
     recovery,
   )
   if (!scan) {
-    return
+    return null
   }
   const outcome = classifyScan(scan.status, scan.bytes, barcode)
   if (outcome.kind === 'owner' && outcome.pk !== pk) {
@@ -218,11 +244,11 @@ async function readBack(
       scan.intentId,
       'attribution_conflict',
     )
-    return
+    return scan.intentId
   }
   const createIntentId = await latestLink(context, step)
   if (!createIntentId) {
-    return
+    return null
   }
   await recordSupportedAssessment(
     context.pool,
@@ -237,6 +263,7 @@ async function readBack(
         : 'unavailable',
     pk,
   )
+  return scan.intentId
 }
 
 /** The latest link send with a recorded outcome, which a read-back's receipt names. */

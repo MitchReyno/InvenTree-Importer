@@ -65,7 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
-- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow an operator's `settle_without_link`, which the Added view tells the operator to check.
+- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 
@@ -222,3 +222,25 @@ Pre-review impact check:
 Seed searches (`FOURTH_SEQUENCE_SEEDS`, three or five processes): 150 seeds pass in each profile, `mixed` and `lost_links`. In `lost_links`, with the fixes reverted: the once-only settle rule (R2-B1) fails at seeds 32 and 64 of 90, the label rule (R2-B2) at seeds 1, 50 and 74 of 90, and counting a `proven_not_sent` resend alone at seed 69, through the settle invariant. Each failure is the drain's "recoveries settle the run" or the settle invariant. The three hand regressions and the dependency regression each fail with their fix reverted.
 
 Checks after the fixes: the twelve PG files (the ten from round 1 plus `foundation` and `executor`, for the migration and intents) passed 205/205, the fast suite 1365/1365 and the frontend 2881/2881. Typecheck, `lint:readability`, `format:check`, `contracts:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+
+### Settle read-back (PR-D, before round 3, on `b5551179`), 2026-12-11T10:43+11:00
+
+Decision (coordinator, from round 2's handback): `settle_without_link` runs one fresh read-back scan before it records anything, then works `linkRecovery` out again from the journal, following "Check the whole plan before a write". The decision table is in design D4 ("Link recovery"). A scan naming the line's item confirms the link. One naming another item records `attribution_conflict`. A scan finding no owner, with the settle still offered, records `link_not_attributed` against that scan. An unreadable or lost scan settles nothing, and the link offers `verify_effect`. The residual window narrows to a link landing after that scan; Risks, the spec delta and ARCHITECTURE say so.
+
+Regressions:
+
+- "a link that landed before the settle's scan is confirmed instead of settled";
+- "an unreadable scan at settle leaves the link unknown with its offers";
+- "a key on another item at settle records attribution_conflict".
+
+All three fail when the settle uses the earlier receipt without scanning. The sequence generator lands a held-back link between a settle's scan result and its record (40% of settle attempts, at `result_committed`).
+
+Impact check:
+
+- `readBack` now returns its scan's intent ID; its other callers (verify recovery and the link step) ignore it.
+- The settle's scan is a `verify` intent under the settle recovery. The journal's create guard does not apply to it, and `supportedVerificationOnly` still counts only `verify_effect`, so a read-only runner never runs a settle.
+- The receipt check compares the fresh receipt's intent with this scan's, so a lost scan can't settle on an older receipt.
+
+Seeds: 150 pass in each of the `mixed` and `lost_links` profiles. Checks: the twelve PG files 208/208, the fast suite 1365/1365 and the frontend 2881/2881. Typecheck, `lint:readability`, `format:check`, `contracts:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+
+Migration numbers: `origin/main` ends at 0070 when this was written. This branch adds 0071 and 0072, and BI-043's #624 also takes 0071, so whichever merges second must renumber.

@@ -70,10 +70,15 @@ function pick<T>(next: () => number, values: readonly T[]) {
   return values[Math.floor(next() * values.length)]
 }
 
-function event(next: () => number, phase: string): Event | null {
+function event(next: () => number, phase: string, kind: string, settling: boolean): Event | null {
   // Only a stop between an intent's commit and its health check proves the request unsent.
   if (phase === 'intent_committed' && next() < STOP_AT_COMMIT) {
     return { kind: 'stop' }
+  }
+  // A settle's scan result is retained before the settle is recorded: a late link landing there
+  // is the residual risk the design records.
+  if (settling && phase === 'result_committed' && kind === 'verify' && next() < 0.4) {
+    return { kind: 'commit_late_link' }
   }
   const roll = next()
   // An attempt passes some 25 checkpoints, so crashes and cancels stay rare enough to get far.
@@ -335,6 +340,7 @@ async function sequence(seed: number) {
     await f.fixture.fake.fault(RESTING_FAULT)
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       let recoveryIds: string[] = []
+      let settling = false
       if (attempt > 0) {
         const snapshot = await f.snapshot(runId)
         const states = await f.states(runId)
@@ -353,6 +359,7 @@ async function sequence(seed: number) {
         )
         const choice = pick(next, unsettled.length && next() < 0.85 ? unsettled : choices)
         log.push(`attempt ${attempt}: select ${choice.action} ${choice.key.slice(0, 8)}`)
+        settling = choice.action === 'settle_without_link'
         try {
           recoveryIds = [await f.recover(runId, choice.key, choice.action)]
         } catch (error) {
@@ -374,7 +381,7 @@ async function sequence(seed: number) {
           recoveryIds,
           stopped: () => supervisor.stopping,
           checkpoint: async (phase, kind) => {
-            const step = event(next, phase)
+            const step = event(next, phase, kind, settling)
             if (!step) {
               return
             }

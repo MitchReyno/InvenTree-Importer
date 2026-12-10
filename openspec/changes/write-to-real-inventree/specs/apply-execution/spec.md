@@ -197,7 +197,7 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 ### Requirement: Every unsettled link can make progress
 
-Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it. When its one resend is spent, or another barcode on the item stopped it, and a read-back newer than either found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send nothing, keep the stock confirmed, never send the line's stock attachments, and settle the link as `link_not_attributed`.
+Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it. When its one resend is spent, or another barcode stopped it, and a newer read-back found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send no write and SHALL scan the key once more. Only if that scan finds no owner SHALL it settle the link as `link_not_attributed`, keeping the stock confirmed and never sending its stock attachments.
 
 #### Scenario: Resent link lost again
 
@@ -210,6 +210,24 @@ Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that
 - **GIVEN** a lost link, a resend stopped because the item now carries another barcode, and a later read-back that finds no owner
 - **WHEN** the operator chooses a recovery
 - **THEN** `settle_without_link` is offered rather than another resend.
+
+#### Scenario: Key on another item at settle
+
+- **GIVEN** `settle_without_link` selected and a scan that finds the key on another item
+- **WHEN** apply runs the settle
+- **THEN** the link settles as `attribution_conflict`.
+
+#### Scenario: Link landed before the settle
+
+- **GIVEN** `settle_without_link` selected for a link whose lost send has since landed on the line's item
+- **WHEN** apply runs the settle
+- **THEN** its scan confirms the link and nothing is settled as unlinked.
+
+#### Scenario: Unreadable scan at settle
+
+- **GIVEN** `settle_without_link` selected and a scan that InvenTree answers unreadably
+- **WHEN** apply runs the settle
+- **THEN** the link stays unknown and offers `verify_effect`.
 
 ### Requirement: Apply real response shapes
 
