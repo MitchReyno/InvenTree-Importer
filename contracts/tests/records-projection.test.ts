@@ -99,6 +99,7 @@ const capture = {
   revision: '7',
   target_context_id: context,
   defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  notes: [],
   parts: [
     { id: partA, label: 'A', revision: '1', choice: { mode: 'create', spec: specA } },
     { id: partB, label: 'B', revision: '1', choice: { mode: 'create', spec: specB } },
@@ -276,11 +277,24 @@ test('an excluded lot has no records; a Part only it used is left out too', () =
   assert.ok(partLots.some((lots) => lots.length === 1 && lots[0] === id(101)))
 })
 
+/** Settings whose Default location is a new-location draft, as the server records them. */
+const draftSettings = (draftId: string) => ({
+  value: {
+    supplier: { absent: false, selection: { mode: 'unset' } },
+    order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+    shared_tags: { manual: [], auto: false },
+  },
+  default_location_draft: draftId,
+  version: '1',
+  actor_id: id(2),
+  created_at: '2026-11-30T00:00:00.000Z',
+})
+
 test('a lot taking a new default location draft is placed under that draft, not a decision', () => {
   const draftId = id(950)
   const withDraft = {
     ...capture,
-    settings_intent: { default_location_draft: draftId },
+    settings_intent: draftSettings(draftId),
     reference_drafts: [
       {
         draft_id: draftId,
@@ -307,7 +321,7 @@ test('a new default location whose parent is no longer observed needs a decision
   const draftId = id(950)
   const withDraft = {
     ...capture,
-    settings_intent: { default_location_draft: draftId },
+    settings_intent: draftSettings(draftId),
     reference_drafts: [
       {
         draft_id: draftId,

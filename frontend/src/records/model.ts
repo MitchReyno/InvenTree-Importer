@@ -36,6 +36,7 @@ export const STEP_LABELS: Record<string, string> = {
   research: 'Research',
   images: 'Images',
   inventory: 'Inventory',
+  context: 'Capture context',
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`

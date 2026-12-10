@@ -212,6 +212,22 @@ export class SaveQueue {
     this.dispatch(request)
   }
 
+  /**
+   * Sends a refused draft again once the user has settled why it was refused in a way its payload
+   * doesn't show, such as what it was edited from. The revision is unchanged, so a save from
+   * another client still conflicts.
+   */
+  resend(id: string) {
+    const lane = this.lane(id)
+    if (!lane.rejected || this.isInflight(id)) {
+      return
+    }
+    lane.rejected = null
+    lane.ready = lane.draft !== null && !lane.invalid
+    this.changed()
+    this.pump()
+  }
+
   /** Explicit human decision to keep local drafts and send them against a newer revision. */
   rebase(revision: string) {
     if (this.inflight) {

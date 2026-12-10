@@ -189,11 +189,22 @@ export const captureNotes = pgTable('capture_note', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+/** A lot's stock details and the batch's stock defaults, as `0071_stock_details.sql` allows. */
+export type StockSelectionField =
+  | 'stock_batch'
+  | 'stock_tags'
+  | 'stock_packaging'
+  | 'stock_condition'
+  | 'stock_notes'
+  | 'stock_price'
+  | 'stock_approximate'
+  | 'stock_currency'
+
 export const captureSelections = pgTable('capture_selection', {
   id: uuid().primaryKey(),
   batchId: uuid('batch_id').notNull(),
   subjectId: uuid('subject_id'),
-  field: text().$type<'quantity' | 'location' | 'choice'>().notNull(),
+  field: text().$type<'quantity' | 'location' | 'choice' | StockSelectionField>().notNull(),
   version: bigint({ mode: 'bigint' }).notNull(),
   value: jsonb().notNull(),
   observationId: uuid('observation_id'),
