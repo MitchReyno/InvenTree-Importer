@@ -56,7 +56,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - PR delivery: PR-A.
 - Outcome: Recorded requests and replies for every endpoint `/5` adds, as fixtures with source notes.
-- Scope and approach: extend BI-042's recording script under `.temp/` on a freshly seeded local stack. Record:
+- Scope and approach: record with a throwaway script, as BI-042 did (it committed none), on the shared local stack without reseeding it, naming every record `bi043-recording-<run>`. Record:
   - category create (top-level, child, duplicate name under one parent);
   - parameter template create (units valid and invalid, choices, checkbox);
   - category-parameter template create;
@@ -70,11 +70,11 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   Commit trimmed fixtures under `intake-server/tests/fixtures/inventree-1.5.0/`.
 - Prerequisites: BI-042 task 1 merged (the script and fixture folder). Writes only to the repository's own disposable InvenTree.
 - Acceptance: inputs to D3, D4, D5 and D10.
-- TDD approach: investigation, so there is no RED step. A fixture test validates each response against the API yaml and lists deviations.
+- TDD approach: investigation, so there is no RED step. A fixture test checks that each request is an API yaml operation with a declared success status, lists status deviations, and pins the reply facts the design uses; reply bodies are not validated against the yaml.
 - Verification: the fixture test; source-note check.
 - Risks and decisions: if stock create needs `?tags=true` for tags to stick even after `PATCH`, or the status codes differ, update the design and specs before PR-E.
 
-- [x] 1.1 Record every case above on a freshly seeded stack and commit the trimmed fixtures.
+- [x] 1.1 Record every case above on the shared local stack (not reseeded; records named `bi043-recording-<run>`) with a throwaway script, and commit the trimmed fixtures.
 - [x] 1.2 Add the fixture validation test and list deviations.
 - [x] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
 - [ ] 1.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.

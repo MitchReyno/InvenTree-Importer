@@ -81,12 +81,18 @@ test('category names are unique under one parent, top level included, and case c
   assert.equal(objectBody(otherParent).parent, child.pk)
 })
 
-test('a category list for one parent holds its direct children, and its name filter is exact', () => {
+test('a category list for one parent holds only its direct children, and its name filter is exact', () => {
   const top = objectBody(caseNamed('category_create_top_level'))
+  const child = objectBody(caseNamed('category_create_child'))
   const children = listBody(caseNamed('category_list_for_parent'))
   assert.equal(children.count, 2)
   assert.equal(children.next, null)
   assert.ok(children.results.every((row) => row.parent === top.pk))
+  const listedChild = children.results.find((row) => row.pk === child.pk)
+  assert.equal(listedChild?.subcategories, 2)
+  const listedTop = listBody(caseNamed('category_list_top_level_by_name')).results[0]
+  assert.equal(listedTop?.subcategories, 4)
+  assert.ok(Number(listedTop?.subcategories) > children.count)
   const byName = listBody(caseNamed('category_list_for_parent_by_name'))
   assert.deepEqual(
     byName.results.map((row) => row.name),
@@ -102,6 +108,18 @@ test('a category list for one parent holds its direct children, and its name fil
     topLevel.results.map((row) => row.pk),
     [top.pk],
   )
+})
+
+test('the category, template and company name filters match whole names, not prefixes', () => {
+  for (const name of [
+    'category_list_for_parent_by_name_prefix',
+    'template_list_by_name_prefix',
+    'company_list_by_name_prefix',
+  ]) {
+    const page = listBody(caseNamed(name))
+    assert.equal(page.count, 0, name)
+    assert.deepEqual(page.results, [], name)
+  }
 })
 
 test('template creates keep units, choices and checkbox, and refuse bad units', () => {
@@ -170,6 +188,19 @@ test('a manufacturer name without an email is unique only in its exact case', ()
   )
 })
 
+test('a supplier-only company blocks a manufacturer of the same name, and only an unfiltered read finds it', () => {
+  const clash = caseNamed('manufacturer_create_clashes_with_supplier')
+  assert.deepEqual(refusal(clash), {
+    non_field_errors: ['The fields name, email must make a unique set.'],
+  })
+  const found = listBody(caseNamed('company_list_by_name'))
+  assert.equal(found.count, 1)
+  assert.equal(found.results[0]?.name, requestBody(clash).name)
+  assert.equal(found.results[0]?.email, '')
+  assert.equal(found.results[0]?.is_supplier, true)
+  assert.equal(found.results[0]?.is_manufacturer, false)
+})
+
 test('a stock create stores every detail but tags, and replies with the price as a number', () => {
   const [create, read] = sequenceNamed('sequence_stock_create_details').steps
   assert.ok(create && read)
@@ -202,7 +233,7 @@ test('a stock PATCH stores every detail', () => {
   }
 })
 
-test("the CLI's conditions use status codes 10, 50, 55 and 75, and an unknown code comes back as 10", () => {
+test('the server names status codes 10, 50, 55 and 75, and an unknown code comes back as 10', () => {
   const values = objectBody(caseNamed('stock_status_codes')).values as Record<
     string,
     { key: number; label: string }
@@ -242,6 +273,10 @@ test('a price is rounded to six places, and the currency must be one the server 
   assert.equal(requestBody(precise).purchase_price, '0.1234567')
   assert.equal(precise.response.status, 201)
   assert.equal(firstRow(precise).purchase_price, 0.123457)
+  const stored = objectBody(caseNamed('stock_read_rounded_price'))
+  assert.equal(stored.pk, firstRow(precise).pk)
+  assert.equal(stored.purchase_price, 0.123457)
+  assert.equal(stored.purchase_price_currency, 'AUD')
   const offered = objectBody(caseNamed('currency_exchange'))
   assert.equal(offered.base_currency, 'USD')
   assert.deepEqual(Object.keys(offered.exchange_rates as object).sort(), [
@@ -273,6 +308,12 @@ test('a tags PATCH replaces the set, a resend leaves it unchanged, and spelling 
   const patches = steps.filter((step) => step.request.method === 'PATCH')
   const mixed = (requestBody(patches[3]!).tags as string[])[0]
   assert.ok(mixed)
+  // Item B is touched first by patches[4]. A fresh item holds no tags, because a create never
+  // stores them (sequence_stock_tag_writes).
+  const itemB = objectBody(patches[4]!).pk
+  for (const earlier of steps.slice(0, 8)) {
+    assert.notEqual(objectBody(earlier).pk, itemB)
+  }
   assert.deepEqual(requestBody(patches[0]!).tags, [NSN_TAG, 'NOS'])
   assert.deepEqual(reads[0], ['NOS', NSN_TAG])
   assert.deepEqual(reads[1], ['NOS', NSN_TAG])
@@ -303,6 +344,10 @@ test('manufacturer and supplier part lists for one Part page by count and next',
     assert.equal(page.count, 2, name)
     assert.equal(page.results.length, 1, name)
     assert.match(String(page.next), /^http:\/\/inventree\.test\/api\/company\/part\//)
+    // PartBrief declares these decimals as strings; the server sends numbers.
+    const partDetail = page.results[0]?.part_detail as Record<string, unknown>
+    assert.equal(typeof partDetail.pricing_min, 'number', name)
+    assert.equal(typeof partDetail.pricing_max, 'number', name)
   }
   const complete = listBody(caseNamed('manufacturer_part_list_for_part_and_manufacturer'))
   assert.equal(complete.count, complete.results.length)

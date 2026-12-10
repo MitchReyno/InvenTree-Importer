@@ -57,6 +57,12 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **WHEN** preparation reads the target
 - **THEN** it is blocked with `catalogue_record_exists`, because InvenTree's template names are unique in any case.
 
+#### Scenario: Manufacturer name held by a supplier
+
+- **GIVEN** a manufacturer draft "Acme", and InvenTree already has a supplier-only company "Acme" with no email
+- **WHEN** preparation reads the target
+- **THEN** it is blocked with `catalogue_record_exists`, because InvenTree's company names are unique with their email whatever the company's roles.
+
 ### Requirement: Existing-Part changes expect the value Review showed
 
 A change to an existing Part's populated parameter, and a new manufacturer part or supplier part on an existing Part, SHALL be planned with the state it expects: the parameter's current value, or the absence of a manufacturer part or supplier part for that company. That expectation SHALL be read during preparation, with absence proved only by a complete list.

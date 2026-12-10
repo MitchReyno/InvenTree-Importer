@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The parent has one child and, below it, two grandchildren; the reply lists only what the parent filter returns.",
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The parent has two children, the second named like the first in another case, and the first child has two children of its own; the reply lists only what the parent filter returns.",
   "name": "category_list_for_parent",
   "request": {
     "method": "GET",

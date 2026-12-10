@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Read after the main recording run (bi043-recording-073aef), against its records. The name is a strict prefix of the child bi043-recording-073aef-memory.",
+  "name": "category_list_for_parent_by_name_prefix",
+  "request": {
+    "method": "GET",
+    "path": "/api/part/category/?parent=121&name=bi043-recording-073aef-mem&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 0,
+      "next": null,
+      "previous": null,
+      "results": []
+    }
+  }
+}
