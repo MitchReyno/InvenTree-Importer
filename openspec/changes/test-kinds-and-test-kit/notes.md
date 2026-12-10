@@ -83,3 +83,36 @@ Impact check of these fixes, before round 2:
   - Five non-test worker entry points live in `tests/process/`.
   - The fix: the move relocates the workers to `tests/support/workers/`, rewrites references in code as well as docs from a search, and updates `test_ci_paths.py` with the source-audit step in task 1.
   - No backend Python file reads the TypeScript test paths.
+
+### Round 2 (2026-12-11, GPT-6.2 Sol, reviewed `9260799f`)
+
+The reviewer confirmed the round 1 fixes and found eight new blocking issues. All were accepted and fixed in the next commit.
+
+1. **#484 subtests would still share the parent test's 60 s deadline.**
+   - Fixed: the chunks are top-level tests, and the executed (mode, seed, steps) tuples are compared with the baseline.
+2. **Deleting `check-screenshots.cjs` breaks its Vitest test in the required frontend suite.**
+   - Fixed: each old assertion is mapped to a replacement or explicitly retired before the scripts, the test, the package scripts and the root alias are removed together.
+3. **The tooling glob would run `openspec-overlap.test.mjs` before the OpenSpec CLI is installed.**
+   - Fixed: an explicit exclusion list keeps that test in `test:openspec`, and a coverage test checks that every tooling test runs exactly once.
+4. **The move would miss location-relative source reads** (`import.meta.dirname`, `../src`).
+   - Fixed: these reads are inventoried and rewritten, source-scanning policy tests assert that they found files, and `test:policy` runs from the package root first.
+5. **The deployment images don't copy the new `test-kit` package, though the UI build typechecks the tests that use it.**
+   - Fixed: the Dockerfile stages and `.dockerignore` are updated in PR-D, and the UI and decoder images are built as qualification.
+6. **"Half its timeout" can't be computed from Vitest's JSON report.**
+   - Fixed: a fixed per-test feature budget, with a regression where Vitest passes and the budget fails.
+7. **`stand-in-dispatcher.ts` is a Docker decoder stand-in, not an agent fixture, and the plan named no media consumer.**
+   - Fixed: the plan uses the host test decoder and a bounded consumer modelled on `media-browser.ts`. No agent runs; agent output is seeded.
+8. **Reusing an existing server doesn't prove the fixture is owned.**
+   - Fixed: the end-to-end server always starts fresh on a reserved port and fails if the port is taken, with a test for that.
+
+Impact check of these fixes, before round 3:
+
+- **Top-level chunks.** They rename the #484 tests. PR-D's name-multiset gate now names that exception and compares those tests by tuples. No other reader depends on the old test name: `grep -rln "random sequences of Review events"` matches only the test file itself.
+- **Tooling exclusion list.**
+  - The test runners of `tooling/tests/` are `test:dev` (22 files), `test:formatting`, `test:readability`, `test:unused`, `test:known-issues` and `test:openspec`.
+  - CI runs `test:readability` and `test:unused` in the lint job, `test:known-issues` in Changed paths, and `test:openspec` in Intake.
+  - The coverage test checks that every file is run exactly once. Files that are also run elsewhere by name (readability, unused, known-issues) stay in their jobs and are excluded from the glob too, so nothing runs twice.
+- **Screenshot removal.** Its readers are the `scripts` Vitest project, the frontend `screenshots` and `check:masthead` scripts, and the root `screenshots:frontend` alias. All are removed together, after mapping.
+- **Image inputs.**
+  - `tooling/deployment/images/app.Dockerfile` (ui and dependencies stages) and its `.dockerignore` are the only image definitions that copy workspace manifests.
+  - Searched `grep -rln "COPY .*package.json" tooling/deployment`. It also matches `guest/Dockerfile`, a standalone npm package outside the workspace, which is unaffected.
