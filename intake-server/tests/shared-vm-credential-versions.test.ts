@@ -1,0 +1,155 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import {
+  MAX_VERSIONS_PER_KIND,
+  VersionLimitError,
+  VersionStore,
+  contentHash,
+} from '#/agents/shared-vm/credential-versions.ts'
+
+async function kindDirectory(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'versions-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return join(root, 'claude-versions', 'token')
+}
+
+const clock = () => new Date('2026-12-11T00:00:00.000Z')
+
+function tokenVersion(secret: string) {
+  return { secret, checked: 'provider' as const, modelCount: 14 }
+}
+
+test('a new store starts with no default, generation 0 and a random epoch', async (t) => {
+  const first = new VersionStore(await kindDirectory(t), { now: clock })
+  const second = new VersionStore(await kindDirectory(t), { now: clock })
+  const a = await first.list()
+  const b = await second.list()
+  assert.equal(a.default, null)
+  assert.equal(a.generation, 0)
+  assert.match(a.epoch, /^[0-9a-f]{32}$/)
+  assert.notEqual(a.epoch, b.epoch)
+  assert.deepEqual(a.versions, [])
+})
+
+test('a secret version is created whole, private, and listed without its secret', async (t) => {
+  const directory = await kindDirectory(t)
+  const store = new VersionStore(directory, { now: clock })
+  const id = await store.createSecret(tokenVersion('sk-ant-oat01-versions-sentinel'))
+  assert.match(id, /^[0-9a-f]{32}$/)
+  const secretPath = join(directory, id, 'secret')
+  assert.equal(await readFile(secretPath, 'utf8'), 'sk-ant-oat01-versions-sentinel')
+  assert.equal((await stat(secretPath)).mode & 0o777, 0o600)
+  const listed = await store.list()
+  assert.deepEqual(listed.versions, [
+    { version_id: id, created_at: clock().toISOString(), checked: 'provider', model_count: 14 },
+  ])
+  assert.doesNotMatch(JSON.stringify(listed), /sentinel/)
+  // The metadata sits beside the version, where a turn mounting the version can't change it.
+  assert.ok((await readdir(directory)).includes(`${id}.json`))
+  assert.ok(!(await readdir(join(directory, id))).includes(`${id}.json`))
+})
+
+test('a version left half-made by a crash is never listed, and is swept on the next start', async (t) => {
+  const directory = await kindDirectory(t)
+  const store = new VersionStore(directory, { now: clock })
+  await store.list()
+  await mkdir(join(directory, '.incoming-0123456789abcdef0123456789abcdef'))
+  await writeFile(join(directory, '.incoming-0123456789abcdef0123456789abcdef', 'secret'), 'x')
+  assert.deepEqual((await store.list()).versions, [])
+  // Renamed into place, but its record never written.
+  await mkdir(join(directory, 'fedcba9876543210fedcba9876543210'))
+  assert.deepEqual((await store.list()).versions, [])
+  await new VersionStore(directory, { now: clock }).sweepIncomplete()
+  assert.ok(!(await readdir(directory)).includes('fedcba9876543210fedcba9876543210'))
+  assert.deepEqual(
+    (await readdir(directory)).filter((name) => name.startsWith('.incoming-')),
+    [],
+  )
+})
+
+test(`the ${MAX_VERSIONS_PER_KIND + 1}th version of a kind is refused, and nothing is written`, async (t) => {
+  const directory = await kindDirectory(t)
+  const store = new VersionStore(directory, { now: clock })
+  for (let i = 0; i < MAX_VERSIONS_PER_KIND; i += 1) {
+    await store.createSecret(tokenVersion(`sk-ant-oat01-limit-${i}`))
+  }
+  await assert.rejects(
+    store.createSecret(tokenVersion('sk-ant-oat01-one-too-many')),
+    VersionLimitError,
+  )
+  assert.equal((await store.list()).versions.length, MAX_VERSIONS_PER_KIND)
+})
+
+test('every change of default bumps the generation within the epoch', async (t) => {
+  const store = new VersionStore(await kindDirectory(t), { now: clock })
+  const a = await store.createSecret(tokenVersion('sk-ant-oat01-default-a'))
+  const b = await store.createSecret(tokenVersion('sk-ant-oat01-default-b'))
+  const { epoch } = await store.list()
+  assert.deepEqual(await store.setDefault(a), { epoch, generation: 1, default: a })
+  assert.deepEqual(await store.setDefault(b), { epoch, generation: 2, default: b })
+  assert.deepEqual(await store.setDefault(null), { epoch, generation: 3, default: null })
+  await assert.rejects(store.setDefault('f'.repeat(32)), /unknown_version/)
+  assert.equal((await store.list()).generation, 3)
+})
+
+test('the default survives a restart of the store, as the keeper reads it from disk', async (t) => {
+  const directory = await kindDirectory(t)
+  const store = new VersionStore(directory, { now: clock })
+  const id = await store.createSecret(tokenVersion('sk-ant-oat01-restart'))
+  const state = await store.setDefault(id)
+  const recorded = JSON.parse(await readFile(join(directory, 'store.json'), 'utf8'))
+  assert.deepEqual(recorded, state)
+  assert.deepEqual(
+    (({ epoch, generation, default: chosen }) => ({ epoch, generation, default: chosen }))(
+      await new VersionStore(directory, { now: clock }).list(),
+    ),
+    state,
+  )
+})
+
+test('remove is idempotent, answers an unknown version as removed, and keeps the default', async (t) => {
+  const directory = await kindDirectory(t)
+  const store = new VersionStore(directory, { now: clock })
+  const kept = await store.createSecret(tokenVersion('sk-ant-oat01-kept'))
+  const gone = await store.createSecret(tokenVersion('sk-ant-oat01-gone'))
+  await store.setDefault(kept)
+  assert.equal(await store.remove(gone), 'removed')
+  assert.equal(await store.remove(gone), 'removed')
+  assert.equal(await store.remove('a'.repeat(32)), 'removed')
+  assert.deepEqual(
+    (await store.list()).versions.map((version) => version.version_id),
+    [kept],
+  )
+  assert.ok(!(await readdir(directory)).includes(`${gone}.json`))
+  // The default is refused unless the caller knows an in-use row has replaced it.
+  assert.equal(await store.remove(kept), 'is_default')
+  assert.equal(await store.remove(kept, { inUseRowExists: true }), 'removed')
+  assert.equal((await store.list()).default, null)
+})
+
+test('a version is found by the hash of its content, for the import', async (t) => {
+  const store = new VersionStore(await kindDirectory(t), { now: clock })
+  const secret = 'sk-ant-oat01-imported-token'
+  const id = await store.createSecret({
+    secret,
+    checked: 'imported',
+    modelCount: null,
+    contentHash: contentHash(secret),
+  })
+  assert.equal(await store.findByContentHash(contentHash(secret)), id)
+  assert.equal(await store.findByContentHash(contentHash('sk-ant-oat01-other')), undefined)
+})
+
+test('concurrent changes are applied one at a time', async (t) => {
+  const store = new VersionStore(await kindDirectory(t), { now: clock })
+  const ids = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => store.createSecret(tokenVersion(`sk-ant-oat01-c${i}`))),
+  )
+  await Promise.all(ids.map((id) => store.setDefault(id)))
+  const listed = await store.list()
+  assert.equal(listed.versions.length, 8)
+  assert.equal(listed.generation, 8)
+})
