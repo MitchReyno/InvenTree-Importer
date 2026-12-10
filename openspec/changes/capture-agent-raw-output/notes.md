@@ -319,3 +319,12 @@ Round-6 impact check:
 - Set and cleared: a row is still set only by `retainRawOutput` and cleared only by the sweep. A record queued at shutdown is lost, as one in flight already was.
 
 Open from round 5, not fixed in PR-B: the seeded store test models the next claim with a direct `turn_count` update rather than the real claim (Minor; a test-fidelity gap, filed as a Low known issue when PR-B merges).
+
+Round 6 (GPT-6.2 Sol, on `06702205`): three blocking findings and one minor one.
+
+- Fixed: the connection-limit probe ran before the supervisor lock with an unbounded query, so a stalled database could hold startup and recover-only mode. It now runs after the recover-only exit, within the store's deadline and the shutdown signal (`rawOutputConnectionAvailable(pool, signal)`); the bounded startup-check test covers it.
+- Partly fixed: a turn started finalizing its record before knowing whether it would be kept. The writer now has `accepts()`, and the runner finalizes a record only if it stores (writer has room, settlement keeps it, provider known) or the test observer is set; otherwise it discards the capture. Still open: an admitted record's parsing and redaction run on the worker's event loop, where a synchronous frame walk can't yield (the class #533 tracks).
+- Open, waiting on Mitch: the role-limit check can't see the database's or server's connection limits, so on a connection-capped deployment the sweep can take the last server slot a dispatch needs, even with retention off.
+- Fixed (Minor): the spec's storage requirement now allows a lost record when the writer is full, blocked or stopping, with a scenario for it.
+
+Round 6 is the fourth round in a row on the class "raw output work competes with turns", after the round-5 design change. Stopped to ask Mitch rather than patch further.

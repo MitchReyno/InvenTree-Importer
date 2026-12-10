@@ -174,13 +174,19 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. Storing the record SHALL NOT delay or change the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
 #### Scenario: Each settled state stores its record
 
 - **GIVEN** host turns that settle as `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`
-- **WHEN** each settles
+- **WHEN** each settles, with the writer free
 - **THEN** each stores one record with the state it settled to.
+
+#### Scenario: The writer is full or stopping
+
+- **GIVEN** a turn that settles while the writer already holds its limit of records, or while the worker shuts down
+- **WHEN** the turn settles
+- **THEN** its settlement commits unchanged and the turn returns without waiting, and it may have no record.
 
 #### Scenario: A settlement replayed after a fence refusal
 

@@ -185,8 +185,6 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
-    // Raw output work runs only if the role has room for its connection beside a full turns' pool.
-    const rawOutputRoom = await rawOutputConnectionAvailable(db.pool)
     const lock = await lockAgentSupervisor(db.pool, config)
     owner = lock.owner
     owner.on('error', () => {
@@ -280,6 +278,9 @@ async function main() {
       store,
       imageOperations: configuredImageOperations(process.env),
     })
+    // Raw output work runs only if the role has room for its connection beside a full turns' pool.
+    // Read before any dispatch, within its own deadline, on a connection that goes back to the turns.
+    const rawOutputRoom = await rawOutputConnectionAvailable(db.pool, shutdown.signal)
     // Records are stored only while the store's connection can't log a bound value.
     const storesRawOutput =
       RAW_OUTPUT_RETENTION &&

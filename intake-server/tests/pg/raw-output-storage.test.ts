@@ -815,7 +815,7 @@ test('no statement is sent once the deadline has passed or shutdown began', asyn
   assert.deepEqual(await storedRows(fixture, attempt), [])
 })
 
-test('the startup check fails closed when the database does not answer in time', async (t) => {
+test('the startup checks fail closed when the database does not answer in time', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const single = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
@@ -824,9 +824,14 @@ test('the startup check fails closed when the database does not answer in time',
     const started = performance.now()
     assert.equal(await rawOutputRetentionAllowed(single), false)
     assert.ok(performance.now() - started < 3_000)
+    // The connection-limit check, run before the worker dispatches, is bounded the same way.
+    const probed = performance.now()
+    assert.equal(await rawOutputConnectionAvailable(single), false)
+    assert.ok(performance.now() - probed < 3_000)
     const shutdown = new AbortController()
     shutdown.abort()
     assert.equal(await rawOutputRetentionAllowed(single, shutdown.signal), false)
+    assert.equal(await rawOutputConnectionAvailable(single, shutdown.signal), false)
   } finally {
     held.release()
     await single.end()
@@ -1106,6 +1111,8 @@ test('a full writer drops a record, and a closed one takes none', async (t) => {
   // The first is being stored, the second fills the queue, and the third has no room.
   writer.enqueue({ row: row(attempts[0]!), capture: held })
   writer.enqueue({ row: row(attempts[1]!), capture: Promise.resolve(capture('queued')) })
+  // A turn asks first, and finalizes no record the writer would drop.
+  assert.equal(writer.accepts(), false)
   writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('dropped')) })
   release(capture('held'))
   await writer.idle()
@@ -1113,7 +1120,9 @@ test('a full writer drops a record, and a closed one takes none', async (t) => {
     await Promise.all(attempts.map(async (attempt) => (await storedRows(fixture, attempt)).length)),
     [1, 1, 0],
   )
+  assert.equal(writer.accepts(), true)
   await writer.close()
+  assert.equal(writer.accepts(), false)
   writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('late')) })
   await writer.idle()
   assert.equal((await storedRows(fixture, attempts[2]!)).length, 0)

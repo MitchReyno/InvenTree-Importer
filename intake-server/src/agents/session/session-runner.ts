@@ -1774,10 +1774,19 @@ export async function runSessionTurn(
     // The outcome is settled; the capture can only be kept or lost, never change it. Its work
     // starts only now, so nothing it does can move when settlement runs, and the writer stores
     // it apart from the turn, which returns without waiting for either.
-    const capture = signal.aborted ? Promise.resolve(undefined) : takeRawOutput(rawOutput)
+    // A record that would not be kept is never finalized: no stale turn's or dropped record's
+    // parsing and redaction competes with the turns.
+    const stored = Boolean(rawOutputWriter?.accepts() && settlement.stores && rawOutput.provider)
+    const capture =
+      signal.aborted || !(stored || deps.onRawOutput)
+        ? Promise.resolve(undefined)
+        : takeRawOutput(rawOutput)
+    if (!(stored || deps.onRawOutput)) {
+      rawOutput.discard()
+    }
     void capture.finally(() => signal.removeEventListener('abort', discardRawOutput))
     const turn = current.turnCount + 1n
-    if (rawOutputWriter && settlement.stores && rawOutput.provider) {
+    if (stored && rawOutputWriter && rawOutput.provider) {
       const row = { attemptId, turn, provider: rawOutput.provider, state: settled }
       rawOutputWriter.enqueue({ row, capture })
     }

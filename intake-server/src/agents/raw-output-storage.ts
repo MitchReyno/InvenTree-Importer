@@ -454,13 +454,16 @@ export function startRawOutputSweep(
 /**
  * Whether the worker's role may open the raw output connection beside a full turns' pool. Its
  * own connection limit is the one bound the deployment sets for it; the server's and database's
- * are shared with other roles, so no check here can prove them. Refused, or unreadable, raw
- * output work stays off.
+ * are shared with other roles, so no check here can prove them. Refused, unreadable or not
+ * answered within the store's deadline, raw output work stays off.
  */
-export async function rawOutputConnectionAvailable(pool: Pool) {
+export async function rawOutputConnectionAvailable(pool: Pool, signal?: AbortSignal) {
   try {
-    const role = await pool.query<{ limit: number }>(
-      'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = current_user',
+    const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    const role = await boundedClient(pool, until, signal, (client) =>
+      client.query<{ limit: number }>(
+        'SELECT rolconnlimit AS limit FROM pg_roles WHERE rolname = current_user',
+      ),
     )
     const limit = role.rows[0]?.limit
     if (limit === -1 || (limit !== undefined && limit >= PROCESSING_CONNECTION_LIMIT)) {
@@ -481,6 +484,8 @@ export interface PendingRawOutput {
 }
 
 export interface RawOutputWriter {
+  /** Whether a record queued now would be kept; a turn finalizes no record the writer would drop. */
+  accepts(): boolean
   /** Queues a record and returns at once; a full queue or a closed writer drops it. */
   enqueue(pending: PendingRawOutput): void
   /** Resolves once every queued record is stored or dropped. For tests. */
@@ -526,6 +531,9 @@ export function startRawOutputWriter(
   }
 
   return {
+    accepts() {
+      return !stopped() && queue.length < capacity
+    },
     enqueue(pending) {
       if (stopped()) {
         return
