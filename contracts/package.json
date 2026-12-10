@@ -14,6 +14,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test tests/*.test.ts",
+    "test:policy": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test 'tests/policy/**/*.test.ts'",
     "generate": "node scripts/generate.cjs",
     "check:generated": "node scripts/generate.cjs --check"
   },

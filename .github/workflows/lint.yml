@@ -100,7 +100,7 @@ jobs:
       # Fast tests that read server source as text; the Test job runs them for code changes.
       - name: Source audits
         if: ${{ inputs.intake-static && !inputs.intake }}
-        run: pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts tests/session-failures.test.ts tests/capture-boundaries.test.ts
+        run: pnpm --filter @invimport/intake-server test:policy
 
   markdown:
     name: Markdown

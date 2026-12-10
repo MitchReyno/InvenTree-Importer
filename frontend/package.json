@@ -12,7 +12,9 @@
     "check:masthead": "node scripts/check-masthead-mask.cjs",
     "check:request-targets": "node scripts/check-request-targets.cjs",
     "screenshots": "node scripts/check-screenshots.cjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit --project unit-dom --project policy",
+    "test:policy": "vitest run --project policy --passWithNoTests"
   },
   "dependencies": {
     "@dnd-kit/dom": "0.5.3",

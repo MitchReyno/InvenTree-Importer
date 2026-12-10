@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -776,10 +777,32 @@ INTAKE_TYPECHECKS = [
     "pnpm --filter @invimport/media-decoder typecheck",
     "pnpm --filter @invimport/intake-server typecheck",
 ]
-SOURCE_AUDITS = (
-    "pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts"
-    " tests/session-failures.test.ts tests/capture-boundaries.test.ts"
-)
+SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
+# The source audits the static-only typecheck job must keep running.
+REQUIRED_AUDITS = {
+    "tests/event-kinds.test.ts",
+    "tests/session-failures.test.ts",
+    "tests/capture-boundaries.test.ts",
+}
+
+
+def audit_inventory(script, package=ROOT / "intake-server"):
+    """The files a package test script collects: its named files and its quoted globs, expanded."""
+    files = set()
+    for token in shlex.split(script):
+        if token.startswith("-") or not token.endswith(".ts"):
+            continue
+        if any(character in token for character in "*?["):
+            files.update(
+                path.relative_to(package).as_posix() for path in package.glob(token) if path.is_file()
+            )
+        elif (package / token).is_file():
+            files.add(token)
+    return files
+
+
+def missing_audits(script, package=ROOT / "intake-server"):
+    return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 TEST_COMMANDS = (
     "uv run pytest",
@@ -871,10 +894,13 @@ class WorkflowRouteTests(unittest.TestCase):
             with self.subTest(caller=caller):
                 self.assertTrue(caller_runs(caller))
 
-    def test_audit_files_exist(self):
-        for name in SOURCE_AUDITS.split()[6:]:
-            with self.subTest(name=name):
-                self.assertTrue((ROOT / "intake-server" / name).is_file())
+    def test_policy_script_collects_every_source_audit(self):
+        scripts = json.loads((ROOT / "intake-server" / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
+
+    def test_a_policy_script_missing_an_audit_is_caught(self):
+        script = "tsx --test 'tests/policy/**/*.test.ts' tests/event-kinds.test.ts tests/capture-boundaries.test.ts"
+        self.assertEqual(missing_audits(script), ["tests/session-failures.test.ts"])
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):
