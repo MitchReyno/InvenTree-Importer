@@ -96,6 +96,8 @@ class Engine {
           }
         }
         return ok()
+      case 'image':
+        return ok('sha256:0123abcd 1\n')
       case 'ps':
         if (this.stalled) return { code: null, stdout: '', stderr: 'stalled' }
         return ok([...this.containers].join('\n') + '\n')

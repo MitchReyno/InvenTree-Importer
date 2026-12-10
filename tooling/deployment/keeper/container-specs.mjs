@@ -99,11 +99,25 @@ const ISOLATED = [
   '--pids-limit=128',
 ]
 
+/** The image label that says the guest and its tool worker speak the raw output handshake. */
+export const HANDSHAKE_LABEL = 'io.bench-intake.raw-output-handshake'
+
 /**
  * The tool launch: the egress sidecar and the worker, started detached in that order, then the
- * paired peer the launcher attaches to. `seccomp` is the browser profile's path when it exists.
+ * paired peer the launcher attaches to. `image` is the inspected image ID, so a tag moved during
+ * the turn changes no container; `handshake` is that image's label. `seccomp` is the browser
+ * profile's path when it exists.
  */
-export function toolTurn({ runId, route, guestDir, image, delivery, turnDir, seccomp }) {
+export function toolTurn({
+  runId,
+  route,
+  guestDir,
+  image,
+  handshake = false,
+  delivery,
+  turnDir,
+  seccomp,
+}) {
   const names = containerNames(runId, 'tools')
   const dirs = toolTurnDirectories(turnDir)
   const flag = providerFlag(route)
@@ -157,6 +171,8 @@ export function toolTurn({ runId, route, guestDir, image, delivery, turnDir, sec
     flag,
     '--env',
     `INTAKE_VM_EVIDENCE_DELIVERY=${delivery}`,
+    '--env',
+    `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
     ...(seccomp ? ['--security-opt', `seccomp=${seccomp}`] : []),
     ...credentialMounts,
     '--volume',
@@ -181,6 +197,8 @@ export function toolTurn({ runId, route, guestDir, image, delivery, turnDir, sec
     'INTAKE_VM_TOOL_WORKER=1',
     '--env',
     'INTAKE_VM_REAP_PROOF=1',
+    '--env',
+    `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
     '--volume',
     `${dirs.reap}:/run/reap`,
     '--volume',

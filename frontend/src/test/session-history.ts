@@ -9,6 +9,7 @@ import {
   type SessionHistoryEntryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
+import { serverContinuation } from './continuation'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
 export const H = {
@@ -366,8 +367,19 @@ export function history(
     briefs?: SessionHistoryBriefRefDto[]
   } = {},
 ): SessionHistoryDto {
-  // The read lists attempts newest first, as the server does.
-  const newestFirst = [...attempts].sort((a, b) => b.number - a.number)
+  // The read lists attempts newest first, as the server does, each with its continuation.
+  const newestFirst = [...attempts]
+    .sort((a, b) => b.number - a.number)
+    .map((attempt, index) => ({
+      ...attempt,
+      continuation:
+        attempt.continuation ??
+        serverContinuation({
+          sessionState: attempt.session_state,
+          attemptState: attempt.state,
+          current: index === 0,
+        }),
+    }))
   const page: SessionHistoryDto = {
     session: {
       job_id: H.job,

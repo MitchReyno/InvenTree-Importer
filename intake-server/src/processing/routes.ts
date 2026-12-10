@@ -1,3 +1,4 @@
+import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -105,7 +106,7 @@ export function registerProcessing(
     scope.get(
       '/api/v1/batches/:id/processing',
       { schema: { response: { 200: schemas.ProcessingSnapshot } } },
-      (request) => repository.read(id(request)),
+      async (request) => forReadLevel(request.headers, await repository.read(id(request))),
     )
     scope.post<{ Body: ProcessingStartDto }>(
       '/api/v1/batches/:id/processing',
@@ -171,11 +172,14 @@ export function registerProcessing(
           response: { 200: schemas.SessionHistory },
         },
       },
-      (request) =>
-        readSessionHistory(pool, config, id(request), id(request, 'jobId'), {
-          before: request.query.before,
-          attemptId: request.query.attempt_id,
-        }),
+      async (request) =>
+        forReadLevel(
+          request.headers,
+          await readSessionHistory(pool, config, id(request), id(request, 'jobId'), {
+            before: request.query.before,
+            attemptId: request.query.attempt_id,
+          }),
+        ),
     )
     scope.get(
       '/api/v1/batches/:id/processing/images',

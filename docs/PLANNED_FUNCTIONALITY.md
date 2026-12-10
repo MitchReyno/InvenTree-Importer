@@ -261,13 +261,13 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 
 #### BI-038 — Faster VM agent turns
 
-Each VM guest starts its containers from cold, and most turns wait for that start-up; and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, aiming to roughly halve the guest's code load (a probe import went from about 1.2 s to 0.6 s); live timings land with PR-1 and PR-2. Keeping a guest ready ahead of demand is BI-036.
+VM guests used to load their TypeScript through `tsx` on every start, including database code they never used. The runner image now carries the guest's code prebuilt as bundles, and no bundle imports the database layer. On the real VM, the bundles cut guest start-up (`go` to greeting) from 2.3–4.9 s to 0.8–2.1 s, and the import split saved about 1 s more on most runs. Each guest still starts its containers from cold; keeping one ready ahead of demand is BI-036.
 
 - Change: `faster-vm-agent-turns`
-- Status: Proposed
+- Status: Done — prebuilt guest bundles merged in #549 and the import split in #555, each with real-VM timings in its description. Open defects: #539, #540, #546, #548 and #554.
 - Size: S — a build step, then an import split in the guest: two PRs after the plan.
 - Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
-- OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
+- OpenSpec: [faster-vm-agent-turns](../openspec/changes/archive/2026-12-10-faster-vm-agent-turns/)
 
 #### BI-036 — Prepared VM guests
 
@@ -276,7 +276,7 @@ Even with prebuilt code, a VM turn still waits for its three containers and Node
 - Change: `prepared-vm-guests`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: M — coordinator state, a memory reserve and VM evidence, with the open findings resolved first.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; satisfied.
 - OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
 
 #### BI-037 — Automatic cleanup for VM qualification
@@ -286,17 +286,17 @@ VM qualification is run by hand, and after a failed or timed-out row the operato
 - Change: `automatic-qualification-cleanup`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; satisfied.
 - OpenSpec: [automatic-qualification-cleanup](../openspec/changes/automatic-qualification-cleanup/)
 
 #### BI-039 — One checkout owns the agent VM at a time
 
-Every checkout on a machine points the agent VM at the same runner tag, and nothing stops one checkout from refreshing the image while another checkout's relays are using it. Once BI-038 requires launchers and runner from the same version, that makes the first checkout's guests fail before they greet. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
+Checkouts on one machine that target the same VM and runner tag, as they all do by default (`INTAKE_VM_NAME` and `INTAKE_VM_RUNNER_IMAGE` can override them), can replace each other's image: nothing stops one from refreshing it while another's relays are using it. Since BI-038, launchers and runner must come from the same version: if the refresh puts an image without the guest bundles under a checkout whose launchers start bundles, that checkout's next guest fails before it greets. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
 
 - Change: `vm-checkout-ownership`
 - Status: Proposed — deferred limit from BI-038's plan review; planned in full when picked up.
 - Size: S — an ownership record in the VM, a refusal in setup and refresh, and a two-checkout regression.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; satisfied.
 - OpenSpec: [vm-checkout-ownership](../openspec/changes/vm-checkout-ownership/)
 
 ### Unassessed

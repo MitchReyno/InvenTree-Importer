@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search open and closed issues first, and do not file a duplicate. File this for a defect that already exists in merged code. The form sets the issue type to Bug; change it to Performance or Missing Functionality when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set Effort only when you can give a rough estimate (High, Medium or Low). Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. See docs/KNOWN_ISSUES.md.
+        Search open and closed issues first, and do not file a duplicate. File this for a defect that already exists in merged code. The form sets the issue type to Bug; change it to Performance, Missing Functionality or Testing when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set Effort only when you can give a rough estimate (High, Medium or Low). Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. Leave the status as Backlog. When a change starts whose outcome is fixing the issue, set the status to In progress. See docs/KNOWN_ISSUES.md.
   - type: dropdown
     id: priority
     attributes:

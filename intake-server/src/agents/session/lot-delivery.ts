@@ -12,6 +12,7 @@ import {
   deliverableInboxItem,
   deliverablePayload,
   INBOX_READ_LIMIT,
+  pendingSessionInbox,
   releaseInboxItems,
 } from '#/agents/tools/inbox.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
@@ -75,6 +76,68 @@ export async function groupNeedsWake(client: PoolClient, group: LotGroup) {
     [broken],
   )
   return Boolean(missing.rowCount)
+}
+
+/**
+ * Whether an idle session has work with no new message, so the wake sweep queues it
+ * (`queueSessionResume`): an item still pending for it, or, for a group, a broken pin to repair
+ * (`groupNeedsWake`). A mode the session acknowledged and hasn't worked in is owed a turn too,
+ * even with nothing left to deliver, as after a crash between the acknowledgement and the turn's
+ * settlement. Session reads ask the same.
+ */
+export async function resumeOwed(
+  client: PoolClient,
+  attemptId: string,
+  lineageId: string,
+  group: LotGroup | undefined,
+) {
+  const pending = group
+    ? await groupNeedsWake(client, group)
+    : (await pendingSessionInbox(client, lineageId)) > 0
+  return pending || (await turnOwed(client, attemptId, group))
+}
+
+/**
+ * Whether a queued resume has nothing to do, so its claim puts the session back in the state its
+ * last turn left it in, without a turn (`runSessionTurn`): its only pending items were withdrawn
+ * since it was queued, or for a group no runnable lot has any. A first turn requeued after a
+ * startup timeout never reached the provider, so it still owes the session its opening; a mode the
+ * session acknowledged is still owed a turn, whatever was withdrawn. Session reads ask the same.
+ */
+export async function resumeWithdrawn(
+  client: PoolClient,
+  session: {
+    attemptId: string
+    jobId: string
+    turnCount: bigint
+    startupTimeouts: number
+    providerSessionId: string | null
+  },
+  group: LotGroup | undefined,
+) {
+  const openingOwed = session.startupTimeouts > 0 && session.providerSessionId === null
+  return (
+    session.turnCount > 0n &&
+    !openingOwed &&
+    (group
+      ? (await groupPendingInbox(client, group)) === 0
+      : await withdrawnOnly(client, session.jobId)) &&
+    !(await turnOwed(client, session.attemptId, group))
+  )
+}
+
+/** Whether every item above the lineage's cursor was withdrawn, and there is at least one. */
+async function withdrawnOnly(client: PoolClient, lineageId: string) {
+  const rows = await client.query<{ withdrawn: boolean }>(
+    `SELECT count(*) > 0 AND bool_and(w.item_id IS NOT NULL) AS withdrawn
+       FROM public.agent_session_inbox i
+       LEFT JOIN public.agent_session_inbox_withdrawal w ON w.item_id=i.id
+      WHERE i.session_lineage_id=$1
+        AND i.seq > coalesce((SELECT c.acked_seq FROM public.agent_session_cursor c
+                               WHERE c.session_lineage_id=$1),0)`,
+    [lineageId],
+  )
+  return rows.rows[0]?.withdrawn === true
 }
 
 // The token and live-turn ledger use this key for group controls. All other keys are lineage UUIDs.

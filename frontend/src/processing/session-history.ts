@@ -455,25 +455,16 @@ export function earlierAttemptsOf(
 }
 
 /**
- * Why the history's lot can't message the session it shows while that session goes on: the lot
- * has left it, or Match holds the lot, so the session doesn't read the lot's messages.
+ * Why the history's lot can't message the session it shows, from the server's continuation: the
+ * session doesn't read this lot's messages. Where to send instead is the continuation's advice.
+ * Without a continuation (an older server) there is none, and the inbox's refusal says why.
  */
 export function sessionSendReason(session: SessionHistoryDto['session']) {
   const shown = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
-  const own = shown?.lots?.find((lot) => lot.job_id === session.job_id)
-
-  const working = (lot: { membership: string; held: boolean }) =>
-    lot.membership === 'active' && !lot.held
-
-  const goesOn = shown?.lots?.some((lot) => lot.membership === 'active') === true
-  if (!own || !goesOn || working(own)) {
-    return undefined
-  }
-
-  return own.membership === 'active'
-    ? 'Match is holding this lot, so this session isn’t reading its messages. Send from a lot still working in it.'
-    : 'This lot has left this session. Send messages from a lot still in it.'
+  return shown?.continuation?.lot ? SESSION_NOT_READING : undefined
 }
+
+export const SESSION_NOT_READING = 'This session isn’t reading this lot’s messages.'
 
 /** A drawer's session: its job's attempt as the history lists it, or the history's current one. */
 export function drawerAttemptOf(

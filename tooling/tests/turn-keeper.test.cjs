@@ -40,6 +40,7 @@ fs.mkdirSync(path.join(root, 'attached'), { recursive: true })
 const args = process.argv.slice(2)
 fs.appendFileSync(path.join(root, 'calls.log'), JSON.stringify(args) + '\\n')
 const name = () => args[args.indexOf('--name') + 1]
+const FAKE_IMAGE_ID = 'sha256:0123abcd'
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 function counter(file) {
   const p = path.join(root, file)
@@ -83,6 +84,11 @@ switch (args[0]) {
     for (const n of args.slice(2)) fs.rmSync(path.join(containers, n), { force: true })
     process.exit(0)
   }
+  case 'image':
+    if (process.env.FAKE_IMAGE_INSPECT_FAILS) process.exit(1)
+    // The tag's image ID and its handshake label, which FAKE_LABEL sets; unset is no label.
+    process.stdout.write(FAKE_IMAGE_ID + ' ' + (process.env.FAKE_LABEL ?? '') + '\\n')
+    process.exit(0)
   case 'ps':
     process.stdout.write(fs.readdirSync(containers).join('\\n') + '\\n')
     process.exit(0)
@@ -393,8 +399,14 @@ test('a tool launch makes egress, worker and peer, and writes the reap receipt o
   assert.deepEqual(await w.containers(), [])
   await assert.rejects(stat(join(w.turns, id)))
   const calls = await w.calls()
+  // One inspection, before any container.
+  assert.equal(calls.filter((a) => a[0] === 'image').length, 1)
+  assert.equal(
+    calls.findIndex((a) => a[0] === 'image'),
+    0,
+  )
   const order = calls
-    .filter((a) => a[0] !== 'ps')
+    .filter((a) => a[0] !== 'ps' && a[0] !== 'image')
     .map((a) => `${a[0]}:${a[a.indexOf('--name') + 1] ?? ''}`)
   assert.deepEqual(order.slice(0, 3), [
     `run:bench-tool-${id}-egress`,
@@ -626,4 +638,42 @@ test('a Docker call a crashed keeper left before it reached Docker is ended befo
   // Past the moment the orphaned call would have registered its container.
   await delay(3500)
   assert.deepEqual(await w.containers(), [])
+})
+
+test("every tool container runs the inspected image ID, and the handshake follows the image's label", async (t) => {
+  for (const [label, expected] of [
+    ['1', '1'],
+    ['0', '0'],
+    [undefined, '0'],
+    ['yes', '0'],
+  ]) {
+    const w = await openWorld(t, { env: label === undefined ? {} : { FAKE_LABEL: label } })
+    const id = runId(46)
+    const launch = w.launch(id, { kind: 'tools' })
+    await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
+    const launched = (await w.calls()).filter((a) => a[0] === 'run' || a[0] === 'create')
+    assert.equal(launched.length, 3)
+    for (const args of launched) {
+      assert.ok(args.includes('sha256:0123abcd'), `${label}: ${args}`)
+      assert.ok(!args.includes(IMAGE))
+    }
+    const endpoints = launched.filter((args) => !args.at(-1).endsWith('guest-egress.py'))
+    for (const args of endpoints) {
+      assert.ok(args.includes(`INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${expected}`), `${label}: ${args}`)
+    }
+    // The launch records name the image that runs.
+    assert.match(launch.stderrText(), /"image":"sha256:0123abcd"/)
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  }
+})
+
+test("a tool launch whose image can't be inspected starts nothing", async (t) => {
+  const w = await openWorld(t, { env: { FAKE_IMAGE_INSPECT_FAILS: '1' } })
+  const id = runId(47)
+  const { code, stderr } = await w.launch(id, { kind: 'tools', input: '' }).done
+  assert.equal(code, EXIT_REFUSED)
+  assert.match(stderr, /start_failed/)
+  assert.equal((await w.calls()).filter((a) => a[0] === 'run' || a[0] === 'create').length, 0)
+  await w.until(() => w.removed(id), 'removal')
 })

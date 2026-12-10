@@ -713,9 +713,12 @@ async function guestPairing(context) {
 /** Each side's certificate names its peer role, as the TLS checks on each side require. */
 const HOST_PEER = 'bench-coordinator'
 const GUEST_PEER = 'bench-guest'
-/** Reads a certificate from `input` (`-in <file>`) or standard input, and checks its peer name. */
+/**
+ * Reads a certificate from `input` (`-in <file>`) or standard input, and checks its peer name.
+ * LibreSSL, macOS's `openssl`, prints `subject= CN=…` where OpenSSL prints `subject=CN=…`.
+ */
 const NAMES_PEER = (name, input = '') =>
-  `openssl x509 ${input} -noout -subject -nameopt RFC2253 | grep -Eq '(^subject=|,)CN=${name}(,|$)'`
+  `openssl x509 ${input} -noout -subject -nameopt RFC2253 | grep -Eq '(^subject= ?|,)CN=${name}(,|$)'`
 
 const HOST_PAIRING_VALID = [
   'cd "$1"',

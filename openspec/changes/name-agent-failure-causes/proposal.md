@@ -94,7 +94,7 @@ None.
 ### Modified capabilities
 
 - `processing-agent-sessions`:
-  - added: a failed VM turn is described by its cause; categories follow where a failure came from; resume advice is offered only where a session can resume; a delivery failure doesn't replace an earlier result; a turn recovered from the guest's journal keeps its cause;
+  - added: a failed VM turn is described by its cause; categories follow where a failure came from; resume advice is offered only where a session can resume; the session page says what continues a stopped session (added for #490); a delivery failure doesn't replace an earlier result; a turn recovered from the guest's journal keeps its cause;
   - modified: "Memory exhaustion is its own failure" (a lost final report keeps the memory cause) and "A turn without a free VM connection goes back to the queue" (`agent_vm_unavailable` for every route without a relay except a subscription route without tools, which still needs a sign-in, and for a claimed connection lost before sending on any route).
 - `shared-vm-execution`:
   - modified: "Guest-reported provider error" (a turn settled from the journal keeps the provider error journalled beside its outcome when that record is present and valid at read time, and settles from the outcome alone otherwise).

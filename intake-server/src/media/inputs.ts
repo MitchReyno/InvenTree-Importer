@@ -1,47 +1,21 @@
-import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import type {
-  CaptureSnapshotDto,
-  MediaDerivedRecipeDto,
-  MediaSnapshotDto,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import {
-  assertMediaInputManifest,
   MEDIA_INPUT_MAX_BYTES,
   MEDIA_INPUT_MAX_SUBJECTS,
   MEDIA_INPUT_MAX_VERSIONS,
 } from '@invimport/contracts/media'
-import { strictJson } from '@invimport/contracts/json'
-import { canonicalMedia } from './encoding.ts'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { canonicalMedia } from './canonical.ts'
+import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
+import { sha256 } from '#/digest.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { lockMediaRevision } from './commands.ts'
 import { mediaSnapshot } from './read.ts'
 import { MediaInputUnavailableError, type MediaInputBlockerCode } from './input-errors.ts'
 
-export interface MediaInputVersion {
-  versionId: string
-  evidenceId: string
-  kind: 'original' | 'derived'
-  digest: string
-  byteSize: string
-  mediaType: string
-  recipe: MediaDerivedRecipeDto | null
-}
-
-export type MediaAttachmentSelection = MediaSnapshotDto['attachments'][number]
-
-export interface MediaInputs {
-  batchId: string
-  subjectIds: string[]
-  versions: MediaInputVersion[]
-  attachments: MediaAttachmentSelection[]
-  context?: MediaInputContextDto
-  bytes: Buffer
-  digest: Buffer
-}
+export { decodeMediaInputs, type MediaInputs, type MediaInputVersion } from './input-manifest.ts'
 
 export type MediaSubjectScope = readonly string[]
 
@@ -302,24 +276,5 @@ export function scopeMediaInputs(
     attachments: selectedAttachments,
     bytes,
     digest: sha256(bytes),
-  }
-}
-
-/** Integrity plus the complete interpreted schema, never a generic hash-and-cast. */
-export function decodeMediaInputs(bytes: Buffer, expectedDigest: Buffer): MediaInputs {
-  verifyBytes(bytes, expectedDigest)
-  const manifest = strictJson(bytes.toString('utf8'))
-  assertMediaInputManifest(manifest)
-  if (canonicalMedia(manifest) !== bytes.toString('utf8')) {
-    throw new Error('noncanonical_media_input_manifest')
-  }
-  return {
-    batchId: manifest.batchId,
-    ...(manifest.version === 'media-inputs/3' ? { context: manifest.context } : {}),
-    subjectIds: manifest.subjectIds,
-    versions: manifest.versions,
-    attachments: manifest.attachments,
-    bytes,
-    digest: expectedDigest,
   }
 }

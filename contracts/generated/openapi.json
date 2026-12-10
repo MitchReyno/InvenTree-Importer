@@ -1407,7 +1407,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "query",
+            "description": "The lot whose view of the session the recovery is for: the attempt's own job by default, or a lot of its group.",
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+              "type": "string"
+            }
+          }
+        ]
       },
       "parameters": [
         {
@@ -112791,6 +112802,230 @@
               }
             ]
           },
+          "continuation": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "action",
+              "needs"
+            ],
+            "properties": {
+              "action": {
+                "anyOf": [
+                  {
+                    "const": "message",
+                    "type": "string"
+                  },
+                  {
+                    "const": "queued",
+                    "type": "string"
+                  },
+                  {
+                    "const": "running",
+                    "type": "string"
+                  },
+                  {
+                    "const": "fresh",
+                    "type": "string"
+                  },
+                  {
+                    "const": "replaced",
+                    "type": "string"
+                  },
+                  {
+                    "const": "history",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  }
+                ]
+              },
+              "needs": {
+                "maxItems": 3,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "resume_agents",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unarchive",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sign_in",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "waits_for": {
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "match",
+                      "type": "string"
+                    },
+                    {
+                      "const": "identity",
+                      "type": "string"
+                    },
+                    {
+                      "const": "inventory",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "stopped": {
+                "anyOf": [
+                  {
+                    "const": "cancelled",
+                    "type": "string"
+                  },
+                  {
+                    "const": "failed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "resume_unavailable",
+                    "type": "string"
+                  },
+                  {
+                    "const": "waiting_for_login",
+                    "type": "string"
+                  }
+                ]
+              },
+              "fresh_refusal": {
+                "anyOf": [
+                  {
+                    "const": "unsupported_processing_profile",
+                    "type": "string"
+                  },
+                  {
+                    "const": "batch_archived",
+                    "type": "string"
+                  },
+                  {
+                    "const": "subject_retired",
+                    "type": "string"
+                  },
+                  {
+                    "const": "media_not_ready",
+                    "type": "string"
+                  },
+                  {
+                    "const": "media_input_capacity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "session_not_replaceable",
+                    "type": "string"
+                  },
+                  {
+                    "const": "session_reap_pending",
+                    "type": "string"
+                  },
+                  {
+                    "const": "inventory_waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "identity_waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "match_waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent_profile_retired",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unsupported_processing_stage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent_settings_required",
+                    "type": "string"
+                  },
+                  {
+                    "const": "retained_evidence_required",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unsupported_processing_input",
+                    "type": "string"
+                  },
+                  {
+                    "const": "processing_input_capacity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "processing_channel_unconfigured",
+                    "type": "string"
+                  }
+                ]
+              },
+              "lot": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "standing",
+                  "via"
+                ],
+                "properties": {
+                  "standing": {
+                    "anyOf": [
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "departed",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "via": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "job_id",
+                          "lot_id"
+                        ],
+                        "properties": {
+                          "job_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "lot_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
           "latest_status": {
             "additionalProperties": false,
             "type": "object",
@@ -122896,6 +123131,230 @@
                       "type": "string"
                     }
                   ]
+                },
+                "continuation": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "action",
+                    "needs"
+                  ],
+                  "properties": {
+                    "action": {
+                      "anyOf": [
+                        {
+                          "const": "message",
+                          "type": "string"
+                        },
+                        {
+                          "const": "queued",
+                          "type": "string"
+                        },
+                        {
+                          "const": "running",
+                          "type": "string"
+                        },
+                        {
+                          "const": "fresh",
+                          "type": "string"
+                        },
+                        {
+                          "const": "replaced",
+                          "type": "string"
+                        },
+                        {
+                          "const": "history",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "needs": {
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "resume_agents",
+                            "type": "string"
+                          },
+                          {
+                            "const": "unarchive",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sign_in",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "waits_for": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "match",
+                            "type": "string"
+                          },
+                          {
+                            "const": "identity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "inventory",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "stopped": {
+                      "anyOf": [
+                        {
+                          "const": "cancelled",
+                          "type": "string"
+                        },
+                        {
+                          "const": "failed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "resume_unavailable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting_for_login",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fresh_refusal": {
+                      "anyOf": [
+                        {
+                          "const": "unsupported_processing_profile",
+                          "type": "string"
+                        },
+                        {
+                          "const": "batch_archived",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        },
+                        {
+                          "const": "media_not_ready",
+                          "type": "string"
+                        },
+                        {
+                          "const": "media_input_capacity",
+                          "type": "string"
+                        },
+                        {
+                          "const": "session_not_replaceable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "session_reap_pending",
+                          "type": "string"
+                        },
+                        {
+                          "const": "inventory_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "identity_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "match_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_profile_retired",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported_processing_stage",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_settings_required",
+                          "type": "string"
+                        },
+                        {
+                          "const": "retained_evidence_required",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported_processing_input",
+                          "type": "string"
+                        },
+                        {
+                          "const": "processing_input_capacity",
+                          "type": "string"
+                        },
+                        {
+                          "const": "processing_channel_unconfigured",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "lot": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "standing",
+                        "via"
+                      ],
+                      "properties": {
+                        "standing": {
+                          "anyOf": [
+                            {
+                              "const": "held",
+                              "type": "string"
+                            },
+                            {
+                              "const": "departed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "via": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "job_id",
+                                "lot_id"
+                              ],
+                              "properties": {
+                                "job_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "lot_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
                 },
                 "latest_status": {
                   "additionalProperties": false,
@@ -141250,6 +141709,230 @@
                     }
                   }
                 },
+                "continuation": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "action",
+                    "needs"
+                  ],
+                  "properties": {
+                    "action": {
+                      "anyOf": [
+                        {
+                          "const": "message",
+                          "type": "string"
+                        },
+                        {
+                          "const": "queued",
+                          "type": "string"
+                        },
+                        {
+                          "const": "running",
+                          "type": "string"
+                        },
+                        {
+                          "const": "fresh",
+                          "type": "string"
+                        },
+                        {
+                          "const": "replaced",
+                          "type": "string"
+                        },
+                        {
+                          "const": "history",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "needs": {
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "resume_agents",
+                            "type": "string"
+                          },
+                          {
+                            "const": "unarchive",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sign_in",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "waits_for": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "match",
+                            "type": "string"
+                          },
+                          {
+                            "const": "identity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "inventory",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "stopped": {
+                      "anyOf": [
+                        {
+                          "const": "cancelled",
+                          "type": "string"
+                        },
+                        {
+                          "const": "failed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "resume_unavailable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting_for_login",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fresh_refusal": {
+                      "anyOf": [
+                        {
+                          "const": "unsupported_processing_profile",
+                          "type": "string"
+                        },
+                        {
+                          "const": "batch_archived",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        },
+                        {
+                          "const": "media_not_ready",
+                          "type": "string"
+                        },
+                        {
+                          "const": "media_input_capacity",
+                          "type": "string"
+                        },
+                        {
+                          "const": "session_not_replaceable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "session_reap_pending",
+                          "type": "string"
+                        },
+                        {
+                          "const": "inventory_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "identity_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "match_waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_profile_retired",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported_processing_stage",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_settings_required",
+                          "type": "string"
+                        },
+                        {
+                          "const": "retained_evidence_required",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported_processing_input",
+                          "type": "string"
+                        },
+                        {
+                          "const": "processing_input_capacity",
+                          "type": "string"
+                        },
+                        {
+                          "const": "processing_channel_unconfigured",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "lot": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "standing",
+                        "via"
+                      ],
+                      "properties": {
+                        "standing": {
+                          "anyOf": [
+                            {
+                              "const": "held",
+                              "type": "string"
+                            },
+                            {
+                              "const": "departed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "via": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "job_id",
+                                "lot_id"
+                              ],
+                              "properties": {
+                                "job_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "lot_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
                 "latest_status": {
                   "anyOf": [
                     {
@@ -142184,6 +142867,230 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "continuation": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "action",
+                          "needs"
+                        ],
+                        "properties": {
+                          "action": {
+                            "anyOf": [
+                              {
+                                "const": "message",
+                                "type": "string"
+                              },
+                              {
+                                "const": "queued",
+                                "type": "string"
+                              },
+                              {
+                                "const": "running",
+                                "type": "string"
+                              },
+                              {
+                                "const": "fresh",
+                                "type": "string"
+                              },
+                              {
+                                "const": "replaced",
+                                "type": "string"
+                              },
+                              {
+                                "const": "history",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "needs": {
+                            "maxItems": 3,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "const": "resume_agents",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unarchive",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "sign_in",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "waits_for": {
+                            "minItems": 1,
+                            "maxItems": 3,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "const": "match",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "identity",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "inventory",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "stopped": {
+                            "anyOf": [
+                              {
+                                "const": "cancelled",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "resume_unavailable",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_login",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "fresh_refusal": {
+                            "anyOf": [
+                              {
+                                "const": "unsupported_processing_profile",
+                                "type": "string"
+                              },
+                              {
+                                "const": "batch_archived",
+                                "type": "string"
+                              },
+                              {
+                                "const": "subject_retired",
+                                "type": "string"
+                              },
+                              {
+                                "const": "media_not_ready",
+                                "type": "string"
+                              },
+                              {
+                                "const": "media_input_capacity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "session_not_replaceable",
+                                "type": "string"
+                              },
+                              {
+                                "const": "session_reap_pending",
+                                "type": "string"
+                              },
+                              {
+                                "const": "inventory_waiting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "identity_waiting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "match_waiting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "agent_profile_retired",
+                                "type": "string"
+                              },
+                              {
+                                "const": "unsupported_processing_stage",
+                                "type": "string"
+                              },
+                              {
+                                "const": "agent_settings_required",
+                                "type": "string"
+                              },
+                              {
+                                "const": "retained_evidence_required",
+                                "type": "string"
+                              },
+                              {
+                                "const": "unsupported_processing_input",
+                                "type": "string"
+                              },
+                              {
+                                "const": "processing_input_capacity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "processing_channel_unconfigured",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "lot": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "standing",
+                              "via"
+                            ],
+                            "properties": {
+                              "standing": {
+                                "anyOf": [
+                                  {
+                                    "const": "held",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "departed",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "via": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "job_id",
+                                      "lot_id"
+                                    ],
+                                    "properties": {
+                                      "job_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "lot_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -166316,6 +167223,230 @@
                         }
                       }
                     },
+                    "continuation": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "action",
+                        "needs"
+                      ],
+                      "properties": {
+                        "action": {
+                          "anyOf": [
+                            {
+                              "const": "message",
+                              "type": "string"
+                            },
+                            {
+                              "const": "queued",
+                              "type": "string"
+                            },
+                            {
+                              "const": "running",
+                              "type": "string"
+                            },
+                            {
+                              "const": "fresh",
+                              "type": "string"
+                            },
+                            {
+                              "const": "replaced",
+                              "type": "string"
+                            },
+                            {
+                              "const": "history",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "needs": {
+                          "maxItems": 3,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "const": "resume_agents",
+                                "type": "string"
+                              },
+                              {
+                                "const": "unarchive",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sign_in",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "waits_for": {
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "const": "match",
+                                "type": "string"
+                              },
+                              {
+                                "const": "identity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "inventory",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "stopped": {
+                          "anyOf": [
+                            {
+                              "const": "cancelled",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "resume_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "waiting_for_login",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "fresh_refusal": {
+                          "anyOf": [
+                            {
+                              "const": "unsupported_processing_profile",
+                              "type": "string"
+                            },
+                            {
+                              "const": "batch_archived",
+                              "type": "string"
+                            },
+                            {
+                              "const": "subject_retired",
+                              "type": "string"
+                            },
+                            {
+                              "const": "media_not_ready",
+                              "type": "string"
+                            },
+                            {
+                              "const": "media_input_capacity",
+                              "type": "string"
+                            },
+                            {
+                              "const": "session_not_replaceable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "session_reap_pending",
+                              "type": "string"
+                            },
+                            {
+                              "const": "inventory_waiting",
+                              "type": "string"
+                            },
+                            {
+                              "const": "identity_waiting",
+                              "type": "string"
+                            },
+                            {
+                              "const": "match_waiting",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent_profile_retired",
+                              "type": "string"
+                            },
+                            {
+                              "const": "unsupported_processing_stage",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent_settings_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "retained_evidence_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "unsupported_processing_input",
+                              "type": "string"
+                            },
+                            {
+                              "const": "processing_input_capacity",
+                              "type": "string"
+                            },
+                            {
+                              "const": "processing_channel_unconfigured",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "lot": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "standing",
+                            "via"
+                          ],
+                          "properties": {
+                            "standing": {
+                              "anyOf": [
+                                {
+                                  "const": "held",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "departed",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "via": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "job_id",
+                                    "lot_id"
+                                  ],
+                                  "properties": {
+                                    "job_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "lot_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
                     "lots": {
                       "minItems": 1,
                       "maxItems": 20,
@@ -166425,6 +167556,230 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "continuation": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "action",
+                              "needs"
+                            ],
+                            "properties": {
+                              "action": {
+                                "anyOf": [
+                                  {
+                                    "const": "message",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "queued",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "running",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "fresh",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "replaced",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "history",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "none",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "needs": {
+                                "maxItems": 3,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "resume_agents",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "unarchive",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "sign_in",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "waits_for": {
+                                "minItems": 1,
+                                "maxItems": 3,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "match",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "identity",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "inventory",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "stopped": {
+                                "anyOf": [
+                                  {
+                                    "const": "cancelled",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "failed",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "resume_unavailable",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "waiting_for_login",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "fresh_refusal": {
+                                "anyOf": [
+                                  {
+                                    "const": "unsupported_processing_profile",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "batch_archived",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "subject_retired",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "media_not_ready",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "media_input_capacity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "session_not_replaceable",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "session_reap_pending",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "inventory_waiting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "identity_waiting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "match_waiting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent_profile_retired",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unsupported_processing_stage",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent_settings_required",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "retained_evidence_required",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unsupported_processing_input",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "processing_input_capacity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "processing_channel_unconfigured",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "lot": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "standing",
+                                  "via"
+                                ],
+                                "properties": {
+                                  "standing": {
+                                    "anyOf": [
+                                      {
+                                        "const": "held",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "departed",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "via": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "type": "object",
+                                        "required": [
+                                          "job_id",
+                                          "lot_id"
+                                        ],
+                                        "properties": {
+                                          "job_id": {
+                                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                            "type": "string"
+                                          },
+                                          "lot_id": {
+                                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
                           }
                         }
                       }

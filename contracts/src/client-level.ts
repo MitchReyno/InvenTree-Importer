@@ -7,6 +7,14 @@
 export const CLIENT_LEVEL = 3
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
+ * The read contract a browser build speaks, sent with every request. An older build validates
+ * each response against schemas that reject unknown fields, so a read adds a field only for a
+ * level that knows it, and a request without this header gets the shape it had before. Level 1
+ * reads session continuations.
+ */
+export const READ_LEVEL = 1
+export const READ_LEVEL_HEADER = 'x-intake-read-level'
+/**
  * The database history a response came from, or `none` without a database. A browser sends back
  * the one its state was built on with every write, and a write naming another one is refused.
  */

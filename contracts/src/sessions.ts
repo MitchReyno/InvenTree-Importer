@@ -1,4 +1,5 @@
 import { SessionFailureSummary } from './session-failures.ts'
+import { SessionContinuation } from './session-continuation.ts'
 import { StageMode } from './match-outcome.ts'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
@@ -1050,6 +1051,8 @@ export const SessionGroupLot = object({
   held: Type.Boolean(),
   /** Opt-in display data on the Agents list: the lot's label, or null when it has none. */
   label: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()])),
+  /** How the session continues from this lot. */
+  continuation: Type.Optional(SessionContinuation),
 })
 export type SessionGroupLotDto = Static<typeof SessionGroupLot>
 export const SessionHistoryAttempt = object({
@@ -1083,6 +1086,8 @@ export const SessionHistoryAttempt = object({
     Type.Null(),
   ]),
   failure: Type.Optional(SessionFailureSummary),
+  /** How the session continues from the history's job. */
+  continuation: Type.Optional(SessionContinuation),
   /** A lot group's lots, its anchor lot first, then in the order they joined; absent for a session of one job's lineage. */
   lots: Type.Optional(Type.Array(SessionGroupLot, { minItems: 1, maxItems: MAX_SESSION_LOTS })),
 })

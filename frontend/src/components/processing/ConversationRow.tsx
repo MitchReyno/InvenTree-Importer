@@ -43,6 +43,7 @@ export function ConversationRow({
     return (
       <AttemptDivider
         attempt={item.attempt}
+        jobId={context.jobId}
         loadFailure={loadFailure}
         startFresh={startFresh?.attemptId === item.attempt.id ? startFresh : undefined}
       />

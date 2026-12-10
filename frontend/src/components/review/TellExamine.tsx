@@ -5,7 +5,7 @@ import { confirmPending, editPending, pendingMessage, sendKey } from '#/processi
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, radius, space } from '#/theme/generated/tokens'
-import { chatConfirmation } from '#/components/processing/SessionChatPanel'
+import { CHAT_CONFIRMATION } from '#/components/processing/SessionChatPanel'
 import { AiMark, Button, Small } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
@@ -57,7 +57,6 @@ export function TellExamine({
   if (!lead?.session_state || lead.session_state === 'cancelled' || !chat) {
     return null
   }
-  const state = lead.session_state
 
   async function send(key: string) {
     if (!snapshot.settledAfterHintNow()) {
@@ -74,7 +73,7 @@ export function TellExamine({
     confirmPending(storeKey)
     setText('')
     onDirtyChange?.(false)
-    setOutcome(chatConfirmation(state))
+    setOutcome(CHAT_CONFIRMATION)
   }
 
   return (

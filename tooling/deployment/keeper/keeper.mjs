@@ -9,6 +9,7 @@ import {
   GUEST_DIR,
   IMAGE,
   KINDS,
+  HANDSHAKE_LABEL,
   ROUTES,
   RUN_ID,
   containerNames,
@@ -269,19 +270,21 @@ export class TurnKeeper {
     await syncDirectory(this.turnsDir)
     await guestDirectory(join(entry.guest_dir, 'tool-sessions'), owned)
     const seccompPath = join(entry.guest_dir, 'browser-seccomp.json')
+    const { id, handshake } = await this.inspectImage(entry.image)
     const spec = toolTurn({
       runId: entry.run_id,
       route: entry.route,
       guestDir: entry.guest_dir,
-      image: entry.image,
+      image: id,
+      handshake,
       delivery: entry.delivery,
       turnDir: entry.turn_dir,
       seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
     })
-    await this.launch(run, spec.egress)
-    await this.launch(run, spec.worker)
+    await this.launch(run, { ...spec.egress, image: id })
+    await this.launch(run, { ...spec.worker, image: id })
     await this.waitForSocket(spec.workerSocket)
-    await this.launch(run, spec.peer)
+    await this.launch(run, { ...spec.peer, image: id })
     return spec.attach
   }
 
@@ -290,11 +293,11 @@ export class TurnKeeper {
    * without Docker's answer may still finish in the daemon, so the entry is marked `uncertain` and
    * its removal restarts Docker before trusting an empty list.
    */
-  async launch(run, { role, name, args }) {
+  async launch(run, { role, name, args, image = run.entry.image }) {
     if (run.fenced) {
       throw new Error('docker_restarted')
     }
-    const record = { role, name, image: run.entry.image, args }
+    const record = { role, name, image, args }
     this.log({ event: 'guest_launch', run_id: run.entry.run_id, ...record })
     run.progress({ launch: record })
     const result = await this.docker(args, { timeoutMs: this.createTimeoutMs })
@@ -305,6 +308,28 @@ export class TurnKeeper {
     if (result.code !== 0) {
       throw new Error(`docker_${args[0]}_failed`)
     }
+  }
+
+  /**
+   * One inspection names the image every tool container runs and whether it speaks the raw output
+   * handshake; a missing or other label means it doesn't.
+   */
+  async inspectImage(image) {
+    const result = await this.docker(
+      [
+        'image',
+        'inspect',
+        '--format',
+        `{{.Id}} {{index .Config.Labels "${HANDSHAKE_LABEL}"}}`,
+        image,
+      ],
+      { timeoutMs: LIST_TIMEOUT_MS },
+    )
+    const [id = '', label = ''] = result.stdout.trim().split(' ')
+    if (result.code !== 0 || !/^sha256:[0-9a-f]+$/.test(id)) {
+      throw new Error('image_inspect_failed')
+    }
+    return { id, handshake: label === '1' }
   }
 
   async waitForSocket(path) {

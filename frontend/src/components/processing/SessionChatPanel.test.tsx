@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { IntakeRequestError, processingClient } from '@invimport/contracts/client'
+import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -96,6 +97,7 @@ test('a cancelled session offers a fresh session and takes no messages', () => {
       jobId="job"
       attemptId="attempt"
       state="cancelled"
+      continuation={{ action: 'fresh', needs: [], stopped: 'cancelled' }}
       send={vi.fn()}
       startFresh={startFresh}
     />,
@@ -185,7 +187,7 @@ test('leaving during an unresolved send cannot start a second send of it', async
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
 })
 
-test('a failed session explains that a fresh session is needed after sending', async () => {
+test('a failed session confirms only that the message is queued', async () => {
   const send = vi.fn().mockResolvedValue({ seq: '1' })
   render(
     <SessionChat
@@ -200,7 +202,7 @@ test('a failed session explains that a fresh session is needed after sending', a
   )
   fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Hello?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  expect(await screen.findByText(/start a fresh session to continue/)).toBeVisible()
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Queued\.$/)
 })
 
 test('offers explicit replacement for an incompatible conversation without losing the draft', async () => {
@@ -213,6 +215,7 @@ test('offers explicit replacement for an incompatible conversation without losin
       jobId="job"
       attemptId="attempt"
       state="resume_unavailable"
+      continuation={{ action: 'fresh', needs: [], stopped: 'resume_unavailable' }}
       send={send}
       startFresh={startFresh}
     />,
@@ -686,4 +689,189 @@ test('does not resurrect a discarded send when delayed request preparation hits 
   expect(box).toHaveValue('')
   expect(pendingMessage('draft:batch:discard-before-refusal').text).toBe('')
   expect(hasAnyPendingSend()).toBe(false)
+})
+
+/** Continuations as the server's `decideContinuation` returns them (`agents/session/continuation.ts`). */
+const MESSAGE: SessionContinuationDto = { action: 'message', needs: [] }
+const PAUSED: SessionContinuationDto = { action: 'message', needs: ['resume_agents'] }
+const FAILED: SessionContinuationDto = { action: 'fresh', needs: [], stopped: 'failed' }
+const CANCELLED: SessionContinuationDto = { action: 'fresh', needs: [], stopped: 'cancelled' }
+const REPLACED: SessionContinuationDto = { action: 'replaced', needs: [] }
+
+/** What the panel says for each continuation, written out by hand; null where it says nothing. */
+const NEXT_STEP: [string, SessionStateDto, SessionContinuationDto, string | null, boolean][] = [
+  ['running', 'running', { action: 'running', needs: [] }, null, false],
+  ['waiting for an answer', 'waiting_input', MESSAGE, null, false],
+  [
+    'interrupted',
+    'interrupted',
+    MESSAGE,
+    'This session was interrupted. Send the session a message to continue it.',
+    true,
+  ],
+  [
+    'interrupted while paused',
+    'interrupted',
+    PAUSED,
+    "This session was interrupted. The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+    true,
+  ],
+  [
+    'finished while paused',
+    'finished',
+    PAUSED,
+    "The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+    false,
+  ],
+  [
+    'interrupted in an archived batch',
+    'interrupted',
+    { action: 'message', needs: ['unarchive'] },
+    'This session was interrupted. The batch is archived. Press Resume archived batch, then send the session a message to continue it.',
+    true,
+  ],
+  ['queued', 'queued', { action: 'queued', needs: [] }, null, false],
+  [
+    'queued while paused',
+    'queued',
+    { action: 'queued', needs: ['resume_agents'] },
+    "The batch's agents are paused. Resume the batch's agents, then the queued session continues.",
+    false,
+  ],
+  ['failed', 'failed', FAILED, "This session can't continue. Start a fresh session.", true],
+  [
+    'signed out',
+    'waiting_for_login',
+    { action: 'fresh', needs: ['sign_in'], stopped: 'waiting_for_login' },
+    "This session can't continue. The agent is signed out. Sign the agent in again, then start a fresh session.",
+    true,
+  ],
+  [
+    'cancelled before the worker settles its row',
+    'interrupted',
+    CANCELLED,
+    "This session was cancelled, so it won't continue. Start a fresh session.",
+    true,
+  ],
+  [
+    'held by Match',
+    'interrupted',
+    {
+      action: 'message',
+      needs: [],
+      lot: { standing: 'held', via: { job_id: 'j2', lot_id: 'l2' } },
+    },
+    "Match holds this lot, so the session doesn't read its messages. Send the message from Lot B, a lot still in this session.",
+    false,
+  ],
+]
+
+test.each(NEXT_STEP)(
+  'a session %s says how it continues, from its continuation',
+  (_, state, continuation, expected, fresh) => {
+    render(
+      <SessionChat
+        storeKey={`batch:${_}`}
+        batchId="batch"
+        jobId="job"
+        attemptId="attempt"
+        state={state}
+        continuation={continuation}
+        lotLabel={(lotId) => (lotId === 'l2' ? 'Lot B' : undefined)}
+        send={vi.fn()}
+        startFresh={vi.fn()}
+      />,
+    )
+    const button = screen.queryByRole('button', { name: 'Start a fresh session' })
+    expect(button !== null).toBe(fresh)
+    const paragraph = expected === null ? null : screen.getByText(expected, { exact: false })
+    if (expected === null) {
+      expect(screen.queryByText(/continue|can't|cancelled/)).toBeNull()
+    } else {
+      expect(paragraph).toBeVisible()
+    }
+  },
+)
+
+test('a send says only that it is queued, whatever the session will do next', async () => {
+  for (const [key, state, continuation] of [
+    ['interrupted', 'interrupted', MESSAGE],
+    ['paused', 'interrupted', PAUSED],
+    ['failed', 'failed', FAILED],
+  ] as const) {
+    const view = render(
+      <SessionChat
+        storeKey={`batch:queued-${key}`}
+        batchId="batch"
+        jobId="job"
+        attemptId="attempt"
+        state={state}
+        continuation={continuation}
+        send={vi.fn().mockResolvedValue({ seq: '1' })}
+        startFresh={vi.fn()}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Go on' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/^Queued\.$/)
+    view.unmount()
+  }
+})
+
+/** A panel showing an interrupted session, its continuation from whichever read landed last. */
+function interruptedPanel(continuation: SessionContinuationDto) {
+  return (
+    <SessionChat
+      storeKey="batch:pause-order"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="interrupted"
+      continuation={continuation}
+      send={vi.fn().mockResolvedValue({ seq: '1' })}
+      startFresh={vi.fn()}
+    />
+  )
+}
+
+test.each([
+  ['a pause, then Resume', [PAUSED, MESSAGE]],
+  ['Resume, then a pause', [MESSAGE, PAUSED]],
+] as const)('after %s lands, the advice follows the latest read', async (_, [first, last]) => {
+  const view = render(interruptedPanel(first))
+  fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Go on' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Queued\.$/)
+  view.rerender(interruptedPanel(last))
+  const paused = last === PAUSED
+  expect(screen.queryByText(/The batch's agents are paused/) !== null).toBe(paused)
+  expect(screen.getByText(/send the session a message to continue it/i)).toBeVisible()
+  // The confirmation stays true whichever way the batch went: the message is queued.
+  expect(screen.getByRole('status')).toHaveTextContent(/^Queued\.$/)
+})
+
+test.each([
+  ['replaced', REPLACED, "A newer session took over from this one, so this one won't continue."],
+  [
+    'back in the queue',
+    { action: 'history', needs: [] } as SessionContinuationDto,
+    "This session won't continue. It is kept as history.",
+  ],
+])('a %s session is history: no Start fresh, no composer', (_, continuation, text) => {
+  render(
+    <SessionChat
+      storeKey={`batch:history-${_}`}
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="interrupted"
+      continuation={continuation}
+      send={vi.fn()}
+      startFresh={vi.fn()}
+    />,
+  )
+  expect(screen.getByText(text)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
+  expect(screen.queryByText(/send the session a message/i)).toBeNull()
+  expect(screen.getByLabelText('Message this session')).toBeDisabled()
 })
