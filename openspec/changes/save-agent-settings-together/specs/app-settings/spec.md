@@ -1,0 +1,518 @@
+## ADDED Requirements
+
+### Requirement: Agent settings save with one page Save
+
+Settings › Agents SHALL edit one draft of every agent setting and send nothing until Save. While the draft differs from the saved settings, a bar pinned to the window's bottom SHALL count and name the changes and offer Discard and "Save changes", and each changed field SHALL be marked. Save SHALL send the whole page and its held credential changes as one save under the loaded revision. Discard SHALL restore the saved settings and release held credentials.
+
+#### Scenario: Several changes, one save
+
+- **GIVEN** the saved settings, with sessions at once 3 and Research on Default
+- **WHEN** the operator raises sessions at once to 5, sets Research to Codex GPT-6.2-Sol, edits the new-batch instructions and chooses Save changes
+- **THEN** nothing is sent before Save. One save carries all three changes under the loaded revision, the bar shows Saving… and then disappears, and the page shows the newly saved settings.
+
+#### Scenario: Discard
+
+- **GIVEN** a draft with a changed step model and a checked new Claude key held on the agent VM
+- **WHEN** the operator chooses Discard
+- **THEN** every field shows the saved value, the held key is released, the bar disappears, and nothing is saved
+
+#### Scenario: Pause all stays immediate
+
+- **GIVEN** a draft with unsaved changes
+- **WHEN** the operator chooses Pause all agents
+- **THEN** the pause is sent at once through the existing command, and the draft and its bar are unchanged
+
+#### Scenario: Other Settings pages
+
+- **GIVEN** Settings › InvenTree
+- **WHEN** the operator changes a setting there
+- **THEN** it saves on its own as before, with no page Save bar
+
+#### Scenario: Save with nothing changed
+
+- **GIVEN** a draft equal to the saved settings
+- **WHEN** Settings › Agents renders
+- **THEN** no Save bar shows and no field is marked changed
+
+#### Scenario: A change back to the saved value
+
+- **GIVEN** a draft where only Research was changed
+- **WHEN** the operator sets Research back to its saved choice
+- **THEN** the field loses its mark and, with no other change, the bar disappears
+
+### Requirement: Save refuses an invalid agent settings page
+
+Save SHALL check the page as it would be after the save, counting held credentials as in place, and refuse it, sending nothing, when no provider is on, an on provider lacks a credential for its sign-in method or a valid default model, the default provider is off, a step names an off provider, or a field breaks its limit. Each problem SHALL be marked where it is. The intake server SHALL refuse the same saves. Facts found after a save SHALL NOT block saving.
+
+#### Scenario: Three problems
+
+- **GIVEN** a draft with Claude switched to API key with no key added, and Codex, still the default provider and Research's provider, turned off
+- **WHEN** the operator chooses Save changes
+- **THEN** nothing is sent. The bar says "Can't save: 3 problems". Claude's credential row says it's on but has no key, the default provider says Codex is off, and Research says Codex is off. Show first problem scrolls to Claude's card, and all edits stay.
+
+#### Scenario: No provider on
+
+- **GIVEN** Codex off
+- **WHEN** the operator turns Claude off and chooses Save changes
+- **THEN** Save is refused with "Turn on at least one provider", and nothing is sent
+
+#### Scenario: A removal leaves a provider without a credential
+
+- **GIVEN** Claude on with Subscription and a saved token
+- **WHEN** the operator removes the token, adds no other, and chooses Save changes
+- **THEN** Save is refused on Claude's credential row, and the token stays in place
+
+#### Scenario: Server refuses an invalid save
+
+- **GIVEN** a client that sends a save with every provider off
+- **WHEN** it reaches the intake server
+- **THEN** the server refuses it as invalid agent settings, and neither the settings nor any credential changes
+
+#### Scenario: A refused key found later
+
+- **GIVEN** Claude on with an API key that a later status check refused
+- **WHEN** the operator changes sessions at once and saves
+- **THEN** the save succeeds, and Claude's card keeps its "Key rejected" warning
+
+#### Scenario: Fresh setup
+
+- **GIVEN** no saved agent settings and no credentials
+- **WHEN** the operator writes new-batch instructions and chooses Save changes
+- **THEN** Save is refused because no provider is on. Once they turn Claude on, sign in and save again, the instructions, the provider and the sign-in all save together.
+
+### Requirement: Credential changes held until the page saves
+
+Each provider card SHALL offer the dialog for its selected sign-in method, on or off. A dialog SHALL have the agent VM check a new credential and hold it unsaved, and Use SHALL add it to the draft. Removal and sign-out SHALL be draft changes, after which the card offers Add or Sign in again. The pill SHALL describe what is in place until Save. The browser SHALL keep only a hold reference. A hold SHALL expire an hour after its check.
+
+#### Scenario: A checked key waits for Save
+
+- **GIVEN** Claude using a saved API key
+- **WHEN** the operator enters a new key, the agent VM checks it, and they choose Use this key
+- **THEN** the card keeps "Key saved" for the current key, says a new key checked at that time replaces it on save, and marks the change. Sessions keep using the current key until Save.
+
+#### Scenario: A refused key
+
+- **GIVEN** the Claude API key dialog
+- **WHEN** the operator enters a key that Anthropic refuses
+- **THEN** the dialog stays open saying Anthropic refused the key, Use this key isn't offered, and the draft is unchanged
+
+#### Scenario: Sign out, then sign in as another account
+
+- **GIVEN** Codex signed in with ChatGPT
+- **WHEN** the operator chooses Sign out, then Sign in to ChatGPT, and completes the device sign-in as a different account
+- **THEN** the draft holds the new sign-in, the card names the new account as replacing the current one on save, and the current sign-in keeps working until Save
+
+#### Scenario: Remove without a replacement on an off provider
+
+- **GIVEN** Codex off and signed in
+- **WHEN** the operator signs out and saves
+- **THEN** the save succeeds and Codex is signed out, because an off provider needs no credential
+
+#### Scenario: Held credential expired
+
+- **GIVEN** a Claude key checked and held more than an hour ago, plus other edits
+- **WHEN** the operator chooses Save changes
+- **THEN** nothing is saved. The bar says Claude's new key wasn't saved in time and offers Save the rest, and Save the rest saves the other edits without the key.
+
+#### Scenario: The agent VM can't check
+
+- **GIVEN** the agent VM stopped
+- **WHEN** the operator enters a token and asks for it to be checked
+- **THEN** the dialog says it can't reach the agent VM, nothing is held, and the draft is unchanged
+
+#### Scenario: Host profile API key
+
+- **GIVEN** the host profile `native-agent/2`
+- **WHEN** the operator opens Claude's API key dialog
+- **THEN** it explains that this profile reads the key from the worker environment, offers no key field, and stores nothing
+
+### Requirement: Agent settings saves report their outcome
+
+A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an unknown credential outcome by offering Try again, which finishes or undoes that same save and never sends a second one.
+
+#### Scenario: Changed in another tab
+
+- **GIVEN** this tab's draft changes Research and sessions at once, and another tab has since saved a different sessions at once
+- **WHEN** this tab chooses Save changes
+- **THEN** nothing is saved. The page shows the other tab's settings with this tab's two edits on top, marks sessions at once as changed in both places, and saves only when the operator chooses Save again.
+
+#### Scenario: The swap fails
+
+- **GIVEN** a draft with a checked new Claude key
+- **WHEN** the agent VM can't put the key in place during Save
+- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, and every edit is kept
+
+#### Scenario: Outcome unknown
+
+- **GIVEN** a save whose credential swap was sent but whose answer was lost
+- **WHEN** the save's time runs out
+- **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again finishes or undoes that save under the same save ID, and the page then shows what is in place.
+
+### Requirement: Leaving Settings › Agents with unsaved changes
+
+While the page holds unsaved changes, leaving it within the app SHALL ask "Discard N unsaved changes?", naming held credentials that will be thrown away, with Keep editing and Discard and leave. Reloading or closing the tab SHALL show the browser's leave prompt.
+
+#### Scenario: Leaving with a held key
+
+- **GIVEN** three unsaved changes, one of them a checked new Claude key
+- **WHEN** the operator follows a link to a batch
+- **THEN** the prompt says Claude's checked new key will be thrown away too. Keep editing stays with every edit kept, and Discard and leave releases the held key and navigates.
+
+### Requirement: Off providers stay chosen until the operator changes them
+
+Turning a provider off SHALL change nothing else. Steps set to its models SHALL keep their choice, marked as using a provider that is off. The step picker SHALL still list that provider's models, greyed. The default provider control SHALL grey out providers that are off without changing its value. While the default provider is off, a prominent warning SHALL say so beside the control. Only the operator SHALL turn a provider off; a status check, a refused credential or a failed session SHALL NOT.
+
+#### Scenario: Turning the default provider off
+
+- **GIVEN** Codex is the default provider and Research uses a Codex model
+- **WHEN** the operator turns Codex off
+- **THEN** the default provider still reads Codex, with a warning that Codex is off. Research keeps its Codex choice with "Codex is off. Choose another model or turn Codex on.", and Save refuses until both are fixed.
+
+#### Scenario: A failed check doesn't turn a provider off
+
+- **GIVEN** Claude on, and its status check finds its key refused
+- **WHEN** the card renders
+- **THEN** the switch stays on, the card warns that the key was refused, and nothing is saved
+
+### Requirement: Provider cards keep a fixed height
+
+Both provider cards SHALL have the same height. Each card SHALL show four fixed rows in every state, whether on, off, changed, refused, failed or unknown:
+
+- a header holding the name, the state pill and the On switch, with the same height in every state;
+- the sign-in method;
+- the credential, with its action;
+- the default model and effort.
+
+Explanations, failure details and the model-list source SHALL sit behind help buttons in their rows, not in extra lines.
+
+#### Scenario: Off and failing
+
+- **GIVEN** Claude on with a check that failed and Codex off with a held sign-out
+- **WHEN** the cards render side by side
+- **THEN** both cards and both headers have the same height, and the failure and the sign-out note sit in the credential rows
+
+### Requirement: Agent readiness strip on every page
+
+Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, or its credential is missing, signed out or refused by a check, or its last session couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
+
+#### Scenario: The only provider's key is refused
+
+- **GIVEN** Claude is the only provider on, and its key was refused at the last check
+- **WHEN** the operator opens any batch
+- **THEN** the strip says no provider can run agents, names Claude's refused key, and links to the Providers settings
+
+#### Scenario: The default provider can't run
+
+- **GIVEN** Claude is the default provider, its last session couldn't sign in, and Codex is on and signed in
+- **WHEN** any page renders
+- **THEN** the strip says Claude, the default provider, can't run agents and steps set to Default will fail. Steps set to Codex still run.
+
+#### Scenario: Status unreadable
+
+- **GIVEN** the agent VM is unreachable
+- **WHEN** any page renders
+- **THEN** no readiness strip shows for that reason alone
+
+## MODIFIED Requirements
+
+### Requirement: Agent settings section
+
+Settings › Agents SHALL hold every setting that shapes agent behaviour, in subsections, edited as one draft and saved with the page Save. Every save SHALL use the existing revision check. Running turns SHALL finish with the settings and credentials they started with. Values saved here SHALL apply only to sessions queued, or batches created, after the save.
+
+**Providers.** SHALL show one card for Claude and one for Codex, each set up on its own. Each card holds:
+
+- an On switch;
+- authentication (subscription or API key; keys are never shown), as a segmented control;
+- a default model, chosen with the searchable model picker;
+- its sign-in status, read automatically, and a button that opens the dialog for its sign-in method, whether the provider is on or off.
+
+Below the cards, "Default provider" SHALL choose one provider, as a segmented control that greys out providers that are off without changing its value.
+
+The cards SHALL offer the personal Claude credential (add, replace, remove), a Claude API key, the ChatGPT sign-in (sign in, sign out) and an OpenAI API key, in their dialogs, with every change held until the page saves.
+
+**Sessions.** SHALL hold sessions at once, as a stepper from 1 to 8 with the current slot use, shared by both providers. It SHALL offer Pause all agents through the existing pause command used by the Agents page, and read slot use from the existing agent sessions read.
+
+**Provider and model per step.** For each of Examine, Research, Images and Inventory, a step SHALL offer "Default" (the default provider's default model) or a model of a provider, chosen with the searchable model picker. Providers that are off SHALL be listed greyed. A step set to a provider that is turned off SHALL keep its choice, marked as using a provider that is off.
+
+**Instructions.** SHALL hold "Instructions for every new batch", up to the batch instruction length limit, copied into each batch created after saving.
+
+**Descriptions and naming.** SHALL hold the Part description style, plain text up to 500 characters, which agents follow when proposing Part descriptions. It SHALL also show the per-record "Fill descriptions for" switches and the supplier part description source as deferred.
+
+**Tag suggestions.** SHALL hold "Suggest tags for new batches", the initial Auto tags value of each batch created after saving.
+
+**Web research.** SHALL hold "Allow public web pages" and "Prefer manufacturer datasheets", both on until the operator changes them. "Allow public web pages" SHALL say that it applies to sessions in the VM, that it controls reading pages, and that provider web search stays on either way, sending queries to the session's provider. Both SHALL be disabled with a one-line explanation when the processing profile gives sessions no web access.
+
+#### Scenario: Change sessions at once
+
+- **GIVEN** sessions at once is 3 with 3 slots in use and 1 queued
+- **WHEN** the operator lowers it to 2 and saves the page
+- **THEN** the setting saves with the page's revision, running turns continue, and the queued session waits until fewer than 2 slots are in use
+
+#### Scenario: Stale settings revision
+
+- **GIVEN** settings were changed in another tab
+- **WHEN** this tab saves its draft
+- **THEN** the save is refused as a conflict, the operator's values stay in their controls and fields on top of the newer settings, and fields changed in both places are marked
+
+#### Scenario: Removing the credential updates the card
+
+- **GIVEN** the Claude card shows a saved token
+- **WHEN** the operator removes the personal Claude credential in its dialog, turns Claude off and saves the page, and the server confirms
+- **THEN** the card shows no token
+
+#### Scenario: Sign-in status before a check
+
+- **GIVEN** no check has run this visit
+- **WHEN** Settings › Agents opens
+- **THEN** each provider card shows its status read from the agent VM, with no key asked for and no "Not checked" state
+
+#### Scenario: Collapsing clears the card
+
+- **GIVEN** the Codex sign-in dialog is open and signing in
+- **WHEN** the operator closes it
+- **THEN** its polling stops, nothing is added to the draft, and the card shows a fresh status read from the VM ("Signed in", "Signing in", "Not signed in", or unknown with its reason) rather than the dialog's last result
+
+#### Scenario: Editing the key while signing in
+
+- **GIVEN** the Codex dialog is signing in
+- **WHEN** the operator looks for a management key to edit
+- **THEN** the dialog has no key field, that sign-in keeps polling until the dialog is closed, and the card's status still comes from the VM
+
+#### Scenario: Sign-in completes
+
+- **GIVEN** the Codex dialog signing in
+- **WHEN** the VM confirms the ChatGPT account and the operator chooses Use this sign-in, then saves the page
+- **THEN** before the save the card still describes the current sign-in and marks the new one as unsaved; after the save the card reads "Signed in"
+
+#### Scenario: Check fails
+
+- **GIVEN** a status read that fails (the VM stopped, unpaired or not answering)
+- **WHEN** the card reads its status, or the operator chooses Check again
+- **THEN** the pill shows the unknown state with its reason, such as "Can't reach the agent VM", no provider is shown as signed out, and no provider is turned off
+
+#### Scenario: Mixing providers across steps
+
+- **GIVEN** both providers are on, the default provider is Claude with Opus 5.5, Research is set to Codex GPT 6 and Images to Claude Sonnet 5.5
+- **WHEN** those choices have saved and a batch is processed
+- **THEN** new Research sessions run on Codex with GPT 6 and Codex's sign-in method, Images on Claude Sonnet, Examine and Inventory on Claude Opus, and sessions already queued keep what they were sealed with
+
+#### Scenario: Turning a provider off
+
+- **GIVEN** Research is set to a Codex model and Claude is also on
+- **WHEN** the operator turns Codex off
+- **THEN** Research keeps its Codex choice, marked "Codex is off", the default provider keeps its value, and Save refuses until Research uses a provider that is on or Codex is turned back on
+
+#### Scenario: No provider on
+
+- **GIVEN** Codex is off
+- **WHEN** the operator turns Claude off too and chooses Save changes
+- **THEN** Save is refused with "Turn on at least one provider", and nothing is sent
+
+#### Scenario: Other settings before any provider
+
+- **GIVEN** a fresh setup with no saved settings and no provider on
+- **WHEN** the operator writes new-batch instructions and chooses Save changes
+- **THEN** Save is refused because no provider is on, the instructions stay in the field, and they save once a provider is turned on with a credential in the same draft
+
+#### Scenario: Instructions copied once
+
+- **GIVEN** saved new-batch instructions
+- **WHEN** a batch is created, and the instructions are later changed in Settings
+- **THEN** the batch's Custom instructions hold the text saved at creation, and the later change affects only batches created after it
+
+#### Scenario: Description style too long
+
+- **GIVEN** a Part description style over 500 characters
+- **WHEN** the operator chooses Save changes
+- **THEN** the field shows the limit, Save is refused with nothing sent, and the text stays in the field
+
+#### Scenario: Turning public web pages off
+
+- **GIVEN** VM tool sessions and "Allow public web pages" on
+- **WHEN** the operator turns it off and saves the page
+- **THEN** sessions queued after the save run without public web access, and sessions already queued or running keep the value they were sealed with
+
+#### Scenario: Profile without web access
+
+- **GIVEN** a profile other than `shared-vm-agent/3`
+- **WHEN** Settings › Agents opens
+- **THEN** both Web research switches are disabled with an explanation that this profile's sessions have no web access, and their saved values are unchanged
+
+### Requirement: Provider sign-in status is read automatically
+
+Each provider card SHALL show the status of its selected sign-in method as a state pill read from the agent VM when the section opens, after a save that changes a credential, and on "Check again", with no key needed. The pill SHALL say only what the VM can report:
+
+- Claude subscription: "Token saved" or "No token".
+- Codex subscription: "Signed in", "Signing in" or "Not signed in".
+- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider.
+- Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
+
+A status read SHALL NOT turn a provider off or change the draft.
+
+#### Scenario: Opening Settings
+
+- **GIVEN** a saved Claude token and Codex signed out
+- **WHEN** Settings › Agents opens
+- **THEN** Claude's pill says "Token saved", Codex's says "Not signed in", no key is asked for, and no "Not checked" state shows.
+
+#### Scenario: VM unreachable
+
+- **GIVEN** the agent VM is stopped
+- **WHEN** the card renders
+- **THEN** the pill says "Can't reach the agent VM", not "No token" or "Not signed in".
+
+#### Scenario: Check again while the VM checks Codex
+
+- **GIVEN** Codex signed in, last checked some minutes ago
+- **WHEN** the operator chooses Check again
+- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it, and the card reads the VM again until that check lands, a read fails or about 15 seconds pass; once the check finishes it says "Checked just now".
+
+#### Scenario: A refused API key
+
+- **GIVEN** Claude on with a saved API key that Anthropic now refuses
+- **WHEN** the operator chooses Check again
+- **THEN** the pill says "Key rejected" with the check's time, the switch stays on, and the readiness strip follows the rules for a provider that can't run
+
+### Requirement: Subscription sign-in in a dialog
+
+Each provider card SHALL open the dialog for its selected sign-in method, and no dialog SHALL ask for a management key. The dialog SHALL reach credentials only through the intake API, and a fresh credential read through that API SHALL return no token or key.
+
+- **Claude subscription token dialog:** takes the token. A shape check runs first; "Use this token" then appears only after the agent VM has checked and held it. Otherwise the dialog stays open with the reason.
+- **API key dialogs:** take the key, with the same shape check, check and hold.
+- **Codex dialog:** runs the ChatGPT device sign-in. "Use this sign-in" appears once the VM confirms the account and holds the sign-in.
+
+Each dialog SHALL give the S1 step-by-step instructions for getting its credential.
+
+#### Scenario: An API key pasted as a token
+
+- **GIVEN** the Claude subscription token dialog
+- **WHEN** the operator pastes an API key and asks for it to be checked
+- **THEN** the dialog stays open with "That looks like an API key, not a subscription token", and nothing is sent
+
+#### Scenario: Wrong management key
+
+- **GIVEN** the Claude dialog
+- **WHEN** the operator opens it and checks a token
+- **THEN** the dialog has no management-key field, the check does not depend on one, and a refused check leaves the draft and the stored token unchanged
+
+#### Scenario: The agent VM cannot take the change
+
+- **GIVEN** the Claude dialog, and the agent VM stopped, unpaired or still on an image without held credentials
+- **WHEN** the operator enters a token and asks for it to be checked
+- **THEN** the dialog stays open with the reason, nothing is held or added to the draft, and the saved token is kept
+
+#### Scenario: Token replaced elsewhere
+
+- **GIVEN** a draft holding a checked token, and the token replaced by a save from another tab since the page loaded
+- **WHEN** the operator chooses Save changes
+- **THEN** the save is refused as a conflict, the held token is kept in the draft on top of the newer settings, and the credential row is marked as changed in both places
+
+#### Scenario: Codex sign-in
+
+- **GIVEN** the Codex dialog with a code shown
+- **WHEN** the operator approves the code at OpenAI
+- **THEN** the dialog shows the signed-in account with Use this sign-in, and the card's pill keeps describing the current sign-in until the page saves
+
+#### Scenario: Revision read
+
+- **GIVEN** the Claude dialog
+- **WHEN** it reads the current revision
+- **THEN** that read is a GET through the intake API, returns no token, and is not sent by live reconciliation
+
+#### Scenario: Device code from status
+
+- **GIVEN** a Codex sign-in the server has already remembered as started
+- **WHEN** the dialog shows the device code
+- **THEN** the code comes from the following status read, and the remembered start response contains no user code
+
+#### Scenario: Device code stays out of the cache
+
+- **GIVEN** the Codex dialog polling a sign-in
+- **WHEN** a status result that includes the device code is stored for the poll
+- **THEN** the cached seed and the cached poll result have no user code, including before the next poll resolves, and the code on screen is held only by the dialog
+
+#### Scenario: A newer token typed while a check runs
+
+- **GIVEN** the Claude dialog checking one token
+- **WHEN** the operator replaces the text with another token before the check answers
+- **THEN** Use this token is not offered for the first token, and the dialog asks for the new text to be checked
+
+### Requirement: Closing a sign-in dialog drops its work
+
+Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, ignore any late response and release any credential it checked but did not add to the draft. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires. A credential already added to the draft SHALL stay held until the page saves or discards.
+
+#### Scenario: Closing during a request
+
+- **GIVEN** the Codex dialog polling a sign-in
+- **WHEN** the operator closes it and opens it again
+- **THEN** one final poll runs and a login still pending is cancelled, later answers from the old dialog are ignored, and the new dialog shows only its own sign-in
+
+#### Scenario: Closing after a check, before Use
+
+- **GIVEN** the Claude API key dialog with a key checked and held
+- **WHEN** the operator closes it without choosing Use this key
+- **THEN** the held key is released and the draft is unchanged
+
+### Requirement: Models listed from each provider
+
+Each model picker SHALL list the models the provider offers for its current sign-in, read from that provider with the read's time and, for a CLI read, its CLI version, each shown by its name with the exact ID beside it and found by either. Aliases SHALL be folded into the model they stand for, and hidden models left out. Claude models of major version 4 or lower, or below Claude's newest listed major version, SHALL sit in a collapsed "Older models" group.
+
+#### Scenario: Claude's models by name
+
+- **GIVEN** Claude signed in with a subscription in the agent VM and a catalogue read at 09:12
+- **WHEN** the operator opens Research's picker and types "son"
+- **THEN** Claude lists "Sonnet 5.5" with `claude-sonnet-5-5` and "Sonnet 5" with `claude-sonnet-5`, the collapsed Older models group holds "Sonnet 4.6", and the card says "13 models · read from Anthropic’s models API in the agent VM today 09:12".
+
+#### Scenario: Only older models listed
+
+- **GIVEN** a Claude list holding only 4.x models
+- **WHEN** a Claude picker opens
+- **THEN** they all sit in the collapsed Older models group.
+
+#### Scenario: Codex with an API key
+
+- **GIVEN** Codex signed in with an API key whose models list includes only some of the catalogue built into the Codex version
+- **WHEN** a Codex picker opens
+- **THEN** it lists the built-in catalogue, and each model the key can't use says so and can still be chosen.
+
+#### Scenario: An exact ID still works
+
+- **GIVEN** a model the list doesn't include
+- **WHEN** the operator types its exact ID
+- **THEN** the picker still offers "Use “…” with Claude" after the model ID check, as before.
+
+### Requirement: A provider that lists no models for its sign-in
+
+When the provider lists no models for its sign-in, as the pinned Claude CLI doesn't for a setup token when Anthropic's models endpoint refuses subscription tokens, the built-in list SHALL show with that reason and a pointer to typing an exact ID, with Effort offering no level beyond Default and a saved one, and SHALL be read again only on the normal schedule or on request.
+
+#### Scenario: Claude signed in with a setup token
+
+- **GIVEN** Claude's subscription signed in in the agent VM with a setup token, Anthropic's models endpoint refusing subscription tokens, and the last read falling back to the CLI, which answered only its aliases
+- **WHEN** a Claude picker opens or the Claude card shows
+- **THEN** the picker lists the built-in models with "Claude doesn’t list models for a setup token. Type an exact ID to use another model.", the card says "Built-in list · Claude doesn’t list models for a setup token", Effort offers Default and keeps a saved level without offering others, a typed exact ID is accepted, and no read is retried before the 12-hour schedule unless Check again or a sign-in change asks for one.
+
+#### Scenario: A full list after a setup-token read
+
+- **GIVEN** Claude's last read recorded as listing no models for a setup token
+- **WHEN** a later read returns models by their exact IDs
+- **THEN** that list is stored and shown as current.
+
+#### Scenario: A setup token listed by Anthropic
+
+- **GIVEN** Claude's subscription signed in in the agent VM with a setup token, and Anthropic's models endpoint answering it
+- **WHEN** a Claude picker opens or the Claude card shows
+- **THEN** the picker lists Claude's models by exact ID with the effort levels each accepts, the card says how many and that they were read from Anthropic’s models API in the agent VM, and no setup-token notice shows.
+
+## REMOVED Requirements
+
+### Requirement: Agent settings save as they change
+
+**Reason**: Settings › Agents now saves with one page Save, so controls no longer save on their own.
+
+**Migration**: "Agent settings save with one page Save", "Save refuses an invalid agent settings page" and "Agent settings saves report their outcome" replace it. The other Settings pages keep their own saving behaviour.
+
+### Requirement: Agent settings text keeps an explicit Save
+
+**Reason**: Text fields are part of the page draft, saved by the same page Save as every other setting.
+
+**Migration**: "Agent settings save with one page Save" covers text fields. Discard restores the saved text.
