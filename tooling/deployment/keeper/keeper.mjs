@@ -131,6 +131,8 @@ export class TurnKeeper {
     this.config = undefined
     // Set while Docker restarts for an uncertain create; starts are refused meanwhile.
     this.dockerRecovery = undefined
+    // The restart that fenced each run, until it is removed: its lost creates need no other.
+    this.fencedBy = new Map()
   }
 
   /**
@@ -358,6 +360,7 @@ export class TurnKeeper {
     await run.created.catch(() => undefined)
     await this.finishRemoval(run.entry)
     this.runs.delete(run.entry.run_id)
+    this.fencedBy.delete(run.entry.run_id)
     this.runsChanged()
   }
 
@@ -389,13 +392,16 @@ export class TurnKeeper {
    */
   recoverDocker(runId) {
     this.log({ event: 'uncertain_create_docker_restart', run_id: runId })
-    this.dockerRecovery ??= (async () => {
-      // Every run admitted so far makes no further Docker call and gets no start answer, and is
-      // removed after the restart, so even a container created and attached late is ended.
-      const fenced = [...this.runs.values()]
-      for (const run of fenced) {
-        run.fenced = true
-      }
+    if (this.dockerRecovery) {
+      return this.dockerRecovery
+    }
+    // Every run admitted so far makes no further Docker call and gets no start answer, and is
+    // removed after the restart, so even a container created and attached late is ended.
+    const fenced = [...this.runs.values()]
+    for (const run of fenced) {
+      run.fenced = true
+    }
+    this.dockerRecovery = (async () => {
       // A call already running would otherwise reach the restarted engine.
       await this.untilSucceeded('orphan_docker_calls', () =>
         this.endOrphanCalls({ timeoutMs: LIST_TIMEOUT_MS }),
@@ -409,6 +415,9 @@ export class TurnKeeper {
     })().finally(() => {
       this.dockerRecovery = undefined
     })
+    for (const run of fenced) {
+      this.fencedBy.set(run.entry.run_id, this.dockerRecovery)
+    }
     return this.dockerRecovery
   }
 
@@ -416,7 +425,9 @@ export class TurnKeeper {
     entry.phase = 'removing'
     await this.untilWritten(() => this.journal.write(entry))
     if (entry.uncertain && !dockerRestarted) {
-      await this.recoverDocker(entry.run_id)
+      // Every call of a fenced run ended before its restart, which covers any create it lost even
+      // if the loss was only seen after that restart finished.
+      await (this.fencedBy.get(entry.run_id) ?? this.recoverDocker(entry.run_id))
     }
     await this.removeContainers(entry)
     if (entry.kind === 'tools' && entry.turn_dir) {

@@ -61,6 +61,8 @@ class Engine {
     this.socketWaiters = new Map()
     this.exitedWorkers = new Set()
     this.restarting = []
+    this.lost = new Set()
+    this.killed = []
     this.peers = new Set()
     this.stalled = false
     this.restarts = 0
@@ -135,9 +137,11 @@ class Engine {
   }
 
   async restart() {
-    if (![...this.keeper().runs.values()].some((run) => run.entry.uncertain)) {
-      this.violations.push('Docker restarted with no uncertain create')
+    // Each restart needs a create lost since the last one began; one already covered needs none.
+    if (this.lost.size === 0) {
+      this.violations.push('Docker restarted with no create lost since the last restart')
     }
+    this.lost.clear()
     this.restarts += 1
     this.stalled = false
     this.late = []
@@ -155,13 +159,23 @@ class Engine {
     return Boolean(done)
   }
 
-  /** `endOrphanCalls`: every create or run call still running is killed. */
+  /**
+   * `endOrphanCalls`: every create or run call still running is killed. The keeper may only see a
+   * killed call's result later, even after the restart (`killedCallReturns`).
+   */
   endCalls() {
     for (const create of this.pending.splice(0)) {
       this.late.push({ name: create.name, runId: create.name.match(/[0-9a-f-]{36}/)[0] })
-      create.answer({ code: null, stdout: '', stderr: 'killed' })
+      this.lost.add(create.name)
+      this.killed.push(create)
     }
     return ok()
+  }
+
+  killedCallReturns() {
+    const create = this.killed.shift()
+    create?.answer({ code: null, stdout: '', stderr: 'killed' })
+    return create?.name
   }
 
   close() {
@@ -266,6 +280,8 @@ async function scenario(seed) {
       [...engine.containers],
       engine.restarts,
       engine.workers.length,
+      engine.killed.length,
+      engine.restarting.length,
     ])
   // Pending file work: the keeper only ever waits on that, on the engine, or on a retry timer.
   const fileWork = () =>
@@ -284,6 +300,7 @@ async function scenario(seed) {
   // The CLI gives up; the engine may still register the container until it restarts.
   const timeOut = (create) => {
     engine.late.push({ name: create.name, runId: create.name.match(/[0-9a-f-]{36}/)[0] })
+    engine.lost.add(create.name)
     create.answer({ code: null, stdout: '', stderr: 'timed out' })
   }
 
@@ -328,6 +345,9 @@ async function scenario(seed) {
     },
     restartDone() {
       return engine.restartDone() ? 'restart returns' : 'none'
+    },
+    killedCallReturns() {
+      return engine.killedCallReturns() ?? 'none'
     },
     workerExits() {
       const worker = pick(engine.workers, (w) => w.name)
@@ -413,6 +433,7 @@ async function scenario(seed) {
     ['workerReady', 2],
     ['workerExits', 1],
     ['restartDone', 2],
+    ['killedCallReturns', 2],
     ['attach', 3],
     ['fail', 1],
     ['timeout', 2],
@@ -459,6 +480,7 @@ async function scenario(seed) {
       }
       for (const worker of engine.workers.splice(0)) await engine.workerReady(worker)
       while (engine.restartDone());
+      while (engine.killedCallReturns());
     }
     trace.push('-- runs from before a restart end without their launchers')
     const fenced = () =>
