@@ -1,9 +1,10 @@
 import styled from 'styled-components'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { SourceChip } from '#/components/ui'
+import { PhotoStage, SourceChip } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
+import { CropFallback } from './CropFallback'
 import { EntryCrop } from './history-styles'
 
 type CurrentObservation = NonNullable<
@@ -22,11 +23,14 @@ export function ObservationReading({
   const reading = observation.readings.text ?? observation.readings.markings.join(' · ')
   return (
     <Observation>
-      <EntryCrop
-        src={observationCrop(batchId, observation.id)}
-        alt={`Crop of the observation: ${reading}`}
-        loading="lazy"
-      />
+      <EntryCrop>
+        <PhotoStage
+          image={{ src: observationCrop(batchId, observation.id) }}
+          alt={`Crop of the observation: ${reading}`}
+          fit="contain"
+          fallback={<CropFallback />}
+        />
+      </EntryCrop>
       <span>
         {reading}{' '}
         <SourceChip

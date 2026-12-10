@@ -13,8 +13,18 @@ import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/s
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
+import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
+import {
+  launchFields,
+  newGuestLaunch,
+  newSampleId,
+  startedBy,
+  timingEvent,
+  type GuestAsker,
+  type GuestLaunch,
+} from './turn-timing.ts'
 import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
@@ -208,6 +218,8 @@ export async function startSessionBridge(
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
   const idle = new Map<TLSSocket, Frames>()
+  // Guests that send a turn's raw output record after its final frame when asked.
+  const trailerPeers = new WeakSet<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
@@ -232,6 +244,10 @@ export async function startSessionBridge(
   // Whether each provider's latest turn guest greeted with the credential command capability.
   const commandCapable = new Map<StatusProvider, boolean>()
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
+  // Guests asked for on a lane offer, by peer, until the offer's connection closes.
+  const launches = new Map<string, GuestLaunch>()
+  // The launch behind each admitted turn connection; one without came from an older relay.
+  const turnLaunch = new WeakMap<TLSSocket, GuestLaunch>()
   const startupGate = new StartupGate(turnTiming.startupHoldMs)
   // The VM's memory as the latest turn greeting reported it; an older guest reports none.
   let vmMemory: number | undefined
@@ -299,6 +315,9 @@ export async function startSessionBridge(
           if (greeting.terminalProbe === true) {
             probePeers.add(socket)
           }
+          if (greeting[RAW_OUTPUT_FIELD] === true) {
+            trailerPeers.add(socket)
+          }
           if (greeting.claudeSubscription === true) {
             subscriptions.set(socket, 'claude')
             statusCapable.set('claude', greeting.providerStatus === true)
@@ -333,6 +352,11 @@ export async function startSessionBridge(
           routeAdmissions.set(key, (routeAdmissions.get(key) ?? 0) + 1)
           idle.set(socket, frames)
           if (launched) {
+            const launch = launches.get(peer)
+            if (launch) {
+              turnLaunch.set(socket, launch)
+              timingEvent('vm_guest_greeted', launchFields(launch))
+            }
             offers.admitted(peer)
             closeIfUnclaimed(socket)
           }
@@ -771,10 +795,19 @@ export async function startSessionBridge(
   }
 
   /** Asks the relay behind an offer to start its guest, whose TLS connection follows. */
-  function startGuest(socket: Socket) {
+  function startGuest(socket: Socket, askedBy: GuestAsker) {
+    const launch = newGuestLaunch(peerKey(socket), askedBy)
+    launches.set(launch.peer, launch)
+    // A later offer may reuse the peer address once this one closes; leave its launch alone.
+    socket.once('close', () => {
+      if (launches.get(launch.peer) === launch) {
+        launches.delete(launch.peer)
+      }
+    })
     socket.removeAllListeners('data')
     socket.pause()
     socket.write(LANE_START)
+    timingEvent('vm_guest_go', launchFields(launch))
     server.emit('connection', socket)
   }
 
@@ -782,13 +815,13 @@ export async function startSessionBridge(
    * Starts a guest for `route` when its waiters have no idle or starting connection; each
    * waiter's poll calls this, and the offers start no more than the waiters need.
    */
-  function demand(route: GuestRoute) {
+  function demand(route: GuestRoute, askedBy: GuestAsker) {
     if (lifetime.signal.aborted) {
       return
     }
     const offer = offers.next(routeKey(route))
     if (offer) {
-      startGuest(offer)
+      startGuest(offer, askedBy)
     }
   }
 
@@ -851,7 +884,7 @@ export async function startSessionBridge(
     const available = () => {
       const peer = idlePeer(manifest, true, reap)
       if (!peer) {
-        demand(route)
+        demand(route, { kind: 'probe' })
       }
       return peer
     }
@@ -898,6 +931,7 @@ export async function startSessionBridge(
     manifest: Record<string, unknown>,
     deadline: number,
     signal: AbortSignal,
+    sampleId: string,
   ) {
     const key = routeKey(route)
     const leave = offers.wait(key)
@@ -927,7 +961,7 @@ export async function startSessionBridge(
             !busyConnection(route)
           throw noConnection(route, relaySeen && !unusable)
         }
-        demand(route)
+        demand(route, { kind: 'turn', sampleId })
         await delay(100, undefined, { signal: waiting }).catch((error: unknown) => {
           // Closed with nothing sent: the turn goes back to the queue, as a cancellation doesn't.
           if (!signal.aborted) {
@@ -991,8 +1025,35 @@ export async function startSessionBridge(
     const toolWorker = route.toolWorker
     const waitMs = toolWorker ? turnTiming.toolWorkerPeerWaitMs : turnTiming.peerWaitMs
     const deadline = Date.now() + waitMs
-    const [socket, frames] = await turnConnection(route, context.manifest, deadline, context.signal)
+    const sampleId = newSampleId()
+    const idleAtStart = new Set(idle.keys())
+    timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
+    const [socket, frames] = await turnConnection(
+      route,
+      context.manifest,
+      deadline,
+      context.signal,
+      sampleId,
+    )
     const client = new Client({ name: 'shared-vm', version: '1' })
+    let providerAdmitted = false
+
+    // The provider's first validated frame admits the turn; later frames and releases log nothing.
+    const admitProvider = () => {
+      if (!providerAdmitted) {
+        providerAdmitted = true
+        const launch = turnLaunch.get(socket)
+        timingEvent('vm_turn_admitted', {
+          sample_id: sampleId,
+          route: routeKey(route),
+          peer: peerKey(socket),
+          was_idle: idleAtStart.has(socket),
+          started_by: startedBy(launch, sampleId),
+          ...(launch ? { launch_id: launch.launchId } : {}),
+        })
+      }
+      admitted()
+    }
 
     const stop = () => socket.destroy()
 
@@ -1012,6 +1073,34 @@ export async function startSessionBridge(
       ...(toolWorker ? { protected_hosts: options!.protectedHosts, evidenceRelease: 1 } : {}),
     }
     let dispatched = false
+    // Asked for only from a guest that offers it, for a turn whose runner keeps a record.
+    const rawOutput = context.rawOutput
+    const selection = context.manifest.agent
+    const trailer = rawOutput && selection && trailerPeers.has(socket) ? rawOutput : undefined
+    // Set once the trailer reader owns the connection; nothing here closes it after that.
+    let handedOff = false
+
+    const handOff = () => {
+      if (!trailer || !selection) {
+        return
+      }
+      context.signal.removeEventListener('abort', stop)
+      handedOff = true
+      trailer.collect(
+        trailerSource(
+          selection.provider,
+          awaitTrailer({
+            frames,
+            socket,
+            route: selection,
+            hop: 'final',
+            cutoff: trailer.cutoff,
+            signal: trailer.discarded,
+          }),
+        ),
+      )
+    }
+
     try {
       if (context.manifest.profile_id === 'synthetic-session/1') {
         await client.connect(
@@ -1037,7 +1126,12 @@ export async function startSessionBridge(
           throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
-        await frames.send(command)
+        // The cutoff goes beside the recorded command, as the time left when it is sent.
+        await frames.send(
+          trailer
+            ? { ...command, [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } }
+            : command,
+        )
       }
 
       await (context.sendGate ? context.sendGate(send) : send())
@@ -1047,6 +1141,7 @@ export async function startSessionBridge(
         const end = readFinalFrame(msg, context.manifest.agent?.provider)
         if (end && end.outcome !== 'done') {
           dispatched = false
+          handOff()
           throw turnEndError(end)
         }
         if (
@@ -1064,7 +1159,7 @@ export async function startSessionBridge(
           ) {
             throw new Error('invalid_provider_identity')
           }
-          admitted()
+          admitProvider()
           await turn.onStarted({ providerSessionId, actualModel })
           await frames.send({ ok: true })
           continue
@@ -1075,7 +1170,7 @@ export async function startSessionBridge(
           if (sealed === undefined || msg.sentEffort !== sealed) {
             throw new Error('invalid_sent_effort')
           }
-          admitted()
+          admitProvider()
           await turn.onEffortSent(sealed)
           await frames.send({ ok: true })
           continue
@@ -1172,10 +1267,11 @@ export async function startSessionBridge(
           continue
         }
         if (end?.outcome === 'done') {
+          handOff()
           return
         }
         if (msg.started === true && context.manifest.profile_id === 'synthetic-session/1') {
-          admitted()
+          admitProvider()
           await turn.onStarted({
             providerSessionId: 'synthetic-' + context.manifest.batch_id,
             actualModel: 'synthetic',
@@ -1243,7 +1339,9 @@ export async function startSessionBridge(
       throw error
     } finally {
       context.signal.removeEventListener('abort', stop)
-      socket.destroy()
+      if (!handedOff) {
+        socket.destroy()
+      }
       await client.close()
     }
   }

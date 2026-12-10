@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import {
@@ -18,6 +19,7 @@ import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
+import { continuationEnded } from '#/processing/continuation'
 import {
   newestInboxSeq,
   unreadPendingSends,
@@ -48,6 +50,8 @@ type Props = {
   step: ProcessingStep
   client: Required<Pick<ProcessingClient, 'history' | 'chat'>> & Pick<ProcessingClient, 'brief'>
   loadFailure?: FailureLoader
+  /** The raw output reads, for the header's and each failed attempt's Raw output button. */
+  rawOutput?: RawOutputReader
   /** The job as the batch's Processing read has it; absent until read or once it has left. */
   job: ProcessingJobDto | undefined
   subjectLabel: (id: string | null) => string
@@ -142,11 +146,15 @@ export function SessionPage(props: Props) {
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
+  // The shown session's continuation, pinned or not: one its lot moved on from is history.
+  const continuation = current?.continuation
+  const ended = continuationEnded(continuation)
   return (
     <Page>
       <SessionPageHeader
         title={title}
         session={session}
+        rawOutput={props.rawOutput}
         lotHref={
           props.isLot(session.subject_id)
             ? batchHref(batchId, { tab: 'review', view: 'lots', lotId: session.subject_id! })
@@ -187,13 +195,19 @@ export function SessionPage(props: Props) {
             context={context}
             answerForm={props.answerForm}
             loadFailure={props.loadFailure}
+            rawOutput={props.rawOutput}
             loadBrief={client.brief}
-            startFresh={{
-              attemptId: session.current_attempt_id,
-              run: props.startFresh,
-              disabled: props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
-              reason: freshReason,
-            }}
+            startFresh={
+              ended
+                ? undefined
+                : {
+                    attemptId: session.current_attempt_id,
+                    run: props.startFresh,
+                    disabled:
+                      props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
+                    reason: freshReason,
+                  }
+            }
           />
           {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
@@ -202,6 +216,8 @@ export function SessionPage(props: Props) {
             jobId={jobId}
             attemptId={sendAttempt ?? 'unpinned'}
             state={sessionState}
+            continuation={continuation}
+            lotLabel={(lotId) => props.subjectLabel(lotId)}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(entries)}
             send={(text, key) =>

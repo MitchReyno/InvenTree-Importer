@@ -1,0 +1,42 @@
+## MODIFIED Requirements
+
+### Requirement: Ready to add
+
+Changes › Ready to add SHALL list reviewed lots (ticked by default, each can be unticked), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Values SHALL NOT be edited here; each row SHALL link to its record or lot in Review.
+
+#### Scenario: Untick a lot
+
+- **GIVEN** six ready lots
+- **WHEN** the operator unticks one
+- **THEN** a new preparation is made for five lots, the summary and button update, and approval stays disabled until that preparation is current.
+
+#### Scenario: Approval names a designated server
+
+- **GIVEN** five ready lots on a target designated as "Workshop InvenTree"
+- **WHEN** Ready to add renders
+- **THEN** the approval action reads "Approve 5 lots and add to Workshop InvenTree", and the footer shows no test-target note.
+
+### Requirement: Added
+
+Changes › Added SHALL show:
+
+- an outcome strip;
+- each approval run's records, with links into InvenTree;
+- failures with their own fix: retry attachment; check by import reference for an uncertain result, never a plain retry that could duplicate stock; for a create with no retained record, which records to inspect in InvenTree; a value InvenTree rejected is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture for a new location or supplier (re-sending a corrected value waits until the executor can settle a refused create);
+- lots not included;
+- new pending changes;
+- an activity log.
+
+The test-target note SHALL appear here and in the Ready to add footer only, and only when approvals write to the owned test inventory.
+
+#### Scenario: Uncertain stock result
+
+- **GIVEN** a stock item whose create result is unknown
+- **WHEN** Added renders
+- **THEN** it shows the item as being checked by its import reference, offers no create-again action, and updates when the check resolves.
+
+#### Scenario: Lost create on a designated server
+
+- **GIVEN** a stock create on a designated server whose response was lost before any primary key was retained
+- **WHEN** Added renders
+- **THEN** it says the result is unknown, names the Part and location to inspect in InvenTree, offers no create-again action, and keeps the lot's later rounds blocked.

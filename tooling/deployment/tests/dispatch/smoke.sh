@@ -16,6 +16,7 @@ case $lifecycle in
   admission) target=controlled-provider deadline=1200 mode_deadline=1800 ;;
   gate-cancel) target=controlled-provider deadline=420 mode_deadline=900 ;;
   greeting-cancel) target=controlled-greeting deadline=420 mode_deadline=600 ;;
+  raw-output) target=controlled-provider deadline=600 mode_deadline=1500 ;;
   *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
 esac
 if [[ -n $target && -n "$app_image" ]]; then
@@ -26,6 +27,8 @@ fi
 # The run's names, before anything is allocated, so cleanup can find whatever was.
 id=$(openssl rand -hex 8)
 remote="/tmp/bench-pair-$id"
+# The launch witness's PID file in the VM, outside the pairing directory guests can see.
+witness_file="/tmp/bench-witness-$id.pid"
 db="bench-dispatch-$id"
 app="bench-coordinator-$id"
 state=''
@@ -106,15 +109,14 @@ cleanup() {
     sleep 0.5
   fi
   guests=$(run_guests)
-  if [[ -n $guests ]]; then
-    existing=''
-    if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool-; then
-      existing=$(< "$scratch")
-    fi
-    for name in $(comm -12 <(sort <<< "$guests") <(sort <<< "$existing")); do
-      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name"
-    done
+  # The keeper owns every turn container: each run is stopped through it, which removes its
+  # containers and confirms them gone. A run it already removed answers at once.
+  if [[ -n $guests && -f $state/guest-runs ]]; then
+    while read -r run_id; do
+      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn stop "$run_id"
+    done < "$state/guest-runs"
   fi
+  bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c "$WITNESS_STOP" witness-stop "$witness_file"
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
   if [[ -n "$app_image" ]]; then bounded "$(remaining)" /dev/null docker rm -f "$app"; fi
   bounded "$(remaining)" /dev/null docker rm -f "$db"
@@ -122,11 +124,13 @@ cleanup() {
   # What is left: processes, guest containers, the pairing directory, host containers.
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
-    'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
-    sh "$remote"; then
+    'if [ -e "$1" ]; then echo "directory $1"; fi; if [ -e "$2" ]; then echo "witness $2"; fi
+    docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+    sh "$remote" "$witness_file"; then
     out=$(< "$scratch")
     if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
-    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
+    if grep -q '^witness ' <<< "$out"; then left+=("VM launch witness $witness_file"); fi
+    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory \|^witness ' <<< "$out" | sort)); do
       left+=("VM container $name")
     done
   else
@@ -168,6 +172,7 @@ critical=0
 if ((signalled)); then exit "$signalled"; fi
 
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+source "$root/tooling/deployment/tests/dispatch/witness.sh"
 
 # Puts a guard in front of limactl for every mode. It refuses any `docker exec` in the VM and any
 # command naming one of the VM's other containers or the personal pairing directory, recording
@@ -198,12 +203,21 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == tool-turn ]]; then printf '%s\n' "\${args[i + 4]:-}" >> "$state/guest-runs"; fi
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && \${args[i + 3]:-} != none && \${args[i + 4]:-} == tools ]]; then printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"; fi
 done
 exec "$real" "\$@"
 EOF
   chmod 0700 "$state/bin/limactl"
   export PATH="$state/bin:$PATH"
+}
+
+# The VM's turn keeper admits no turn while closed; `pnpm vm:setup` leaves it open.
+check_keeper_open() {
+  local status
+  if ! status=$("$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn status) || [[ $status != *'"open":true'* ]]; then
+    echo "smoke: VM $vm has no open turn keeper; run pnpm vm:setup first" >&2
+    return 1
+  fi
 }
 
 # Starts the relay with the given lanes, replacing a running one.
@@ -273,6 +287,27 @@ watched() {
   wait "$pid"
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
+
+# Docker's own list of the containers that start in the VM from now on: the launch check's witness
+# of what really ran; see witness.sh.
+start_witness() {
+  witness_start "$state/started.log" "$witness_file"
+}
+
+# Stops the relays, then fails unless every guest container Docker saw start has its own launch
+# record with its bundle command; see check-launches.cjs. A container named as the end marker,
+# started last, proves the witness still captured events at the end of the run.
+check_launches() {
+  local marker="bench-witness-end-$id"
+  stop_relay
+  if [[ -n $sibling ]]; then
+    kill "$sibling" 2>/dev/null || true
+    wait "$sibling" 2>/dev/null || true
+    sibling=''
+  fi
+  witness_finish "$marker" "$image" || return 1
+  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
+}
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
 # was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
 # mode or a control flag the step did not set otherwise passes, or passes the other assertion.
@@ -331,6 +366,18 @@ scenarios() {
       INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
       passed gate-bypass control "$gate_case"
       ;;
+    raw-output)
+      local claude_case='a Claude VM tool turn stores its record without the token it started with or either saved during it'
+      local codex_case='a Codex VM subscription tool turn stores a withheld record'
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=claude INTAKE_TEST_VM_CONTROL=0 watched raw-output-claude test_file tests/process/shared-vm-raw-output-vm.test.ts
+      passed raw-output-claude normal "$claude_case"
+      # The Codex subscription relay offers the `codex tools` route.
+      export INTAKE_VM_CLAUDE_SUBSCRIPTION=0 INTAKE_VM_CODEX_SUBSCRIPTION=1
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/process/shared-vm-raw-output-vm.test.ts
+      passed raw-output-codex normal "$codex_case"
+      ;;
     greeting-cancel)
       start_relay 8
       INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
@@ -338,6 +385,7 @@ scenarios() {
       ;;
   esac
   stop_relay
+  check_launches
   # The tests remove their own guests; cleanup only confirms it.
   local guests left
   guests=$(run_guests)
@@ -387,7 +435,7 @@ run_body() {
     export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
     guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
   fi
-  if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
+  if [[ $lifecycle == admission || $lifecycle == gate-cancel || $lifecycle == raw-output ]]; then
     # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
     # the run gets an inert sentinel one. No real account or token is read or copied.
     mkdir "$state/claude-store"
@@ -399,6 +447,15 @@ run_body() {
     ' "$state/claude-store")
     guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
     guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
+  fi
+  if [[ $lifecycle == raw-output ]]; then
+    # The test saves tokens to its host copy of the store, then into the guest's.
+    export INTAKE_TEST_VM_CLAUDE_STORE="$state/claude-store"
+    # An inert Codex account the CLI loads (`codex login status` reports it signed in): an ID token
+    # with a placeholder subject and signature, and an opaque canary for its access token.
+    guest install -d -o 1000 -g 1000 -m 0700 "$remote/codex-state" "$remote/codex-state/account"
+    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiJpbmVydC1maXh0dXJlIn0.aW5lcnQ","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert"}}' |
+      guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/codex-state/account/auth.json"
   fi
   pw=$(openssl rand -hex 32)
   if [[ -n "$app_image" ]]; then
@@ -432,6 +489,9 @@ run_body() {
     relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
     test_node=(node)
   fi
+  start_witness
+  # Every mode launches through the keeper.
+  check_keeper_open
   if [[ -n $target ]]; then
     export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote" INTAKE_TEST_VM_RELAY_LOG="$state/relay.log"
     : > "$state/relay.log"
@@ -439,19 +499,22 @@ run_body() {
     scenarios
     exit
   fi
-  "${relay_command[@]}" &
+  # Their error output, guest launches included, is kept for the launch check.
+  "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
   relay=$!
   cd "$root/intake-server"
   if [[ $lifecycle == controlled ]]; then
-    "${relay_command[@]}" &
+    "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
     sibling=$!
     "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
+    check_launches
     exit
   fi
   "${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
   "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
   count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
   test "$count" -eq 4
+  check_launches
 }
 
 begun=$SECONDS

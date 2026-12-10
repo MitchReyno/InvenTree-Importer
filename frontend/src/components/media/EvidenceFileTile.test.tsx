@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { EvidenceFileTile } from './EvidenceFileTile'
+import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 
@@ -21,14 +21,12 @@ function version(id: string, overrides: Partial<MediaVersionDto>): MediaVersionD
   } as MediaVersionDto
 }
 
+function evidenceOf(versions: MediaVersionDto[]): MediaEvidenceDto {
+  return { id: 'e', label: 'Packet', group_id: null, linked_subject_ids: [], versions }
+}
+
 function tile(versions: MediaVersionDto[]) {
-  const evidence = {
-    id: 'e',
-    label: 'Packet',
-    group_id: null,
-    linked_subject_ids: [],
-    versions,
-  } as MediaEvidenceDto
+  const evidence = evidenceOf(versions)
   return render(
     <EvidenceFileTile
       batchId={batchId}
@@ -79,6 +77,52 @@ describe('EvidenceFileTile', () => {
   it('tags PDFs as documents', () => {
     tile([version('o', { media_type: 'application/pdf' })])
 
-    expect(screen.getByText('Document')).toBeInTheDocument()
+    expect(screen.getByText('Document · 2 lots')).toBeInTheDocument()
+  })
+
+  it('frames a tall page at the tile limit and says so in the caption', () => {
+    const pdf = version('o', {
+      media_type: 'application/pdf',
+      pages: [{ page: 1, width: 1240, height: 3200, preview_id: 'preview-o' }],
+    })
+    tile([pdf])
+
+    expect(fileTileShape(evidenceOf([pdf]))).toEqual({
+      ratio: 0.75,
+      clamped: 'tall',
+    })
+    expect(screen.getByText('Document · Tall · 2 lots')).toBeInTheDocument()
+    const image = screen.getByRole('button', { name: 'Open Packet' }).querySelector('img')!
+    expect(image).toHaveAttribute('sizes', '(max-width: 759.98px) 169px, 180px')
+    expect(image).toHaveStyle({ objectPosition: 'top' })
+  })
+
+  it('frames a wide strip at the tile limit, centred, and says so in the caption', () => {
+    const strip = version('o', {
+      pages: [{ page: 1, width: 4000, height: 600, preview_id: 'preview-o' }],
+    })
+    tile([strip])
+
+    expect(fileTileShape(evidenceOf([strip]))).toEqual({ ratio: 2.4, clamped: 'wide' })
+    expect(screen.getByText('Wide · 2 lots')).toBeInTheDocument()
+    const image = screen.getByRole('button', { name: 'Open Packet' }).querySelector('img')!
+    expect(image).toHaveStyle({ objectPosition: 'center' })
+  })
+
+  it('sizes a landscape photo by its tile width and keeps 4:3 without a page', () => {
+    const photo = version('o', {
+      pages: [{ page: 1, width: 4032, height: 3024, preview_id: 'preview-o' }],
+    })
+    tile([photo])
+
+    expect(fileTileShape(evidenceOf([photo]))).toEqual({
+      ratio: 4032 / 3024,
+      clamped: null,
+    })
+    const image = screen.getByRole('button', { name: 'Open Packet' }).querySelector('img')!
+    expect(image).toHaveAttribute('sizes', '(max-width: 759.98px) 300px, 320px')
+    expect(
+      fileTileShape(evidenceOf([version('q', { state: 'queued', pages: [] })])).ratio,
+    ).toBeCloseTo(4 / 3)
   })
 })

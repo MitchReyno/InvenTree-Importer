@@ -42,11 +42,13 @@ import {
   Skeleton,
   Small,
   RecordStatePill,
+  PhotoStage,
   media,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
+import { tileFit } from '#/media/photo-frame'
 import { useServerScope } from '#/context'
 
 interface Props {
@@ -167,7 +169,7 @@ export function ReadyToAdd({
             <LotRows>
               {ready.map((id) => {
                 const lot = batch.lots.find((value) => value.id === id)
-                const cover = lot ? lotCrops(batch, lot, { width: 34, height: 34 })[0] : undefined
+                const cover = lot ? lotCrops(batch, lot, THUMB)[0] : undefined
                 const effect = preview?.effects.find((value) => value.lot_id === id)
                 const place = effect ? overridingLocation(batch, effect) : null
                 return (
@@ -183,7 +185,12 @@ export function ReadyToAdd({
                     />
                     <Thumb data-thumb aria-hidden="true">
                       {cover ? (
-                        <img {...cover} loading="lazy" decoding="async" alt="" />
+                        <PhotoStage
+                          image={cover}
+                          alt=""
+                          fit={tileFit(cover, THUMB)}
+                          fallback={<span>▧</span>}
+                        />
                       ) : (
                         <span>▧</span>
                       )}
@@ -439,23 +446,19 @@ const LotRow = styled.label`
     min-height: ${size.touch};
   }
 `
+// Matches Thumb's box below.
+const THUMB = { width: 34, height: 34 }
+
 const Thumb = styled.span`
   display: grid;
   place-items: center;
-  /* literal-allowed: the canvas's 34px lot-row thumbnail; no thumbnail size token */
-  width: 34px;
-  height: 34px;
+  width: ${THUMB.width}px;
+  height: ${THUMB.height}px;
   overflow: hidden;
   border: 1px solid ${color.line};
   border-radius: ${radius.thumb};
   background: ${color.photoStage};
   color: ${color.photoFg};
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 `
 const LotText = styled.span`
   display: grid;

@@ -1,4 +1,5 @@
 import { isEffectsPlan } from './effects/effects-plan.ts'
+import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.ts'
 import { stockIndexBytes } from './effects/effects-output.ts'
 import { supportedStates } from './effects/effects-state.ts'
@@ -125,7 +126,7 @@ export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: E
     row.target_id !== plan.targetId ||
     row.context_id !== plan.contextId ||
     row.current_context_id !== plan.contextId ||
-    row.profile !== 'owned-disposable' ||
+    row.profile !== deploymentProfile(row.capability) ||
     row.epoch !== plan.epoch ||
     row.build !== plan.build ||
     row.continuity !== plan.continuity ||
@@ -133,7 +134,14 @@ export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: E
   ) {
     throw new Error('deployment_binding_mismatch')
   }
-  return row as { origin: string; epoch: string; id: string }
+  return row as { origin: string; epoch: string; id: string; profile: string }
+}
+
+/** A designated server's capability sits on a designated target; every other on an owned fake's. */
+function deploymentProfile(capability: string) {
+  return capabilityHeldBy(capability, 'designated-inventree')
+    ? 'designated-inventree'
+    : 'owned-disposable'
 }
 
 /** T04 calls inside its approval transaction AFTER current draft/review/actor checks.

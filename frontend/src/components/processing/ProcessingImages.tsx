@@ -1,17 +1,14 @@
 import styled from 'styled-components'
-import { color, size, space } from '#/theme/generated/tokens'
+import { space } from '#/theme/generated/tokens'
 import type { MediaClient } from '#/media/types'
-import { mediaResource } from '#/media/types'
 import { mediaDisplayLabels } from '#/media/identity-labels'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
-import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
+import { ProcessingImageCard } from './ProcessingImageCard'
 import {
   Heading,
   Link,
-  Panel,
   Paragraph,
-  Small,
   Banner,
   HelpButton,
   ReadState,
@@ -106,40 +103,13 @@ export function ProcessingImages({
         )}
         <Gallery>
           {query.data?.evidence.map((source) => (
-            <Panel key={source.id}>
-              <Heading>{labels?.evidence.get(source.id) ?? source.label}</Heading>
-              <Small>
-                {source.versions.length} retained versions · {source.linked_subject_ids.length}{' '}
-                linked subjects
-              </Small>
-              <EvidenceViewer
-                batchId={batchId}
-                evidence={[source]}
-                labels={labels}
-                unavailable={unavailable}
-              />
-              <Versions
-                aria-label={`Versions of ${labels?.evidence.get(source.id) ?? source.label}`}
-              >
-                {source.versions.map((version) => (
-                  <div key={version.id}>
-                    <strong>{version.kind === 'original' ? 'Original' : 'Documentary crop'}</strong>
-                    <Small>
-                      {version.state} · {version.pages.length} pages
-                    </Small>
-                    {version.state === 'ready' && version.pages[0] && (
-                      <Link
-                        href={mediaResource(batchId, 'previews', version.pages[0].preview_id)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Open exact {version.kind === 'original' ? 'original' : 'crop'} preview
-                      </Link>
-                    )}
-                  </div>
-                ))}
-              </Versions>
-            </Panel>
+            <ProcessingImageCard
+              key={source.id}
+              batchId={batchId}
+              source={source}
+              labels={labels}
+              unavailable={unavailable}
+            />
           ))}
         </Gallery>
       </ReadState>
@@ -164,20 +134,6 @@ const Gallery = styled.div`
   margin-top: ${space[7]};
   overflow-wrap: anywhere;
 `
-const Versions = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${space[6]};
-  padding-top: ${space[6]};
-  border-top: 1px solid ${color.line};
-  a {
-    display: inline-flex;
-    align-items: center;
-    min-height: ${size.touch};
-    color: ${color.accent};
-  }
-`
-
 /** These outputs sit directly on the step page, so their text takes one ground backing. */
 const Outputs = styled.section`
   ${groundBehindOnField}

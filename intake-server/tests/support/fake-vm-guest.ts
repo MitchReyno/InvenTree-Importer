@@ -1,4 +1,4 @@
-// A paired guest for process tests, run by a stand-in `limactl` in place of `tool-turn.sh`. It
+// A paired guest for process tests, run by a stand-in `limactl` in place of the turn keeper's `bench-turn launch`. It
 // speaks the turn protocol over stdio like `guest-main.ts`, reports its claim as the real guest
 // does and the VM memory FAKE_GUEST_MEMORY_MIB, takes FAKE_GUEST_ADMIT_MS to admit its provider,
 // holds each turn for FAKE_GUEST_HOLD_MS and logs when it launches, starts, is admitted and ends.

@@ -190,6 +190,19 @@ export const executorDeployments = pgTable('executor_deployment', {
   capability: text('capability').notNull(),
 })
 
+// Migration 0069 owns the binding to a designated deployment and immutability.
+export const deploymentDesignations = pgTable('deployment_designation', {
+  deploymentId: uuid('deployment_id').primaryKey(),
+  targetId: uuid('target_id').notNull(),
+  contextId: uuid('context_id').notNull(),
+  kind: text('kind').notNull(),
+  label: text('label').notNull(),
+  writerUsername: text('writer_username').notNull(),
+  writerUserId: text('writer_user_id').notNull(),
+  apiVersion: integer('api_version').notNull(),
+  designatedAt: timestamp('designated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const executorSources = pgTable(
   'executor_source',
   {

@@ -6,6 +6,8 @@ import {
   type FailureLoader,
 } from '#/components/agents/SessionFailureDetails'
 import { Button, EventTime } from '#/components/ui'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 /** How an attempt stands or ended, in words that say what happened to that attempt. */
@@ -45,11 +47,16 @@ export type FreshAction = {
 /** Where an attempt was queued in the conversation: how it ended, and its failure when it failed. */
 export function AttemptDivider({
   attempt,
+  jobId,
   loadFailure,
+  rawOutput,
   startFresh,
 }: {
   attempt: SessionHistoryAttemptDto
+  /** The lot whose history shows it. */
+  jobId?: string
   loadFailure?: FailureLoader
+  rawOutput?: RawOutputReader
   startFresh?: FreshAction
 }) {
   const title = attemptTitle(attempt)
@@ -72,9 +79,15 @@ export function AttemptDivider({
       {failed && (
         <SessionFailureDetails
           attemptId={attempt.id}
+          jobId={jobId}
           failure={attempt.failure}
           load={loadFailure}
         />
+      )}
+      {FAILED_SESSION_STATES.has(attempt.session_state ?? '') && rawOutput && (
+        <div>
+          <RawOutputButton attemptId={attempt.id} reader={rawOutput} subject={title} />
+        </div>
       )}
       {failed && startFresh && (
         <div>

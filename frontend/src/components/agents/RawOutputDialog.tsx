@@ -1,0 +1,320 @@
+import { useId, useState } from 'react'
+import styled from 'styled-components'
+import { useQuery } from '@tanstack/react-query'
+import type {
+  RawOutputMetaDto,
+  RawOutputTurnDto,
+  RawOutputTurnListDto,
+  RawOutputTurnSummaryDto,
+} from '@invimport/contracts'
+import { Button, Dialog, SegmentedControl, Spinner } from '#/components/ui'
+import { useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
+import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
+
+/** The two reads the dialog makes: an attempt's turn list, and one turn's text when it's shown. */
+export type RawOutputReader = {
+  rawOutput: (attemptId: string, signal?: AbortSignal) => Promise<RawOutputTurnListDto>
+  rawOutputTurn: (
+    attemptId: string,
+    turn: string,
+    signal?: AbortSignal,
+  ) => Promise<RawOutputTurnDto>
+}
+
+type Stream = 'stdout' | 'stderr'
+
+const STREAMS = [
+  { id: 'stdout', label: 'stdout' },
+  { id: 'stderr', label: 'stderr' },
+]
+
+const STATE_WORDS: Record<string, string> = {
+  finished: 'finished',
+  waiting_input: 'waiting for you',
+  queued: 'queued again',
+  failed: 'failed',
+  interrupted: 'interrupted',
+  waiting_for_login: 'waiting for sign-in',
+  resume_unavailable: 'could not resume',
+  cancelled: 'cancelled',
+}
+
+/**
+ * Read only while the dialog is open: closing cancels a read in flight (each read takes its
+ * query's signal) and keeps nothing, and nothing retries. Live refreshes may read again while
+ * it's open; the text shown always follows the list's latest availability.
+ */
+const OPEN_ONLY = { retry: false, gcTime: 0, staleTime: Infinity } as const
+
+function bytes(count: number) {
+  if (count < 1024) {
+    return `${count} B`
+  }
+  if (count < 1024 * 1024) {
+    return `${(count / 1024).toFixed(1)} KiB`
+  }
+  return `${(count / (1024 * 1024)).toFixed(1)} MiB`
+}
+
+/** Shown with every turn's text: only credentials the app knows or can recognise are replaced. */
+const REDACTION_LIMIT =
+  'Redaction is best effort: credentials the app issued or recognises are replaced, but a secret a tool printed in another form may not be.'
+
+/** What the record left out or changed, in words, for the notes under the output. */
+function outputNotes(meta: RawOutputMetaDto) {
+  const notes: string[] = []
+  if (meta.withheld) {
+    notes.push(
+      'This turn’s text was withheld: its credentials could not be confirmed, so the text could have held them.',
+    )
+  }
+  if (meta.stdout.lines_omitted > 0) {
+    notes.push(
+      `${meta.stdout.lines_omitted} lines (${bytes(meta.stdout.bytes_omitted)}) from the middle of stdout were not kept.`,
+    )
+  }
+  if (meta.stderr.bytes_omitted > 0) {
+    notes.push(`The first ${bytes(meta.stderr.bytes_omitted)} of stderr were not kept.`)
+  }
+  const refused = meta.stdout.bytes_refused + meta.stderr.bytes_refused
+  if (refused > 0) {
+    notes.push(
+      `${bytes(refused)} of output the recorder refused were left out; markers in the text say where.`,
+    )
+  }
+  if (meta.redactions > 0) {
+    notes.push(
+      `${meta.redactions} credential ${meta.redactions === 1 ? 'value was' : 'values were'} replaced with placeholders.`,
+    )
+  }
+  if (meta.incomplete) {
+    notes.push('This record is marked incomplete, so some of the turn’s output may be missing.')
+  }
+  notes.push(REDACTION_LIMIT)
+  return notes
+}
+
+function turnLabel(turn: RawOutputTurnSummaryDto) {
+  if (!turn.available) {
+    return `Turn ${turn.turn} · no output saved`
+  }
+  return `Turn ${turn.turn} · ${STATE_WORDS[turn.settled_state] ?? turn.settled_state}`
+}
+
+function download(text: string, name: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * An attempt's raw provider output, read only while open: its newest turns, then one turn's
+ * redacted stdout or stderr. It changes nothing, and keeps no text after it closes.
+ */
+export function RawOutputDialog({
+  attemptId,
+  reader,
+  onClose,
+}: {
+  attemptId: string
+  reader: RawOutputReader
+  onClose: () => void
+}) {
+  const scope = useServerScope()
+  const [chosenTurn, setChosenTurn] = useState<string>()
+  const [stream, setStream] = useState<Stream>('stdout')
+  const [copyMessage, setCopyMessage] = useState<string>()
+  const turnSelectId = useId()
+
+  const list = useQuery({
+    queryKey: serverQueryKey(scope, 'raw-output-list', attemptId),
+    queryFn: ({ signal }) => reader.rawOutput(attemptId, signal),
+    ...OPEN_ONLY,
+  })
+  const turns = list.data?.turns ?? []
+  // The newest turn by default: a current failure's turn is always the newest (`failure_turn`).
+  // A chosen turn a refreshed list no longer holds falls back to the newest.
+  const chosenListed = turns.some((turn) => turn.turn === chosenTurn)
+  const shownTurn = chosenListed ? chosenTurn : turns[0]?.turn
+  const shownSummary = turns.find((turn) => turn.turn === shownTurn)
+  const turnRead = useQuery({
+    queryKey: serverQueryKey(scope, 'raw-output-turn', attemptId, shownTurn ?? 'none'),
+    queryFn: ({ signal }) => reader.rawOutputTurn(attemptId, shownTurn!, signal),
+    enabled: shownSummary?.available === true,
+    ...OPEN_ONLY,
+  })
+  // A turn the latest list reads as unavailable shows no text, even one read before it expired.
+  const turnText = shownSummary?.available && turnRead.data?.available ? turnRead.data : undefined
+  const shownText = turnText ? turnText[stream] : ''
+  const olderHidden = list.data ? BigInt(list.data.turn_count) > BigInt(turns.length) : false
+
+  async function copyShown() {
+    try {
+      await navigator.clipboard.writeText(shownText)
+      setCopyMessage(`Copied ${stream}.`)
+    } catch {
+      setCopyMessage("Couldn't copy: the browser refused clipboard access.")
+    }
+  }
+
+  return (
+    <Dialog
+      title={
+        <>
+          Raw output <RawTag>raw output</RawTag>
+        </>
+      }
+      onClose={onClose}
+    >
+      <Body>
+        {list.isError && <p role="status">Raw output is unavailable right now.</p>}
+        {list.isPending && (
+          <p role="status">
+            <Spinner /> Loading turns…
+          </p>
+        )}
+        {list.data && turns.length === 0 && <p>This session has no turns yet.</p>}
+        {list.data && turns.length > 0 && (
+          <>
+            <TurnRow>
+              <label htmlFor={turnSelectId}>Turn</label>
+              <select
+                id={turnSelectId}
+                value={shownTurn}
+                onChange={(event) => setChosenTurn(event.target.value)}
+              >
+                {turns.map((turn) => (
+                  <option key={turn.turn} value={turn.turn}>
+                    {turnLabel(turn)}
+                  </option>
+                ))}
+              </select>
+            </TurnRow>
+            {olderHidden && (
+              <Muted>
+                Showing the newest {turns.length} of {list.data.turn_count} turns. Older turns are
+                not shown.
+              </Muted>
+            )}
+            {shownSummary && !shownSummary.available && (
+              <p>No output is saved for this turn. Output is kept for 14 days.</p>
+            )}
+            {shownSummary?.available && turnRead.isError && (
+              <p role="status">This turn’s output is unavailable right now.</p>
+            )}
+            {shownSummary?.available && turnRead.isPending && (
+              <p role="status">
+                <Spinner /> Loading turn {shownTurn}…
+              </p>
+            )}
+            {turnRead.data && !turnRead.data.available && (
+              <p>No output is saved for this turn. Output is kept for 14 days.</p>
+            )}
+            {turnText && (
+              <>
+                <Toolbar>
+                  <SegmentedControl
+                    label="Stream"
+                    options={STREAMS}
+                    value={stream}
+                    onChange={(id) => setStream(id as Stream)}
+                  />
+                  <Actions>
+                    <Button size="sm" variant="ghost" onClick={() => void copyShown()}>
+                      Copy
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => download(shownText, `turn-${turnText.turn}-${stream}.txt`)}
+                    >
+                      Download
+                    </Button>
+                  </Actions>
+                </Toolbar>
+                {copyMessage && <Muted role="status">{copyMessage}</Muted>}
+                <Output aria-label={stream} tabIndex={0}>
+                  {shownText || <Muted as="span">Nothing was printed to {stream}.</Muted>}
+                </Output>
+                <Notes aria-label="Notes on this output">
+                  {outputNotes(turnText.meta).map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </Notes>
+              </>
+            )}
+          </>
+        )}
+      </Body>
+    </Dialog>
+  )
+}
+
+const RawTag = styled.span`
+  ${type.small}
+  margin-left: ${space[2]};
+  padding: 0 ${space[2]};
+  border: 1px dashed ${color.devLine};
+  border-radius: ${radius.sm};
+  background: ${color.devBg};
+  color: ${color.fg};
+  vertical-align: middle;
+`
+
+const Body = styled.div`
+  display: grid;
+  gap: ${space[3]};
+  min-width: 0;
+  width: min(72rem, 100%);
+  p {
+    margin: 0;
+  }
+`
+
+const TurnRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[3]};
+`
+
+const Muted = styled.p`
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
+`
+
+const Toolbar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[2]};
+`
+
+const Actions = styled.div`
+  display: flex;
+  gap: ${space[2]};
+  margin-left: auto;
+`
+
+const Output = styled.pre`
+  ${type.mono}
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  padding: ${space[3]};
+  border: 1px solid ${color.line};
+  border-radius: ${radius.sm};
+  background: ${color.surface};
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+`
+
+const Notes = styled.ul`
+  margin: 0;
+  padding-left: ${space[5]};
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
+`

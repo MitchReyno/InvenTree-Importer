@@ -9,6 +9,8 @@ import { color, space, typeVar } from '#/theme/generated/tokens'
 import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
 import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
+import { RawOutputButton } from './RawOutputButton'
+import type { RawOutputReader } from './RawOutputDialog'
 import type { BatchNames } from './AgentSessions'
 import type { SessionLot } from '#/processing/source'
 import { SessionLots } from '#/components/processing/SessionLots'
@@ -24,13 +26,22 @@ type RowProps = {
   lots?: readonly SessionLot[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  rawOutput?: RawOutputReader
 }
 
 /**
  * One session: its title opens the session page, then its latest status or failure, its earlier
  * attempts folded, and recovery when its current attempt failed.
  */
-export function AgentSessionCell({ session, title, subject, lots, names, loadFailure }: RowProps) {
+export function AgentSessionCell({
+  session,
+  title,
+  subject,
+  lots,
+  names,
+  loadFailure,
+  rawOutput,
+}: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
   const href = sessionPageHref(session.batch_id, step, session.job_id, session.attempt_id)
@@ -64,6 +75,7 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
         <SessionFailureDetails
           key={`${session.attempt_id}:${session.failure?.id ?? 'legacy'}`}
           attemptId={session.attempt_id}
+          jobId={session.job_id}
           failure={session.failure}
           load={loadFailure}
         />
@@ -97,6 +109,9 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
           >
             Failure details
           </Button>
+          {rawOutput && (
+            <RawOutputButton attemptId={session.attempt_id} reader={rawOutput} subject={title} />
+          )}
           {lotLive && (
             <Link
               href={batchHref(session.batch_id, {

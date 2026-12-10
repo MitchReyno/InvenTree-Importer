@@ -1393,7 +1393,10 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The lot whose view of the session the recovery is for: the attempt's own job by default, or a lot of its group. */
+                    job_id?: string;
+                };
                 header?: never;
                 path: {
                     attemptId: string;
@@ -1410,6 +1413,104 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["SessionFailure"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{attemptId}/raw-output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description RawOutputTurnList */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RawOutputTurnList"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{attemptId}/raw-output/{turn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+                turn: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                    turn: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description RawOutputTurn */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RawOutputTurn"];
                     };
                 };
                 /** @description ErrorDto */
@@ -10509,6 +10610,10 @@ export interface components {
                 input_current: boolean | null;
                 occupies_lane: boolean;
                 blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
+                /** @constant */
+                parked?: true;
+                /** @constant */
+                resume_unavailable?: true;
                 steps: {
                     stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
@@ -10598,12 +10703,42 @@ export interface components {
                         ready_lots: number;
                     };
                 };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    open_questions: number;
+                    held: {
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
+                    };
+                    /** @constant */
+                    archived_batch?: true;
+                };
             }[];
             paused_batches: {
                 batch_id: string;
                 title: string;
             }[];
             paused_truncated: boolean;
+            match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
             lane_occupied: boolean;
@@ -10643,6 +10778,35 @@ export interface components {
                 match?: {
                     questions: number;
                     searching: number;
+                };
+                match_work?: {
+                    examine: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    research: {
+                        questions: number;
+                        waiting_questions: number;
+                        searching: number;
+                        unavailable: number;
+                        unsettled: number;
+                    };
+                    open_questions: number;
+                    held: {
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
+                    };
+                    /** @constant */
+                    archived_batch?: true;
                 };
                 steps: {
                     examine: {
@@ -23475,6 +23639,8 @@ export interface components {
                 input_current: boolean;
                 occupies_lane: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
             }[];
             lane_occupied: boolean;
             truncated: boolean;
@@ -25874,7 +26040,23 @@ export interface components {
             qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+            /** @constant */
+            parked?: true;
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            continuation?: {
+                action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                waits_for?: ("match" | "identity" | "inventory")[];
+                stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                lot?: {
+                    standing: "held" | "departed";
+                    via: {
+                        job_id: string;
+                        lot_id: string;
+                    } | null;
+                };
+            };
             latest_status?: {
                 text: string;
                 at: string;
@@ -27590,7 +27772,23 @@ export interface components {
                 qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                /** @constant */
+                parked?: true;
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+                continuation?: {
+                    action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                    needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                    waits_for?: ("match" | "identity" | "inventory")[];
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    lot?: {
+                        standing: "held" | "departed";
+                        via: {
+                            job_id: string;
+                            lot_id: string;
+                        } | null;
+                    };
+                };
                 latest_status?: {
                     text: string;
                     at: string;
@@ -30653,6 +30851,20 @@ export interface components {
                         at: string;
                     };
                 };
+                continuation?: {
+                    action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                    needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                    waits_for?: ("match" | "identity" | "inventory")[];
+                    stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                    fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    lot?: {
+                        standing: "held" | "departed";
+                        via: {
+                            job_id: string;
+                            lot_id: string;
+                        } | null;
+                    };
+                };
                 latest_status: {
                     text: string;
                     at: string;
@@ -30719,6 +30931,20 @@ export interface components {
                     membership: "active" | "released" | "finished" | "cancelled" | "failed";
                     held: boolean;
                     label?: string | null;
+                    continuation?: {
+                        action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                        needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                        waits_for?: ("match" | "identity" | "inventory")[];
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        lot?: {
+                            standing: "held" | "departed";
+                            via: {
+                                job_id: string;
+                                lot_id: string;
+                            } | null;
+                        };
+                    };
                 }[];
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
@@ -34731,6 +34957,20 @@ export interface components {
                             at: string;
                         };
                     };
+                    continuation?: {
+                        action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                        needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                        waits_for?: ("match" | "identity" | "inventory")[];
+                        stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        lot?: {
+                            standing: "held" | "departed";
+                            via: {
+                                job_id: string;
+                                lot_id: string;
+                            } | null;
+                        };
+                    };
                     lots?: {
                         job_id: string;
                         lot_id: string;
@@ -34738,6 +34978,20 @@ export interface components {
                         membership: "active" | "released" | "finished" | "cancelled" | "failed";
                         held: boolean;
                         label?: string | null;
+                        continuation?: {
+                            action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
+                            needs: ("resume_agents" | "unarchive" | "sign_in")[];
+                            waits_for?: ("match" | "identity" | "inventory")[];
+                            stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
+                            fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                            lot?: {
+                                standing: "held" | "departed";
+                                via: {
+                                    job_id: string;
+                                    lot_id: string;
+                                } | null;
+                            };
+                        };
                     }[];
                 }[];
                 /** Format: int64 */
@@ -47395,6 +47649,136 @@ export interface components {
                 result: ("success" | "error_during_execution" | "error_max_turns") | null;
                 http_status: number | null;
             };
+        };
+        RawOutputMeta: {
+            stdout: {
+                bytes_read: number;
+                bytes_kept: number;
+                bytes_omitted: number;
+                bytes_refused: number;
+                lines_read: number;
+                lines_omitted: number;
+            };
+            stderr: {
+                bytes_read: number;
+                bytes_kept: number;
+                bytes_omitted: number;
+                bytes_refused: number;
+            };
+            redactions: number;
+            incomplete: boolean;
+            /** @constant */
+            withheld?: "credentials_unestablished";
+        };
+        RawOutputTurnSummary: {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: false;
+        } | {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: true;
+            provider: "claude" | "codex";
+            settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            captured_at: string;
+            meta: {
+                stdout: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                    lines_read: number;
+                    lines_omitted: number;
+                };
+                stderr: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                };
+                redactions: number;
+                incomplete: boolean;
+                /** @constant */
+                withheld?: "credentials_unestablished";
+            };
+        };
+        RawOutputTurnList: {
+            /** Format: int64 */
+            turn_count: string;
+            turns: ({
+                /** Format: int64 */
+                turn: string;
+                /** @constant */
+                available: false;
+            } | {
+                /** Format: int64 */
+                turn: string;
+                /** @constant */
+                available: true;
+                provider: "claude" | "codex";
+                settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+                captured_at: string;
+                meta: {
+                    stdout: {
+                        bytes_read: number;
+                        bytes_kept: number;
+                        bytes_omitted: number;
+                        bytes_refused: number;
+                        lines_read: number;
+                        lines_omitted: number;
+                    };
+                    stderr: {
+                        bytes_read: number;
+                        bytes_kept: number;
+                        bytes_omitted: number;
+                        bytes_refused: number;
+                    };
+                    redactions: number;
+                    incomplete: boolean;
+                    /** @constant */
+                    withheld?: "credentials_unestablished";
+                };
+            })[];
+            /** Format: int64 */
+            failure_turn?: string;
+        };
+        RawOutputTurn: {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: false;
+        } | {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: true;
+            provider: "claude" | "codex";
+            settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            captured_at: string;
+            meta: {
+                stdout: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                    lines_read: number;
+                    lines_omitted: number;
+                };
+                stderr: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                };
+                redactions: number;
+                incomplete: boolean;
+                /** @constant */
+                withheld?: "credentials_unestablished";
+            };
+            stdout: string;
+            stderr: string;
         };
         EvidenceRegion: {
             /** @constant */
@@ -66535,6 +66919,35 @@ export interface components {
                 };
             }[];
         };
+        MatchWork: {
+            examine: {
+                questions: number;
+                waiting_questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            research: {
+                questions: number;
+                waiting_questions: number;
+                searching: number;
+                unavailable: number;
+                unsettled: number;
+            };
+            open_questions: number;
+            held: {
+                research: {
+                    choice: number;
+                    other: number;
+                };
+                images: {
+                    choice: number;
+                    other: number;
+                };
+            };
+            /** @constant */
+            archived_batch?: true;
+        };
         MatchAnswer: {
             /** Format: int64 */
             expected_question_revision: string;
@@ -67146,6 +67559,10 @@ export type SessionInboxReceipt = components['schemas']['SessionInboxReceipt']
 export type SessionFailure = components['schemas']['SessionFailure']
 export type SessionFailureSummary = components['schemas']['SessionFailureSummary']
 export type SessionFailureCause = components['schemas']['SessionFailureCause']
+export type RawOutputMeta = components['schemas']['RawOutputMeta']
+export type RawOutputTurnSummary = components['schemas']['RawOutputTurnSummary']
+export type RawOutputTurnList = components['schemas']['RawOutputTurnList']
+export type RawOutputTurn = components['schemas']['RawOutputTurn']
 export type EvidenceRegion = components['schemas']['EvidenceRegion']
 export type EvidenceReadings = components['schemas']['EvidenceReadings']
 export type CaptureEvidenceObservation = components['schemas']['CaptureEvidenceObservation']
@@ -67175,6 +67592,7 @@ export type MatchCandidate = components['schemas']['MatchCandidate']
 export type MatchLot = components['schemas']['MatchLot']
 export type MatchQuestion = components['schemas']['MatchQuestion']
 export type BatchMatch = components['schemas']['BatchMatch']
+export type MatchWork = components['schemas']['MatchWork']
 export type MatchAnswer = components['schemas']['MatchAnswer']
 export type MatchBatchAnswer = components['schemas']['MatchBatchAnswer']
 export type MatchAnswerReceipt = components['schemas']['MatchAnswerReceipt']

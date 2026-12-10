@@ -289,6 +289,45 @@ export const BatchMatch = object({
   questions: Type.Array(MatchQuestion, { maxItems: 200 }),
 })
 
+const workCount = Type.Integer({ minimum: 0, maximum: 100000 })
+
+/** One stage's share of a batch's Match work: the live lots whose Match belongs to it. */
+const MatchStageWork = object({
+  /** Open match questions the operator can answer now: their lot isn't searching again or unavailable. */
+  questions: workCount,
+  /**
+   * Open match questions Match can't take an answer for until it searches again: asked of an
+   * identity, note or binding that has since changed.
+   */
+  waiting_questions: workCount,
+  /** Lots being searched. */
+  searching: workCount,
+  /** Lots whose search couldn't reach InvenTree. */
+  unavailable: workCount,
+  /** Lots whose Match hasn't settled with a clear verdict or a decision, one with no Match yet included. */
+  unsettled: workCount,
+})
+
+/**
+ * A `/7` batch's Match work for the activity popover. A lot's Match belongs to Examine until the
+ * lot's Research has run, then to Research.
+ */
+const MatchStageHeld = object({ choice: workCount, other: workCount })
+
+export const MatchWork = object({
+  examine: MatchStageWork,
+  research: MatchStageWork,
+  /** Every open match question, as the Match read lists it and the heading counts it. */
+  open_questions: workCount,
+  /**
+   * Per successor stage, the live lots it hasn't finished that Match holds it for: for the
+   * operator's choice (a question or Something else), or for anything else Match is doing.
+   */
+  held: object({ research: MatchStageHeld, images: MatchStageHeld }),
+  /** The batch is archived: its questions wait for Resume archived batch before a choice. */
+  archived_batch: Type.Optional(Type.Literal(true)),
+})
+
 /** An answer to one match question: its one step's value. */
 export const MatchAnswer = object({
   expected_question_revision: Revision,
@@ -336,6 +375,7 @@ export const matchSchemas = {
   MatchLot,
   MatchQuestion,
   BatchMatch,
+  MatchWork,
   MatchAnswer,
   MatchBatchAnswer,
   MatchAnswerReceipt,
@@ -356,6 +396,7 @@ export type MergedIdentityFieldDto = Static<typeof MergedIdentityField>
 export type MatchStateDto = Static<typeof MatchState>
 export type MatchStageDto = Static<typeof MatchStage>
 export type MatchLotDto = Static<typeof MatchLot>
+export type MatchWorkDto = Static<typeof MatchWork>
 export type MatchQuestionKindDto = Static<typeof MatchQuestionKind>
 export type MatchQuestionNoteDto = Static<typeof MatchQuestionNote>
 export type MatchAnswerRecordDto = Static<typeof MatchAnswerRecord>

@@ -7,7 +7,9 @@ import {
   type SessionFailureSummaryDto,
   type SessionGroupLotDto,
   type SessionHistoryAttemptDto,
+  type SessionStateDto,
 } from '@invimport/contracts'
+import { sessionAwareState } from '#/header/workSegments'
 import { earlierFromList, type EarlierAttempt } from '#/agents/session-list'
 import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
 import { processingStepFor } from '#/navigation/batch-route'
@@ -89,7 +91,12 @@ export type SessionLot = {
  * works on its other lots, or gone from the session.
  */
 export type SessionLotStatus =
-  | { kind: 'job'; state: Job['state'] }
+  | {
+      kind: 'job'
+      state: Job['state']
+      /** The session the lot is in, so an attempt that can't resume reads as failed. */
+      sessionState?: SessionStateDto | null
+    }
   | { kind: 'held' }
   | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
 
@@ -135,9 +142,10 @@ export type ProcessingSource = {
   paused?: boolean
 }
 
-const WAITING = new Set(['waiting_for_user', 'waiting_for_login'])
+// An interrupted job waits for the operator's message or fresh session, as `workState` reads it.
+const WAITING = new Set(['waiting_for_user', 'waiting_for_login', 'interrupted'])
 const QUEUED = new Set(['unclaimed', 'queued', 'waiting_for_capacity'])
-const FAILED = new Set(['failed', 'interrupted'])
+const FAILED = new Set(['failed', 'resume_unavailable'])
 
 function workStep(job: Job): WorkStep {
   const step = processingStepFor(job.stage)
@@ -225,7 +233,7 @@ export function retainedJobsSource(
 
   const sessions: SourceSession[] = sessionJobs(snapshot.jobs).map((members) => {
     const [job] = members
-    // A group's lots share its attempt; the Processing read can't say whether Match holds one.
+    // A group's lots share its attempt; each lot's continuation says whether it reads it now.
     const lots =
       members.length > 1
         ? members.flatMap((member) =>
@@ -235,7 +243,7 @@ export function retainedJobsSource(
                   {
                     lotId: member.subject_id,
                     label: subject(member),
-                    status: { kind: 'job' as const, state: member.state },
+                    status: snapshotLotStatus(member, job.session_state),
                   },
                 ],
           )
@@ -275,9 +283,10 @@ export function retainedJobsSource(
         jobs: jobs.length,
         queued: count((job) => QUEUED.has(job.state)),
         running: count((job) => job.state === 'running'),
-        waiting: count((job) => WAITING.has(job.state)),
+        // TODO(#558): a parked group member counts as waiting here; read its `parked`.
+        waiting: count((job) => WAITING.has(sessionAwareState(job.state, job.session_state))),
         ready: count((job) => job.state === 'ready'),
-        failed: count((job) => FAILED.has(job.state)),
+        failed: count((job) => FAILED.has(sessionAwareState(job.state, job.session_state))),
         questions: questions.filter((question) => question.step === step).length,
         readyLots: readyLots.size,
         lots: activeLotIds.size,
@@ -330,11 +339,10 @@ export function listedLots(
   return row.lots?.map((lot) => ({
     lotId: lot.lot_id,
     label: lot.label ?? subjects.get(lot.lot_id) ?? 'Unknown subject',
-    status: lotStatus(lot),
+    status: lotStatus(lot, row.session_state),
   }))
 }
 
-/** Where a listed lot stands in its session, from its membership, Match and its own job. */
 /** An attempt's lots when it serves a lot group, labelled from the batch. */
 export function groupLots(
   attempt: SessionHistoryAttemptDto | undefined,
@@ -343,15 +351,43 @@ export function groupLots(
   return attempt?.lots?.map((lot) => ({
     lotId: lot.lot_id,
     label: subjectLabel(lot.lot_id),
-    status: lotStatus(lot),
+    status: lotStatus(lot, attempt.session_state ?? null),
   }))
 }
 
-export function lotStatus(lot: SessionGroupLotDto): SessionLotStatus {
+/** How a lot that has left its session reads, from its own job's state now. */
+const LEFT_BY_JOB: Partial<
+  Record<Job['state'], Extract<SessionLotStatus, { kind: 'left' }>['how']>
+> = {
+  cancelled: 'cancelled',
+  failed: 'failed',
+  ready: 'finished',
+}
+
+/** Where a lot of the Processing read stands in its group's session, from its continuation. */
+function snapshotLotStatus(
+  member: Job,
+  sessionState: SessionStateDto | undefined,
+): SessionLotStatus {
+  const standing = member.continuation?.lot?.standing
+  if (standing === 'held') {
+    return { kind: 'held' }
+  }
+  if (standing === 'departed') {
+    return { kind: 'left', how: LEFT_BY_JOB[member.state] ?? 'released' }
+  }
+  return { kind: 'job', state: member.state, sessionState }
+}
+
+/** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */
+export function lotStatus(
+  lot: SessionGroupLotDto,
+  sessionState: SessionStateDto | null = null,
+): SessionLotStatus {
   if (lot.membership !== 'active') {
     return { kind: 'left', how: lot.membership }
   }
-  return lot.held ? { kind: 'held' } : { kind: 'job', state: lot.state }
+  return lot.held ? { kind: 'held' } : { kind: 'job', state: lot.state, sessionState }
 }
 
 /** The batch's session list as Processing's session rows, each with its earlier attempts. */

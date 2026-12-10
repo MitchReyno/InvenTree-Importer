@@ -1,0 +1,40 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "stock_attachment_list",
+  "request": {
+    "method": "GET",
+    "path": "/api/attachment/?model_type=stockitem&model_id=5&limit=10",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 1,
+          "attachment": "/media/attachments/stockitem/5/evidence.png",
+          "thumbnail": null,
+          "filename": "evidence.png",
+          "link": null,
+          "comment": "Bench Intake artifact recording",
+          "is_image": false,
+          "upload_date": "2026-12-10",
+          "upload_user": 3,
+          "user_detail": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "file_size": 70,
+          "model_type": "stockitem",
+          "model_id": 5
+        }
+      ]
+    }
+  }
+}

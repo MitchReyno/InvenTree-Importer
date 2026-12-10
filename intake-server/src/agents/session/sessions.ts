@@ -30,6 +30,7 @@ import { agentSessions } from '#/agents/schema.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.ts'
+import { readContinuations, viewKey } from './continuation.ts'
 
 const SESSION_PAGE_SIZE = 50
 const BATCH_SUMMARY_LIMIT = 1000
@@ -410,7 +411,8 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
   )
   const failures = await latestSessionFailures(
     client,
-    result.rows.map((row) => row.attempt_id),
+    scope.config,
+    result.rows.map((row) => ({ attemptId: row.attempt_id, jobId: row.job_id })),
   )
   for (const row of result.rows) {
     const job = earlier.get(row.row_attempt_id)!
@@ -532,7 +534,8 @@ export async function listAgentSessions(
     const attemptIds = page.map((row) => row.attempt_id)
     const { counts, totals } = await countSessions(client, scope)
     const summary = await batchSummaries(client, scope)
-    const failures = await latestSessionFailures(client, attemptIds)
+    const views = page.map((row) => ({ attemptId: row.attempt_id, jobId: row.job_id }))
+    const failures = await latestSessionFailures(client, binding, views)
     const statuses = await latestStatuses(client, attemptIds)
     const earlier = await earlierAttempts(client, scope, page)
     const eligibility = await startFreshEligibility(
@@ -542,7 +545,8 @@ export async function listAgentSessions(
     )
     const paused = await pausedBatchIds(client, binding)
     const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
-    const groupLots = await readSessionLots(client, attemptIds)
+    const continuations = await readContinuations(client, binding, views, eligibility)
+    const groupLots = await readSessionLots(client, binding, attemptIds)
     const lotReferences = page.flatMap((row) =>
       (groupLots.get(row.attempt_id) ?? []).map((lot) => ({
         batch_id: row.batch_id,
@@ -565,6 +569,7 @@ export async function listAgentSessions(
     const sessions = page.map((row) =>
       sessionRow(row, {
         failure: failures.get(row.attempt_id),
+        continuation: continuations.get(viewKey({ attemptId: row.attempt_id, jobId: row.job_id })),
         status: statuses.get(row.attempt_id) ?? null,
         earlier: earlier.get(row.attempt_id)!,
         eligibility: eligibility.get(row.job_id)!,
@@ -620,6 +625,7 @@ function sessionRow(
   row: PageRow,
   facts: {
     failure: AgentSessionDto['failure']
+    continuation: AgentSessionDto['continuation']
     status: AgentSessionDto['latest_status']
     earlier: { attempts: AgentSessionEarlierAttemptDto[]; count: number }
     eligibility: AgentSessionDto['start_fresh']
@@ -656,6 +662,7 @@ function sessionRow(
     progress: row.progress,
     occupies_lane: row.occupies_lane,
     session_state: row.session_state,
+    ...(facts.continuation ? { continuation: facts.continuation } : {}),
     latest_status: facts.status,
     ...(facts.paused ? { paused: true as const } : {}),
     archived: row.archived,

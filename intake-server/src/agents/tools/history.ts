@@ -22,6 +22,7 @@ import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { resolveHistoryEntries, type HistoryRow, type HistoryJob } from './history-entries.ts'
 import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
 import { readSessionLots } from '#/agents/session/session-lots.ts'
+import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 /** Inbox rows sort as if their attempt were this, below every real attempt ID. */
@@ -141,7 +142,7 @@ export function runsOn(profileId: string): SessionHistoryAttemptDto['runs_on'] {
  * cancellation or supersession writes none. Every read returns every header, so no older page
  * loses its headers; a lineage grows only by a restart, retry or Start fresh.
  */
-async function historyAttempts(client: PoolClient, job: HistoryJob) {
+async function historyAttempts(client: PoolClient, config: ProcessingConfig, job: HistoryJob) {
   const rows = await client.query<{
     id: string
     number: string
@@ -182,13 +183,13 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       ORDER BY m.joined_at DESC, a.number DESC, a.id DESC`,
     [job.id],
   )
-  const failures = await latestSessionFailures(
-    client,
-    rows.rows.map((row) => row.id),
-  )
+  const views = rows.rows.map((row) => ({ attemptId: row.id, jobId: job.id }))
+  const failures = await latestSessionFailures(client, config, views)
+  const continuations = await readContinuations(client, config, views)
   // Start fresh supersedes a failed or interrupted attempt, so its state before that counts.
   const groupLots = await readSessionLots(
     client,
+    config,
     rows.rows.map((row) => row.id),
   )
   // TODO(#463): a pinned read takes its brief and divider from the URL's lot, not the session.
@@ -209,6 +210,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     const number = Number(row.number)
     const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
+    const continuation = continuations.get(viewKey({ attemptId: row.id, jobId: job.id }))
     const lots = groupLots.get(row.id)
     return {
       id: row.id,
@@ -225,6 +227,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       ...(row.sent_effort === null ? {} : { sent_effort: row.sent_effort }),
       web: sealedWeb(row.profile_id, manifest),
       ...(failure ? { failure } : {}),
+      ...(continuation ? { continuation } : {}),
       ...(lots ? { lots } : {}),
     }
   })
@@ -468,7 +471,7 @@ export async function readSessionHistory(
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
-    const { headers: attempts, briefs: allBriefs } = await historyAttempts(client, job)
+    const { headers: attempts, briefs: allBriefs } = await historyAttempts(client, config, job)
     const shown = options.attemptId ?? job.currentAttemptId
     if (options.attemptId && !attempts.some((attempt) => attempt.id === options.attemptId)) {
       fail('session_not_found', 404)

@@ -1,3 +1,5 @@
+import { readMatchWork } from '#/processing/match/work.ts'
+import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   lotLocationGroups,
@@ -100,7 +102,28 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
       })
-      return { records, processing, match }
+      // The stage counts, live lots and Match work count from this transaction alone, so a row's
+      // parts agree.
+      const live = liveLotIds(snapshot)
+      const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
+      const stageWork = processing
+        ? { lots: live.size, steps: countStageWork(jobs, live) }
+        : undefined
+      const matchWork =
+        match && processing
+          ? await readMatchWork(
+              client,
+              batchId,
+              {
+                lots: match.lots,
+                questions: match.questions,
+                jobs,
+                liveLotIds: live,
+              },
+              snapshot.archived,
+            )
+          : undefined
+      return { records, processing, match, matchWork, stageWork }
     })
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>

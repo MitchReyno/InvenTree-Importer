@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 import type { CatalogueProposalDto, SessionHistoryEntryDto } from '@invimport/contracts'
@@ -57,6 +57,12 @@ test('an observation expands to its crop, reading and count, linking to Capture 
     'src',
     `/api/v1/batches/${H.batch}/media/observations/${H.observation}/crop`,
   )
+  // A crop of unknown shape keeps a constant box, fitted whole over its blurred copy.
+  expect(
+    within(details)
+      .getByRole('img', { name: /Crop of the observation/ })
+      .closest('[data-photo-stage]'),
+  ).toHaveAttribute('data-photo-stage', 'contain')
   expect(details).toHaveTextContent('“1N4148 ~200?”')
   expect(details).toHaveTextContent('9 visible')
   expect(details).toHaveTextContent('Current values')
@@ -70,6 +76,18 @@ test('an observation expands to its crop, reading and count, linking to Capture 
     'href',
     `#${H.batch}/review/map`,
   )
+})
+
+test('a crop that fails to load keeps its box and says so', async () => {
+  show([observation(1, 1)])
+  const details = await expand('Recorded an observation in Bench bag spill')
+  const crop = within(details).getByRole('img', { name: /Crop of the observation/ })
+  const stage = crop.closest('[data-photo-stage]')!.parentElement!
+
+  fireEvent.error(crop)
+
+  expect(stage).toHaveTextContent('The crop couldn’t be loaded')
+  expect(details).toHaveTextContent('“1N4148 ~200?”')
 })
 
 test('a formed lot expands to its current observations, quantity and why it is kept apart', async () => {

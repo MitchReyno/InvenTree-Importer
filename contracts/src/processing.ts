@@ -8,6 +8,8 @@ import { mappedReference } from './effects.ts'
 import { valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
 import { StepInstructionsText } from './step-instructions.ts'
+import { SessionContinuation } from './session-continuation.ts'
+import { START_FRESH_REFUSALS } from './start-fresh-refusals.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -1125,26 +1127,6 @@ export const ProposalStaleReason = Type.Union(
   ).map((reason) => Type.Literal(reason)),
 )
 /** Every refusal Start fresh makes before its first write, in the order it checks them. */
-export const START_FRESH_REFUSALS = [
-  'unsupported_processing_profile',
-  'batch_archived',
-  'subject_retired',
-  'media_not_ready',
-  'media_input_capacity',
-  'session_not_replaceable',
-  'session_reap_pending',
-  'inventory_waiting',
-  'identity_waiting',
-  'match_waiting',
-  'agent_profile_retired',
-  'unsupported_processing_stage',
-  'agent_settings_required',
-  'retained_evidence_required',
-  'unsupported_processing_input',
-  'processing_input_capacity',
-  'processing_channel_unconfigured',
-] as const
-export type StartFreshRefusal = (typeof START_FRESH_REFUSALS)[number]
 /**
  * Whether Start fresh would be accepted now, from a read-only run of the command's checks. The
  * command stays authoritative and checks again; agent settings are not on a batch's event stream.
@@ -1182,8 +1164,15 @@ export const ProcessingJob = object({
   ),
   can_cancel: Type.Optional(Type.Boolean()),
   blocked_code: Type.Optional(ProcessingBlocker),
+  /**
+   * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+   * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+   */
+  parked: Type.Optional(Type.Literal(true)),
   /** Present for session profiles: the state of the job's latest session. */
   session_state: Type.Optional(SessionState),
+  /** Session profiles only: how the job's session continues. */
+  continuation: Type.Optional(SessionContinuation),
   /** The latest session's newest status line, when it has posted one. */
   latest_status: Type.Optional(
     object({
@@ -1278,6 +1267,11 @@ export const ProcessingActivity = object({
       input_current: Type.Boolean(),
       occupies_lane: Type.Boolean(),
       blocked_code: Type.Optional(ProcessingBlocker),
+      /**
+       * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+       * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+       */
+      parked: Type.Optional(Type.Literal(true)),
     }),
     { maxItems: 100 },
   ),

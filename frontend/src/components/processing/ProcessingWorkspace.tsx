@@ -93,6 +93,7 @@ import { openQuestionsByLot } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
 import type { CaptureEdit } from '#/capture/types'
+import { rawOutputReader } from '#/agents/raw-output'
 
 /** How a step works, behind the help button beside its page heading. */
 const STEP_HELP: Partial<Record<ProcessingView, string>> = {
@@ -606,7 +607,7 @@ export function ProcessingWorkspace({
       return 'Start fresh is not available for this setup.'
     }
     if (batch.archived) {
-      return 'The batch is archived. Resume it to start a fresh session.'
+      return startFreshReason({ allowed: false, reason: 'batch_archived' })
     }
     const refusal = startFreshReason(job?.start_fresh)
     if (refusal) {
@@ -769,6 +770,7 @@ export function ProcessingWorkspace({
         ? batchHref(batch.id, { tab: 'review', view: 'lots', lotId: session.lotId })
         : undefined,
       loadFailure: client.failure,
+      rawOutput: rawOutputReader(client),
     }
   }
 
@@ -1048,6 +1050,7 @@ export function ProcessingWorkspace({
       step={view}
       client={{ history: client.history, chat: client.chat, brief: client.brief }}
       loadFailure={client.failure}
+      rawOutput={rawOutputReader(client)}
       job={pageJob}
       subjectLabel={subjectLabel}
       isLot={(id) => id !== null && activeLotIds.has(id)}
@@ -1577,6 +1580,8 @@ export function ProcessingWorkspace({
                         history: client.history,
                         chat: client.chat,
                         failure: client.failure,
+                        rawOutput: client.rawOutput,
+                        rawOutputTurn: client.rawOutputTurn,
                       }}
                       startFresh={() => restart(sessionJob)}
                       freshDisabled={runnerDisabled || !client.replaceSession}

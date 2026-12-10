@@ -2,9 +2,12 @@ import type { MediaIdentityLabels } from '#/media/identity-labels'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
-import { Button, DebugDetails, Link, Small, Subheading } from '#/components/ui'
+import { Button, DebugDetails, Link, PhotoStage, Small, Subheading } from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { previewImage } from '#/media/images'
+
+/** The file viewer's page stage: one height for every page, so the dialog never jumps. */
+const PREVIEW_HEIGHT = 280
 
 interface Props {
   labels: MediaIdentityLabels
@@ -25,18 +28,25 @@ export function MediaEvidenceCard({ batchId, evidence, disabled, onCrop, labels 
           </Small>
           {version.pages.map((page) => (
             <figure key={page.page}>
-              <Preview
-                // Contained within 280 px of height, so a wide page shows no wider than this.
-                {...previewImage(
-                  batchId,
-                  page,
-                  'card',
-                  `min(100vw, ${Math.ceil((280 * page.width) / page.height)}px)`,
-                )}
-                loading="lazy"
-                decoding="async"
-                alt={`${evidence.label}, ${version.kind}, page ${page.page}`}
-              />
+              <Preview>
+                <PhotoStage
+                  // Fitted within the stage's height, so a page shows no wider than this.
+                  image={previewImage(
+                    batchId,
+                    page,
+                    'card',
+                    `min(100vw, ${Math.ceil((PREVIEW_HEIGHT * page.width) / page.height)}px)`,
+                  )}
+                  alt={`${evidence.label}, ${version.kind}, page ${page.page}`}
+                  fit="contain"
+                  fallback={
+                    <Missing>
+                      <span aria-hidden="true">▧</span>
+                      {evidence.label}
+                    </Missing>
+                  }
+                />
+              </Preview>
               <figcaption>
                 {page.width} × {page.height} source pixels · page {page.page}
               </figcaption>
@@ -92,12 +102,17 @@ const Version = styled.div`
   }
 `
 
-const Preview = styled.img`
-  display: block;
-  width: 100%;
-  /* Auto keeps the box to the image's ratio; the attributes only reserve space while loading. */
-  height: auto;
-  max-height: 280px;
-  object-fit: contain;
+const Preview = styled.div`
+  height: ${PREVIEW_HEIGHT}px;
+  overflow: hidden;
+  border-radius: ${radius.thumb};
   background: ${color.photoStage};
+`
+const Missing = styled.span`
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: ${space[3]};
+  color: ${color.photoFg};
+  font-size: ${typeVar.small.size};
 `

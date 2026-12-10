@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
+import { CLAUDE_STORE_FILENAME, credentialStore } from '#/agents/shared-vm/claude-credential.ts'
 
 /**
  * The real-VM smoke modes' view of the dedicated qualification VM, through `limactl`, as
@@ -146,6 +149,9 @@ export function configureFakeCli(
     /** Holds the provider start report (`system/init`) until the test creates this file. */
     holdStart?: string
     holdTurn?: string
+    /** Prints reasoning and the credentials it can see, those in `printFiles` included. */
+    canary?: boolean
+    printFiles?: string[]
   },
 ) {
   return writeSessionFile(
@@ -351,7 +357,7 @@ export async function within(
   }
 }
 
-/** The containers `tool-turn.sh` starts for one launch: the worker, its peer and its egress. */
+/** The containers the turn keeper creates for one tool launch: the worker, its peer and its egress. */
 export function guestNames(runId: string) {
   return [`bench-tool-${runId}`, `bench-tool-${runId}-peer`, `bench-tool-${runId}-egress`]
 }
@@ -407,4 +413,31 @@ export async function failureCodes(pool: Pool, attemptId: string) {
     [attemptId],
   )
   return rows.rows
+}
+
+/**
+ * Saves `token` to the run's Claude credential store as the operator does: the host copy
+ * `smoke.sh` seeded (`INTAKE_TEST_VM_CLAUDE_STORE`) is changed, then renamed into place in the
+ * guest's `claude-store`, which each tool worker mounts read-only.
+ */
+export async function saveClaudeToken(token: string) {
+  const directory = process.env.INTAKE_TEST_VM_CLAUDE_STORE
+  assert.ok(directory, 'INTAKE_TEST_VM_CLAUDE_STORE')
+  const store = credentialStore(directory)
+  try {
+    store.change(store.status().revision, token)
+  } finally {
+    store.close()
+  }
+  const bytes = await readFile(join(directory, CLAUDE_STORE_FILENAME))
+  await inVm(
+    [
+      'sh',
+      '-c',
+      'base64 -d > "$1.tmp" && chown 1000:1000 "$1.tmp" && chmod 0600 "$1.tmp" && mv "$1.tmp" "$1"',
+      'sh',
+      `${vm().guest}/claude-store/${CLAUDE_STORE_FILENAME}`,
+    ],
+    bytes.toString('base64'),
+  )
 }

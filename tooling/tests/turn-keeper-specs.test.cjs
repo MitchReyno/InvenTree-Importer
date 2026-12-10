@@ -1,0 +1,164 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { resolve, posix } = require('node:path')
+
+const SPECS = resolve(__dirname, '../deployment/keeper/container-specs.mjs')
+const RUN = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const GUEST = '/home/lima/bench-intake-guest'
+const TURN = `/var/lib/bench-turn-keeper/turns/${RUN}`
+
+async function toolTurn(route, delivery = 'file') {
+  const { toolTurn } = await import(SPECS)
+  return toolTurn({
+    runId: RUN,
+    route,
+    guestDir: GUEST,
+    image: 'runner:test',
+    delivery,
+    turnDir: TURN,
+    seccomp: `${GUEST}/browser-seccomp.json`,
+  })
+}
+
+/** Every host path a container binds, read from its exact arguments. */
+function bindSources(args) {
+  const sources = []
+  args.forEach((flag, index) => {
+    const value = args[index + 1] ?? ''
+    if (flag === '--volume' || flag === '-v') {
+      sources.push(value.split(':')[0])
+    } else if (flag === '--mount') {
+      const fields = Object.fromEntries(value.split(',').map((field) => field.split('=')))
+      sources.push(fields.src ?? fields.source ?? '')
+    }
+  })
+  return sources
+}
+
+/** Whether binding `source` exposes `target`: the same path, a parent of it or a path inside it. */
+function exposes(source, target) {
+  const a = posix.normalize(source).replace(/\/$/, '')
+  const b = posix.normalize(target).replace(/\/$/, '')
+  return a === b || b.startsWith(a + '/') || a.startsWith(b + '/')
+}
+
+test('file delivery reaches only the tool worker', async () => {
+  for (const route of ['claude', 'codex']) {
+    const spec = await toolTurn(route)
+    assert.ok(spec.worker.args.includes('INTAKE_VM_EVIDENCE_DELIVERY=file'))
+    assert.ok(!spec.peer.args.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
+    assert.ok(!spec.egress.args.join(' ').includes('INTAKE_VM_EVIDENCE_DELIVERY'))
+  }
+})
+
+test('the policy is writable by the supervisor, readable by egress only, and never exposed to the worker', async () => {
+  for (const route of ['claude', 'codex']) {
+    const spec = await toolTurn(route)
+    const policy = `${TURN}/policy`
+    assert.ok(spec.peer.args.includes(`${policy}:/run/policy`))
+    assert.ok(spec.egress.args.includes(`${policy}:/run/policy:ro`))
+    const sources = bindSources(spec.worker.args)
+    assert.ok(sources.length > 0)
+    for (const source of sources) {
+      assert.ok(!exposes(source, policy), `worker binds ${source}`)
+    }
+    assert.ok(!spec.worker.args.join(' ').includes('/run/policy'))
+  }
+})
+
+test('the exposure check sees through equivalent paths', () => {
+  const policy = '/run/x/turn/policy'
+  for (const source of [
+    policy,
+    policy + '/../policy',
+    '/run/x/turn',
+    policy + '/p.json',
+    policy + '/./',
+  ]) {
+    assert.ok(exposes(source, policy), source)
+  }
+  assert.ok(!exposes('/run/x/turn/rpc', policy))
+})
+
+test('only the peer binds the reap directory and the pairing identity', async () => {
+  const spec = await toolTurn('claude')
+  for (const [name, args] of Object.entries({
+    worker: spec.worker.args,
+    egress: spec.egress.args,
+  })) {
+    const sources = bindSources(args)
+    assert.ok(!sources.some((source) => exposes(source, `${TURN}/reap`)), name)
+    assert.ok(!sources.some((source) => exposes(source, `${GUEST}/guest`)), name)
+  }
+  assert.ok(spec.peer.args.includes(`${TURN}/reap:/run/reap`))
+  assert.ok(spec.peer.args.includes(`${GUEST}/guest:/run/bench-pair:ro`))
+})
+
+test('no container mounts a document reader or receives protected hosts', async () => {
+  const spec = await toolTurn('codex')
+  for (const args of [spec.worker.args, spec.peer.args, spec.egress.args]) {
+    assert.ok(!args.join(' ').includes('/run/web'))
+    assert.ok(!args.join(' ').includes('INTAKE_VM_PROTECTED_HOSTS'))
+  }
+})
+
+test('every container of a launch has the run in its name and runs the given image', async () => {
+  const { containerNames, plainTurn } = await import(SPECS)
+  const spec = await toolTurn('claude')
+  const names = containerNames(RUN, 'tools')
+  for (const [key, args] of Object.entries({
+    worker: spec.worker.args,
+    egress: spec.egress.args,
+    peer: spec.peer.args,
+  })) {
+    assert.equal(args[args.indexOf('--name') + 1], names[key])
+    assert.equal(spec[key].name, names[key])
+    assert.ok(args.includes('runner:test'))
+  }
+  assert.equal(spec.attach, names.peer)
+  const plain = plainTurn({ runId: RUN, route: 'none', guestDir: GUEST, image: 'runner:test' })
+  assert.equal(plain.attach, `bench-turn-${RUN}`)
+  assert.deepEqual(bindSources(plain.create), [`${GUEST}/guest`, `${GUEST}/sessions`])
+})
+
+test('each container is recorded under its role and starts its bundle, as the launch check requires', async () => {
+  const { plainTurn } = await import(SPECS)
+  const { launchProblems } = require('../deployment/tests/dispatch/check-launches.cjs')
+  const NODE = ['node', '--no-experimental-strip-types', '--enable-source-maps']
+  for (const route of ['claude', 'codex']) {
+    const spec = await toolTurn(route)
+    assert.deepEqual(spec.worker.args.slice(-4), [...NODE, 'dist/guest/tool-worker.mjs'])
+    assert.deepEqual(spec.peer.args.slice(-4), [...NODE, 'dist/guest/guest-main.mjs'])
+    assert.deepEqual(spec.egress.args.slice(-2), ['python3', '/opt/guest-tools/guest-egress.py'])
+    const records = [spec.egress, spec.worker, spec.peer].map(
+      ({ role, name, args }) =>
+        JSON.stringify({
+          event: 'guest_launch',
+          run_id: RUN,
+          role,
+          name,
+          image: 'runner:test',
+          args,
+        }) + '\n',
+    )
+    const started = [spec.egress.name, spec.worker.name, spec.peer.name, 'end'].join('\n') + '\n'
+    assert.deepEqual(launchProblems(records.join(''), started, 'end'), [])
+  }
+  const plain = plainTurn({ runId: RUN, route: 'claude', guestDir: GUEST, image: 'runner:test' })
+  const record = { event: 'guest_launch', run_id: RUN, role: plain.role, name: plain.name }
+  const log = JSON.stringify({ ...record, image: 'runner:test', args: plain.create }) + '\n'
+  assert.deepEqual(launchProblems(log, `${plain.name}\nend\n`, 'end'), [])
+})
+
+test("each wait above the keeper's drain outlasts it: installer, then host", async () => {
+  const { readFile } = require('node:fs/promises')
+  const { DRAIN_REMOVAL_MS } = await import(resolve(__dirname, '../deployment/keeper/keeper.mjs'))
+  const install = await readFile(resolve(__dirname, '../deployment/keeper/install.sh'), 'utf8')
+  const [, installer, wait] = install.match(/timeout (\d+) bench-turn drain (\d+)/)
+  const drain = Number(wait) + DRAIN_REMOVAL_MS
+  assert.ok(Number(installer) * 1000 > drain, `installer ${installer} s, drain ${drain} ms`)
+  const host = await readFile(resolve(__dirname, '../dev/vm-keeper.cjs'), 'utf8')
+  const [, minutes] = host.match(/const INSTALL_TIMEOUT_MS = (\d+) \* 60_000/)
+  // The whole install runs under the host's timeout, with the keeper's start and Docker's restart.
+  assert.ok(Number(minutes) * 60_000 > Number(installer) * 1000 + 2 * 150_000)
+})

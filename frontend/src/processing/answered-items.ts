@@ -38,7 +38,7 @@ export function answeredItems(jobs: readonly ProcessingJobDto[], context: Contex
         const line = answeredLine({
           question,
           confirmed: context.confirmed(question.id),
-          sessionState: job.session_state,
+          ...(job.continuation ? { continuation: job.continuation } : {}),
           stage,
         })
         const label = context.liveLotLabel(question.subject_id)

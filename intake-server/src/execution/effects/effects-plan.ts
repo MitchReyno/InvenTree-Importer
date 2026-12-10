@@ -33,6 +33,9 @@ export const RECORD_EFFECTS_BUILD = 'bench-effects/2'
 export const RECORD_EFFECTS_CAPABILITY = 'owned-fake-effects/2'
 export const STAGE_EFFECTS_BUILD = 'bench-effects/3'
 export const STAGE_EFFECTS_CAPABILITY = 'owned-fake-effects/3'
+/** A designated server's build and capability. No plan version encodes them yet. */
+export const DESIGNATED_EFFECTS_BUILD = 'bench-effects/4'
+export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/1'
 export type EffectsVersion =
   'bench-effects-plan/1' | 'bench-effects-plan/2' | 'bench-effects-plan/3'
 export type EffectsBuild =
@@ -56,6 +59,16 @@ export const EFFECTS_VERSIONS = {
   'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capability: STAGE_EFFECTS_CAPABILITY },
 } as const
 
+/** The plan version a deployment's capability prepares. */
+export function effectsVersionFor(capability: EffectsCapability): EffectsVersion {
+  const versions = Object.keys(EFFECTS_VERSIONS) as EffectsVersion[]
+  const version = versions.find((name) => EFFECTS_VERSIONS[name].capability === capability)
+  if (!version) {
+    throw new Error('effects_plan_version_unavailable')
+  }
+  return version
+}
+
 export function isEffectsVersion(version: unknown): version is EffectsVersion {
   return typeof version === 'string' && Object.hasOwn(EFFECTS_VERSIONS, version)
 }
@@ -67,11 +80,6 @@ export function effectsCapable(capability: string | undefined) {
     capability === RECORD_EFFECTS_CAPABILITY ||
     capability === STAGE_EFFECTS_CAPABILITY
   )
-}
-
-/** New locations and supplier companies need `/2` or `/3`. */
-export function recordCreationCapable(capability: string | undefined) {
-  return capability === RECORD_EFFECTS_CAPABILITY || capability === STAGE_EFFECTS_CAPABILITY
 }
 
 export function isEffectsPlan<T extends { version: string }>(

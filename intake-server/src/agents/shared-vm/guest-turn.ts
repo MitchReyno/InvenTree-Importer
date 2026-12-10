@@ -1,6 +1,6 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
@@ -9,9 +9,17 @@ import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
-import { commandDigest, journalTurn, recordedOutcome, type TurnOutcome } from './journal.ts'
+import {
+  commandDigest,
+  journalTurn,
+  recordedOutcome,
+  writeNewDurably,
+  type TurnOutcome,
+} from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
@@ -66,6 +74,8 @@ function nativeOpening(command: Record<string, unknown>) {
 export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOptions) {
   const { provider, isolated, reapProof } = options
   const frames = new Frames(socket)
+  // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
+  const greetedAt = performance.now()
   await frames.send({
     reapProof,
     ready: protocol,
@@ -83,9 +93,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     modelCatalog: true,
     // And they take credential commands from the paired worker on a command connection.
     credentialCommands: true,
+    // And send a turn's raw output record after its final frame when the command asks.
+    [RAW_OUTPUT_FIELD]: true,
     memoryBytes: options.memoryBytes,
   })
-  const packet = await frames.read()
+  const received = await frames.read()
+  // The cutoff travels beside the command, so the journal digests the command the coordinator
+  // recorded, and a recovery probe, which never carries it, still matches.
+  const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
   options.onClaimed?.()
   const probe = 'inspectTerminal' in packet
   if (
@@ -162,12 +177,18 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const abort = new AbortController()
   // Set only when this turn ran; a journaled replay has only the recorded outcome.
   let ran: TurnEnd | undefined
+  // Only a native turn whose coordinator asked for it keeps a record.
+  const cutoff = opening ? receivedCutoff(rawOutputField, () => greetedAt) : undefined
+  const rawOutput = cutoff === undefined ? undefined : new RawOutputSink(cutoff)
+  // A closed connection drops the record; the outcome it can no longer send is journaled.
+  abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })
   socket.once('close', () => abort.abort())
 
   const execute = async (): Promise<TurnOutcome> => {
     if (reapProof) {
-      // This directory is visible only to the paired supervisor and the VM-side launcher.
-      await writeFile(
+      // This directory is visible only to the paired supervisor and the VM-side launcher. The
+      // claim is on disk before the worker acts, so a receipt still due survives a guest crash.
+      await writeNewDurably(
         options.reapPath,
         commandDigest(command) +
           ' ' +
@@ -177,7 +198,6 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           '-' +
           identity.turn +
           '\n',
-        { flag: 'wx', mode: 0o600 },
       )
     }
     if (opening) {
@@ -213,6 +233,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
               cwd,
               signal: abort.signal,
               identity,
+              ...(rawOutput ? { rawOutput } : {}),
             },
             opening,
             request,
@@ -251,6 +272,16 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   }
 
   const outcome = await journalTurn(path, command, execute, abort.signal)
+  // Finalized alongside the final frame; a replayed turn has none.
+  const capture = ran && rawOutput ? rawOutput.take() : undefined
+  if (!ran) {
+    rawOutput?.discard()
+  }
   await frames.send(finalFrame(ran ?? { outcome }))
+  const record = await capture
+  const bytes = record && trailerBytes(record, 'final')
+  if (bytes) {
+    await frames.sendBytes(bytes).catch(() => {})
+  }
   socket.end()
 }

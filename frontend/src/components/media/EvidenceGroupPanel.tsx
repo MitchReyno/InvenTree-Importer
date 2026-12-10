@@ -23,7 +23,7 @@ import { useEvidenceDropZone } from './EvidenceDropZone'
 import { useFileDrop } from './useFileDrop'
 import { EvidenceDragHandle } from './EvidenceDragHandle'
 import { MediaEvidenceCard } from './MediaEvidenceCard'
-import { EvidenceFileTile } from './EvidenceFileTile'
+import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
 import { UploadTile } from './UploadTile'
 import { MediaEvidenceRelations } from './MediaEvidenceRelations'
 import { MediaTextEditor } from './MediaTextEditor'
@@ -290,6 +290,7 @@ export function EvidenceGroupPanel({
               evidenceId={item.id}
               label={controlLabel}
               disabled={blocked('selection')}
+              ratio={fileTileShape(item).ratio}
             >
               {(handle) => (
                 <EvidenceFileTile

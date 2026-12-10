@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import type { ConversationItem } from '#/processing/session-history'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { AttemptDivider, type FreshAction } from './AttemptDivider'
@@ -21,6 +22,7 @@ export type ConversationRowProps = {
    */
   answerForm?: (questionId: string) => ReactNode
   loadFailure?: FailureLoader
+  rawOutput?: RawOutputReader
   /** Start fresh beside the current attempt's failure, where one is offered. */
   startFresh?: FreshAction
   /** Reads a `/7` attempt's brief, on the session page; the drawer shows none. */
@@ -36,6 +38,7 @@ export function ConversationRow({
   context,
   answerForm,
   loadFailure,
+  rawOutput,
   startFresh,
   loadBrief,
 }: ConversationRowProps) {
@@ -43,7 +46,9 @@ export function ConversationRow({
     return (
       <AttemptDivider
         attempt={item.attempt}
+        jobId={context.jobId}
         loadFailure={loadFailure}
+        rawOutput={rawOutput}
         startFresh={startFresh?.attemptId === item.attempt.id ? startFresh : undefined}
       />
     )

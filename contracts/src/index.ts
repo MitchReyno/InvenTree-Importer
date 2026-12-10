@@ -38,7 +38,10 @@ import { liveSchemas } from './live.ts'
 import { sessionFailureSchemas } from './session-failures.ts'
 export * from './session-failures.ts'
 export * from './session-failure-text.ts'
+export * from './start-fresh-refusals.ts'
+export * from './session-continuation.ts'
 export * from './raw-output.ts'
+import { rawOutputSchemas } from './raw-output.ts'
 import { sessionSchemas } from './sessions.ts'
 import { evidenceObservationSchemas } from './evidence-observations.ts'
 import { briefSchemas } from './brief.ts'
@@ -219,6 +222,7 @@ export const schemas = {
   ...batchDefaultsSchemas,
   ...sessionSchemas,
   ...sessionFailureSchemas,
+  ...rawOutputSchemas,
   ...evidenceObservationSchemas,
   ...briefSchemas,
   ...stageInputSchemas,

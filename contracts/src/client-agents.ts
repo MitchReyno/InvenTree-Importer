@@ -12,10 +12,27 @@ import { typedClient } from './client-runtime.ts'
 export function agentsClient(baseUrl: string, csrfToken: string, transport: typeof fetch = fetch) {
   const client = typedClient(baseUrl, transport, csrfToken)
   return {
-    failure: (attemptId: string, failureId: string) =>
+    /** `jobId` is the lot the recovery is for, as its history gives it; the attempt's job by default. */
+    failure: (attemptId: string, failureId: string, jobId?: string) =>
       successfulData(
         client.GET('/api/v1/agent-sessions/{attemptId}/failures/{failureId}', {
-          params: { path: { attemptId, failureId } },
+          params: { path: { attemptId, failureId }, query: jobId ? { job_id: jobId } : {} },
+        }),
+      ),
+    /** An attempt's newest turns and which hold raw output, without text. */
+    rawOutput: (attemptId: string, signal?: AbortSignal) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output', {
+          params: { path: { attemptId } },
+          signal,
+        }),
+      ),
+    /** One turn's redacted raw output, read only when the turn is shown. */
+    rawOutputTurn: (attemptId: string, turn: string, signal?: AbortSignal) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output/{turn}', {
+          params: { path: { attemptId, turn } },
+          signal,
         }),
       ),
     settings: () => successfulData(client.GET('/api/v1/agent-settings')),

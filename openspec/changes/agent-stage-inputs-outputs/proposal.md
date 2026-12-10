@@ -152,7 +152,7 @@ No new third-party runtime dependency is needed: the decoder already ships `shar
 - **Prerequisites:**
   - BI-019 PR-B (stepped questions, needed by the match question; merged in #251), PR-D1 (`photo_view`, web sources), PR-E (session page) and PR-G (the session-level read, recovery eligibility and slot totals that multi-lot session rows adapt);
   - BI-017's shipped web policy and instructions (Done, satisfied);
-  - BI-019 PR-F's activity popover, whose fourth stage row task 11 adapts to Match before activation;
+  - BI-019 PR-F's activity popover, which task 15 (PR-G2b) adapts before activation: a Match batch's Match work shows within its Examine and Research rows;
   - BI-019 PR-K (question pictures), whose shared view recipe and decoder operation recipe `/2` extends (added 2026-11-24, when Mitch approved question pictures);
   - Mitch's go-ahead for the live requalification.
 

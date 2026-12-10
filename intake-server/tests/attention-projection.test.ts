@@ -324,7 +324,8 @@ test('a failed or interrupted attempt needs the operator in its step', () => {
     paused: false,
     steps: {
       examine: { ...noWork, questions: 1, failed: 1, jobs: 2, waiting: 1 },
-      research: { ...noWork, questions: 1, failed: 1, jobs: 3, waiting: 1 },
+      // The interrupted Research job a message resumes waits for the operator.
+      research: { ...noWork, questions: 1, jobs: 3, waiting: 2 },
       images: noWork,
       inventory: noWork,
     },
@@ -666,4 +667,34 @@ test('each step counts work waiting for the operator, queued work and ready lots
 
   const running = projectAttention({ batchId: batch, processing, review, manual, records })
   assert.equal(running.processing.paused, false)
+})
+
+test('lots and stage counts come from the Match work’s snapshot, not a Review read taken apart', () => {
+  // Review has already seen a merge the Records snapshot hasn't, so they disagree on the lots.
+  const steps = {
+    examine: { ...noWork, jobs: 1, ready: 1 },
+    research: noWork,
+    images: noWork,
+    inventory: noWork,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 0, other: 0 }
+  const attention = projectAttention({
+    batchId: batch,
+    processing,
+    review,
+    manual,
+    records,
+    stageWork: { lots: 2, steps },
+    matchWork: {
+      examine: { ...quiet, searching: 2, unsettled: 2 },
+      research: quiet,
+      open_questions: 0,
+      held: { research: hold, images: hold },
+    },
+  })
+
+  validate('BatchAttention', attention)
+  assert.equal(attention.processing.lots, 2)
+  assert.deepEqual(attention.processing.steps, steps)
 })

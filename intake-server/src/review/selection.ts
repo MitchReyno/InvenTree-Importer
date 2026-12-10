@@ -1,4 +1,4 @@
-import { effectsCapable, recordCreationCapable } from '#/execution/effects/effects-plan.ts'
+import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
@@ -69,10 +69,12 @@ export async function checkedSelection(
       ),
     )
   }
-  if (
-    (material.locations?.length || material.companies?.length) &&
-    !recordCreationCapable(binding?.capability)
-  ) {
+  const capability = binding?.capability
+  const locationRefused =
+    Boolean(material.locations?.length) && !capabilityAdmits(capability, 'create_location')
+  const companyRefused =
+    Boolean(material.companies?.length) && !capabilityAdmits(capability, 'create_company')
+  if (locationRefused || companyRefused) {
     issues.push(
       issue(
         'record_creation_unavailable',
@@ -80,7 +82,7 @@ export async function checkedSelection(
       ),
     )
   }
-  if (material.parts.length && !effectsCapable(binding?.capability)) {
+  if (material.parts.length && !capabilityAdmits(capability, 'create_part')) {
     issues.push(
       issue(
         'unsupported_part_creation',
@@ -88,11 +90,11 @@ export async function checkedSelection(
       ),
     )
   }
-  if (
-    material.mediaInputs?.size &&
-    binding?.capability !== 'owned-fake-media/1' &&
-    !effectsCapable(binding?.capability)
-  ) {
+  // Retained media is carried as a stock or Part attachment.
+  const mediaAdmitted =
+    capabilityAdmits(capability, 'stock_attachment') ||
+    capabilityAdmits(capability, 'part_attachment')
+  if (material.mediaInputs?.size && !mediaAdmitted) {
     issues.push(
       issue(
         'unsupported_media_capability',
@@ -103,7 +105,7 @@ export async function checkedSelection(
   const partAttachmentSelected = [...(material.mediaInputs?.values() ?? [])].some((inputs) =>
     inputs.attachments.some((selection) => selection.destination === 'part_attachment'),
   )
-  if (partAttachmentSelected && !effectsCapable(binding?.capability)) {
+  if (partAttachmentSelected && !capabilityAdmits(capability, 'part_attachment')) {
     issues.push(
       issue(
         'unsupported_part_attachment',

@@ -1,4 +1,6 @@
+import { forReadLevel } from '#/api/read-level.ts'
 import { readSessionFailure } from './failures.ts'
+import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -10,6 +12,7 @@ import {
   type AgentSessionQueryDto,
   type AgentSettingsUpdateDto,
   type ProviderStatusQueryDto,
+  validInt64,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { ProcessingError } from '#/processing/model.ts'
@@ -135,7 +138,10 @@ export function registerAgents(
         return deliverInstructions(pool, config, request.params.id)
       },
     )
-    scope.get<{ Params: { attemptId: string; failureId: string } }>(
+    scope.get<{
+      Params: { attemptId: string; failureId: string }
+      Querystring: { job_id?: string }
+    }>(
       '/api/v1/agent-sessions/:attemptId/failures/:failureId',
       {
         schema: {
@@ -150,13 +156,50 @@ export function registerAgents(
         ) {
           throw new ProcessingError('invalid_session_failure_id', 400)
         }
-        return readSessionFailure(pool, config, request.params.attemptId, request.params.failureId)
+        const jobId = request.query.job_id
+        if (jobId !== undefined && !new RegExp(Id.pattern!).test(jobId)) {
+          throw new ProcessingError('invalid_session_failure_id', 400)
+        }
+        return readSessionFailure(
+          pool,
+          config,
+          request.params.attemptId,
+          request.params.failureId,
+          jobId,
+        )
+      },
+    )
+    scope.get<{ Params: { attemptId: string } }>(
+      '/api/v1/agent-sessions/:attemptId/raw-output',
+      { schema: { response: { 200: schemas.RawOutputTurnList } } },
+      (request) => {
+        if (!new RegExp(Id.pattern!).test(request.params.attemptId)) {
+          throw new ProcessingError('invalid_raw_output_argument', 400)
+        }
+        return readRawOutputList(pool, config, request.params.attemptId)
+      },
+    )
+    scope.get<{ Params: { attemptId: string; turn: string } }>(
+      '/api/v1/agent-sessions/:attemptId/raw-output/:turn',
+      { schema: { response: { 200: schemas.RawOutputTurn } } },
+      (request) => {
+        const { attemptId, turn } = request.params
+        // Turn 0 is well formed but never a turn, so it reads as not found rather than invalid.
+        const wellFormed = new RegExp(Id.pattern!).test(attemptId) && validInt64(turn)
+        if (!wellFormed) {
+          throw new ProcessingError('invalid_raw_output_argument', 400)
+        }
+        return readRawOutputTurn(pool, config, attemptId, BigInt(turn))
       },
     )
     scope.get<{ Querystring: Record<string, unknown> }>(
       '/api/v1/agent-sessions',
       { schema: { response: { 200: schemas.AgentSessionList } } },
-      (request) => listAgentSessions(pool, config, sessionQuery(request.query)),
+      async (request) =>
+        forReadLevel(
+          request.headers,
+          await listAgentSessions(pool, config, sessionQuery(request.query)),
+        ),
     )
   })
 }
