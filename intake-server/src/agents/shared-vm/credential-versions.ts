@@ -293,6 +293,7 @@ export class VersionStore {
 
   /** Every whole version, oldest first; a version without a readable record isn't listed. */
   private async records(): Promise<VersionRecord[]> {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 })
     const names = await readdir(this.directory)
     const present = new Set(names)
     const records: VersionRecord[] = []

@@ -1,0 +1,80 @@
+// The rollback conversion (design decision 7): rebuilds the layout an older image reads from the
+// versions in use, while the refresh helper holds admission closed. Claude's chosen token goes back
+// into today's store; Codex's chosen sign-in home goes back to `codex-state/account`, with the
+// thread store copied into it, so the older image's turns can resume their threads.
+import { cp, mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { credentialStore } from './claude-credential.ts'
+import { CODEX_THREAD_PATHS } from './credential-import.ts'
+import type { VersionStore } from './credential-versions.ts'
+
+export interface RollbackPaths {
+  claudeStore: string
+  codexState: string
+  /** `codex-threads/subscription`. */
+  threads: string
+  tokens: VersionStore
+  signins: VersionStore
+}
+
+/**
+ * The version of each kind the server chose, or the guest's default where it chose none. Until
+ * PR-C there are no in-use rows, so the defaults are what turns use.
+ */
+export interface RollbackResolution {
+  claude?: string | null
+  codex?: string | null
+}
+
+async function chosen(store: VersionStore, explicit: string | null | undefined) {
+  return explicit === undefined ? (await store.list()).default : explicit
+}
+
+async function restoreClaude(paths: RollbackPaths, versionId: string | null) {
+  const token = versionId
+    ? await readFile(join(paths.tokens.path(versionId), 'secret'), 'utf8')
+    : null
+  const store = credentialStore(paths.claudeStore)
+  try {
+    store.change(store.status().revision, token)
+  } finally {
+    store.close()
+  }
+}
+
+async function restoreCodex(paths: RollbackPaths, versionId: string | null) {
+  const home = join(paths.codexState, 'account')
+  await rm(home, { recursive: true, force: true })
+  if (!versionId) {
+    return
+  }
+  await mkdir(home, { recursive: true, mode: 0o700 })
+  const version = paths.signins.path(versionId)
+  for (const name of await readdir(version)) {
+    // The thread paths in a version are only the keeper's mount points; their content is below.
+    if (!CODEX_THREAD_PATHS.includes(name)) {
+      await cp(join(version, name), join(home, name), { recursive: true })
+    }
+  }
+  for (const path of CODEX_THREAD_PATHS) {
+    await cp(join(paths.threads, path), join(home, path), { recursive: true }).catch(ignoreMissing)
+  }
+  const databases = await readdir(join(paths.threads, 'sqlite')).catch(() => [])
+  for (const name of databases) {
+    await cp(join(paths.threads, 'sqlite', name), join(home, name))
+  }
+}
+
+function ignoreMissing(error: NodeJS.ErrnoException) {
+  if (error.code !== 'ENOENT') {
+    throw error
+  }
+}
+
+export async function convertForRollback(
+  paths: RollbackPaths,
+  resolution: RollbackResolution = {},
+) {
+  await restoreClaude(paths, await chosen(paths.tokens, resolution.claude))
+  await restoreCodex(paths, await chosen(paths.signins, resolution.codex))
+}

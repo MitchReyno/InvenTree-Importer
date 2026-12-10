@@ -8,6 +8,8 @@ import { connect as connectNet, Server } from 'node:net'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
 import { startCredentialProcess } from '#/agents/shared-vm/credential-process.ts'
+import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 
@@ -121,4 +123,21 @@ test('a credential process without its pairing listens nowhere', async (t) => {
   )
   assert.deepEqual(targets, [])
   assert.deepEqual(servers, [])
+})
+
+test("a Claude credential process imports today's stored token as the default before it serves", async (t) => {
+  const root = await scratch(t)
+  await pairedCertificates(root)
+  await mkdir(join(root, 'store'))
+  const legacy = credentialStore(join(root, 'store'))
+  legacy.change(legacy.status().revision, 'sk-ant-oat01-process-import-sentinel')
+  legacy.close()
+  const where = paths(root)
+  await listened(t, () =>
+    startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+  )
+  const versions = await new VersionStore(join(where.claudeVersions, 'token')).list()
+  assert.equal(versions.versions.length, 1)
+  assert.equal(versions.default, versions.versions[0]!.version_id)
+  assert.equal(readClaudeToken(join(root, 'store')), undefined)
 })

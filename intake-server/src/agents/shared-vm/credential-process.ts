@@ -11,6 +11,7 @@ import {
 } from './credential-command.ts'
 import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
+import { importLegacyClaude } from './credential-import.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { join } from 'node:path'
 import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
@@ -68,6 +69,8 @@ export async function startCredentialProcess(
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
   if (!account) {
     await tokens.sweepIncomplete()
+    // Every start: today's stored token becomes a version and the default, before anything reads.
+    await importLegacyClaude(paths.claudeStore, tokens)
   }
   const claudeRunner = claudeVersionRunner({
     store: tokens,
