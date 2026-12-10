@@ -158,7 +158,7 @@ async function capturingStderr<T>(action: () => Promise<T>, seen?: (text: string
   // Raw output events go through their sink; here it writes them where this helper reads.
   const restoreWriter = rawOutputEvents.useWriter((line, done) => {
     process.stderr.write(line)
-    done()
+    done(true)
   })
   try {
     return { result: await action(), written: written.join('') }

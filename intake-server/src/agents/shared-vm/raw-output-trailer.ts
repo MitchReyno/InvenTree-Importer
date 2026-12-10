@@ -131,6 +131,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
       wait.socket.destroy()
       resolve('late')
     }
+
     timer = setTimeout(expire, limit)
     onAbort = expire
     wait.signal?.addEventListener('abort', onAbort, { once: true })
@@ -152,9 +153,17 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
   }
 
   // Reading the bytes only copies them; parsing them and checking the record are units.
-  const read = wait.frames.readBytes().then(
+  // Each chunk's copy waits for a capture unit and stops once the wait has ended.
+  const paced = async () => {
+    await nextCaptureUnit()
+    if (late()) {
+      throw new Error('raw_output_trailer_late')
+    }
+  }
+
+  const read = wait.frames.readBytes(undefined, paced).then(
     (bytes) => bytes,
-    () => 'unreadable' as const,
+    () => (late() ? ('late' as const) : ('unreadable' as const)),
   )
   try {
     const bytes = await Promise.race([read, given])

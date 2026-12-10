@@ -43,7 +43,7 @@ async function events(work: () => Promise<void>) {
   // Raw output events go through their sink; here it writes them where this helper reads.
   const restoreWriter = rawOutputEvents.useWriter((line, done) => {
     process.stderr.write(line)
-    done()
+    done(true)
   })
   try {
     await work()
@@ -113,6 +113,20 @@ test('raw output opens only with a connection to spare in the role and the datab
     }
     // The check's own connection makes four of four: none to spare.
     assert.equal(await rawOutputConnectionAvailable(roomPool), false)
+    // Another role's session, which this role can't see in pg_stat_activity, counts too.
+    held.pop()!.release()
+    const other = new URL(fixture.runner.url)
+    other.pathname = `/${database}_room`
+    other.username = new URL(fixture.db.url).username
+    other.password = new URL(fixture.db.url).password
+    const otherClient = new pg.Client({ connectionString: other.toString() })
+    await otherClient.connect()
+    try {
+      assert.equal(await rawOutputConnectionAvailable(roomPool), false)
+    } finally {
+      await otherClient.end()
+    }
+    held.push(await roomPool.connect())
     await fixture.db.pool.query(`ALTER DATABASE "${database}_room" CONNECTION LIMIT 5`)
     assert.equal(await rawOutputConnectionAvailable(roomPool), true)
   } finally {

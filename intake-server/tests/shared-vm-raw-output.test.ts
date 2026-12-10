@@ -84,7 +84,7 @@ async function dropEvents(run: () => Promise<unknown>) {
   // Raw output events go through their sink; here it writes them where this helper reads.
   const restoreWriter = rawOutputEvents.useWriter((line, done) => {
     process.stderr.write(line)
-    done()
+    done(true)
   })
   try {
     await run()

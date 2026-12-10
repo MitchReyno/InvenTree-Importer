@@ -30,7 +30,8 @@ export class Frames {
     this.chunks = socket[Symbol.asyncIterator]()
   }
 
-  private async bytes(size: number) {
+  /** `beforeCopy` runs before each chunk is copied, so a caller can pace the copying. */
+  private async bytes(size: number, beforeCopy?: () => Promise<void>) {
     const result = Buffer.allocUnsafe(size)
     let offset = 0
     while (offset < size) {
@@ -39,7 +40,10 @@ export class Frames {
         if (next.done) {
           throw new Error('runner_disconnected')
         }
+        await beforeCopy?.()
         this.remainder = Buffer.from(next.value)
+      } else {
+        await beforeCopy?.()
       }
       const count = Math.min(size - offset, this.remainder.length)
       this.remainder.copy(result, offset, 0, count)
@@ -50,12 +54,12 @@ export class Frames {
   }
 
   /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */
-  async readBytes(maxBytes = limit): Promise<Buffer> {
+  async readBytes(maxBytes = limit, beforeCopy?: () => Promise<void>): Promise<Buffer> {
     const size = (await this.bytes(4)).readUInt32BE()
     if (size === 0 || size > maxBytes) {
       throw new Error('invalid_runner_frame')
     }
-    return this.bytes(size)
+    return this.bytes(size, beforeCopy)
   }
 
   async read(maxBytes = limit): Promise<Record<string, unknown>> {

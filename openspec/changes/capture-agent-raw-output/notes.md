@@ -701,3 +701,12 @@ PR-E code review round 2 (at `d7396924`): four findings, each an extension of a 
 4. **P2:** the worker's own DBOS pools dropped the SDK's 60 s `idle_in_transaction_session_timeout`, even with retention off. The worker now supplies its own pools only with retention on, and then with that timeout and the 10 s dial bound.
 
 Suites at the fix: unit 334, PG and process 60.
+
+PR-E code review round 3 (at `8616edc5`): four findings, again in the same classes (startup budget, gating, ownership while waiting). Asked whether to stop, Mitch chose to keep looping (2026-12-11). All fixed:
+
+1. **P1:** the startup check counted only sessions this role can see, since `pg_stat_activity` hides other roles' backend type. It now counts the database's and server's backends from `pg_stat_database.numbackends`. Test: another role's session in the room database leaves no room.
+2. **P2:** assembling a trailer's bytes copied up to the frame limit outside a unit. `Frames.readBytes` now takes a pacing step that runs before each chunk is copied, and the trailer waits for a capture unit there, stopping once its wait has ended.
+3. **P2:** a write the full nonblocking pipe refused (`EAGAIN`), or a partial one, was lost uncounted. The writer reports whether all of the line was written. A failed line counts as dropped, and a failed drop report gives its count back. Test added.
+4. **P2:** on a writer close or connection loss, records already queued still finished their capture work. Each pending record now carries its sink's `discard`. Closing discards every queued record and the one in progress, and the writer rechecks after each unit wait. Test added.
+
+Suites at the fix: unit 336, PG and process 60.

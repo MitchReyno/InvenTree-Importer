@@ -1722,7 +1722,7 @@ export async function runSessionTurn(
     const turn = current.turnCount + 1n
     if (stored && rawOutputWriter && rawOutput.provider) {
       const row = { attemptId, turn, provider: rawOutput.provider, state: settled }
-      rawOutputWriter.enqueue({ row, capture })
+      rawOutputWriter.enqueue({ row, capture, discard: () => rawOutput.discard() })
     }
     if (deps.onRawOutput) {
       const observed = await capture

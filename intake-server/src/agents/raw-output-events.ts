@@ -3,15 +3,17 @@ import { write } from 'node:fs'
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
 
-/** Writes one line and calls `done` when the write has finished, whatever its result. */
-export type EventWriter = (line: string, done: () => void) => void
+/** Writes one line and calls `done` when it has finished, saying whether all of it was written. */
+export type EventWriter = (line: string, done: (written: boolean) => void) => void
 
 /**
  * Writes on fd 2 from libuv's thread pool, so a terminal, file or pipe that stalls never blocks
  * the event loop. `process.stderr.write` can be synchronous for a terminal or a file.
  */
 const threadPoolWriter: EventWriter = (line, done) => {
-  write(2, line, () => done())
+  const bytes = Buffer.byteLength(line)
+  // A full nonblocking pipe answers EAGAIN: the line is lost, and counted as dropped.
+  write(2, line, (error, written) => done(!error && written === bytes))
 }
 
 /**
@@ -61,13 +63,17 @@ export class RawOutputEvents {
     if (this.writing || this.closed) {
       return
     }
-    const next = this.queue.shift() ?? this.droppedReport()
+    const queued = this.queue.shift()
+    const next = queued === undefined ? this.droppedReport() : { line: queued, counts: 1 }
     if (next === undefined) {
       return
     }
     this.writing = true
-    this.writer(next, () => {
+    this.writer(next.line, (written) => {
       this.writing = false
+      if (!written) {
+        this.dropped += next.counts
+      }
       this.pump()
     })
   }
@@ -78,7 +84,11 @@ export class RawOutputEvents {
     }
     const dropped = this.dropped
     this.dropped = 0
-    return JSON.stringify({ event: 'raw_output_events_dropped', dropped }) + '\n'
+    // A report that fails gives its count back, to be reported with the next.
+    return {
+      line: JSON.stringify({ event: 'raw_output_events_dropped', dropped }) + '\n',
+      counts: dropped,
+    }
   }
 }
 

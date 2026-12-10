@@ -14,9 +14,9 @@ function heldWriter() {
   const pending: (() => void)[] = []
   return {
     lines,
-    writer: (line: string, done: () => void) => {
+    writer: (line: string, done: (written: boolean) => void) => {
       lines.push(line)
-      pending.push(done)
+      pending.push(() => done(true))
     },
     /** Finishes the writes in flight, one at a time, until none is left. */
     async drain() {
@@ -78,7 +78,7 @@ test('a write blocked on a stalled stderr leaves the event loop and file I/O run
   // Read and write ends, so the write end opens; nothing reads until the test drains it.
   const reader = openSync(fifo, 'r+')
   const writerFd = openSync(fifo, 'w')
-  const sink = new RawOutputEvents((line, done) => write(writerFd, line, () => done()))
+  const sink = new RawOutputEvents((line, done) => write(writerFd, line, () => done(true)))
   const big = 'x'.repeat(64 * 1024)
   for (let index = 0; index < 8; index += 1) {
     sink.emit({ event: 'big', text: big })
@@ -117,4 +117,25 @@ test('a write blocked on a stalled stderr leaves the event loop and file I/O run
   }
   closeSync(writerFd)
   closeSync(reader)
+})
+
+test('a write that fails, as a full nonblocking pipe does, is counted as dropped', async () => {
+  const lines: string[] = []
+  const sink = new RawOutputEvents((line, done) => {
+    lines.push(line)
+    done(!line.includes('"lost'))
+  })
+  sink.emit({ event: 'lost one' })
+  sink.emit({ event: 'lost two' })
+  sink.emit({ event: 'kept' })
+  await Promise.resolve()
+  const written = events(lines)
+  const reported = written
+    .filter((event) => event.event === 'raw_output_events_dropped')
+    .reduce((sum, event) => sum + Number(event.dropped), 0)
+  assert.equal(reported, 2)
+  assert.deepEqual(
+    written.filter((event) => event.event === 'kept'),
+    [{ event: 'kept' }],
+  )
 })

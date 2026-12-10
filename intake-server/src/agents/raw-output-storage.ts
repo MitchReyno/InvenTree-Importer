@@ -723,12 +723,13 @@ export async function rawOutputConnectionAvailable(pool: ConnectionSource, signa
           (SELECT count(*) FROM pg_stat_activity
             WHERE usename = session_user AND backend_type = 'client backend') AS role_used,
           (SELECT datconnlimit FROM pg_database WHERE datname = current_database()) AS database_limit,
-          (SELECT count(*) FROM pg_stat_activity
-            WHERE datname = current_database() AND backend_type = 'client backend') AS database_used,
+          -- Every role's sessions: pg_stat_activity hides other roles' backend type from this one.
+          (SELECT numbackends FROM pg_stat_database
+            WHERE datname = current_database()) AS database_used,
           current_setting('max_connections')::int
             - current_setting('superuser_reserved_connections')::int
             - coalesce(current_setting('reserved_connections', true)::int, 0)
-            - (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')
+            - (SELECT sum(numbackends) FROM pg_stat_database)
             AS server_spare`,
       ),
     )
@@ -759,6 +760,8 @@ export interface PendingRawOutput {
   row: Omit<RawOutputRow, 'capture'>
   /** Resolves to the record, or undefined once it is lost; never rejects. */
   capture: Promise<RawOutputCaptureDto | undefined>
+  /** Stops the record's capture work, for a record the writer drops after taking it. */
+  discard?: () => void
 }
 
 export interface RawOutputWriter {
@@ -806,21 +809,35 @@ export function startRawOutputWriter(
 
   const held = () => queue.length + (storing ? 1 : 0)
 
+  // The record being stored, so a close can stop its capture work too.
+  let current: PendingRawOutput | undefined
+
+  /** Drops every queued record and stops its capture work, which can no longer be stored. */
+  const discardQueued = () => {
+    for (const pending of queue.splice(0)) {
+      pending.discard?.()
+    }
+  }
+
   const storeQueued = async () => {
     for (let next = queue.shift(); next && !stopped(); next = queue.shift()) {
       storing = true
+      current = next
       try {
         const capture = await next.capture
+        // Its serialization runs as a capture unit, taking its turn with every other one.
         if (capture && !stopped()) {
-          // Its serialization runs as a capture unit, taking its turn with every other one.
           await nextCaptureUnit()
+        }
+        if (capture && !stopped()) {
           await retainRawOutput(pool, { ...next.row, capture }, { signal })
         }
       } finally {
         storing = false
+        current = undefined
       }
     }
-    queue.length = 0
+    discardQueued()
   }
 
   const start = () => {
@@ -865,7 +882,8 @@ export function startRawOutputWriter(
     },
     async close() {
       closed = true
-      queue.length = 0
+      current?.discard?.()
+      discardQueued()
       await running
     },
   }
