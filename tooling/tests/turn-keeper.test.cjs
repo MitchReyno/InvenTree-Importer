@@ -679,3 +679,15 @@ test("a tool launch whose image can't be inspected starts nothing", async (t) =>
   assert.equal((await w.calls()).filter((a) => a[0] === 'run' || a[0] === 'create').length, 0)
   await w.until(() => w.removed(id), 'removal')
 })
+
+test('a keeper whose log can no longer be written keeps serving and cleaning up', async (t) => {
+  const w = await openWorld(t)
+  // Every later log line fails: the reading end of its stderr is gone, as a full disk fails a file.
+  w.keeper.stderr.destroy()
+  const id = runId(48)
+  const { code } = await w.launch(id, { input: 'hello\n' }).done
+  assert.equal(code, 0)
+  await w.until(() => w.removed(id), 'removal')
+  assert.equal(w.keeper.exitCode, null, 'the keeper still runs')
+  assert.equal((await w.request(['status'])).code, 0)
+})

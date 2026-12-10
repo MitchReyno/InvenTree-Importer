@@ -18,6 +18,7 @@ const KEEPER_FILES = [
   'docker.mjs',
   'journal.mjs',
   'keeper.mjs',
+  'service-log.mjs',
   'turn-keeper.mjs',
 ]
 const KEEPER_DIRECTORY = 'tooling/deployment/keeper'

@@ -14,6 +14,6 @@ guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 staged=$(guest mktemp -d /opt/bench-turn-keeper.new.XXXXXX)
 [[ $staged =~ ^/opt/bench-turn-keeper\.new\.[A-Za-z0-9]+$ ]]
 guest chmod 0755 "$staged"
-COPYFILE_DISABLE=1 tar -C "$keeper" -cf - bench-turn.mjs bench-turn-keeper.initd container-specs.mjs docker.mjs journal.mjs keeper.mjs turn-keeper.mjs \
+COPYFILE_DISABLE=1 tar -C "$keeper" -cf - bench-turn.mjs bench-turn-keeper.initd container-specs.mjs docker.mjs journal.mjs keeper.mjs service-log.mjs turn-keeper.mjs \
   | guest tar -C "$staged" -xf -
 guest sh -s -- "$staged" "$dir" "$image" "$digest" "$marker" < "$keeper/install.sh"

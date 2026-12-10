@@ -333,6 +333,7 @@ async function scenario(seed) {
     create.answer({ code: null, stdout: '', stderr: 'timed out' })
   }
 
+  // TODO(#598): no event crashes and rebuilds the keeper, and no run writes a reap claim.
   const events = {
     start() {
       const id = runId()

@@ -80,6 +80,7 @@ if [ -x "$initd" ] && [ -x "$client" ]; then
   # A keeper is installed, maybe stopped by an earlier interrupted install: start it so it
   # recovers its journal, then fence it.
   rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null 2>&1 || true
+  # TODO(#597): 120 s can cut short a slow but healthy startup recovery, which then gets fenced.
   if rc bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
     timeout 30 bench-turn close >/dev/null
     # Past the drain's own budget (60 s, then DRAIN_REMOVAL_MS in keeper.mjs, 335 s), so a removal

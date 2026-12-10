@@ -5,6 +5,7 @@ import { chmod, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { parseArgs } from 'node:util'
 import { dockerCommand, endOrphanCalls, fixedCommand } from './docker.mjs'
+import { serviceLog } from './service-log.mjs'
 import { Journal } from './journal.mjs'
 import { KeeperError, TurnKeeper } from './keeper.mjs'
 
@@ -26,9 +27,7 @@ const { values: options } = parseArgs({
   },
 })
 
-function log(record) {
-  process.stderr.write(JSON.stringify({ time: new Date().toISOString(), ...record }) + '\n')
-}
+const log = serviceLog()
 
 const keeper = new TurnKeeper({
   journal: new Journal(options.state),

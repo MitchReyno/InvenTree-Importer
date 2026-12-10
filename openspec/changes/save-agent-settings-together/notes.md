@@ -829,3 +829,13 @@ On d4d0433c the real VM passed `vm:setup` (upgrade, then a current rerun, so the
 | 2 | The sequence model checks a drain's answer only after final cleanup. | **Known issue #595** (Testing, Medium), `TODO(#595)`. |
 
 **Impact check before round 15:** `noteInJournal` replaces the two `untilWritten` calls for later phases; `untilWritten` remains only for `settle`. Readers of `phase`: `status()` only. Readers of `uncertain`: `finishRemoval` in this keeper's lifetime, which holds it in memory; recovery passes `dockerRestarted` and ignores it.
+
+## 2026-12-11T20:00+11:00 — PR-A0 review round 15 (GPT-6.2 Sol, 61020614)
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | On a full disk the keeper's own log write to its OpenRC log file fails. The unhandled stream error ends the keeper, and its replacement can die the same way before recovery, so round 14's cleanup never ran. | The keeper logs through `service-log.mjs`, which ignores stream errors and write failures, so a log line that can't be written is dropped. The new file is in the install copy list and the marker's file list. Test: with the keeper's stderr destroyed, a launch runs and is removed and recorded, and the keeper still answers. With the old log it exits. |
+| 2 | The installer's 120 s readiness wait can cut short a slow but healthy startup recovery, which then gets fenced again. | **Known issue #597** (Bug, Medium), `TODO(#597)` in `install.sh`. |
+| 3 | The sequence model never crashes the keeper or writes reap claims. | **Known issue #598** (Testing, Medium), `TODO(#598)`. |
+
+**Impact check before the next round:** `log` was the keeper service's only writer to stderr; `keeper.mjs` logs only through the `log` it is given. The client `bench-turn.mjs` writes launch records to its own stderr and is unaffected. `turn-keeper.sh` and `KEEPER_FILES` list the same files.
