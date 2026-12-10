@@ -3,6 +3,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from './tooling/eslint/readability.mjs'
 import typedRules from './tooling/eslint/typed-rules.mjs'
+import { nodeUnitTestFiles, unitTestImportRule } from './tooling/test-placement/eslint.mjs'
 
 const frontendSources = ['frontend/src/**/*.{ts,tsx}']
 // Plain JavaScript run by Node: the dev launcher, its tests and other repository tools.
@@ -70,6 +71,12 @@ export default [
     files: toolingModules,
     languageOptions: { sourceType: 'module', globals: globals.nodeBuiltin },
     rules: { 'no-undef': 'error' },
+  },
+  {
+    files: nodeUnitTestFiles,
+    languageOptions: { parser: tseslint.parser },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: unitTestImportRule,
   },
   {
     // Frontend lint owns its rules and reports unused disables; knowing the plugins here keeps its

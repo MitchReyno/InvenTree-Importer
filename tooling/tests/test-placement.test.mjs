@@ -343,3 +343,45 @@ test('the repository passes its own check', () => {
   })
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
 })
+
+// ESLint's fast feedback, on virtual files at real unit paths.
+
+async function lintAt(cwd, config, filePath, source) {
+  const { ESLint } = require('eslint')
+  const eslint = new ESLint({ cwd, overrideConfigFile: config })
+  const [result] = await eslint.lintText(source, { filePath })
+  return result.messages.map((message) => message.ruleId)
+}
+
+const RUNTIME_SPAWN = "import { spawn } from 'node:child_process'\nexport const run = spawn\n"
+const TYPE_ONLY_POOL = "import type { Pool } from 'pg'\nexport type Database = Pool\n"
+
+test('ESLint flags a runtime child_process import in an intake unit file', async () => {
+  const file = join(root, 'intake-server/tests/unit/local/agents/child.test.ts')
+  const rules = await lintAt(root, join(root, 'eslint.config.mjs'), file, RUNTIME_SPAWN)
+  assert.deepEqual(rules, ['@typescript-eslint/no-restricted-imports'])
+})
+
+test('ESLint allows a type-only pg import in an intake unit file', async () => {
+  const file = join(root, 'intake-server/tests/unit/local/db/gate.test.ts')
+  assert.deepEqual(await lintAt(root, join(root, 'eslint.config.mjs'), file, TYPE_ONLY_POOL), [])
+})
+
+test('ESLint leaves an intake integration file alone', async () => {
+  const file = join(root, 'intake-server/tests/integration/local/agents/child.test.ts')
+  const rules = await lintAt(root, join(root, 'eslint.config.mjs'), file, RUNTIME_SPAWN)
+  assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
+})
+
+test('ESLint flags a runtime pg import in a frontend unit file', async () => {
+  const frontend = join(root, 'frontend')
+  // Typed linting needs a file in the frontend project, so this reuses a real unit test's path.
+  const file = join(frontend, 'src/lifecycle/write-gate.test.ts')
+  const rules = await lintAt(
+    frontend,
+    join(frontend, 'eslint.config.js'),
+    file,
+    "import pg from 'pg'\nexport const client = pg\n",
+  )
+  assert.ok(rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
+})
