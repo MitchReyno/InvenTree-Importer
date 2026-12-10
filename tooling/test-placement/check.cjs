@@ -128,15 +128,16 @@ function bindingNames(pattern) {
   })
 }
 
-function namespaceName(clause) {
+/** The local names bound to a whole module: `import fs, * as files from 'node:fs'` gives both. */
+function namespaceNames(clause) {
   if (!clause) {
-    return null
-  }
-  if (clause.name) {
-    return clause.name.text
+    return []
   }
   const bindings = clause.namedBindings
-  return bindings && ts.isNamespaceImport(bindings) ? bindings.name.text : null
+  return [
+    ...(clause.name ? [clause.name.text] : []),
+    ...(bindings && ts.isNamespaceImport(bindings) ? [bindings.name.text] : []),
+  ]
 }
 
 /** Runtime imports of one file, and the capabilities it uses directly. */
@@ -147,7 +148,7 @@ function scanModule(file) {
   const fsNamespaces = new Set()
   let hasJsx = false
 
-  function addRuntimeImport(specifier, names, namespace) {
+  function addRuntimeImport(specifier, names, namespaces = []) {
     imports.push(specifier)
     const builtin = builtinName(specifier)
     const capability = CAPABILITY_MODULES.get(builtin)
@@ -158,7 +159,7 @@ function scanModule(file) {
       if (names.some((name) => FS_WRITE_NAMES.has(name))) {
         capabilities.add('fs-write')
       }
-      if (namespace) {
+      for (const namespace of namespaces) {
         fsNamespaces.add(namespace)
       }
     }
@@ -182,13 +183,13 @@ function scanModule(file) {
       const clause = node.importClause
       const typeOnly = clause?.isTypeOnly ?? false
       const names = importedNames(clause)
-      const namespace = namespaceName(clause)
+      const namespaces = namespaceNames(clause)
       const onlyTypeSpecifiers =
         clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)
           ? clause.namedBindings.elements.length > 0 && names.length === 0
           : false
       if (!typeOnly && !onlyTypeSpecifiers) {
-        addRuntimeImport(node.moduleSpecifier.text, names, namespace)
+        addRuntimeImport(node.moduleSpecifier.text, names, namespaces)
         const bindings = clause?.namedBindings
         if (
           FS_MODULES.has(builtinName(node.moduleSpecifier.text)) &&
@@ -221,7 +222,7 @@ function scanModule(file) {
                 .filter((element) => !element.isTypeOnly)
                 .map((element) => (element.propertyName ?? element.name).text)
             : [...FS_WRITE_NAMES]
-        addRuntimeImport(node.moduleSpecifier.text, names, null)
+        addRuntimeImport(node.moduleSpecifier.text, names)
       }
     } else if (
       ts.isCallExpression(node) &&
@@ -229,7 +230,7 @@ function scanModule(file) {
       node.arguments[0] &&
       ts.isStringLiteral(node.arguments[0])
     ) {
-      addRuntimeImport(node.arguments[0].text, [], null)
+      addRuntimeImport(node.arguments[0].text, [])
     } else if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -241,8 +242,21 @@ function scanModule(file) {
       const declaration = ts.isVariableDeclaration(node.parent) ? node.parent.name : null
       const names =
         declaration && ts.isObjectBindingPattern(declaration) ? bindingNames(declaration) : []
-      const namespace = declaration && ts.isIdentifier(declaration) ? declaration.text : null
-      addRuntimeImport(node.arguments[0].text, names, namespace)
+      const namespaces = declaration && ts.isIdentifier(declaration) ? [declaration.text] : []
+      // `const { promises } = require('node:fs')` binds the promises namespace.
+      if (declaration && ts.isObjectBindingPattern(declaration)) {
+        for (const element of declaration.elements) {
+          const property = element.propertyName ?? element.name
+          if (
+            ts.isIdentifier(property) &&
+            property.text === 'promises' &&
+            ts.isIdentifier(element.name)
+          ) {
+            namespaces.push(element.name.text)
+          }
+        }
+      }
+      addRuntimeImport(node.arguments[0].text, names, namespaces)
     } else if (
       ts.isVariableDeclaration(node) &&
       ts.isObjectBindingPattern(node.name) &&

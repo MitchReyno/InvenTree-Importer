@@ -5,7 +5,7 @@
 // exactly once, so an API added by a Node upgrade, or one missed here, fails that test.
 //
 // - blocked: always blocked.
-// - openFlags: blocked when its open flags would write (`flags` gives where they are).
+// - openFlags: blocked when its open flags would write. The value says where Node reads them: the `argument`, or the `flag` or `flags` option.
 // - descriptorWrite: blocked unless it writes to standard output or standard error.
 // - fileDatabase: blocked unless it opens an in-memory or read-only database.
 // - viaPrototype: reaches its effect only through a guarded prototype method, named here.
@@ -189,13 +189,13 @@ const COVERAGE = {
     ],
     blockedClasses: ['FileWriteStream', 'Utf8Stream', 'WriteStream'],
     openFlags: {
-      FileReadStream: 'options',
-      ReadStream: 'options',
-      createReadStream: 'options',
+      FileReadStream: 'flags',
+      ReadStream: 'flags',
+      createReadStream: 'flags',
       open: 'argument',
       openSync: 'argument',
-      readFile: 'options',
-      readFileSync: 'options',
+      readFile: 'flag',
+      readFileSync: 'flag',
     },
     descriptorWrite: ['write', 'writeSync', 'writev', 'writevSync'],
     readOnly: [
@@ -267,7 +267,7 @@ const COVERAGE = {
       'writeFile',
     ],
     // A FileHandle can change a file only when `open` gave it write flags, which is blocked.
-    openFlags: { open: 'argument', readFile: 'options' },
+    openFlags: { open: 'argument', readFile: 'flag' },
     readOnly: [
       'access',
       'glob',

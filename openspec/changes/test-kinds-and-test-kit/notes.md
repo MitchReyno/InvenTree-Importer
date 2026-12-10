@@ -564,3 +564,17 @@ Four blocking findings, all fixed:
 Each regression failed against `43aee66f`.
 
 Impact check: the toolchain change affects every guarded call. The full frontend run, the placement suites and `pnpm test:intake` are the check that no runner work is refused. Restoration before each test moved from Vitest's config to the runner and still covers every project. `restoreMocks` never reset standalone `vi.fn()` implementations, so dropping it changes nothing there.
+
+
+### PR-A round 15 (2026-12-11, GPT-6.2 Sol, reviewed `24106cb1`)
+
+Three blocking findings and one Low, all fixed:
+
+1. **A test's own Vite `transformWithEsbuild` started esbuild past the guard.** Vite counted as a runner. This is the same class as round 14's esbuild finding: a library that the runners also use. Fixed: Vite joins esbuild and get-tsconfig as a tool that counts only when a runner (tsx, Vitest, tinypool) called it. The regression is a frontend probe whose own Vite transform is refused, while Vite still transforms that file for the runner.
+2. **Two listed `fs` forms were missed by the static check:** `const { promises } = require('node:fs')`, and `import fs, * as files from 'node:fs'`, where the namespace alias was dropped. Both are forms `TESTING.md` says the check recognises. Fixed: a destructured `promises` from `require` and every whole-module alias are registered.
+3. **The guard read `flag` and `flags` interchangeably.** It refused `readFileSync(path, { flags: 'w' })`, which Node treats as a read. Fixed: the coverage table says which option each call takes, `flag` for file readers and `flags` for streams, and the guard reads only that one. A control reads with each ignored spelling.
+4. **Low, fixed because it was cheap: a structured `Error.prepareStackTrace` stopped a violation being recorded.** The guard now reads Node's own stack text and restores the test's settings in `finally`.
+
+Each regression failed against `24106cb1`.
+
+Impact check: the toolchain change affects every guarded call through Vite. The full frontend run and `pnpm test:intake` are the check that Vitest's own work still passes. Each `openFlags` entry now names its option, which the coverage test still checks against Node's exports.

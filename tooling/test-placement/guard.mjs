@@ -98,18 +98,26 @@ function guardState() {
 }
 
 // The runners transform files with workers and write caches. A call is theirs when the nearest
-// caller outside Node's internals and this file is a runner, or a tool (esbuild) that a runner
-// called. A test's own call to esbuild is the test's.
-const RUNNER_FRAME = /[\\/]node_modules[\\/](?:tsx|vitest|@vitest[\\/][^\\/]+|vite|tinypool)[\\/]/
-const TOOL_FRAME = /[\\/]node_modules[\\/](?:esbuild|get-tsconfig)[\\/]/
+// caller outside Node's internals and this file is a runner, or a tool (esbuild, Vite) that a
+// runner called. A test's own call to esbuild or Vite is the test's.
+const RUNNER_FRAME = /[\\/]node_modules[\\/](?:tsx|vitest|@vitest[\\/][^\\/]+|tinypool)[\\/]/
+const TOOL_FRAME = /[\\/]node_modules[\\/](?:esbuild|get-tsconfig|vite)[\\/]/
 const GUARD_FILE = new URL(import.meta.url).pathname
 
 function callerFrames() {
   const limit = Error.stackTraceLimit
-  Error.stackTraceLimit = 100
-  const stack = new Error().stack
-  Error.stackTraceLimit = limit
-  return stack
+  const prepare = Error.prepareStackTrace
+  let stack
+  try {
+    Error.stackTraceLimit = 100
+    // A test's own formatter (structured frames) would hide the callers; read Node's text.
+    Error.prepareStackTrace = undefined
+    stack = new Error().stack
+  } finally {
+    Error.stackTraceLimit = limit
+    Error.prepareStackTrace = prepare
+  }
+  return String(stack)
     .split('\n')
     .slice(1)
     .filter((frame) => {
@@ -235,8 +243,9 @@ function openFlagsOf(where, args) {
     // `open(path, callback)` takes the default read flag.
     return typeof args[1] === 'function' ? undefined : args[1]
   }
+  // `where` names the option: `flag` for file readers, `flags` for streams, as Node reads them.
   const options = args[1]
-  return options && typeof options === 'object' ? (options.flag ?? options.flags) : undefined
+  return options && typeof options === 'object' ? options[where] : undefined
 }
 
 function installPatches() {

@@ -454,7 +454,39 @@ test('transforms a string with esbuild', async () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  // Node reads \`flag\` for files and \`flags\` for streams; the other spelling is ignored.
+  'tests/unit/local/ignored-flag-option.test.ts': `
+import test from 'node:test'
+import { createReadStream, readFileSync } from 'node:fs'
+
+test('reads with an option spelling Node ignores', async () => {
+  readFileSync(${TARGET}, { flags: 'w' } as never)
+  for await (const chunk of createReadStream(${TARGET}, { flag: 'w' } as never)) {
+    void chunk
+  }
+})
+`,
+  'tests/unit/local/structured-stack.test.ts': `
+import test from 'node:test'
+import { execFileSync } from 'node:child_process'
+
+test('starts a process under a structured stack formatter', () => {
+  const prepare = Error.prepareStackTrace
+  Error.prepareStackTrace = (_error, frames) => frames
+  try {
+    execFileSync('true')
+  } catch {
+    // swallowed on purpose
+  } finally {
+    Error.prepareStackTrace = prepare
+  }
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/structured-stack.test.ts': 'process',
   'tests/unit/local/esbuild-transform.test.ts': 'process',
   'tests/unit/local/sharp-to-file.test.ts': 'fs-write',
   'tests/unit/local/callable-write-stream.test.ts': 'fs-write',
@@ -494,6 +526,7 @@ test('opens a file to read with the callback overload', async () => {
 })
 
 const MUST_PASS = [
+  'tests/unit/local/ignored-flag-option.test.ts',
   'tests/unit/local/sharp-to-buffer.test.ts',
   'tests/unit/local/callable-read-stream.test.ts',
   'tests/unit/local/memory-database.test.ts',
@@ -738,6 +771,14 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
     'pkg/tests/support/paths.cjs': "const path = require('node:path')\nmodule.exports = { path }\n",
     'pkg/tests/unit/local/destructured.test.ts':
       "import { save } from '../../support/destructured.ts'\nsave\n",
+    'pkg/tests/support/required-promises.cjs':
+      "const { promises } = require('node:fs')\nconst { writeFile } = promises\nmodule.exports = { writeFile }\n",
+    'pkg/tests/support/both-bindings.ts':
+      "import fs, * as files from 'node:fs'\nvoid fs\nexport const save = (path: string) => files.writeFileSync(path, '')\n",
+    'pkg/tests/unit/local/required-promises.test.ts':
+      "import support from '../../support/required-promises.cjs'\nsupport\n",
+    'pkg/tests/unit/local/both-bindings.test.ts':
+      "import { save } from '../../support/both-bindings.ts'\nsave\n",
     'pkg/tests/unit/local/destructured-read.test.ts':
       "import { load } from '../../support/destructured-read.ts'\nload\n",
     'pkg/tests/unit/local/database.test.ts':
@@ -749,9 +790,11 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
   })
   assert.deepEqual(rules(result).sort(), [
     'local-reaches-db tests/unit/local/database.test.ts',
+    'unit-imports-effectful-support tests/unit/local/both-bindings.test.ts',
     'unit-imports-effectful-support tests/unit/local/database.test.ts',
     'unit-imports-effectful-support tests/unit/local/destructured.test.ts',
     'unit-imports-effectful-support tests/unit/local/remove.test.ts',
+    'unit-imports-effectful-support tests/unit/local/required-promises.test.ts',
   ])
 })
 
@@ -1392,6 +1435,20 @@ test('starts clean', () => {
 })
 `)
   assert.equal(status, 0, output)
+})
+
+test("Vitest: a test's own Vite transform cannot start esbuild past the guard", () => {
+  // Every file here is itself transformed by Vite for the runner, which must still work.
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+import { transformWithEsbuild } from 'vite'
+
+test('transforms a string with Vite', async () => {
+  await transformWithEsbuild('const a: number = 1', 'a.ts').catch(() => undefined)
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: process/)
 })
 
 test('Vitest: a stub set in the last test is gone before the file ends', () => {
