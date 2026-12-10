@@ -14,7 +14,7 @@ The outcome is a shorter time from a turn asking for its guest to its provider b
 ## Change identity and linked items
 
 - Change: `faster-vm-agent-turns`, used in the change directory, every delivering branch and every commit/PR subject (`type(faster-vm-agent-turns): description`).
-- Item: [BI-038 — Faster VM agent turns](../../../docs/PLANNED_FUNCTIONALITY.md#bi-038--faster-vm-agent-turns). The index owns its status, priority, size and prerequisites.
+- Item: [BI-038 — Faster VM agent turns](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-038--faster-vm-agent-turns). The index owns its status, priority, size and prerequisites.
 
 ## Current behavior and evidence
 
