@@ -406,3 +406,17 @@ GPT-6.2 Sol found no critical issues and 8 important ones, and said the one-tran
 - **Keeper restart vs. resume:** interrupted turns go through the existing exact-journal probe, and the main "Fenced resumes" requirement is unchanged.
 
 **Classes:** findings 1–2 extend the keeper's ownership to its install and crash edges. Findings 5–7 are identity at the catalogue and Check again boundaries. Findings 3 and 8 are propagation. No finding reopens a class the round 9 design removed.
+
+## 2026-12-11T02:15+11:00 — Plan review round 11 (6cb7e95d)
+
+GPT-6.2 Sol found no critical issues and 7 important ones, and kept the one-transaction save. These are recorded here, not yet fixed. Rounds 7–11 ended without a clean review, so I checked in with Mitch as he asked.
+
+1. First install can miss a legacy `docker run` that outlives its launcher. Fence legacy launches and quiesce Docker before installing the keeper.
+2. After a keeper restart, a turn with no terminal record keeps its slot, because the probe reads the outcome journal, not the reap receipt. Use the removal proof to release the slot as interrupted.
+3. The clean-up recovery selector takes every `retired` record, which bypasses the ten-minute grace. Use one eligibility predicate, and retry `deleting` records separately.
+4. The newest `default` list isn't proof of the current default. Track the observed default, or `none`, apart from list reads; keep an unresolved failure on the selector; drop `held` from the proposal's due set.
+5. Editing after a lost Save answer gives a new save ID before the first save is settled. Freeze the original payload and ID until it is settled, and read the settings after a confirmed replay.
+6. The import leaves the legacy secret-bearing `claude-store` and Codex `account` behind with no retirement. Scrub them after verifying the import, and rebuild them only on rollback.
+7. Two API-key isolation scenarios contradict each other for Codex's own key.
+
+**Trend:** none is critical, and none reopens a class removed in round 9. The keeper findings are at its upgrade and crash edges, the catalogue finding is the default's identity, and findings 5–7 are new and narrow.
