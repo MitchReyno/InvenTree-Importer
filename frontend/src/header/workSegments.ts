@@ -82,7 +82,7 @@ function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch |
 }
 
 /** Whether a Match batch has any Match work for its rows to show. */
-export function hasMatchWork(counts: BatchCounts | undefined) {
+export function hasMatchWork(counts: Pick<BatchCounts, 'match'> | undefined) {
   const match = counts?.match
   if (!match) {
     return false
@@ -485,7 +485,16 @@ export function processingSegments(
   /** An uncounted batch the header lists as going through Match. */
   matchBatch = false,
 ): StageStep[] {
-  const retained = items.flatMap((item) => (item.kind === 'processing' ? item.steps : []))
+  // A parked job waits for Match or its group's continuation, so its step reads queued.
+  const retained = items.flatMap((item) =>
+    item.kind === 'processing'
+      ? item.steps.map((step) =>
+          item.parked && step.state === 'waiting_for_user'
+            ? { ...step, state: 'queued' as const }
+            : step,
+        )
+      : [],
+  )
   // A session whose job was cut from the bounded work list still says what its stage is doing.
   const listed = new Set(
     items.flatMap((item) => (item.kind === 'processing' ? [item.attempt_id] : [])),

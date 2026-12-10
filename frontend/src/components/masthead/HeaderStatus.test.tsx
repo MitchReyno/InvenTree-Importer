@@ -1235,6 +1235,8 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
   })
   render(<HeaderStatus client={api} batchId={batchId} />)
 
+  // The headline reads the same counts as the bars: Match is searching, not idle.
+  expect(await screen.findByText('Match searching InvenTree')).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
   const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
     name: /· Processing$/,

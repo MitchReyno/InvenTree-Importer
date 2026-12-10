@@ -324,7 +324,8 @@ test('a failed or interrupted attempt needs the operator in its step', () => {
     paused: false,
     steps: {
       examine: { ...noWork, questions: 1, failed: 1, jobs: 2, waiting: 1 },
-      research: { ...noWork, questions: 1, failed: 1, jobs: 3, waiting: 1 },
+      // The interrupted Research job a message resumes waits for the operator.
+      research: { ...noWork, questions: 1, jobs: 3, waiting: 2 },
       images: noWork,
       inventory: noWork,
     },

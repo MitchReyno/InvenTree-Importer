@@ -1,8 +1,17 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
 
-/** The read level that added session continuations to the session and Processing reads. */
-const CONTINUATIONS = 1
+/**
+ * The read level that added each field. Level 1 added session continuations to the session and
+ * Processing reads; level 2 added Match work and parked jobs to the header, attention, Processing
+ * and activity reads. Each name is unique to its field across those reads.
+ */
+const FIELD_LEVEL: Readonly<Record<string, number>> = {
+  continuation: 1,
+  match_work: 2,
+  match_batches: 2,
+  parked: 2,
+}
 
 /** The read level a request declares; 0 for a build from before read levels. */
 function readLevel(headers: IncomingHttpHeaders) {
@@ -12,24 +21,24 @@ function readLevel(headers: IncomingHttpHeaders) {
 }
 
 /**
- * A session or Processing read in the shape the requesting build reads: a build from before
- * continuations validates against schemas without the field and refuses a response with it, so
- * it gets every `continuation` taken out.
+ * A read in the shape the requesting build reads: an older build validates against schemas
+ * without a later level's fields and refuses a response with them, so it gets each taken out.
  */
 export function forReadLevel<T>(headers: IncomingHttpHeaders, value: T): T {
-  return readLevel(headers) >= CONTINUATIONS ? value : withoutContinuations(value)
+  const level = readLevel(headers)
+  return Object.values(FIELD_LEVEL).some((added) => added > level) ? within(value, level) : value
 }
 
-function withoutContinuations<T>(value: T): T {
+function within<T>(value: T, level: number): T {
   if (Array.isArray(value)) {
-    return value.map((item: unknown) => withoutContinuations(item)) as T
+    return value.map((item: unknown) => within(item, level)) as T
   }
   if (value === null || typeof value !== 'object') {
     return value
   }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => key !== 'continuation')
-      .map(([key, item]) => [key, withoutContinuations(item)]),
+      .filter(([key]) => (FIELD_LEVEL[key] ?? 0) <= level)
+      .map(([key, item]) => [key, within(item, level)]),
   ) as T
 }

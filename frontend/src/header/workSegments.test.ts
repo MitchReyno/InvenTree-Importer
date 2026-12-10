@@ -1,6 +1,7 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import {
+  jobState,
   batchPaused,
   batchQuestions,
   batchStages,
@@ -138,6 +139,14 @@ describe('processingSegments', () => {
 
     expect(states(steps)).toEqual(['working', 'waiting_for_you', 'not_started', 'not_started'])
     expect(steps.every((step) => step.fraction === undefined)).toBe(true)
+  })
+
+  it('reads an uncounted parked job queued, as its pill and Details do', () => {
+    const parked = { ...job('research', 'waiting_for_user', 2), parked: true as const }
+    const steps = processingSegments([parked], undefined, false)
+
+    expect(steps[1].state).toBe('queued')
+    expect(jobState(parked)).toBe('queued')
   })
 
   it('reads Examine waiting on questions as waiting for you, even with its lead job ready', () => {

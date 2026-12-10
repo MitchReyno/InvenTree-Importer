@@ -82,11 +82,20 @@ export function ActivityIndicator({
   const countsFromAttention = !!cached.attention && (attentionNewer || !headerCounts)
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
-  const summary = workSummary({ data, batchId, batchTitle: cached.title, unavailable, fresh })
+  // The open batch's counts, which draw its bars, also give the headline its Match work.
+  const openCounts = batchId
+    ? batchStepCounts(data, batchId, countsFromAttention ? cached.attention : undefined)
+    : undefined
+  const summary = workSummary({
+    data,
+    batchId,
+    batchTitle: cached.title,
+    match: openCounts?.match,
+    unavailable,
+    fresh,
+  })
   // The open batch's Match work is its own Processing work, so it is shown before another batch's.
-  const openMatch =
-    !!batchId &&
-    hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? cached.attention : undefined))
+  const openMatch = !!batchId && hasMatchWork(openCounts)
   const preferred = shownWork(data, batchId, summary, openMatch)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.

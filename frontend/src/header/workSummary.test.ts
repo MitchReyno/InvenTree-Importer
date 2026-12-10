@@ -1,4 +1,4 @@
-import type { HeaderWorkDto } from '@invimport/contracts'
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import { workSummary } from './workSummary'
 
@@ -166,6 +166,63 @@ describe('workSummary inside a batch', () => {
     const summary = workSummary({ ...inBatch, data: read({ work: [job('images', 'queued')] }) })
 
     expect(summary).toMatchObject({ headline: 'Images queued', state: 'queued', idle: false })
+  })
+
+  describe('with Match work, from the same counts as the bars', () => {
+    const none = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+
+    const match = (examine: Partial<typeof none>, held = 0): MatchWorkDto => ({
+      examine: { ...none, ...examine },
+      research: none,
+      open_questions: examine.questions ?? 0,
+      held: { research: { choice: 0, other: held }, images: { choice: 0, other: held } },
+    })
+
+    const quiet = read({ work: [job('examine', 'ready')] })
+
+    it('names a match choice waiting for the operator, never idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        match: match({ questions: 1, unsettled: 1 }, 1),
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Match waiting for you · 1',
+        state: 'waiting_for_you',
+        idle: false,
+      })
+    })
+
+    it('names a search that couldn’t run', () => {
+      const summary = workSummary({ ...inBatch, data: quiet, match: match({ unavailable: 2 }) })
+
+      expect(summary).toMatchObject({
+        headline: 'Match couldn’t search InvenTree · 2',
+        idle: false,
+      })
+    })
+
+    it('says Match is searching rather than idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        match: match({ searching: 1, unsettled: 1 }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Match searching InvenTree', state: 'working' })
+      expect(summary.idle).toBe(false)
+    })
+
+    it('says lots still to be matched are queued rather than idle', () => {
+      const summary = workSummary({ ...inBatch, data: quiet, match: match({ unsettled: 1 }) })
+
+      expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
+    })
+
+    it('is idle once Match has settled', () => {
+      expect(workSummary({ ...inBatch, data: quiet, match: match({}) }).idle).toBe(true)
+    })
   })
 
   it('says what still works after what needs the operator', () => {

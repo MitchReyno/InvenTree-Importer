@@ -46,14 +46,15 @@ test('stage work counts waiting, queued, failed and open questions, and ready lo
     failed: 0,
     ready_lots: 1,
   })
+  // An interrupted job a message resumes waits for the operator, as the browser reads it.
   assert.deepEqual(work.images, {
     jobs: 2,
     ready: 0,
     running: 0,
-    waiting: 1,
+    waiting: 2,
     queued: 0,
     questions: 1,
-    failed: 1,
+    failed: 0,
     ready_lots: 0,
   })
   assert.equal(work.inventory.queued, 1)
@@ -77,4 +78,26 @@ test('a parked job counts as queued, not as waiting for the operator', () => {
   ]
   const images = countStageWork(jobs, new Set([lot, other])).images
   assert.deepEqual([images.waiting, images.queued, images.questions], [1, 1, 1])
+})
+
+test('an interrupted session that can’t resume has failed; one a message resumes waits', () => {
+  const other = '00000000-0000-4000-8000-000000000105'
+  const jobs = [
+    {
+      subject_id: lot,
+      stage: 'research',
+      state: 'interrupted',
+      session_state: 'resume_unavailable',
+      open_questions: 0,
+    },
+    {
+      subject_id: other,
+      stage: 'research',
+      state: 'interrupted',
+      session_state: 'interrupted',
+      open_questions: 0,
+    },
+  ]
+  const research = countStageWork(jobs, new Set([lot, other])).research
+  assert.deepEqual([research.failed, research.waiting], [1, 1])
 })

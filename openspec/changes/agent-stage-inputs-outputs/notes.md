@@ -1021,6 +1021,21 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Set and cleared:** derived on every read from the job and attempt rows; nothing stored. It clears when the wake queues the group or a claim moves the job.
 - **Batch pill:** uncounted batches keep the job-and-question path; counted ones read rows. A failed row now outranks questions in the pill, as in the headline.
 
+### PR-G2b review round 8 (Codex gpt-6.2-sol, `77424be9`, 2026-12-10)
+
+- **Four blocking; two more of the one-cause class (uncounted rows, the headline), one compatibility gap, one older classification the new pill exposed.**
+  - **Fixed — a tab open across the deploy would reject the header read.** New read level 2 (`READ_LEVEL = 2`): `forReadLevel` now takes a field-to-level table and leaves `match_work`, `match_batches` and `parked` out for an older build; the header, attention and activity routes apply it, as the Processing route already did. Tests: the header route at levels 2, 1 and none; a PG test that a level 1 build's schemas take the header, attention, Processing and activity reads unchanged apart from the new fields (both red with the gate disabled).
+  - **Fixed — an uncounted row read a parked job as waiting.** `processingSegments` reads a parked job's step as queued (red on `77424be9`).
+  - **Fixed — the headline called the batch idle while Match needed a choice.** `workSummary` takes the open batch's Match work from the bars' counts (red on `77424be9`, in `workSummary` and through the chip).
+  - **Fixed — the pill called a resumable interruption Failed.** `countStageWork` counts an interrupted job as waiting unless its session is `resume_unavailable`; the header's summary carries each interrupted job's session state. This changed two existing tests' expectations (`processing-steps`, `attention-projection`), which encoded the old rule.
+  - **Registered (out of scope, Medium) — #558:** Processing Overview still counts a parked job as waiting. `TODO(#558)` at `frontend/src/processing/source.ts`.
+
+### PR-G2b pre-review impact check (round 9)
+
+- **`forReadLevel` callers:** searched `forReadLevel(`: Processing, agents (sessions, history), header, attention, activity. Each field name in the table is unique to its field across these reads (checked against `origin/main`'s OpenAPI: none of the three existed).
+- **Interrupted classification:** searched `'interrupted'` in `intake-server/src/processing/steps.ts` and `attention/projection.ts`: `failedJobItems` still lists an interrupted attempt as a need-you item, and `processing.failed` counts it; the stage counts now say waiting, which also needs the operator.
+- **`workSummary` callers:** the chip and the popover's idle flag both pass the same counts as their bars.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

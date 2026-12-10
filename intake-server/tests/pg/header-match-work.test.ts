@@ -8,6 +8,7 @@ import type {
   MatchWorkDto,
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
@@ -15,6 +16,9 @@ import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from '../support/manual.ts'
+import { clientLevel } from '../support/client-level.ts'
+import { olderBuildIssues } from '../support/read-level-zero.ts'
+import { READ_LEVEL_HEADER } from '@invimport/contracts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -273,4 +277,42 @@ test('outside its batch, a paused Match batch is counted and listed as going thr
   assert.ok(entry, 'a paused batch the popover lists is counted')
   assert.equal(entry.paused, true)
   assert.equal(entry.match_work?.open_questions, 1)
+})
+
+test('a build from before Match work reads the header, attention, Processing and activity reads without it', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await operatorLots(fixture)
+  const batchId = capture.batch.id
+  await settle(fixture)
+  const levelOne = { ...clientLevel, [READ_LEVEL_HEADER]: '1' }
+  const added = new Set(['match_work', 'match_batches', 'parked'])
+  const without = (value: unknown) =>
+    JSON.parse(JSON.stringify(value, (field, item) => (added.has(field) ? undefined : item)))
+
+  // The header route's gate is covered in header-routes.test.ts; here, its read's shape.
+  const header = await headerWork(
+    fixture.api.pool,
+    fixture.config as unknown as HeaderReadConfig,
+    batchId,
+  )
+  const oldHeader = forReadLevel({ [READ_LEVEL_HEADER]: '1' }, header)
+  assert.deepEqual(olderBuildIssues('HeaderWork', oldHeader, 1), [], 'HeaderWork: level 1 takes it')
+  assert.deepEqual(oldHeader, without(header), 'HeaderWork: nothing else differs')
+  assert.notDeepEqual(olderBuildIssues('HeaderWork', header, 1), [], 'HeaderWork needs level 2')
+
+  const reads = [
+    ['BatchAttention', `/batches/${batchId}/attention`],
+    ['ProcessingSnapshot', `/batches/${batchId}/processing`],
+    ['ProcessingActivity', '/processing-activity'],
+  ] as const
+  for (const [name, path] of reads) {
+    const current = await fixture.http(path)
+    const old = await fixture.http(path, undefined, undefined, levelOne)
+    assert.equal(current.status, 200, `${name}: ${JSON.stringify(current.value)}`)
+    assert.equal(old.status, 200, name)
+    assert.deepEqual(olderBuildIssues(name, old.value, 1), [], `${name}: a level 1 build takes it`)
+    assert.deepEqual(old.value, without(current.value), `${name}: nothing else differs`)
+  }
+  const attention = (await fixture.http(`/batches/${batchId}/attention`)).value
+  assert.notDeepEqual(olderBuildIssues('BatchAttention', attention, 1), [], 'attention needs 2')
 })

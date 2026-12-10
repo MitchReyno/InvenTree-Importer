@@ -1,6 +1,13 @@
-import type { HeaderWorkDto } from '@invimport/contracts'
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
-import { capitalised, jobState, PLANNED, PLANNED_STEP, workState } from './workSegments'
+import {
+  capitalised,
+  hasMatchWork,
+  jobState,
+  PLANNED,
+  PLANNED_STEP,
+  workState,
+} from './workSegments'
 
 type WorkItem = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -25,6 +32,8 @@ export type WorkSummaryInput = {
   /** The open batch; outside a batch the read leaves out other batches' settled failures. */
   batchId?: string
   batchTitle?: string
+  /** The open batch's Match work, from the same counts as its bars. */
+  match?: MatchWorkDto
   unavailable: boolean
   fresh: boolean
 }
@@ -73,7 +82,33 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 }
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
-function attention(work: WorkItem[], sessions: Session[], counted: boolean, failures: boolean) {
+/** Match's need of the operator: choices, then searches that couldn't run, in lots. */
+function matchNeeds(match: MatchWorkDto | undefined) {
+  if (!match) {
+    return []
+  }
+
+  const lots = (key: 'questions' | 'unavailable') => match.examine[key] + match.research[key]
+
+  return [
+    { lots: lots('questions'), text: 'Match waiting for you' },
+    { lots: lots('unavailable'), text: 'Match couldn’t search InvenTree' },
+  ]
+    .filter((entry) => entry.lots > 0)
+    .map((entry) => ({
+      text: `${entry.text} · ${entry.lots}`,
+      short: `Match · ${entry.lots}`,
+      state: 'waiting_for_you' as const,
+    }))
+}
+
+function attention(
+  work: WorkItem[],
+  sessions: Session[],
+  counted: boolean,
+  failures: boolean,
+  match: MatchWorkDto | undefined,
+) {
   const failed = failures ? stepsIn('failed', work, sessions) : []
   const waiting = stepsIn('waiting_for_you', work, sessions)
 
@@ -85,6 +120,8 @@ function attention(work: WorkItem[], sessions: Session[], counted: boolean, fail
       short: short(entry),
       state: 'failed' as const,
     })),
+    // Match's choices outrank an agent waiting, as in the stage rows.
+    ...matchNeeds(match),
     ...waiting.map((entry) => ({
       text: phrase(entry, 'waiting for you', counted),
       short: short(entry),
@@ -135,6 +172,7 @@ export function workSummary({
   data,
   batchId,
   batchTitle,
+  match,
   unavailable,
   fresh,
 }: WorkSummaryInput): WorkSummary {
@@ -150,7 +188,9 @@ export function workSummary({
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
   const counted = !data.work_truncated
-  const needs = attention(work, sessions, counted, inBatch)
+  // Match work is the open batch's, so it counts only inside it.
+  const own = inBatch ? match : undefined
+  const needs = attention(work, sessions, counted, inBatch, own)
   const active = working(work, sessions, data.sessions_truncated)
   if (needs.length > 0) {
     const [first, ...rest] = needs
@@ -171,6 +211,9 @@ export function workSummary({
   if (active) {
     return { headline: active, state: 'working', idle: false, batchId: scope }
   }
+  if (own && own.examine.searching + own.research.searching > 0) {
+    return { headline: 'Match searching InvenTree', state: 'working', idle: false, batchId: scope }
+  }
   // The holder can belong to another batch, target or context the read does not list.
   const laneHeld =
     data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
@@ -180,6 +223,10 @@ export function workSummary({
   const queued = stepsIn('queued', work, sessions)[0]
   if (queued) {
     return { headline: `${queued.step} queued`, state: 'queued', idle: false, batchId: scope }
+  }
+  // Lots still to be matched, or held for Match, are work the batch hasn't finished.
+  if (own && hasMatchWork({ match: own })) {
+    return { headline: 'Match queued', state: 'queued', idle: false, batchId: scope }
   }
   if (!inBatch) {
     return { headline: 'Agent activity', idle: false }

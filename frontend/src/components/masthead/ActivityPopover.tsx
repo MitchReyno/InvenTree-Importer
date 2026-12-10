@@ -108,7 +108,14 @@ export function ActivityPopover({
 
   // Inside a batch only the proven idle summary says no agents work; outside one, other batches'
   // settled failures are not in the read, so it only says nothing active is listed.
-  const idle = workSummary({ data, batchId, batchTitle, unavailable, fresh }).idle
+  const idle = workSummary({
+    data,
+    batchId,
+    batchTitle,
+    match: batchStepCounts(data, batchId, countsFromAttention ? attention : undefined)?.match,
+    unavailable,
+    fresh,
+  }).idle
   const nothingListed =
     batchId === undefined &&
     fresh &&
