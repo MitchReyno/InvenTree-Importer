@@ -6,22 +6,28 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from tier_baseline import problems
+from tier_baseline import EXPECTED_SHARDS, problems
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SHA = "a" * 40
 
 
-def write_shards(directory: Path, shas: list[str], junit: bool = True) -> None:
-    for index, sha in enumerate(shas):
-        shard = directory / f"intake-shard-{index}"
-        shard.mkdir()
-        (shard / "shard.json").write_text(
-            json.dumps({"name": f"shard {index}", "sha": sha})
-        )
+def write_shards(
+    directory: Path, shas: list[str], junit: bool = True, shards=EXPECTED_SHARDS
+) -> None:
+    for index, (sha, (script, shard)) in enumerate(zip(shas, shards, strict=False)):
+        folder = directory / f"intake-shard-{index}"
+        folder.mkdir()
+        metadata = {
+            "name": f"shard {index}",
+            "script": script,
+            "shard": shard,
+            "sha": sha,
+        }
+        (folder / "shard.json").write_text(json.dumps(metadata))
         if junit:
-            (shard / "junit.xml").write_text("<testsuites/>")
+            (folder / "junit.xml").write_text("<testsuites/>")
 
 
 class TierBaselineTests(unittest.TestCase):
@@ -34,8 +40,27 @@ class TierBaselineTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             write_shards(Path(directory), [SHA] * 6)
             self.assertEqual(
-                problems(Path(directory), SHA), ["6 shard reports, expected 7"]
+                problems(Path(directory), SHA),
+                ["test:process:serial (all): 0 reports, expected 1"],
             )
+
+    def test_a_duplicated_shard_cannot_stand_in_for_a_missing_one(self):
+        shards = list(EXPECTED_SHARDS)
+        shards[2] = shards[1]
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 7, shards=shards)
+            self.assertEqual(
+                problems(Path(directory), SHA),
+                [
+                    "test:pg 2/4: 2 reports, expected 1",
+                    "test:pg 3/4: 0 reports, expected 1",
+                ],
+            )
+
+    def test_the_expected_shards_are_the_workflow_matrix(self):
+        workflow = (WORKFLOWS / "intake-database.yml").read_text(encoding="utf-8")
+        rows = re.findall(r"script: '([^']+)', shard: '([^']*)'", workflow)
+        self.assertEqual(sorted(rows), sorted(EXPECTED_SHARDS))
 
     def test_a_report_from_another_commit_fails(self):
         with TemporaryDirectory() as directory:
@@ -47,12 +72,15 @@ class TierBaselineTests(unittest.TestCase):
             write_shards(Path(directory), [SHA] * 7, junit=False)
             self.assertEqual(len(problems(Path(directory), SHA)), 7)
 
-    def test_every_tier_checkout_uses_the_ref_input(self):
+    def test_shards_check_out_the_measured_commit_and_rollups_their_own(self):
+        # The shard steps are one anchor shared by both shard jobs; the rollups run this
+        # commit's reporting scripts, which an older measured commit may not have.
         workflow = (WORKFLOWS / "intake-database.yml").read_text(encoding="utf-8")
         checkouts = re.findall(
             r"- uses: actions/checkout@v\d+\n(?:\s+with:\n\s+ref: ([^\n]+))?", workflow
         )
-        self.assertEqual(checkouts, ["${{ inputs.ref }}"] * 3)
+        self.assertEqual(checkouts, ["${{ inputs.ref }}", "", ""])
+        self.assertIn("steps: *intake-shard-steps", workflow)
 
     def test_the_pull_request_trigger_measures_the_base(self):
         workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")

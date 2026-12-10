@@ -208,7 +208,75 @@ test('never runs', () => {})
 `,
 })
 
+// A file the write controls aim at; it must keep its content.
+const WRITE_TARGET = join(tmpdir(), `placement-write-target-${process.pid}`)
+writeFileSync(WRITE_TARGET, 'original')
+const TARGET = JSON.stringify(WRITE_TARGET)
+
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/read-with-write-flag.test.ts': `
+import test from 'node:test'
+import { readFile } from 'node:fs'
+import { readFile as readFilePromise } from 'node:fs/promises'
+
+test('reads with a truncating flag', async () => {
+  await readFilePromise(${TARGET}, { flag: 'w' }).catch(() => undefined)
+  await new Promise((resolve) => {
+    try {
+      readFile(${TARGET}, { flag: 'w' }, () => resolve(undefined))
+    } catch {
+      resolve(undefined)
+    }
+  })
+})
+`,
+  'tests/unit/local/descriptor-write.test.ts': `
+import test from 'node:test'
+import { ftruncateSync, writeSync } from 'node:fs'
+
+test('writes and truncates through a descriptor', () => {
+  for (const call of [() => writeSync(999, 'x'), () => ftruncateSync(999)]) {
+    try {
+      call()
+    } catch {
+      // swallowed on purpose
+    }
+  }
+})
+`,
+  'tests/unit/local/write-stream-class.test.ts': `
+import test from 'node:test'
+import { WriteStream } from 'node:fs'
+
+test('constructs a write stream directly', () => {
+  try {
+    new WriteStream(${TARGET}).end('changed')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+  'tests/unit/local/reads-and-logs.test.ts': `
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createReadStream, readFileSync, ReadStream, writeSync } from 'node:fs'
+
+test('reads files and writes to standard output', async () => {
+  writeSync(1, '')
+  assert.equal(readFileSync(${TARGET}, 'utf8'), 'original')
+  const stream = createReadStream(${TARGET})
+  assert.ok(stream instanceof ReadStream)
+  for await (const chunk of stream) {
+    assert.equal(String(chunk), 'original')
+  }
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/read-with-write-flag.test.ts': 'fs-write',
+  'tests/unit/local/descriptor-write.test.ts': 'fs-write',
+  'tests/unit/local/write-stream-class.test.ts': 'fs-write',
   'tests/unit/local/promisified-exec.test.ts': 'process',
   'tests/unit/local/disposable-temp.test.ts': 'fs-write',
   'tests/unit/local/quoted-allow.test.ts': 'fs-write',
@@ -220,6 +288,7 @@ const MUST_FAIL = {
 }
 
 const MUST_PASS = [
+  'tests/unit/local/reads-and-logs.test.ts',
   'tests/unit/local/injected-transport.test.ts',
   'tests/unit/local/fake-pool.test.ts',
   'tests/policy/local/reads-source.test.ts',
@@ -277,6 +346,16 @@ for (const file of MUST_PASS) {
   })
 }
 
+test('blocked writes left their target unchanged', () => {
+  for (const file of [
+    'tests/unit/local/read-with-write-flag.test.ts',
+    'tests/unit/local/write-stream-class.test.ts',
+  ]) {
+    runControl(file)
+    assert.equal(readFileSync(WRITE_TARGET, 'utf8'), 'original', file)
+  }
+})
+
 test('the promisified child never ran', () => {
   runControl('tests/unit/local/promisified-exec.test.ts')
   assert.equal(existsSync(EXEC_MARKER), false)
@@ -299,6 +378,12 @@ test('only leading comment lines grant an exception', () => {
   ])
   assert.deepEqual(header("const s = '// test-placement-allow: network quoted'\n"), [])
   assert.deepEqual(header('import x from "y"\n// test-placement-allow: network too late\n'), [])
+  assert.deepEqual(header('/* a */ import x from "y"\n// test-placement-allow: network late\n'), [])
+  assert.deepEqual(
+    header('/* a\n b */ import x from "y"\n// test-placement-allow: network late\n'),
+    [],
+  )
+  assert.deepEqual(header('/* a */ // test-placement-allow: network one port\n'), ['network'])
   assert.deepEqual(headerAllowances('// test-placement-allow: network\n').problems, [
     'line 1: test-placement-allow needs a capability and a reason on the same line',
   ])
@@ -431,13 +516,41 @@ test('frontend unit files: aliased support and JSX are checked', () => {
       "import { answer } from '#/test/pure.ts'\nexport default answer\n",
     'frontend/src/markup.test.ts': 'export const view = <div />\n',
     'frontend/src/assertion.test.ts': 'export const value = <number>(1 as unknown)\n',
+    'frontend/src/renamed.spec.ts': 'export {}\n',
   })
   try {
     const result = checkPackages([], { frontend: join(directory, 'frontend') })
     assert.deepEqual(result.findings.map((finding) => `${finding.rule} ${finding.file}`).sort(), [
       'jsx-in-unit-file src/markup.test.ts',
       'unit-imports-effectful-support src/aliased-effect.test.ts',
+      'unknown-test-name src/renamed.spec.ts',
     ])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a .spec file in a package is reported, since no runner collects it', () => {
+  const result = checkFixture({ 'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n' })
+  assert.deepEqual(rules(result), ['unknown-test-name tests/unit/local/renamed.spec.ts'])
+})
+
+test('the collection inventory counts .spec files, so an uncollected one fails', () => {
+  const { compareCollection, inventory } = require('../test-placement/vitest-collection.cjs')
+  const directory = fixture({
+    'frontend/src/kept.test.ts': 'export {}\n',
+    'frontend/src/renamed.spec.ts': 'export {}\n',
+  })
+  try {
+    const files = inventory(join(directory, 'frontend'))
+    assert.deepEqual(files, ['src/kept.test.ts', 'src/renamed.spec.ts'])
+    const collected = [{ file: 'src/kept.test.ts', projectName: 'unit' }]
+    const { problems } = compareCollection(files, collected, {
+      projects: ['unit'],
+      declaredEmpty: new Set(),
+    })
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /src\/renamed\.spec\.ts/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -665,6 +778,45 @@ import { beforeAll, test } from 'vitest'
 import { writeFileSync } from 'node:fs'
 
 beforeAll(() => () => {
+  ${SWALLOWED_WRITE}
+})
+
+test('passes', () => {})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: file-scoped fixture teardown is still guarded', () => {
+  const { status, output } = runVitestProbe(`
+import { test as base } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+const test = base.extend({
+  resource: [
+    async ({}, use) => {
+      await use('r')
+      ${SWALLOWED_WRITE}
+    },
+    { scope: 'file' },
+  ],
+})
+
+test('uses the resource', ({ resource }) => {
+  void resource
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: the end of an aroundAll hook is still guarded', () => {
+  const { status, output } = runVitestProbe(`
+import { aroundAll, test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+aroundAll(async (runSuite) => {
+  await runSuite()
   ${SWALLOWED_WRITE}
 })
 

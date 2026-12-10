@@ -1,10 +1,12 @@
 // Runtime placement guard for unit and policy tests. See TESTING.md, "Placement".
 //
-// Loaded with `--import` by node:test package scripts and as a Vitest setup file. In a guarded
+// Loaded with `--import` by node:test package scripts, and in Vitest as a setup file with the
+// runner in vitest-runner.mjs. In a guarded
 // file it blocks every call that starts a process, a worker, a socket or a filesystem write,
 // whatever path the call takes. A blocked call is recorded before it throws, so the file still
 // fails when the code under test catches the error.
 import childProcess from 'node:child_process'
+import cluster from 'node:cluster'
 import dgram from 'node:dgram'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -22,38 +24,246 @@ const GUARD_STATE = Symbol.for('invimport.testPlacementGuard')
 const NODE_TEST_GUARDED = /[\\/]tests[\\/](?:unit|policy)[\\/]/
 const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
 
-const PROCESS_CALLS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']
+// Every function export of the modules the guard watches, sorted into what the guard does with
+// it. `tooling/tests/test-placement-coverage.test.mjs` checks that each export on the running Node is listed
+// exactly once, so an API added by a Node upgrade, or one missed here, fails that test.
+//
+// - blocked: always blocked.
+// - openFlags: blocked when its open flags would write (`flags` gives where they are).
+// - descriptorWrite: blocked unless it writes to standard output or standard error.
+// - viaPrototype: reaches its effect only through a guarded prototype method, named here.
+// - readOnly: reviewed as unable to start a process, open a socket or change a file.
+//
+// Node's internal bindings (`process.binding`) and code that captured a function before the guard
+// loaded are out of reach: the guard places ordinary tests; it is not a sandbox.
+export const COVERAGE = {
+  'node:child_process': {
+    capability: 'process',
+    blocked: [
+      '_forkChild',
+      'exec',
+      'execFile',
+      'execFileSync',
+      'execSync',
+      'fork',
+      'spawn',
+      'spawnSync',
+    ],
+    viaPrototype: { ChildProcess: 'ChildProcess.prototype.spawn' },
+  },
+  'node:cluster': {
+    capability: 'process',
+    blocked: ['fork'],
+    readOnly: ['Worker', 'disconnect', 'setupMaster', 'setupPrimary'],
+  },
+  'node:worker_threads': {
+    capability: 'process',
+    blockedClasses: ['Worker'],
+    readOnly: [
+      'BroadcastChannel',
+      'MessageChannel',
+      'MessagePort',
+      'getEnvironmentData',
+      'isMarkedAsUntransferable',
+      'markAsUncloneable',
+      'markAsUntransferable',
+      'moveMessagePortToContext',
+      'postMessageToThread',
+      'receiveMessageOnPort',
+      'setEnvironmentData',
+    ],
+  },
+  'node:net': {
+    capability: 'network',
+    blocked: ['_createServerHandle'],
+    blockedClasses: ['BoundSocket', '_TransferredBoundSocket'],
+    viaPrototype: {
+      Server: 'Server.prototype.listen',
+      Socket: 'Socket.prototype.connect',
+      Stream: 'Socket.prototype.connect',
+      connect: 'Socket.prototype.connect',
+      createConnection: 'Socket.prototype.connect',
+      createServer: 'Server.prototype.listen',
+    },
+    readOnly: [
+      'BlockList',
+      'SocketAddress',
+      '_normalizeArgs',
+      'getDefaultAutoSelectFamily',
+      'getDefaultAutoSelectFamilyAttemptTimeout',
+      'isIP',
+      'isIPv4',
+      'isIPv6',
+      'setDefaultAutoSelectFamily',
+      'setDefaultAutoSelectFamilyAttemptTimeout',
+    ],
+  },
+  'node:dgram': {
+    capability: 'network',
+    blocked: ['_createSocketHandle', 'createSocket'],
+    viaPrototype: { Socket: 'Socket.prototype.bind, connect and send' },
+  },
+  'node:fs': {
+    capability: 'fs-write',
+    blocked: [
+      'appendFile',
+      'appendFileSync',
+      'chmod',
+      'chmodSync',
+      'chown',
+      'chownSync',
+      'copyFile',
+      'copyFileSync',
+      'cp',
+      'cpSync',
+      'createWriteStream',
+      'fchmod',
+      'fchmodSync',
+      'fchown',
+      'fchownSync',
+      'ftruncate',
+      'ftruncateSync',
+      'futimes',
+      'futimesSync',
+      'lchmod',
+      'lchmodSync',
+      'lchown',
+      'lchownSync',
+      'link',
+      'linkSync',
+      'lutimes',
+      'lutimesSync',
+      'mkdir',
+      'mkdirSync',
+      'mkdtemp',
+      'mkdtempDisposableSync',
+      'mkdtempSync',
+      'rename',
+      'renameSync',
+      'rm',
+      'rmSync',
+      'rmdir',
+      'rmdirSync',
+      'symlink',
+      'symlinkSync',
+      'truncate',
+      'truncateSync',
+      'unlink',
+      'unlinkSync',
+      'utimes',
+      'utimesSync',
+      'writeFile',
+      'writeFileSync',
+    ],
+    blockedClasses: ['FileWriteStream', 'Utf8Stream', 'WriteStream'],
+    openFlags: {
+      FileReadStream: 'options',
+      ReadStream: 'options',
+      createReadStream: 'options',
+      open: 'argument',
+      openSync: 'argument',
+      readFile: 'options',
+      readFileSync: 'options',
+    },
+    descriptorWrite: ['write', 'writeSync', 'writev', 'writevSync'],
+    readOnly: [
+      'Dir',
+      'Dirent',
+      'Stats',
+      '_toUnixTimestamp',
+      'access',
+      'accessSync',
+      'close',
+      'closeSync',
+      'exists',
+      'existsSync',
+      'fdatasync',
+      'fdatasyncSync',
+      'fstat',
+      'fstatSync',
+      'fsync',
+      'fsyncSync',
+      'glob',
+      'globSync',
+      'lstat',
+      'lstatSync',
+      'openAsBlob',
+      'opendir',
+      'opendirSync',
+      'read',
+      'readSync',
+      'readdir',
+      'readdirSync',
+      'readlink',
+      'readlinkSync',
+      'readv',
+      'readvSync',
+      'realpath',
+      'realpathSync',
+      'stat',
+      'statSync',
+      'statfs',
+      'statfsSync',
+      'unwatchFile',
+      'watch',
+      'watchFile',
+    ],
+  },
+  'node:fs/promises': {
+    capability: 'fs-write',
+    blocked: [
+      'appendFile',
+      'chmod',
+      'chown',
+      'copyFile',
+      'cp',
+      'lchmod',
+      'lchown',
+      'link',
+      'lutimes',
+      'mkdir',
+      'mkdtemp',
+      'mkdtempDisposable',
+      'rename',
+      'rm',
+      'rmdir',
+      'symlink',
+      'truncate',
+      'unlink',
+      'utimes',
+      'writeFile',
+    ],
+    // A FileHandle can change a file only when `open` gave it write flags, which is blocked.
+    openFlags: { open: 'argument', readFile: 'options' },
+    readOnly: [
+      'access',
+      'glob',
+      'lstat',
+      'opendir',
+      'readdir',
+      'readlink',
+      'realpath',
+      'stat',
+      'statfs',
+      'watch',
+    ],
+  },
+}
 
-const FS_WRITE_CALLS = [
-  'appendFile',
-  'chmod',
-  'chown',
-  'copyFile',
-  'cp',
-  'createWriteStream',
-  'link',
-  'lchmod',
-  'lchown',
-  'lutimes',
-  'mkdir',
-  'mkdtemp',
-  'mkdtempDisposable',
-  'rename',
-  'rm',
-  'rmdir',
-  'symlink',
-  'truncate',
-  'unlink',
-  'utimes',
-  'writeFile',
-  'writev',
-]
+const MODULES = {
+  'node:child_process': childProcess,
+  'node:cluster': cluster,
+  'node:dgram': dgram,
+  'node:fs': fs,
+  'node:fs/promises': fs.promises,
+  'node:net': net,
+  'node:worker_threads': workerThreads,
+}
 
-const PROMISE_WRITE_CALLS = FS_WRITE_CALLS.filter(
-  (name) => name !== 'createWriteStream' && name !== 'writev',
-)
+const GUARDED = Symbol.for('invimport.testPlacementGuard.guarded')
 
 const READ_ONLY_FLAGS = new Set(['r', 'rs', 'sr'])
+const STANDARD_STREAMS = new Set([1, 2])
 
 /** Reads the `test-placement-allow` comments in a file's header; a malformed one throws. */
 export function allowedCapabilities(source) {
@@ -162,40 +372,96 @@ function wrap(target, name, capability, label, shouldBlock = () => true) {
       },
     })
   }
-  target[name] = guarded
+  guarded[GUARDED] = true
+  replace(target, name, guarded)
+}
+
+function wrapClass(target, name, capability, label, shouldBlock = () => true) {
+  const Original = target[name]
+  if (typeof Original !== 'function') {
+    return
+  }
+  const state = guardState()
+  const Guarded = class extends Original {
+    constructor(...args) {
+      if (shouldBlock(args)) {
+        block(state, capability, label)
+      }
+      super(...args)
+    }
+
+    // Objects Node builds with the original class must still pass `instanceof`.
+    static [Symbol.hasInstance](value) {
+      return value instanceof Original
+    }
+  }
+  Object.defineProperty(Guarded, 'name', { value: Original.name })
+  Guarded[GUARDED] = true
+  replace(target, name, Guarded)
+}
+
+// Some exports are lazy getters (`fs.Utf8Stream`), so they are redefined rather than assigned.
+function replace(target, name, value) {
+  const descriptor = Object.getOwnPropertyDescriptor(target, name)
+  Object.defineProperty(target, name, {
+    value,
+    writable: true,
+    configurable: true,
+    enumerable: descriptor?.enumerable ?? true,
+  })
+}
+
+/** The open flags a call passes, from its options object or its flags argument. */
+function openFlagsOf(where, args) {
+  if (typeof args[0] === 'number' || (args[0] && typeof args[0].fd === 'number')) {
+    return undefined
+  }
+  if (where === 'argument') {
+    return args[1]
+  }
+  const options = args[1]
+  return options && typeof options === 'object' ? (options.flag ?? options.flags) : undefined
 }
 
 function installPatches() {
-  for (const name of PROCESS_CALLS) {
-    wrap(childProcess, name, 'process', `child_process.${name}`)
-  }
-
-  const OriginalWorker = workerThreads.Worker
-  const state = guardState()
-  workerThreads.Worker = class GuardedWorker extends OriginalWorker {
-    constructor(...args) {
-      block(state, 'process', 'worker_threads.Worker')
-      super(...args)
+  for (const [specifier, coverage] of Object.entries(COVERAGE)) {
+    const target = MODULES[specifier]
+    const capability = coverage.capability
+    const label = (name) => `${specifier.slice(5)}.${name}`
+    for (const name of coverage.blocked ?? []) {
+      wrap(target, name, capability, label(name))
+    }
+    for (const name of coverage.blockedClasses ?? []) {
+      wrapClass(target, name, capability, label(name))
+    }
+    for (const [name, where] of Object.entries(coverage.openFlags ?? {})) {
+      const writes = (args) => opensForWrite(openFlagsOf(where, args))
+      const isClass = /^[A-Z]/.test(name)
+      ;(isClass ? wrapClass : wrap)(target, name, capability, label(name), writes)
+    }
+    for (const name of coverage.descriptorWrite ?? []) {
+      wrap(target, name, capability, label(name), (args) => !STANDARD_STREAMS.has(args[0]))
     }
   }
 
+  wrap(childProcess.ChildProcess.prototype, 'spawn', 'process', 'ChildProcess.spawn')
   wrap(net.Socket.prototype, 'connect', 'network', 'net.Socket.connect')
   wrap(net.Server.prototype, 'listen', 'network', 'net.Server.listen')
-  wrap(dgram, 'createSocket', 'network', 'dgram.createSocket')
-
-  for (const name of FS_WRITE_CALLS) {
-    wrap(fs, name, 'fs-write', `fs.${name}`)
-    wrap(fs, `${name}Sync`, 'fs-write', `fs.${name}Sync`)
+  for (const method of ['bind', 'connect', 'send']) {
+    wrap(dgram.Socket.prototype, method, 'network', `dgram.Socket.${method}`)
   }
-  for (const name of PROMISE_WRITE_CALLS) {
-    wrap(fs.promises, name, 'fs-write', `fs.promises.${name}`)
-  }
-  const openFlags = (args) => opensForWrite(args[1])
-  wrap(fs, 'open', 'fs-write', 'fs.open', openFlags)
-  wrap(fs, 'openSync', 'fs-write', 'fs.openSync', openFlags)
-  wrap(fs.promises, 'open', 'fs-write', 'fs.promises.open', openFlags)
 
   syncBuiltinESMExports()
+}
+
+/** Whether a watched export is wrapped; for the coverage test. */
+export function isGuardedExport(specifier, name) {
+  return MODULES[specifier][name]?.[GUARDED] === true
+}
+
+/** The watched modules, for the coverage test. */
+export function watchedModule(specifier) {
+  return MODULES[specifier]
 }
 
 /**

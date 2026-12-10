@@ -313,8 +313,14 @@ function isNodeTestFile(file) {
   return /\.test\.(?:ts|mts|mjs|cjs)$/.test(file)
 }
 
+// No runner collects `.spec` files, so one is a test that silently stopped running.
+const SPEC_FILE = /\.spec\.[cm]?[jt]sx?$/
+
 function checkPackage(pkg, capabilitiesOf, report) {
   const testsDirectory = join(pkg.directory, 'tests')
+  for (const spec of walk(testsDirectory, (file) => SPEC_FILE.test(file))) {
+    report.add('unknown-test-name', relative(pkg.directory, spec).split(sep).join('/'))
+  }
   const files = walk(testsDirectory, isNodeTestFile).filter((file) => !isSupportModule(file))
   for (const file of files) {
     const relativeFile = relative(pkg.directory, file).split(sep).join('/')
@@ -360,7 +366,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
 }
 
 function checkFrontend(capabilitiesOf, report, frontend) {
-  const files = walk(join(frontend, 'src'), (file) => /\.test\.[cm]?[jt]sx?$/.test(file))
+  const files = walk(join(frontend, 'src'), (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
   for (const file of files) {
     const relativeFile = relative(frontend, file).split(sep).join('/')
     if (!FRONTEND_TEST_NAME.test(file)) {

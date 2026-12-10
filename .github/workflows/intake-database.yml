@@ -140,9 +140,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Reporting scripts come from the workflow's commit, not the measured one.
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v7
         continue-on-error: true
         with:
@@ -154,6 +153,27 @@ jobs:
           SHARD_RESULT: ${{ needs.intake-pg.result }}
           REPORT_TITLE: Intake PostgreSQL
         run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: |
+          args=()
+          for report in .temp/ci-shard-reports/*/junit.xml; do
+            args+=(--junit "intake-server=$report")
+          done
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake PostgreSQL speed" \
+            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-pg
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          retention-days: 14
 
   # Require "Intake database / Intake process". Same skip and failure rules as above.
   intake-process-report:
@@ -164,8 +184,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v7
         continue-on-error: true
         with:
@@ -177,3 +195,24 @@ jobs:
           SHARD_RESULT: ${{ needs.intake-process.result }}
           REPORT_TITLE: Intake process
         run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: |
+          args=()
+          for report in .temp/ci-shard-reports/*/junit.xml; do
+            args+=(--junit "intake-server=$report")
+          done
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake process speed" \
+            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-process
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          retention-days: 14

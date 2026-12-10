@@ -15,7 +15,7 @@
 // Prints Markdown for the job summary. Fails only for an enforced budget a file or gate exceeds
 // without an allow entry.
 
-const { existsSync, readFileSync } = require('node:fs')
+const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
 
 const ROOT = join(__dirname, '../..')
@@ -205,8 +205,8 @@ function formatSeconds(value) {
   return value == null ? '–' : value.toFixed(2)
 }
 
-function markdown(files, elapsed, budgets, result) {
-  const lines = ['## Test speed', '']
+function markdown(files, elapsed, budgets, result, title = 'Test speed') {
+  const lines = [`## ${title}`, '']
   lines.push('| Kind | Files | p50 s | p95 s | Max s | Total s | 2×p95 s | Budget s |')
   lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
   for (const row of result.summary) {
@@ -233,6 +233,7 @@ function markdown(files, elapsed, budgets, result) {
   for (const file of [...files].sort((a, b) => b.seconds - a.seconds).slice(0, SLOWEST_SHOWN)) {
     lines.push(`| \`${file.file}\` | ${file.kind} | ${formatSeconds(file.seconds)} |`)
   }
+  lines.push('', `Every file's time, and each test's, is in the job's \`test-speed\` artifact.`)
   for (const [title, entries] of [
     ['Over budget (fails)', result.violations],
     ['Over budget (not failing)', result.notices],
@@ -245,7 +246,13 @@ function markdown(files, elapsed, budgets, result) {
 }
 
 function parseArguments(argv) {
-  const options = { junit: [], elapsed: {}, budgets: DEFAULT_BUDGETS, allow: DEFAULT_ALLOW }
+  const options = {
+    junit: [],
+    elapsed: {},
+    budgets: DEFAULT_BUDGETS,
+    allow: DEFAULT_ALLOW,
+    title: 'Test speed',
+  }
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     const value = argv[index + 1]
@@ -266,6 +273,10 @@ function parseArguments(argv) {
       options.budgets = value
     } else if (flag === '--allow') {
       options.allow = value
+    } else if (flag === '--json') {
+      options.json = value
+    } else if (flag === '--title') {
+      options.title = value
     } else {
       throw new Error(`unknown argument: ${flag}`)
     }
@@ -299,17 +310,23 @@ function run(argv) {
   const allow = readJson(options.allow)
   const result = evaluate(files, options.elapsed, budgets, allow)
   const notes = missing.map((path) => `- Missing report: \`${path}\``)
-  const text = markdown(files, options.elapsed, budgets, result)
+  const text = markdown(files, options.elapsed, budgets, result, options.title)
   return {
     text: notes.length > 0 ? `${text}\n${notes.join('\n')}\n` : text,
     failed: result.violations.length > 0,
+    // Every file and test, for the retained artifact; the summary shows only the slowest.
+    data: { files, elapsed: options.elapsed, summary: result.summary, missing },
+    json: options.json,
   }
 }
 
 module.exports = { evaluate, nodeTestKind, readJunit, readVitest, run }
 
 if (require.main === module) {
-  const { text, failed } = run(process.argv.slice(2))
+  const { text, failed, data, json } = run(process.argv.slice(2))
+  if (json) {
+    writeFileSync(json, `${JSON.stringify(data, null, 2)}\n`)
+  }
   process.stdout.write(text)
   if (failed) {
     process.exitCode = 1

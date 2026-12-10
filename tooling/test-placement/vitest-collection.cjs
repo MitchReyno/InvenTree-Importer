@@ -35,8 +35,9 @@ function testFiles(directory, pattern) {
 
 /** The frontend's test files, relative to the frontend, with `/` separators. */
 function inventory(frontend = FRONTEND) {
-  const sources = testFiles(join(frontend, 'src'), /\.test\.[cm]?[jt]sx?$/)
-  const scripts = testFiles(join(frontend, 'scripts'), /\.test\.mjs$/)
+  // `.spec` files are counted so that a test renamed to one, which no project collects, fails.
+  const sources = testFiles(join(frontend, 'src'), /\.(?:test|spec)\.[cm]?[jt]sx?$/)
+  const scripts = testFiles(join(frontend, 'scripts'), /\.(?:test|spec)\.[cm]?[jt]sx?$/)
   return [...sources, ...scripts]
     .map((file) => relative(frontend, file).split(sep).join('/'))
     .sort()

@@ -78,7 +78,16 @@ jobs:
           --vitest "$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+          --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-frontend
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Build
         run: pnpm --filter @invimport/frontend build
       - name: Request targets in the browser
@@ -133,4 +142,13 @@ jobs:
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
           --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
           --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
+          --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          retention-days: 14

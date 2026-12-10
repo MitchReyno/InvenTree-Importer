@@ -355,3 +355,38 @@ Impact check of these fixes:
 - **Support detection and `#/`.** Intake has no `src/test`, and its `#/` imports resolve into `src`, which is not support; the repository check still passes.
 - **The runner's new argument.** Its callers are the Frontend job, which passes the list, and the tooling tests.
 
+### PR-A round 2 (2026-12-11, GPT-6.2 Sol, reviewed `dc535892`)
+
+Same scope and bar. Five blocking findings and one non-blocking, all fixed:
+
+1. **More filesystem paths past the guard:** descriptor writes (`writeSync`, `ftruncateSync`) and `readFile` with a write flag. A probe confirmed that, under the round 1 guard, `readFile` and `fs.promises.readFile` with `{ flag: 'w' }` emptied the file; `readFileSync` was already caught.
+2. **Vitest teardown after the verdict.** File-scoped fixture teardown and the end of `aroundAll` run after the setup file's `beforeAll` cleanup.
+3. **A block comment closing on a code line** let a later directive count as a header exception.
+4. **A test renamed to `.spec`** would stop running with every check green.
+5. **Per-file timings not published**: the summary showed the slowest 15, and the database tiers had no speed report.
+6. **The baseline verifier counted reports** but did not check which shard each came from (non-blocking).
+
+**The loop was not converging on one class.** Findings 1 and 2 repeat round 1's findings 3 and 4, so these were closed by design changes rather than one more case each:
+
+- **Guard coverage is a table checked against Node.** `COVERAGE` in `guard.mjs` lists every function export of the seven watched modules. Each is blocked, blocked when its open flags write, blocked unless it writes to standard output or error, reached only through a guarded prototype method, or reviewed as read-only. `test-placement-coverage.test.mjs` fails when an export is unlisted, listed twice or not wrapped as listed. The table brought in the classes (`WriteStream`, `Utf8Stream`, `ReadStream` with write flags, `dgram.Socket`, `ChildProcess`), `cluster.fork` and the underscored handle makers. Guarded classes forward `instanceof` to the original. Internal bindings stay out of scope, as `TESTING.md` says.
+- **The Vitest verdict moved to the runner.** `vitest-runner.mjs` extends Vitest's `TestRunner` and fails the file in `onAfterRunSuite`. A probe showed it runs after fixture teardown and after `aroundAll` resumes, and that failing the file there exits 1.
+
+The other fixes:
+
+- `allow.cjs` keeps the code after a closing `*/`, so it ends the header.
+- The collection inventory counts `.spec` files, and the static check reports one as `unknown-test-name`.
+- Every speed report writes its full per-file and per-test data with `--json`, kept as a `test-speed-*` artifact. The PostgreSQL and process rollups now run the report over every shard's JUnit.
+- The verifier compares the exact `(script, shard)` multiset with the workflow matrix.
+
+**Departure from task 1.5.6.** Only the shard jobs check out `inputs.ref`. The two rollup jobs run this commit's reporting scripts, which an older measured commit lacks.
+
+Every new control was run against the round 1 code and failed there. The exceptions were the `readFileSync` and `WriteStream` controls, which the round 1 guard already caught; the write-flag control now uses the asynchronous `readFile` forms, which it did not.
+
+Impact check of these fixes:
+
+- **Readers of the file verdict.** The Vitest runner reads `fileViolations` and deactivates. The setup file only activates and checks each test, and `node:test` still reports at exit.
+- **The coverage table's consumers.** `installPatches` and the coverage test both read the table. The guarded frontend projects (57 files, 529 tests) pass with the wrapped classes.
+- **The header parser.** It still has the same two readers, the guard and `check.cjs`.
+- **The `.spec` rule.** Its readers are the frontend name check, the package walk and the collection inventory. No `.spec` file exists in the repository.
+- **The rollup checkout change.** The shards still test the measured commit and record its SHA, which the verifier checks.
+

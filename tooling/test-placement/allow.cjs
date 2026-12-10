@@ -9,22 +9,45 @@ const CAPABILITIES = ['process', 'network', 'fs-write']
 const DIRECTIVE = /^\/\/\s*test-placement-allow:(.*)$/
 const WELL_FORMED = /^[ \t]+([a-z-]+)[ \t]+(\S.*)$/
 
+/**
+ * A header line with its block comments removed, carrying whether a block comment is still open.
+ * Code after a comment that closes on the line stays, so it ends the header.
+ */
+function withoutBlockComments(line, inBlockComment) {
+  let rest = line
+  let open = inBlockComment
+  let kept = ''
+  while (rest.length > 0) {
+    if (open) {
+      const close = rest.indexOf('*/')
+      if (close < 0) {
+        return { text: kept.trim(), open: true }
+      }
+      rest = rest.slice(close + 2)
+      open = false
+    } else if (rest.trimStart().startsWith('/*')) {
+      rest = rest.trimStart().slice(2)
+      open = true
+    } else {
+      kept += rest
+      rest = ''
+    }
+  }
+  return { text: kept.trim(), open }
+}
+
 /** The allowances in a file's leading comments, and the directives there that are malformed. */
 function headerAllowances(source) {
   const allowances = []
   const problems = []
   let inBlockComment = false
   for (const [index, rawLine] of source.split(/\r?\n/).entries()) {
-    const line = rawLine.trim()
-    if (inBlockComment) {
-      inBlockComment = !line.includes('*/')
+    if (index === 0 && rawLine.startsWith('#!')) {
       continue
     }
-    if (line === '' || (index === 0 && line.startsWith('#!'))) {
-      continue
-    }
-    if (line.startsWith('/*')) {
-      inBlockComment = !line.includes('*/')
+    const { text: line, open } = withoutBlockComments(rawLine.trim(), inBlockComment)
+    inBlockComment = open
+    if (line === '') {
       continue
     }
     if (!line.startsWith('//')) {
