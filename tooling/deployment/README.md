@@ -157,6 +157,8 @@ Migration `0068` adds `agent_session_raw_output`, which stays empty until a late
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
+Migration `0069` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then refresh the coordinator role's grants the way they were provisioned (`grantProcessing(…, 'runner')`), before starting the new build's session worker. Without the grant, every settlement is refused, its slot stays held and the session stays running.
+
 ### Model lists from the guest
 
 The session worker reads each signed-in provider's model list in the guest, without a turn, and serves it at `GET /api/v1/agents/models`. The read is served on a private catalogue socket, and the subscription relay carries two connections for it beside the status one, so a read of several seconds holds neither a status read nor the worker's sign-in check.

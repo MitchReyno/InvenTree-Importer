@@ -18,6 +18,30 @@ export function crashStreakAfter(state: SessionStateDto, streak: number) {
 }
 
 /**
+ * Moves the attempt's crash streak on by the state its turn committed (`crashStreakAfter`), in the
+ * transaction that committed it: settlement, and a recovery that interrupts a lost worker's turn.
+ * Pass the state `setSessionState` returned, so a turn committed `cancelled` leaves the streak.
+ */
+export async function recordCrashStreak(
+  client: PoolClient,
+  attemptId: string,
+  committed: SessionStateDto,
+) {
+  const rows = await client.query<{ crash_streak: number }>(
+    'SELECT crash_streak FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE',
+    [attemptId],
+  )
+  const streak = rows.rows[0]?.crash_streak
+  if (streak === undefined) {
+    return
+  }
+  await client.query('UPDATE public.agent_session SET crash_streak=$2 WHERE attempt_id=$1', [
+    attemptId,
+    crashStreakAfter(committed, streak),
+  ])
+}
+
+/**
  * Whether the `agent_session` row named by `session` (a table name or alias) is crash-limited: its
  * last `CRASHED_TURN_LIMIT` settled turns ended interrupted. A crash-limited session is
  * `interrupted`, since a streak ends only in a settlement; the sweep never queues it again

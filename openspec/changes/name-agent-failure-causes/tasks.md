@@ -173,6 +173,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 8.2 GREEN: `crashLimitSql` in `resumeOwed` (and so in the pending-groups page), the pending-inbox page and the continuation's facts; `crashed` stopped cause at read level 2.
 - [x] 8.3 Sequence test and generator fact; mutation evidence in notes.md.
 - [x] 8.4 Review round 1: the streak stored in the settlement (`crash_streak`), the wake fenced by settlement's locks, per-lot Start fresh in the spec and advice, the three read levels in the spec, and the group page regression.
+- [x] 8.5 Review round 2: one lock order for the claim, wake and recoveries, with a sweep that goes on past a contended wake; the coordinator grant refresh for `0069`; the R5, cancelled-recovery and batch-lead regressions.
 
 ## Delivery evidence and lifecycle follow-up
 

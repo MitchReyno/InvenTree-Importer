@@ -38,7 +38,7 @@ import {
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
-import { crashStreakAfter } from './crash-limit.ts'
+import { recordCrashStreak } from './crash-limit.ts'
 import { groupBrief, type LotOpeningInput } from './group-opening.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -311,6 +311,21 @@ async function retryFenceRefusal<T>(
 }
 
 /**
+ * Locks a session's Processing rows in the order every writer of them takes: a lot group's jobs in
+ * id order, then the attempt's own job, then the attempt. The session row and slot come after.
+ */
+async function lockSessionAttempt(client: PoolClient, attemptId: string, jobId: string) {
+  // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
+  const anchor = await client.query<{ job_id: string }>(
+    'SELECT job_id FROM public.processing_attempt WHERE id=$1',
+    [attemptId],
+  )
+  // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
+  await lockGroupJobs(client, attemptId)
+  return lockProcessingAttempt(client, anchor.rows[0]?.job_id ?? jobId, attemptId)
+}
+
+/**
  * Same lock order as the tool handlers (job, attempt, then session row). With `expected`, the
  * change applies only from those states, so concurrent claims cannot both win.
  */
@@ -322,18 +337,7 @@ async function setSessionState(
   expected?: SessionStateDto[],
   { countTurn = false }: { countTurn?: boolean } = {},
 ): Promise<SessionStateDto | false> {
-  // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
-  const anchor = await client.query<{ job_id: string }>(
-    'SELECT job_id FROM public.processing_attempt WHERE id=$1',
-    [attemptId],
-  )
-  // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
-  await lockGroupJobs(client, attemptId)
-  const { job, attempt } = await lockProcessingAttempt(
-    client,
-    anchor.rows[0]?.job_id ?? jobId,
-    attemptId,
-  )
+  const { job, attempt } = await lockSessionAttempt(client, attemptId, jobId)
   // Processing owns cancellation: a cancelled or superseded attempt is never revived.
   // A replaced attempt (no longer the job's current one) is treated the same way; a lot group's
   // attempt is replaced once none of its lots names it.
@@ -452,7 +456,7 @@ async function interruptLeftRunning(
   fence: SupervisorFence | undefined,
 ) {
   await requireSupervisorFence(client, fence, 'ownership')
-  await lockProcessingAttempt(client, session.jobId, session.attemptId)
+  await lockSessionAttempt(client, session.attemptId, session.jobId)
   const now = await executeDatabaseQuery(
     queryDatabase(client)
       .select({ turnCount: agentSessions.turnCount })
@@ -502,14 +506,15 @@ export async function interruptSessionState(
   if (!changed) {
     return 'unchanged'
   }
-  // A turn that started and was interrupted ends a run of startup timeouts and adds to the crash
-  // streak (`crashStreakAfter`).
+  // A turn that started and was interrupted ends a run of startup timeouts. The crash streak
+  // follows the state committed: a turn cancelled meanwhile adds nothing to it.
   await executeDatabaseQuery(
     queryDatabase(client)
       .update(agentSessions)
-      .set({ startupTimeouts: 0, crashStreak: sql`${agentSessions.crashStreak} + 1` })
+      .set({ startupTimeouts: 0 })
       .where(eq(agentSessions.attemptId, session.attemptId)),
   )
+  await recordCrashStreak(client, session.attemptId, changed)
   await retainSessionFailure(
     client,
     sessionFailure(new NativeSessionError('agent_worker_interrupted'), {
@@ -617,15 +622,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // withdraws the only pending item), the group's jobs, the job and attempt, then the session. A
   // turn that settles meanwhile is then either wholly before the reads below or after the write.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [planned.batchId])
-  await lockGroupJobs(client, planned.attemptId)
-  await client.query(
-    `SELECT 1 FROM public.processing_job
-      WHERE id=(SELECT job_id FROM public.processing_attempt WHERE id=$1) FOR UPDATE`,
-    [planned.attemptId],
-  )
-  await client.query('SELECT 1 FROM public.processing_attempt WHERE id=$1 FOR UPDATE', [
-    planned.attemptId,
-  ])
+  await lockSessionAttempt(client, planned.attemptId, lineageId)
   await client.query('SELECT 1 FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE', [
     planned.attemptId,
   ])
@@ -1158,6 +1155,9 @@ export async function runSessionTurn(
         }
         return ['idle', idle] as const
       }
+      // The session's Processing rows before its slot, in the order settlement and a wake take
+      // them: the slot's foreign key share-locks the attempt, which must not come before its job.
+      await lockSessionAttempt(client, attemptId, row.jobId)
       // Without a free slot the session stays queued; the caller waits and tries again.
       if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
         if (groupLots?.changed) {
@@ -1615,8 +1615,7 @@ export async function runSessionTurn(
       await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
         current.batchId,
       ])
-      await lockGroupJobs(client, attemptId)
-      const locked = await lockProcessingAttempt(client, current.jobId, attemptId)
+      const locked = await lockSessionAttempt(client, attemptId, current.jobId)
       // A worker that lost its lock may settle after a replacement recovered this turn and started
       // the next one; that turn's state, capability and slot are not this settlement's to change.
       const sessionNow = await executeDatabaseQuery(
@@ -1625,7 +1624,6 @@ export async function runSessionTurn(
             turnCount: agentSessions.turnCount,
             state: agentSessions.sessionState,
             startupTimeouts: agentSessions.startupTimeouts,
-            crashStreak: agentSessions.crashStreak,
           })
           .from(agentSessions)
           .where(eq(agentSessions.attemptId, attemptId))
@@ -1710,16 +1708,12 @@ export async function runSessionTurn(
       await executeDatabaseQuery(
         queryDatabase(client)
           .update(agentSessions)
-          // A turn that settled any other way ends a run of startup timeouts. The crash streak
-          // follows the state settled, not whether its diagnostic was kept.
-          .set({
-            progress: 'settled',
-            finishedAt: new Date(),
-            startupTimeouts: 0,
-            crashStreak: crashStreakAfter(settled, sessionNow[0].crashStreak),
-          })
+          // A turn that settled any other way ends a run of startup timeouts.
+          .set({ progress: 'settled', finishedAt: new Date(), startupTimeouts: 0 })
           .where(eq(agentSessions.attemptId, attemptId)),
       )
+      // The crash streak follows the state settled, not whether its diagnostic was kept.
+      await recordCrashStreak(client, attemptId, settled)
       await publish(client, current.batchId, 'processing_changed')
       return { state: settled, stores: true }
     })

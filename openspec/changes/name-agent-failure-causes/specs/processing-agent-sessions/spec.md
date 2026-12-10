@@ -166,6 +166,12 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 - **WHEN** the crashes reach three
 - **THEN** the sweep stops waking it as if every diagnostic had been kept
 
+#### Scenario: A cancelled turn whose worker is lost
+
+- **GIVEN** a session that crashed twice, whose third turn the operator cancels while its worker is lost
+- **WHEN** the next worker recovers the turn
+- **THEN** the session settles `cancelled`, and its run of crashes stays at two
+
 #### Scenario: An older tab reads the stopped session
 
 - **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1
@@ -174,7 +180,7 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 
 ### Requirement: A wake decides under the locks settlement takes
 
-A wake SHALL take the locks a turn's settlement takes before it reads what it decides on, and SHALL read the session again and compare it with what it planned before it queues it, so a turn that settles meanwhile can't add a turn past the crash limit.
+A wake SHALL take the locks a turn's settlement takes, in the same order, before it reads what it decides on, and SHALL read the session again and compare it with what it planned before it queues it, so a turn that settles meanwhile can't add a turn past the crash limit. A claim SHALL take its session's rows in that order before its slot. A wake that loses a deadlock or serialization conflict SHALL change nothing, and the sweep SHALL go on to its other sessions.
 
 #### Scenario: A turn settles while a wake decides
 
@@ -182,15 +188,39 @@ A wake SHALL take the locks a turn's settlement takes before it reads what it de
 - **WHEN** another worker queues it, its third turn crashes and settles before the first wake writes
 - **THEN** no fourth turn starts: the first wake either decides after that settlement and refuses, or before the second wake and the turn it queues for
 
-### Requirement: Start fresh restarts one lot of a stopped group
+#### Scenario: A claim takes its slot while a stale wake waits
 
-Start fresh SHALL restart only the lot it is pressed for, in a new session given that lot's unread messages. The session's other lots SHALL stay on it, stopped, until each is started fresh.
+- **GIVEN** a wake that planned from an idle session, and another worker that has since queued it and is claiming its slot
+- **WHEN** the wake takes its locks
+- **THEN** it waits for the claim, finds the session running and queues nothing, and neither transaction fails with a deadlock
+
+#### Scenario: The state a wake leaves is the one it found under its locks
+
+- **GIVEN** a wake that planned from `interrupted`, and another worker that has since run a turn that settled `finished`
+- **WHEN** an evidence instruction arrives, the wake queues the session for it, and the instruction is withdrawn before the claim
+- **THEN** the claim puts the session back to `finished`
+
+#### Scenario: A wake loses a deadlock
+
+- **GIVEN** two sessions the sweep would wake, the first of whose wakes is aborted with a deadlock
+- **WHEN** the sweep runs
+- **THEN** it queues the second, leaves the first as it was, and a later sweep queues the first
+
+### Requirement: Start fresh restarts a stopped session, one lot at a time for a group
+
+Start fresh SHALL start a new session given the stopped session's unread messages. For a session that works on several lots, it SHALL restart only the lot it is pressed for, with that lot's unread messages; the session's other lots SHALL stay on it, stopped, until each is started fresh. The stopped advice SHALL be true of a one-lot session, a batch's Examine lead and a lot group alike.
 
 #### Scenario: Start fresh from a group's lot
 
 - **GIVEN** a lot group whose turns keep crashing on a message from one of its lots
 - **WHEN** the operator starts a fresh session for that lot
 - **THEN** that lot's next session is given the unread message, and the group's other lots still read `fresh`, stopped `crashed`
+
+#### Scenario: A batch's Examine lead stops
+
+- **GIVEN** a batch's Examine lead whose turns keep crashing on a message
+- **WHEN** its advice is read and the operator starts it fresh
+- **THEN** the advice names no lot, and the fresh lead is given the unread message
 
 ### Requirement: Every surface renders the session's continuation
 

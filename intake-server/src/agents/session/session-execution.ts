@@ -92,6 +92,28 @@ async function liveWorkflow(scheduler: DBOSClient, workflowID: string) {
 /** How many waiting lineages, and how many groups, one sweep pass wakes at most. */
 const WAKE_PAGE = 20
 
+/** PostgreSQL's deadlock and serialization failures: the transaction rolled back whole. */
+const CONTENDED = new Set(['40P01', '40001'])
+
+/**
+ * Queues one lineage's session if it is owed a turn. A wake that loses a deadlock or serialization
+ * conflict rolled back whole and changed nothing, so it is logged and left for the next sweep, and
+ * the sweep goes on with the other lineages. Any other failure ends the sweep.
+ */
+async function wakeLineage(pool: Pool, lineageId: string) {
+  try {
+    await transaction(pool, (client) => queueSessionResume(client, lineageId))
+  } catch (error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code !== 'string' || !CONTENDED.has(code)) {
+      throw error
+    }
+    process.stderr.write(
+      `${JSON.stringify({ event: 'session_wake_contended', lineage_id: lineageId, code })}\n`,
+    )
+  }
+}
+
 /**
  * Makes sure every session that has work to do has a live workflow. Sessions waiting, finished
  * or interrupted with inbox items after their cursor are re-queued, except a crash-limited one
@@ -177,7 +199,7 @@ export async function wakePendingSessions(
   ])
   await settleCancelledIdleSessions(pool, config)
   for (const lineageId of [...lineages].sort()) {
-    await transaction(pool, (client) => queueSessionResume(client, lineageId))
+    await wakeLineage(pool, lineageId)
   }
   const queued = await executeDatabaseQuery(
     db

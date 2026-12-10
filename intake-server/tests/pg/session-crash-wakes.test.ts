@@ -1,9 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CRASHED_TURN_LIMIT, READ_LEVEL_HEADER } from '@invimport/contracts'
+import {
+  type AgentSessionListDto,
+  continuationAdvice,
+  CRASHED_TURN_LIMIT,
+  READ_LEVEL_HEADER,
+} from '@invimport/contracts'
+import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
@@ -18,8 +24,10 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
 import { transaction } from '#/db/database.ts'
+import { grantProcessing } from '#/processing/grants.ts'
 import {
   generator,
+  jobRevision,
   readContinuation,
   recordingScheduler,
   REPLACEABLE,
@@ -476,6 +484,345 @@ test("a turn that settles between a wake's decision and its write adds no turn p
   }
 })
 
+/** Not-granted entries in `pg_locks`: how many connections wait for a lock just now. */
+async function lockWaiters(fixture: Fixture) {
+  const rows = await fixture.db.pool.query<{ waiting: number }>(
+    'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+  )
+  return rows.rows[0].waiting
+}
+
+async function untilLockWaiters(fixture: Fixture, count: number, what: string) {
+  for (let waited = 0; (await lockWaiters(fixture)) < count; waited += 25) {
+    assert.ok(waited < 30_000, what)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+/** The lineage's latest-session read, which a wake makes first to plan and again under its locks. */
+const PLAN_READ = '"processing_attempt"."number" DESC'
+
+/**
+ * Holds every claim of a slot just after its slot write, while `hold` is held: the write's foreign
+ * key check has share-locked the attempt by then.
+ */
+async function slotWritePause(fixture: Fixture) {
+  const key = 527_052_7
+  await fixture.db.pool.query(`
+    CREATE OR REPLACE FUNCTION test_pause_slot_write() RETURNS trigger
+      LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      PERFORM pg_advisory_lock(${key});
+      PERFORM pg_advisory_unlock(${key});
+      RETURN NEW;
+    END $$;
+    DROP TRIGGER IF EXISTS test_pause_slot_write ON agent_slot;
+    CREATE TRIGGER test_pause_slot_write AFTER UPDATE OF attempt_id ON agent_slot
+      FOR EACH ROW WHEN (NEW.attempt_id IS NOT NULL) EXECUTE FUNCTION test_pause_slot_write();`)
+  const holder = await fixture.db.pool.connect()
+  await holder.query('SELECT pg_advisory_lock($1)', [key])
+  return {
+    release: async () => {
+      await holder.query('SELECT pg_advisory_unlock($1)', [key])
+      holder.release()
+    },
+  }
+}
+
+test("a wake planned before a claim waits for the claim's locks without a deadlock", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    // A stale wake plans from `interrupted`. Before it locks anything, another worker's wake
+    // queues the session and its claim writes a slot, then pauses there.
+    let claim: Promise<string> | undefined
+    let pause: Awaited<ReturnType<typeof slotWritePause>> | undefined
+    const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
+      const queued = await transaction(fixture.runner.pool, (client) =>
+        queueSessionResume(client, session.job),
+      )
+      assert.equal(queued, session.attempt)
+      pause = await slotWritePause(fixture)
+      claim = runner.claim(session.attempt, finishes)
+      await untilLockWaiters(fixture, 1, 'the claim paused after its slot write')
+    })
+    const wake = transaction(stale.pool, (client) => queueSessionResume(client, session.job)).then(
+      (woken) => woken ?? 'not queued',
+      (error: { code?: string }) => error.code ?? String(error),
+    )
+    // The stale wake now waits for a lock the claim holds; then the claim goes on.
+    await untilLockWaiters(fixture, 2, 'the stale wake waits for the claim')
+    await pause!.release()
+    assert.deepEqual(
+      { claim: await claim, wake: await wake },
+      { claim: 'finished', wake: 'not queued' },
+    )
+    assert.equal(stale.state.landed, true)
+    assert.equal(await sessionState(fixture, session.attempt), 'finished')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a wake that loses a deadlock leaves its session for the next sweep, and the sweep goes on', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    // A wake's record of the state it left fails for the listed attempts, with `code`.
+    await fixture.db.pool.query(`
+      CREATE TABLE test_contended_wake(attempt_id uuid PRIMARY KEY, code text NOT NULL);
+      CREATE FUNCTION test_contend_wake() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER AS $$
+      DECLARE
+        failing text;
+      BEGIN
+        SELECT code INTO failing FROM test_contended_wake WHERE attempt_id = NEW.attempt_id;
+        IF failing IS NOT NULL THEN
+          RAISE EXCEPTION 'contended wake' USING ERRCODE = failing;
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_contend_wake BEFORE INSERT ON agent_session_resume
+        FOR EACH ROW EXECUTE FUNCTION test_contend_wake();`)
+    const sessions = []
+    for (const packet of ['packetA', 'packetB'] as const) {
+      const capture = await fixture.seedCapture()
+      const session = await lotSession(fixture, capture, capture[packet], { state: 'queued' })
+      assert.equal(await runner.claim(session.attempt, crashes), 'interrupted')
+      assert.equal(await send(fixture, capture.batch.id, session.job, session.attempt), 'accepted')
+      sessions.push(session)
+    }
+    // The first lineage the sweep takes loses a deadlock; the second must still be woken.
+    const [first, second] = [...sessions].sort((left, right) => left.job.localeCompare(right.job))
+    const contend = (code: string | null) =>
+      fixture.db.pool.query(
+        code
+          ? 'INSERT INTO test_contended_wake VALUES($1,$2) ON CONFLICT (attempt_id) DO UPDATE SET code=$2'
+          : 'DELETE FROM test_contended_wake WHERE attempt_id=$1',
+        code ? [first.attempt, code] : [first.attempt],
+      )
+    for (const code of ['40P01', '40001']) {
+      await contend(code)
+      const { enqueued, scheduler } = recordingScheduler()
+      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+      assert.ok(enqueued.includes(second.attempt), `${code}: the next lineage is woken`)
+      assert.ok(!enqueued.includes(first.attempt), `${code}: the contended one is not`)
+      assert.equal(await sessionState(fixture, first.attempt), 'interrupted', code)
+    }
+    // Any other failure still ends the sweep.
+    await contend('XX000')
+    const { scheduler } = recordingScheduler()
+    await assert.rejects(wakePendingSessions(fixture.runner.pool, fixture.config, scheduler), {
+      code: 'XX000',
+    })
+    // The next sweep wakes it.
+    await contend(null)
+    const { enqueued, scheduler: next } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, next)
+    assert.ok(enqueued.includes(first.attempt))
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a wake planned from an earlier idle state keeps the state it found under the locks', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    // A wake plans from `interrupted`. Before it locks, another worker wakes the session, its
+    // turn finishes, and an evidence group's instruction arrives.
+    const evidence = randomUUID()
+    const stale = landingAfterQuery(fixture.runner.pool, PLAN_READ, async () => {
+      assert.equal(
+        await wakeAndClaim(fixture, runner, session.attempt, finishes),
+        'finished',
+        'the other worker finished a turn',
+      )
+      await fixture.db.pool.query(
+        `INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key)
+         SELECT $1,$2,coalesce(max(seq),0)+1,'evidence',$3,$4
+           FROM agent_session_inbox WHERE session_lineage_id=$2`,
+        [evidence, session.job, { evidence_id: randomUUID(), version_id: randomUUID() }, evidence],
+      )
+    })
+    const woken = await transaction(stale.pool, (client) => queueSessionResume(client, session.job))
+    assert.equal(stale.state.landed, true)
+    assert.equal(woken, session.attempt, 'the instruction wakes it')
+    // The instruction is withdrawn before the claim, which puts the session back as the wake
+    // found it: finished, not the state it planned from.
+    await fixture.db.pool.query('INSERT INTO agent_session_inbox_withdrawal(item_id) VALUES($1)', [
+      evidence,
+    ])
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await sessionState(fixture, session.attempt), 'finished')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a turn cancelled before its lost worker is recovered adds nothing to the crash run', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    for (let crash = 1; crash < CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    // The third turn's worker stops answering while it holds the slot, and the operator cancels.
+    let stop!: () => void
+    const stopped = new Promise<void>((resolve) => (stop = resolve))
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.deepEqual(enqueued, [session.attempt])
+    const lost = runner.claim(session.attempt, async () => {
+      await stopped
+      throw new NativeSessionError('agent_process_failed')
+    })
+    for (
+      let waited = 0;
+      (await sessionState(fixture, session.attempt)) !== 'running';
+      waited += 25
+    ) {
+      assert.ok(waited < 30_000, 'the third turn started')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    const cancelled = await fixture.http(
+      `/batches/${batchId}/processing/${session.job}/cancellation`,
+      { expected_revision: await jobRevision(fixture, session.job), attempt_id: session.attempt },
+    )
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    // The next supervisor releases the slot; the interruption commits `cancelled`.
+    const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
+    try {
+      const outcomes = await recoverHeldCapacity(owner, fixture.config)
+      assert.deepEqual(
+        outcomes.map((outcome) => [outcome.attemptId, outcome.released]),
+        [[session.attempt, true]],
+      )
+    } finally {
+      owner.release(true)
+    }
+    stop()
+    await lost
+    assert.equal(await sessionState(fixture, session.attempt), 'cancelled')
+    assert.equal((await crashStreak(fixture, session.attempt)).streak, CRASHED_TURN_LIMIT - 1)
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a coordinator role granted before the crash streak settles turns once its grants are refreshed', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    // Migration 0069 grants nothing, so a runner role provisioned before it holds every grant
+    // `grantProcessing` gives but the new column's (the only one it added).
+    const role = fixture.runner.name
+    await fixture.db.pool.query(`REVOKE UPDATE(crash_streak) ON agent_session FROM ${role}`)
+    const capture = await fixture.seedCapture()
+    const before = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(before.attempt, finishes), '42501', 'settlement is refused')
+    assert.equal(await sessionState(fixture, before.attempt), 'running')
+    // The documented upgrade step: refresh the coordinator role's grants as provisioned.
+    await grantProcessing(fixture.db.pool, role, 'runner')
+    const after = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+    assert.equal(await runner.claim(after.attempt, crashes), 'interrupted')
+    assert.deepEqual(await crashStreak(fixture, after.attempt), { streak: 1, turns: 1 })
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a crash-limited batch Examine lead is advised to start a fresh session, with no lot named', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const lead = await leadSession(fixture, capture, { state: 'queued' })
+    assert.equal(await runner.claim(lead.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, lead.job, lead.attempt), 'accepted')
+    for (let crash = 1; crash <= CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, lead.attempt, crashes), 'interrupted')
+    }
+    const continuation = await readContinuation(fixture, batchId, lead.job, lead.attempt, 'lead')
+    assert.deepEqual(continuation, { action: 'fresh', needs: [], stopped: 'crashed' })
+    const list = (await fixture.http(`/agent-sessions?batch_id=${batchId}`))
+      .value as AgentSessionListDto
+    const recovery = list.sessions.find((item) => item.attempt_id === lead.attempt)?.failure
+      ?.recovery
+    assert.equal(recovery, continuationAdvice(continuation))
+    assert.equal(
+      recovery,
+      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. If this session works on several lots, the fresh session is for the selected lot only, and each other lot needs its own. Start a fresh session.`,
+    )
+    // Start fresh replaces the batch's lead, which reads the message the crashed turns left.
+    assert.equal(await replace(fixture, batchId, lead.job, lead.attempt), 'accepted')
+    const fresh = await fixture.db.pool.query<{ current_attempt_id: string; subject_id: null }>(
+      'SELECT current_attempt_id, subject_id FROM processing_job WHERE id=$1',
+      [lead.job],
+    )
+    assert.equal(fresh.rows[0].subject_id, null)
+    let read = 0
+    const settled = await runner.claim(fresh.rows[0].current_attempt_id, async (turn) => {
+      for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+        read += 1
+        turn.onDelivered(item.seq)
+      }
+    })
+    assert.equal(settled, 'finished')
+    assert.ok(read >= 1, 'the fresh lead reads the unread message')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
 test("crash-limited sessions take no place in the sweep's page of waiting sessions", async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const runner = await scriptedRunner({
@@ -538,7 +885,8 @@ const SEQUENCE_STEPS = Number(process.env.CRASH_SEQUENCE_STEPS ?? 16)
 
 /** A crash, a finished turn, an admission timeout, or a crash whose diagnostic is refused. */
 type Turn = 'crash' | 'finish' | 'timeout' | 'unkept'
-type Landing = 'nothing' | 'message' | 'fresh'
+/** What lands between the sweep's read and its first write: another worker's turn among them. */
+type Landing = 'nothing' | 'message' | 'fresh' | 'turn'
 type Step =
   | { event: 'message' }
   | { event: 'sweep'; landing: Landing; turn: Turn }
@@ -556,6 +904,8 @@ const DRIVERS: Record<Turn, SessionDriver> = {
 /** Runs the sweep on a pool whose first transaction waits for `landing`, then the sweep's write. */
 function landingBeforeFirstWrite(pool: Pool, landing: () => Promise<void>) {
   let landed = false
+  /** Whether the event landed inside the sweep, before its first write, not after it. */
+  const state = { during: false }
   const land = async () => {
     if (!landed) {
       landed = true
@@ -566,6 +916,7 @@ function landingBeforeFirstWrite(pool: Pool, landing: () => Promise<void>) {
     get(target, property) {
       if (property === 'connect') {
         return async () => {
+          state.during ||= !landed
           await land()
           return target.connect()
         }
@@ -575,7 +926,7 @@ function landingBeforeFirstWrite(pool: Pool, landing: () => Promise<void>) {
     },
   })
   // A sweep with nothing to write never connects; the event then lands after it.
-  return { pool: wrapped, land }
+  return { pool: wrapped, land, state }
 }
 
 interface Tracked {
@@ -723,8 +1074,33 @@ function nextStep(random: ReturnType<typeof generator>): Step {
   if (roll === 'fresh') {
     return { event: 'fresh', turn }
   }
-  const landing = random.pick(['nothing', 'message', 'message', 'message', 'fresh'] as const)
+  const landing = random.pick([
+    'nothing',
+    'message',
+    'message',
+    'message',
+    'fresh',
+    'turn',
+  ] as const)
   return { event: 'sweep', landing, turn }
+}
+
+/**
+ * Another worker's sweep wakes the session, as the gates say it should, and its worker claims a
+ * turn: a queued session is claimed as it is.
+ */
+async function otherWorkerTurn(fixture: Fixture, runner: Runner, tracked: Tracked, turn: Turn) {
+  const wakes = await sweepWakes(fixture, tracked)
+  const { state } = await sessionRow(fixture, tracked.attempt)
+  if (state !== 'queued') {
+    const queued = await transaction(fixture.runner.pool, (client) =>
+      queueSessionResume(client, tracked.job),
+    )
+    assert.equal(queued === tracked.attempt, wakes, 'the other wake follows the gates')
+  }
+  if (wakes) {
+    await claimTurn(runner, tracked, tracked.attempt, turn)
+  }
 }
 
 async function runStep(fixture: Fixture, runner: Runner, tracked: Tracked, step: Step) {
@@ -754,6 +1130,9 @@ async function runStep(fixture: Fixture, runner: Runner, tracked: Tracked, step:
     if (step.landing === 'fresh') {
       freshened = await startFresh(fixture, tracked)
     }
+    if (step.landing === 'turn') {
+      await otherWorkerTurn(fixture, runner, tracked, step.turn)
+    }
     after = await sweepWakes(fixture, tracked)
   })
   const { enqueued, scheduler } = recordingScheduler()
@@ -771,15 +1150,25 @@ async function runStep(fixture: Fixture, runner: Runner, tracked: Tracked, step:
     await firstTurn(fixture, runner, tracked, step.turn)
     return
   }
+  // The gates the sweep's write saw: after the event, unless it landed once the sweep was done.
+  const gates = landing.state.during ? after : before
   if (woke) {
-    assert.equal(after, true, 'the sweep woke only a session its gates wake')
+    assert.equal(gates, true, 'the sweep woke only a session its gates wake')
   }
   if (before && after) {
     assert.equal(woke, true, 'the sweep woke a session its gates wake')
   }
-  if (woke) {
-    await claimTurn(runner, tracked, swept, step.turn)
+  if (!woke) {
+    return
   }
+  if ((await sessionRow(fixture, swept)).state !== 'queued') {
+    // Another worker's turn, landing after this sweep woke the session, claimed it first: this
+    // workflow's claim is the harmless duplicate the sweep allows for.
+    assert.equal(step.landing, 'turn', 'only another worker claims the woken session first')
+    assert.equal(await runner.claim(swept, DRIVERS[step.turn]), 'session_not_queued')
+    return
+  }
+  await claimTurn(runner, tracked, swept, step.turn)
 }
 
 test(`crash, wake, message and Start fresh sequences keep the crash limit (seed ${SEQUENCE_SEED}, ${SEQUENCES} sequences of ${SEQUENCE_STEPS})`, async () => {
@@ -790,7 +1179,15 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
     toolUrl: 'http://127.0.0.1:1/unused',
   })
   const random = generator(SEQUENCE_SEED)
-  const seen = { limited: 0, fresh: 0, landed: 0, refusedAtLimit: 0, timeouts: 0, unkept: 0 }
+  const seen = {
+    limited: 0,
+    fresh: 0,
+    landed: 0,
+    otherTurns: 0,
+    refusedAtLimit: 0,
+    timeouts: 0,
+    unkept: 0,
+  }
   try {
     const refuse = await diagnosticFaults(fixture)
     for (let sequence = 0; sequence < SEQUENCES; sequence += 1) {
@@ -818,6 +1215,7 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
           seen.refusedAtLimit += atLimit && step.event === 'sweep' ? 1 : 0
           seen.fresh += attempt === tracked.attempt ? 0 : 1
           seen.landed += step.event === 'sweep' && step.landing !== 'nothing' ? 1 : 0
+          seen.otherTurns += step.event === 'sweep' && step.landing === 'turn' ? 1 : 0
           seen.timeouts += step.event !== 'message' && step.turn === 'timeout' ? 1 : 0
           seen.unkept += step.event !== 'message' && step.turn === 'unkept' ? 1 : 0
           await checkInvariants(fixture, tracked, `step ${index}`)
@@ -835,6 +1233,7 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
     process.stdout.write(`crash sequences seen: ${JSON.stringify(seen)}\n`)
     assert.ok(seen.limited > 0, 'some sequence reached the limit')
     assert.ok(seen.timeouts > 0 && seen.unkept > 0, 'timeouts and refused diagnostics were drawn')
+    assert.ok(seen.otherTurns > 0, "another worker's turn landed in a sweep")
   } finally {
     await runner.dispose()
     await fixture.dispose()

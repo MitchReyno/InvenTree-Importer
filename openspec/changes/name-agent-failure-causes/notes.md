@@ -1215,3 +1215,59 @@ A sweep pass reads its candidates (the pending-inbox page, the owed modes, the g
 ### Open items
 
 - Planned worker restarts count toward the limit. A draft known issue (Medium) went to the coordinator; nothing is filed from this change.
+
+## 2026-12-10T22:50+11:00 — #527 review round 2 (at e6bc5b28)
+
+Five findings, all fixed here; scope and bar as round 1. Round 3 is the last under the stopping rule.
+
+### Findings and decisions
+
+1. **High: the wake and the claim took the attempt and job locks in opposite orders.** The claim wrote its slot before it locked its job, and the slot's foreign key share-locks the attempt; a stale wake holding the job then waited for the attempt while the claim waited for the job. **Decision: the claim follows the wake's order**, not the other way round. The wake already takes settlement's order, which tool calls, answers and recoveries share; the claim's slot write comes after its gates, which a wake doesn't run, so matching the claim would mean a second order for everything else. One helper, `lockSessionAttempt` (`session-runner.ts`), now holds the order (a group's jobs by id, the attempt's own job, the attempt). `setSessionState`, the claim (before `claimSessionSlot`), the wake, settlement and the start sweep's `interruptLeftRunning` use it. The slot advisory lock (`agent-slots:<actor>`) is taken only by `claimSessionSlot`, now after the claim's own rows; while it is held the claim touches only free slot rows (`SKIP LOCKED`) and rows it already holds. design.md has the lock table. The sweep now runs each wake through `wakeLineage`: a wake that loses a deadlock or serialization conflict (`40P01`, `40001`) is logged (`session_wake_contended`) and the sweep goes on; any other error still ends the pass.
+2. **High: the upgrade grant.** As `startup_timeouts` (`0049`) did: the deployment provisioner refreshes only `intake_api`, and the coordinator role is pre-provisioned, so the documented step is to refresh its grants the way they were provisioned. `tooling/deployment/README.md` now says so for `0069`, and design.md's rollout section, which still said "no database migration", names the migration and the step. Dev setup already reapplies `grantProcessing(…, 'runner')` on every run. The regression revokes `UPDATE(crash_streak)` from a fixture's runner role, the exact grants a role provisioned before `0069` holds, since `grantProcessing` added only that column, and checks that settlement is refused (`42501`, the session left `running`), then refreshes the grants and settles a turn. It can't migrate a role from before `0069` directly: today's `grantProcessing` names the new column, so it fails on that schema.
+3. **Medium: R5 was not equivalent.** The reviewer's sequence is now a regression: a wake plans from `interrupted`; another worker wakes the session and its turn settles `finished`; an evidence item arrives, the old wake queues for it, and the item is withdrawn before the claim. The claim must put the session back to `finished`. With R5 it went back to `interrupted`. Round 1's note calling R5 equivalent was wrong; it covered refusals, not what the wake records.
+4. **Medium: recovery counted a cancelled turn.** `recordCrashStreak` (`crash-limit.ts`) now reads the streak under the session row's lock and writes `crashStreakAfter` of the state committed; settlement and `interruptSessionState` both call it, so a recovery that commits `cancelled` leaves the streak. Regression: cancel, then lose the worker; the next supervisor's recovery leaves the session `cancelled` with the streak at two.
+5. **Medium: the stopped advice named a lot for the batch's Examine lead.** The sentence now reads "A fresh session starts with its unread messages. If this session works on several lots, the fresh session is for the selected lot only, and each other lot needs its own.", true for a one-lot session, a lead and a group. Every place the copy appears was re-read: `STOPPED_WORDS` in `contracts/src/session-continuation.ts` (the only source; the frontend and failure reads render it through `continuationAdvice`), the `CRASHED_TURN_LIMIT` doc comment, the spec's Start fresh requirement (retitled, with a lead scenario), design.md's Start fresh paragraph and the agents architecture. A new regression crashes a batch lead to the limit, checks its advice and Start fresh, and that the fresh lead reads the unread message.
+
+### Mutations (round 2)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp` (every one returned 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| L1 | The claim locks its rows after its slot write, as before | "a wake planned before a claim waits for the claim's locks without a deadlock": the wake got `40P01`, the reviewer's deadlock |
+| L2 | The sweep calls `queueSessionResume` without `wakeLineage` | "a wake that loses a deadlock leaves its session for the next sweep" |
+| L3 | `wakeLineage` swallows every error | the same test's `XX000` case |
+| R5 | The wake uses its plan as the re-read | "a wake planned from an earlier idle state keeps the state it found under the locks" (`interrupted` against `finished`) |
+| S1 | `interruptSessionState` counts the turn whatever was committed | "a turn cancelled before its lost worker is recovered adds nothing to the crash run" (3 against 2) |
+| G1 | `grantProcessing` leaves out `crash_streak` | "a coordinator role granted before the crash streak settles turns once its grants are refreshed" |
+| A1 | The `crashed` sentence back to "for this lot only" | "a crash-limited batch Examine lead is advised to start a fresh session, with no lot named" |
+
+L1 is also the RED for finding 1: on e6bc5b28's claim order the test reproduces the deadlock.
+
+### Pre-review impact check
+
+- **Callers of what changed order.** `lockSessionAttempt`: `setSessionState` (and so every claim exit, `interruptSessionState`, `settleCancelledIdleSessions`, the requeues and settlement's state write), the claim before `claimSessionSlot`, `queueSessionResume`, settlement and `interruptLeftRunning`. `claimSessionSlot`: only the claim (tests call it directly in bare transactions, unaffected). `interruptLeftRunning`: only `interruptRunningSessions`. `queueSessionResume`: only `wakeLineage`, only from the sweep. Search: `grep -rn "lockSessionAttempt\|setSessionState(\|claimSessionSlot\|interruptLeftRunning\|queueSessionResume" intake-server/src`.
+- **Siblings of the rule, by search.** `grep -rn "lockGroupJobs(\|lockProcessingAttempt(" intake-server/src`:
+  - `session-runner.ts`: now all through `lockSessionAttempt`. Applies.
+  - `commands.ts` (cancel), `messages.ts` (runner envelopes), `answers.ts`, `session-answers.ts`, `continuations.ts`, `runner.ts` (`/1` lane), `tools/handlers.ts` (two): one job then its attempt. Cancel and envelopes take the batch exclusively first; the rest lock one lot's job, which is the same order. Not applicable.
+- **Streak writers, by search.** `grep -rn "crashStreak\|crash_streak" intake-server/src`: the schema, the grant, `crashLimitSql`, and `recordCrashStreak`'s two callers. No other writer.
+- **What moved.** The claim now holds its job and attempt while it waits for the slot advisory lock, and a claim that finds no free slot holds them until it rolls back; a settlement, wake or tool call for that session waits that long (one short transaction). A claim no longer waits on its attempt's key-share while holding the actor's slot lock. Settlement's streak write is a separate statement after its state write, in the same transaction.
+- **Set and cleared in another transaction?** No change: the streak is still written only with the state it follows.
+
+### Adversarial pass on locks
+
+Every pair of writers that share a session's rows, with the order each takes (design.md's table):
+
+- **Wake and claim:** same order now (batch shared; jobs; attempt; session; the claim's slot last). The forced-order regression (L1) covers the claim paused after its slot write.
+- **Wake and settlement, wake and held-slot recovery, wake and start sweep:** same order. `interruptLeftRunning` took the anchor job before the group's jobs; for a group whose anchor isn't its lowest job id that inverted with a wake or settlement holding a lower job. Fixed in this round (same helper), found by this pass.
+- **Wake, claim or settlement with Cancel or Start fresh:** those take the batch exclusively first, and every other writer takes the batch shared before any row, except held-slot recovery and the start sweep, which take no batch lock and so never wait for one.
+- **Claim and claim:** the slot advisory lock comes after each claim's own rows; while holding it a claim waits for nothing another claim holds.
+- **Claim and held-slot recovery:** recovery updates a held slot's row; the claim locks only free slot rows, with `SKIP LOCKED`.
+- **Tool calls, answers and envelopes with a wake or settlement:** one lot's job then the attempt; a wake waiting on that job holds only lower jobs, which those writers don't take next.
+- **Not changed, reported:** the claim's group gate (`claimGroupLots` → `leaveGroup`) can update a departing lot's job before `lockSessionAttempt`, when a lot was retired or its identity broke at the claim. With a wake or settlement holding a lower job of the same group, that can deadlock. It predates #527 (settlement had the same partner), so it is reported to the coordinator, not fixed here.
+- **Generator.** The sequence test now also lands another worker's whole wake and turn between the sweep's candidate read and its first write (`otherWorkerTurn`), or after the sweep enqueued, when the sweep's own workflow then finds the session no longer queued. Seeds 527, 528 and 9001 passed.
+
+### Open items
+
+- Planned worker restarts count toward the limit (round 1's draft known issue, Medium; nothing filed).
+- The claim's group-gate lock order above, reported for follow-up.
