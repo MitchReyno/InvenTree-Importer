@@ -82,7 +82,7 @@ The guest SHALL check a credential with its provider before holding it, with a r
 
 ### Requirement: Committing held credentials
 
-Only the intake server SHALL prepare, apply, abort or release a hold. Prepare SHALL lock the credential against every other writer and change nothing in place. Apply, sent only after the save's settings are committed, SHALL put the prepared credential, removal or sign-out in place under the identity chosen at prepare. Abort SHALL return holds to held. Each SHALL be idempotent by save ID and step, and a settled save SHALL refuse later prepares. Running turns SHALL keep their credential.
+Only the intake server SHALL prepare, apply, abort or release a hold. Prepare SHALL lock the credential against other writers and change nothing in place. Apply, sent only after the save's settings commit, SHALL put the prepared change in place under the identity chosen at prepare. Abort SHALL return holds to held. Each SHALL be idempotent by save ID and step, with each step's outcome kept until the server forgets the save. Running turns SHALL keep their credential.
 
 #### Scenario: Commit a held token
 
@@ -126,6 +126,18 @@ Only the intake server SHALL prepare, apply, abort or release a hold. Prepare SH
 - **WHEN** save S's apply arrives again after a restart
 - **THEN** the guest sees the prepared revision in place, records the step as applied, and changes nothing more
 
+#### Scenario: A lost apply reply after a replacement
+
+- **GIVEN** save S's token applied, its reply lost, and save T then replacing the token
+- **WHEN** recovery sends save S's apply again with a fresh delivery
+- **THEN** the guest answers applied from save S's recorded outcome and changes nothing
+
+#### Scenario: A Codex crash between rename and link
+
+- **GIVEN** save S's held ChatGPT sign-in renamed to its new generation, and the guest stopped before the `account` link changed
+- **WHEN** save S's apply arrives again
+- **THEN** the guest recognises the generation as save S's by its marker, switches the link, and records the step as applied
+
 #### Scenario: Apply after a long outage
 
 - **GIVEN** save S prepared, its settings committed, and the agent VM unreachable for three hours
@@ -147,6 +159,12 @@ For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately 
 - **GIVEN** Claude set to API key, with a key saved in the guest
 - **WHEN** a Claude turn starts in the VM
 - **THEN** it runs with that key and no subscription token, and Codex turns receive neither
+
+#### Scenario: A plain-profile API-key turn
+
+- **GIVEN** a plain VM profile with Codex set to an API key saved in the guest
+- **WHEN** a Codex turn starts
+- **THEN** it starts on an API-key lane with only that key mounted into the provider's turn container, and a manifest naming another route is refused
 
 #### Scenario: A subscription turn can't read the key
 

@@ -134,3 +134,29 @@ Mitch approved replacing apply-then-undo with a two-phase commit. Design decisio
 | Rollout | The PR map against decision 10 | PR-C is gated by the marker. PR-D removes intake routes only. Task 12 in PR-E removes the guest legacy commands, after task 11's qualification. |
 
 **Adversarial pass before round 3:** for each gap between the intent write, each prepare, the decision, each apply and the decision's deletion, I listed what can land there: lease takeover, hold expiry, other-scope prepares, a guest outage, dialog releases, concurrent recovery and a guest restart. Each is handled except one: a release of a prepared hold. That is now refused as busy (design decision 3; the spec scenario "Another writer while prepared").
+
+## 2026-12-10T16:30+11:00 — Plan review round 3 (799e239a)
+
+GPT-6.2 Sol found 1 critical and 9 important issues, all fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** The Codex rename mount spanned Claude's directories. | Codex holds live in `codex-state/holds`, inside the one directory Codex management mounts. Turns mount only their own generation. |
+| 2 | A lost apply reply couldn't be answered once another save replaced the credential. | Each step's outcome is recorded before unlock and kept until a `forget` sent after the server settles the save, then kept as a 7-day tombstone. Abort names every step, prepared or not. |
+| 3 | The dispatch-key guard would suppress recovery deliveries. | The guest dedupes by save ID, step and phase, and every delivery gets a fresh dispatch key. |
+| 4 | Try again and reconciliation lacked server outcomes. | Abort outcomes are bound to the payload digest, a receipt alone means saved, and outcomes are kept while anything is pending. Try again after a confirmed outcome is a new save ID. |
+| 5 | A Codex crash between the rename and the link swap. | Two replayable sub-steps, recognised by a marker written at prepare. |
+| 6 | An old list could become current during the apply window. | The decision records the target generation, and publication keeps the mark until a read under it lands. The page marks its own queries before confirming. |
+| 7 | Readiness during apply, and late outcomes. | Outcomes are keyed by route and identity, the target identity counts while applying, and status is invalidated again on apply. |
+| 8 | The plain launcher was missing from the API-key route. | Both launchers choose mounts and egress by route; the tool peer never gets a credential. |
+| 9 | Rollback can't cross the exact migration ledger. | Settle, restore the database, then roll the guest back. The pairing table is limited to same-ledger releases. |
+| 10 | Task 12 removed the cancel the new dialog needs. | Hold-flow `start`, `poll` and `cancel` commands are separate from the legacy ones, and the regression runs on the post-removal image. |
+
+**Class note.** Findings 2–5 continue the cross-system recovery class, now as details of the two-phase commit: participant outcome retention, `forget`, delivery identity and replayable sub-steps. These are the protocol's standard parts, not new design cases.
+
+**Impact check of these fixes:**
+
+- **`forget` needed its own tracking.** The first draft deleted the decision before `forget`. The decision is now kept until `forget` is confirmed, and abort outcomes carry a forget-pending mark that recovery drives.
+- **Readers of the target identity:** catalogue publication, readiness and phase 2 all read it from the decision row.
+- **`codex-holds` references:** all replaced; the search found tasks 2 and design decision 7.
+- **Launchers:** both are named in decisions 6 and 7, the state table and task 3.

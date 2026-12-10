@@ -85,17 +85,17 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - Legacy commands are reimplemented over holds and generations and refused as busy while their resource is prepared.
   - Each VM turn reports the route and credential identity it started with.
   - Codex turns run on the generation they started with.
-  - The old `save`, `remove`, `start`, `cancel`, `disconnect` and `status` commands keep working until task 9.
+  - The legacy `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, fenced, until task 12 removes them. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
   - A Claude subscription token is checked against Anthropic's models endpoint through the Anthropic-only egress socket, falling back to a shape-only hold only on the OAuth refusal.
   - Claude's subscription list in the guest is read from the models endpoint with the saved token, falling back to the CLI `initialize` read on the OAuth refusal.
 
 - Scope and approach:
   - `intake-server/src/agents/shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`, `native-turn.ts` (resolve `account` at turn start) and `credential-status.ts`.
-  - Bridge scripts: `personal-claude.sh` and the Codex counterpart create `claude-holds` and `codex-holds` and mount them, and the egress directory, only into the management containers, which start `providerProxy` for their checks. `tool-turn.sh` mounts a Codex subscription turn's own generation only.
+  - Bridge scripts: `personal-claude.sh` creates `claude-holds` and mounts it, with the egress directory, only into `bench-claude-management`, which starts `providerProxy` for its checks. Codex holds live in `codex-state/holds`. Both turn launchers mount a Codex subscription turn's own generation only, never `codex-state` whole.
   - Prepared records, resource locks and tombstones (design decision 4) in the hold directories.
   - The Codex rollback conversion script (design decision 7).
   - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.ts`) keep each read's own `source`. `shared-vm/model-catalog.ts`, `credential-catalog.ts` and the coordinator greeting: the versioned catalogue reply and the trimmed models-endpoint answer (design decision 6).
-  - Hold stores and prepared records in `claude-holds` and `codex-holds`, outside every turn mount. The Claude store is unchanged. Codex keeps held homes in `codex-holds` and generation directories in `codex-state`.
+  - Hold stores and prepared records in `claude-holds` and `codex-state/holds`, outside every turn mount. The Claude store is unchanged. Codex keeps held homes in `codex-state/holds` and generation directories beside them.
   - Contracts for the guest command frames.
   - Follow design decisions 3, 4, 5, 7 and 10, the Claude subscription list in decision 6, and the state table rows for held credential, prepared step, tombstone, Codex generation and turn credential identity.
   - An old-format Claude store and a plain `account` directory open as generation 0.
@@ -131,9 +131,10 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - [ ] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, holds, and answers a hold ID and model count with no token. A revoked token holds nothing, an unreachable provider reads as unavailable, and the OAuth refusal holds by shape only, marked as such. An unknown 401 body is a refusal, never the fallback.
   - [ ] 2.2.2 A hold isn't used by a turn, a catalogue read or status, and no turn container mounts a hold directory. A second check keeps the first hold, a fifth is refused without eviction, and a hold expires after an hour on a controlled clock.
   - [ ] 2.2.3 Prepare locks the resource and changes nothing in place; other writers, including legacy commands, are refused as busy. Apply puts the token in place under the revision chosen at prepare, and a repeated apply changes nothing. A crash between the live write and the applied mark is reconciled on the next apply. Abort returns the hold to held with its original expiry. A prepared hold survives a controlled clock three hours on. A late prepare for an aborted save is refused by its tombstone. A stale revision is refused with the hold kept.
-  - [ ] 2.2.4 A ChatGPT sign-in completed while another account is in place is held in `codex-holds`, not promoted. Apply swaps the `account` link to the generation chosen at prepare. A turn mounts only its own generation and keeps it, and a replaced generation is logged out and deleted after the last turn's exit. A held sign-out applies and aborts. The rollback conversion refuses while a save is unsettled, and otherwise leaves a plain `account`, or none after a sign-out, that the old image's promotion and disconnect work on.
+  - [ ] 2.2.4 A ChatGPT sign-in completed while another account is in place is held in `codex-state/holds`, not promoted, and closing its dialog cancels a pending login through `cancel_sign_in_hold`. Apply renames the held home to the generation chosen at prepare, then swaps the `account` link. A crash between the two is finished on replay by the generation's marker, and a foreign `account-<n>` is refused. A turn mounts only its own generation and keeps it, and a replaced generation is logged out and deleted after the last turn's exit. A held sign-out applies and aborts. The rollback conversion refuses while a save is unsettled, and otherwise leaves a plain `account`, or none after a sign-out, that the old image's promotion and disconnect work on.
   - [ ] 2.2.5 An old-format store and a plain `account` directory open as generation 0, and the legacy commands behave as before when nothing is prepared.
   - [ ] 2.2.7 A Claude or Codex subscription turn's start record carries its route and the token revision or Codex generation it used.
+  - [ ] 2.2.8 Each step's outcome is recorded before its resource unlocks, and answered to a replay after another save replaced the credential. `abort` records every step it names, including one never prepared. `forget` drops outcomes to a 7-day tombstone. The Codex management mount reaches `codex-state` only, and the Claude management mount `claude-store`, `claude-holds` and the egress directory only.
   - [ ] 2.2.6 For a version 2 request, Claude's guest list reads every page of the models endpoint with the saved token, trims each entry to the fields the normaliser reads, and answers `source: 'api'`; the stored row keeps `api`, with exact IDs and efforts, not `not_listed`. The pinned OAuth refusal falls back to the CLI read, and a setup token's aliases are then `not_listed`. Any other 401 or 403 answers `signed_out`. An old worker with a new guest, and a new worker with an old guest, both get a CLI read. A token revision change during the read discards it.
 - [ ] 2.3 GREEN: implement the hold store, the commands, the generation swap, turn-start resolution, the Claude check through the egress proxy, and the Claude list from the models endpoint.
 - [ ] 2.4 Refactor shared framing between old and new commands without giving the status socket a mutating action, and share the models-endpoint request shape between the host key reader and the guest Bearer reads.
@@ -153,7 +154,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - Guest credential processes and stores.
   - `intake-server/src/agents/environment.ts`: stop reading `host.env` keys on the shared-VM profile, and let the guest launcher inject them.
   - `model-catalog/readers.ts`: a guest route for `api_key` on VM profiles, including Codex's built-in catalogue marked by OpenAI's IDs in the guest. Version 2 catalogue requests name the authentication method, with a generation per method; API-key operations are never sent as version 1 (design decision 6).
-  - The VM API-key route contract (design decision 6): `guestRoute` in `coordinator.ts`, `bench-lane/2` offers in `lane-offers.ts`, the relay passing the route to `tool-turn.sh` before the container starts, and `worker-turn.ts` accepting API-key manifests only on an API-key lane. Turn start records carry the key revision.
+  - The VM API-key route contract (design decision 6): `guestRoute` in `coordinator.ts`, `bench-lane/2` offers in `lane-offers.ts`, the relay passing the route to both launchers (`tool-turn.sh` and its plain-turn arguments) before the container starts, credential mounts into the provider's turn container only and never the tool peer, and `worker-turn.ts` accepting API-key manifests only on an API-key lane. Turn start records carry the key revision.
   - `tooling/deployment/bridge/guest-egress.py` and the turn policy file, which gains the route, so only API-key turns, checks and API-key list reads reach `api.openai.com`.
   - Bridge scripts: `claude-key` and `codex-key` directories, mounted by route (design decision 6), plus read-only into the Claude catalogue container for Claude's API-key list, so no subscription turn, other provider or tool worker can read a key.
   - Design decisions 5 and 6.
@@ -208,6 +209,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 - TDD approach:
   - Baseline: current credential route tests.
   - RED: tests that a check through the API stores a hold record with no secret and answers a hold ID; that a replay answers the remembered hold; that a refused check stores nothing; that an expired record is swept; that release removes it on both sides; and that an older guest answers `credential_guest_outdated`.
+  - RED: channel tests that guest operations carry their save ID, step and phase, that each delivery gets a fresh dispatch key, and that a recovery apply or abort after a lost reply reaches the guest with the worker still running.
 
 - Verification: `pnpm contracts:check`, intake unit tests, the PG test file for the new tables, `pnpm typecheck:intake` and `pnpm lint:readability`.
 
@@ -261,6 +263,8 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - [ ] 5.2.2 Each failure-table row with a scripted guest, including an aborted save whose holds succeed on Try again, and a decision driven forward by the next read.
   - [ ] 5.2.4 PG tests: two requests saving one scope, a read during a live lease, takeover after the lease expires with the old owner's decision write refused, and a `COMMIT` reply lost after commit reconciled as saved.
   - [ ] 5.2.5 An unmarked request keeps today's checks, and a marked one gets the page rules.
+  - [ ] 5.2.6 An aborted save writes a payload-bound outcome, and a retry with the same save ID is answered from it. A receipt alone, after its decision is deleted, reads as saved. No outcome is pruned while its save's decision, intent or `forget` is pending. `forget` is sent only after the save settles.
+  - [ ] 5.2.7 The decision records each changed sign-in's target generation, and catalogue publication keeps the list marked until a read under it lands, for reads started before and after the decision during a slow apply.
   - [ ] 5.2.3 The seeded sequence test and its generator.
 - [ ] 5.3 GREEN: implement validation, the marker gate, the intent, prepare, the decision transaction, apply, abort, recovery and the `unfinished_save` and `applying` reads.
 - [ ] 5.4 Refactor the save into named stages (validate, record intent, prepare, decide, apply), keeping their order visible.
@@ -280,7 +284,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Acceptance: app-settings "Agent readiness strip on every page" (server side), including "Status unreadable".
 
-- TDD approach: RED unit tests for each reason, for an unknown status not counting, for a saved replacement clearing a refusal at once, for a subscription refusal not blamed on an older key, for an API-key refusal counting, and for attempts without an identity never counting. GREEN implements the projection and the read.
+- TDD approach: RED unit tests for each reason, for an unknown status not counting, for a saved replacement clearing a refusal at once, including while its apply is pending, for an older identity's late outcome not displacing a newer one, for a subscription refusal not blamed on an older key, for an API-key refusal counting, and for attempts without an identity never counting. GREEN implements the projection and the read.
 
 - Verification: intake unit tests, `pnpm contracts:check`, typecheck and `pnpm lint:readability`.
 
@@ -312,6 +316,8 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - A new page form hook replaces `useSubsectionForm.ts`, `save-queue.ts`, the autosave half of `useSettingsSave.ts`, `AgentAutosaveStatus.tsx` and the per-subsection `SaveBar.tsx`.
   - The navigation guard through `useReportDirty`.
   - Requests carry `page_save: 1`, and the server makes the marker required in the same PR.
+  - Try again after a confirmed outcome sends a new save ID; only "Couldn't confirm" resends the same one.
+  - Before confirming a save, the page cancels its catalogue queries for the changed sign-ins and marks them stale locally.
   - Design decisions 1, 8 and 10, and the frontend guidelines on Effects and form editing.
 
 - Prerequisites: Tasks 4 and 5 merged (PR-C).
@@ -477,13 +483,13 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Scope and approach:
   - The guest credential command handlers and the guest command contract.
-  - Design decision 10's rollout table: from this image on, an app rolled back past PR-D needs the guest rolled back too, with decision 7's conversion. `docs/development.md` says so.
+  - Design decision 10's rollout table and rollback steps: from this image on, an app rolled back past PR-D needs the guest rolled back too, with decision 7's conversion, and rolling back past PR-C's migration needs every save settled and the database restored. `docs/development.md` says so.
 
 - Prerequisites: Task 9 (no intake caller remains) and task 11 (the qualification ran with the fenced legacy commands present).
 
 - Acceptance: shared-vm-execution "Credential changes go through the paired worker" (only the hold commands remain).
 
-- TDD approach: RED tests that the guest refuses each legacy action as unknown. GREEN removes the handlers.
+- TDD approach: RED tests that the guest refuses each legacy action as unknown, and the Codex dialog's close-and-reopen regression (final poll, then `cancel_sign_in_hold`) run against the post-removal image. GREEN removes the handlers.
 
 - Verification: intake tests for the credential process, `rg` for the removed actions, and `pnpm lint:readability`.
 

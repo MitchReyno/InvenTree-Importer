@@ -140,7 +140,7 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 
 - **GIVEN** a draft with a checked new Claude key
 - **WHEN** the agent VM refuses to prepare the key during Save
-- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and the checked key is still usable for Try again
+- **THEN** the bar says "Couldn't save. Nothing was changed.", the settings and both providers' credentials are as before, every edit is kept, and Try again sends a new save that can use the same checked key
 
 #### Scenario: Outcome unknown
 
@@ -230,6 +230,12 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** the strip showing that Claude, the only provider on, couldn't sign in at its last session
 - **WHEN** the operator saves a checked replacement token
 - **THEN** the strip clears after the save, before another Claude session runs, and the card may still show the earlier session's sign-in failure
+
+#### Scenario: Cleared while the new token is applied
+
+- **GIVEN** the strip showing Claude's token refused, and a save of a replacement whose settings committed but whose token the agent VM hasn't yet confirmed
+- **WHEN** any page reads readiness
+- **THEN** the strip doesn't show Claude's old refusal, and it shows a refusal only if a turn using the new token is refused
 
 #### Scenario: A refusal on another credential
 
@@ -509,7 +515,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 - **GIVEN** a new Claude token in a page save
 - **WHEN** the save's settings transaction commits
-- **THEN** Claude's list is marked as from an earlier sign-in in that same transaction, so no separate request can fail to mark it. A save that commits nothing marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
+- **THEN** Claude's list is marked as from an earlier sign-in in that same transaction, so no separate request can fail to mark it. It stays marked until a read under the new token lands, even if a read under the old token finishes while the new token is still being put in place. A save that commits nothing marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
 
 #### Scenario: Sign-in changed outside the app
 
