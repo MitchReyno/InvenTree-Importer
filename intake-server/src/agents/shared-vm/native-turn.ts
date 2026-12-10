@@ -3,7 +3,8 @@ import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
-import { nativeDriver, type SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import { nativeDriver } from '#/agents/session/turn-runtime.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { readClaudeToken } from './claude-credential.ts'
 import { keepClaudeTranscripts } from './claude-transcripts.ts'
@@ -27,6 +28,9 @@ export class AcceptedDeliveries {
 }
 
 /** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
+/** Where `tool-turn.sh` mounts the Claude credential store in a tool worker, read-only. */
+const CLAUDE_STORE_MOUNT = '/run/claude-store'
+
 export async function nativeTurn(
   context: SessionDriverContext,
   opening: Pick<SessionTurn, 'resume' | 'text' | 'instructions' | 'tools'>,
@@ -47,7 +51,7 @@ export async function nativeTurn(
   let guestClaudeToken
   if (selection.authentication === 'subscription') {
     if (selection.provider === 'claude' && process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1') {
-      guestClaudeToken = readClaudeToken('/run/claude-store')
+      guestClaudeToken = readClaudeToken(CLAUDE_STORE_MOUNT)
     }
     if (
       !guestClaudeToken &&
@@ -73,6 +77,8 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
+    // The raw output recorder reads the store again at the end, for a token saved meanwhile.
+    host.claudeStoreDirectory = guestClaudeToken ? CLAUDE_STORE_MOUNT : undefined
     if (guestClaudeToken) {
       await keepClaudeTranscripts(host.stateRoot, homedir())
     }

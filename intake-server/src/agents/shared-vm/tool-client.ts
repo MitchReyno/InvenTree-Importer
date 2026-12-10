@@ -5,6 +5,12 @@ import { connect } from 'node:net'
 import { once } from 'node:events'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
 import type { nativeTurn } from './native-turn.ts'
+import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+
+/** Whether this image's tool worker and supervisor were launched to negotiate the trailer. */
+export function rawOutputHandshake(env: NodeJS.ProcessEnv = process.env) {
+  return env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE === '1'
+}
 
 /**
  * The supervisor's side of a tool turn, relaying the worker at `socketPath`. The worker can use
@@ -14,19 +20,53 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
   return async (context, opening, request) => {
     context.signal.throwIfAborted()
     const socket = connect({ path: socketPath, signal: context.signal })
+    const selection = context.manifest.agent
+    // Offered only under the launcher's handshake, for a turn whose guest keeps a record.
+    const trailer =
+      context.rawOutput && selection && rawOutputHandshake() ? context.rawOutput : undefined
+    // Set once the trailer reader owns the connection; nothing here closes it after that.
+    let handedOff = false
     try {
       await once(socket, 'connect')
       const frames = new Frames(socket)
-      await frames.send({ manifest: context.manifest, identity: context.identity, opening })
+
+      const handOff = () => {
+        if (!trailer || !selection) {
+          return
+        }
+        handedOff = true
+        trailer.collect(
+          trailerSource(
+            selection.provider,
+            awaitTrailer({
+              frames,
+              socket,
+              route: selection,
+              hop: 'worker',
+              cutoff: trailer.cutoff,
+              signal: trailer.discarded,
+            }),
+          ),
+        )
+      }
+
+      await frames.send({
+        manifest: context.manifest,
+        identity: context.identity,
+        opening,
+        ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
+      })
       for (;;) {
         const message = await frames.read().catch(() => {
           throw new ResearchReapPendingError()
         })
         const end = readWorkerFrame(message, context.manifest.agent?.provider)
         if (end?.outcome === 'done') {
+          handOff()
           return
         }
         if (end) {
+          handOff()
           throw turnEndError(end)
         }
         const body = message.request
@@ -56,7 +96,9 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         )
       }
     } finally {
-      socket.destroy()
+      if (!handedOff) {
+        socket.destroy()
+      }
     }
   }
 }

@@ -1,6 +1,6 @@
 # automatic-qualification-cleanup
 
-Confirm automatically that a failed or timed-out VM qualification row left no containers behind, so qualification can run unattended (for example in CI or overnight). This is BI-037. It was designed during [`faster-vm-agent-turns`](../faster-vm-agent-turns/) plan review and deferred on 2026-12-09: while qualification is run by hand on a personal VM, the operator checks the VM after any failed row instead.
+Confirm automatically that a failed or timed-out VM qualification row left no containers behind, so qualification can run unattended (for example in CI or overnight). This is BI-037. It was designed during [`faster-vm-agent-turns`](../archive/2026-12-10-faster-vm-agent-turns/) plan review and deferred on 2026-12-09: while qualification is run by hand on a personal VM, the operator checks the VM after any failed row instead.
 
 Not planned yet. Plan it when unattended qualification is wanted. Nothing here has been implemented.
 
@@ -12,7 +12,7 @@ Not planned yet. Plan it when unattended qualification is wanted. Nothing here h
 
 ## Open findings the plan must resolve
 
-From `faster-vm-agent-turns` plan review rounds 17–21 (GPT-6.2 Sol); see that change's `notes.md`.
+From `faster-vm-agent-turns` plan review rounds 17–21 (GPT-6.2 Sol); see that change's [`notes.md`](../archive/2026-12-10-faster-vm-agent-turns/notes.md).
 
 1. **Long-lived provider services.** `pnpm vm:setup` reprovisions the provider services with `--restart=unless-stopped`, and `hostToolEnv` strips the row variable. Labelled, they can never pass an empty-label check; unlabelled, cleanup can't see them. Distinguish persistent services from disposable row containers: check the services' identities, mounts and image after reprovisioning, require the empty-label query only for disposable containers, and say how to recover from a reprovision that fails partway through.
 2. **The label across the guest hop.** The relay's tool branch crosses `limactl shell` and `sudo sh -c` with explicit positional arguments, so an environment variable doesn't reach `tool-turn.sh`. Pass the row ID as an optional quoted launcher argument, test the hop with a fake Lima boundary that clears the environment, and assert the same label on all three containers.

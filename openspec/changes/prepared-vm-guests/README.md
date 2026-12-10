@@ -1,14 +1,14 @@
 # prepared-vm-guests
 
-Keep one prepared VM guest per tool route, so a turn takes a guest that is already started, connected and idle instead of waiting for its containers and Node to start. Every turn still gets containers of its own. This is BI-036. It was option 2 of [`faster-vm-agent-turns`](../faster-vm-agent-turns/), and was moved out on 2026-12-08 so prebuilt guest code could ship first.
+Keep one prepared VM guest per tool route, so a turn takes a guest that is already started, connected and idle instead of waiting for its containers and Node to start. Every turn still gets containers of its own. This is BI-036. It was option 2 of [`faster-vm-agent-turns`](../archive/2026-12-10-faster-vm-agent-turns/), and was moved out on 2026-12-08 so prebuilt guest code could ship first.
 
-Not planned yet. Plan it in full when it is picked up, starting from the timings `faster-vm-agent-turns` measures after its bundles and import split.
+Not planned yet. Plan it in full when it is picked up, starting from the timings `faster-vm-agent-turns` measured on the real VM: the bundles in [PR-1 (#549)](https://github.com/MitchReyno/InvenTree-Importer/pull/549) and the import split in [PR-2 (#555)](https://github.com/MitchReyno/InvenTree-Importer/pull/555), each in its description's Evidence section. After both, a guest greets 0.4–1.2 s after `go` on plain routes and 0.8–2.1 s on tool routes, and a turn waits 2.8–5.8 s from acquiring a connection to admission. A prepared guest targets the first interval; how much of the second it saves has to be measured.
 
 ## Starting point
 
 - [draft-design.md](draft-design.md): the design as it stood after five plan review rounds, with its state table, failure table, verification rows and draft tasks. Mitch chose its owner (option A): the coordinator owns the prepared guest as an idle connection. The idle guest holds its pairing session for up to 10 minutes, but no credential or turn policy.
 - [draft-spec.md](draft-spec.md): the draft delta for `shared-vm-execution` ("Relays carry concurrent turns", "Relays start guests only on demand").
-- `faster-vm-agent-turns/notes.md`: the findings and fixes of plan review rounds 1–5.
+- [`faster-vm-agent-turns/notes.md`](../archive/2026-12-10-faster-vm-agent-turns/notes.md): the findings and fixes of plan review rounds 1–5.
 
 ## Open findings the plan must resolve
 

@@ -16,6 +16,7 @@ case $lifecycle in
   admission) target=controlled-provider deadline=1200 mode_deadline=1800 ;;
   gate-cancel) target=controlled-provider deadline=420 mode_deadline=900 ;;
   greeting-cancel) target=controlled-greeting deadline=420 mode_deadline=600 ;;
+  raw-output) target=controlled-provider deadline=600 mode_deadline=1500 ;;
   *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
 esac
 if [[ -n $target && -n "$app_image" ]]; then
@@ -358,6 +359,18 @@ scenarios() {
       INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
       passed gate-bypass control "$gate_case"
       ;;
+    raw-output)
+      local claude_case='a Claude VM tool turn stores its record without the token it started with or either saved during it'
+      local codex_case='a Codex VM subscription tool turn stores a withheld record'
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=claude INTAKE_TEST_VM_CONTROL=0 watched raw-output-claude test_file tests/process/shared-vm-raw-output-vm.test.ts
+      passed raw-output-claude normal "$claude_case"
+      # The Codex subscription relay offers the `codex tools` route.
+      export INTAKE_VM_CLAUDE_SUBSCRIPTION=0 INTAKE_VM_CODEX_SUBSCRIPTION=1
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/process/shared-vm-raw-output-vm.test.ts
+      passed raw-output-codex normal "$codex_case"
+      ;;
     greeting-cancel)
       start_relay 8
       INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
@@ -415,7 +428,7 @@ run_body() {
     export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
     guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
   fi
-  if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
+  if [[ $lifecycle == admission || $lifecycle == gate-cancel || $lifecycle == raw-output ]]; then
     # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
     # the run gets an inert sentinel one. No real account or token is read or copied.
     mkdir "$state/claude-store"
@@ -427,6 +440,15 @@ run_body() {
     ' "$state/claude-store")
     guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
     guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
+  fi
+  if [[ $lifecycle == raw-output ]]; then
+    # The test saves tokens to its host copy of the store, then into the guest's.
+    export INTAKE_TEST_VM_CLAUDE_STORE="$state/claude-store"
+    # An inert Codex account the CLI loads (`codex login status` reports it signed in): an ID token
+    # with a placeholder subject and signature, and an opaque canary for its access token.
+    guest install -d -o 1000 -g 1000 -m 0700 "$remote/codex-state" "$remote/codex-state/account"
+    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiJpbmVydC1maXh0dXJlIn0.aW5lcnQ","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert"}}' |
+      guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/codex-state/account/auth.json"
   fi
   pw=$(openssl rand -hex 32)
   if [[ -n "$app_image" ]]; then

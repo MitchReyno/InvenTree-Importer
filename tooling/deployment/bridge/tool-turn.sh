@@ -33,6 +33,13 @@ install -d -m 0700 -o 1000 -g 1000 "$turn/rpc" "$turn/reap"
 install -d -m 0700 -o 1000 -g 1000 "$directory/tool-sessions"
 # The supervisor writes this turn's web policy here; egress reads it and the worker never sees it.
 install -d -m 0700 -o 1000 -g 1000 "$turn/egress" "$turn/policy"
+# One inspection names the image every container runs and whether it carries the raw output
+# handshake, so a tag moved during the turn changes neither. A missing label means off.
+inspected=$(docker image inspect --format '{{.Id}} {{index .Config.Labels "io.bench-intake.raw-output-handshake"}}' "$image")
+image=${inspected%% *}
+case "$image" in sha256:*) ;; *) exit 2 ;; esac
+handshake=0
+[ "${inspected#* }" = 1 ] && handshake=1
 # start <role> <name> <docker run arguments>...: records the container's launch, then starts it.
 start() {
   role=$1 container=$2
@@ -61,7 +68,7 @@ if [ -f "$directory/browser-seccomp.json" ]; then
   set -- --security-opt "seccomp=$directory/browser-seccomp.json" "$@"
 fi
 worker_id=$(isolated worker "$name" -d --name "$name" --memory=640m --tmpfs /tmp:rw,nosuid,nodev,size=64m \
-  --env "$envarg" --env "INTAKE_VM_EVIDENCE_DELIVERY=$delivery" "$@" --volume "$turn/rpc:/run/turn" \
+  --env "$envarg" --env "INTAKE_VM_EVIDENCE_DELIVERY=$delivery" --env "INTAKE_VM_RAW_OUTPUT_HANDSHAKE=$handshake" "$@" --volume "$turn/rpc:/run/turn" \
   --volume "$directory/tool-sessions:/home/node/sessions" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/tool-worker.mjs)
 i=0
@@ -72,6 +79,6 @@ while [ "$i" -lt 150 ]; do
 done
 test -S "$turn/rpc/worker.sock"
 isolated supervisor "$name-peer" --rm -i --name "$name-peer" --memory=256m --tmpfs /tmp:size=16m \
-  --env "$envarg" --env INTAKE_VM_TOOL_WORKER=1 --env INTAKE_VM_REAP_PROOF=1 --volume "$turn/reap:/run/reap" --volume "$turn/policy:/run/policy" --volume "$turn/rpc:/run/turn:ro" \
+  --env "$envarg" --env INTAKE_VM_TOOL_WORKER=1 --env INTAKE_VM_REAP_PROOF=1 --env "INTAKE_VM_RAW_OUTPUT_HANDSHAKE=$handshake" --volume "$turn/reap:/run/reap" --volume "$turn/policy:/run/policy" --volume "$turn/rpc:/run/turn:ro" \
   --volume "$directory/guest:/run/bench-pair:ro" --volume "$directory/sessions:/home/node/sessions" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/guest-main.mjs

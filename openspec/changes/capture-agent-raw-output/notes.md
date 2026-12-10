@@ -363,3 +363,166 @@ Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) 
 
 CI on PR-B (`1080118e`): `tests/pg/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
 Round 12 (narrow, on `396e7693`): the direct connections were closed without waiting, so the fixture could drop its database while one was still open. They are now awaited before `stop()`, which runs even if closing fails.
+
+## PR-C (task 4), from 2026-12-10
+
+Branch `feat/capture-agent-raw-output-vm` from `main` at `f716186c` (PR-B merged as #538). Baseline (4.1): `tests/shared-vm-*.test.ts` and `tests/live-frames.test.ts`, 161 passed.
+
+Grounding found at the start:
+
+- BI-032's shared codec `shared-vm/turn-end.ts` has landed, so the trailing `{ raw_output }` frame is a frame type of that codec.
+- BI-034 has not landed: no `capabilities` object exists in any greeting, so negotiation uses the flat `raw_output` alias.
+- No capture cutoff crosses any VM hop yet.
+- The guest digests the whole command packet (`journal.ts` `commandDigest`), and recovery probes resend the command the coordinator recorded through `recordChild`. So the cutoff travels in a `raw_output` field beside the command, sent only to a guest whose greeting advertised `raw_output`, and the guest strips it before digesting. An old guest never sees it.
+
+Build order:
+
+1. `RawOutputSink.collect` takes a small source interface (`provider`, `finalize(signal, cutoff)`), so a VM route collects a remote source whose `finalize` resolves the checked trailer. The runner's take-after-settlement path stays as it is.
+2. Codec: the sender's check (schema, serialized once, 4 MiB) and the receiver's check (schema; text on a withheld route; a journal-recovered turn), each logging `raw_output_dropped` with a reason code.
+3. A bounded trailer reader that owns the socket after the terminal frame, never throws, and closes the stream.
+4. Hops: `nativeTurn` takes its sink in `finally`, after `proxy.close()`; the tool worker sends the trailer under `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1` when the supervisor offers; `isolatedToolTurnAt` hands its socket to the reader; the guest relays the trailer; the coordinator hands its socket to the reader and collects a remote source into the turn's sink.
+5. The image label `io.bench-intake.raw-output-handshake` and `tool-turn.sh`.
+6. Process-tier and canary tests.
+
+Task 4.4 needs real Claude and Codex VM turns, which the PR-B handover's rules forbid (no real provider turns), so it waits on Mitch.
+
+PR-C progress (2026-12-10), branch `feat/capture-agent-raw-output-vm`, not pushed:
+
+- Built: `RawOutputSink.collect` takes a `RawOutputSource`; `shared-vm/raw-output-trailer.ts` (sender check and single serialization, receiver check with the withheld-route rule, `awaitTrailer` that owns the socket, never rejects and closes it, the cutoff as milliseconds left); the coordinator, guest, tool client and tool worker wiring; `tool-turn.sh` launching every container by the inspected image ID with `INTAKE_VM_RAW_OUTPUT_HANDSHAKE` from the `io.bench-intake.raw-output-handshake` label (`1` on `runner`, `0` on `controlled-lifecycle`).
+- Departure: no `onRawOutput` step in `nativeTurnOutcome`. Each process's sink is passed in the driver context instead, so the record reaches settlement however the error is classified, `resume_unavailable` included; `nativeTurn` itself is unchanged, as its caller takes the sink only after `proxy.close()` has run in `nativeTurn`'s `finally`.
+- Departure: the frame limit check before sending can't fail for a record within its field limits (escaped, the stdout and stderr caps come to about 2 MiB of the 4 MiB limit). It stays as a guard; its test uses a smaller limit.
+- Tests so far: `tests/shared-vm-raw-output.test.ts` (13; codec checks, reader drop cases, tool worker under and without the handshake, the tool client with an older worker, the guest asked and not asked, a probe matching the journaled command, the coordinator asking only an offering guest, settling at once, a trailer after the runner's abort, the cutoff stamped after a slow `recordChild`, a journal-settled turn with no record); `tooling/deployment/tests/test_tool_turn.py` (image ID and label); `tests/process/shared-vm-raw-output.test.ts` (a direct API-key VM turn's canary record stored, redacted). Mutations checked: no digest strip, socket destroyed after hand-off, guest trailer not sent, handshake forced on.
+- Shared harness moved to `tests/support/vm-hops.ts`.
+- VM smoke mode `raw-output` (`smoke.sh`, `tests/process/shared-vm-raw-output-vm.test.ts`), run on `bench-agent-m1-local` with this branch's `controlled-provider` image: a Claude subscription tool turn with two tokens saved mid-turn stores text with none of the three tokens and the capability redacted; a Codex subscription tool turn stores a withheld record. Its first run found a real defect: `nativeTurn` never set `claudeStoreDirectory`, so every Claude VM subscription record was withheld (fixed in this PR). Getting the Codex step to run needed the fake CLI to answer `account/read` and to report the sandbox and `-c` config it was started with in `guest-tools` mode, as the real app-server does (`session-adapters.ts` `account/read` and the thread policy check, `session-admission.ts` `requireCodexSessionConfig`); no Codex subscription turn had run on the fake before.
+- Also added: Codex subscription text dropped at both receivers, shutdown during the guest's finalization and during the coordinator's wait, and `resume_unavailable` keeping its record.
+- Departure: no separate `proxy.close()` rejection test for the VM path. The adapter puts its record in the sink while the CLI runs, before `nativeTurn`'s `finally` closes the proxy, so a close rejection can't reach the sink; PR-B's adapter test of a callback rejection after output covers that order. `nativeTurn` would need module mocking to test directly.
+- Departure: a label forced to `1` on `controlled-lifecycle` no longer needs to fail qualification. With the handshake on and a legacy worker, the tool client waits at most 500 ms for a trailer that never comes and finishes the turn with no record (the "older worker sends none" case); it can't hang.
+- Departure: the direct route's stalled final store read isn't run on the VM. The guest sends its final frame before finalizing (tested), and the read is bounded by `storeReadMs` and the finalize limit (PR-B's stalled-store tests), so the guest ends and its lane is freed within that bound.
+- 4.4 (real turns on a test build with retention on) waits on Mitch: it needs the personal installation's sign-ins, which only the dev stack reaches.
+
+PR-C pre-review impact check (round 1, 2026-12-10):
+
+- `nativeTurn` now sets `host.claudeStoreDirectory` to `/run/claude-store` whenever it read a token there. Readers, found with `grep -rn claudeStoreDirectory src`: `rawOutputRoute` (`session-raw-output.ts`) only, which now gives `claude_vm_subscription` with a store reader on that mount. Both launchers mount it read-only, so the final read finds it: the tool worker (`tool-turn.sh`) and the direct guest (`relay.mjs`). Set and cleared once per turn on a fresh `host`, so no later turn inherits it.
+- The fake CLI's new behaviour applies only where it is asked for: `settings.canary`, `printFiles`, `-c` overrides in `guest-tools` mode only, and the sandbox following `sandbox_mode="danger-full-access"`, which only guest-tools Codex turns pass. `account/read` is answered for every mode, and only subscription turns send it. `grep -rln guest-tools tests`: `sessions.test.ts` (Claude only) and `shared-vm-admission.test.ts` (Claude only). Tests run after the change: `raw-output-capture`, `shared-vm-raw-output` and `shared-vm-codex-login` (57 passed), plus process `shared-vm-tools`, `sessions` and `shared-vm-raw-output` (47 passed).
+- Adversarial pass over a VM turn's calls: coordinator send (cutoff stamped) → guest read → run → journal → final frame → finalize → trailer → end, and the same at the tool worker. Between the final frame and the trailer: a closed socket (dropped, tested), the worker's shutdown (discarded, tested), the runner's abort (kept, tested), the cutoff passing (`late`, tested), a malformed, oversized or truncated trailer (tested). Before the send: a slow `recordChild` (the cutoff is stamped after it, tested). During finalization: shutdown at the guest (final frame first, tested).
+
+PR-C review round 1 (GPT-6.2 Sol, at `cb1c50bb`), three findings, all fixed:
+
+1. Important: the VM smoke could pass without its credential paths. Both saved tokens matched the `sk-ant-` pattern, so the final store read went untested; an unreadable `printFiles` entry was skipped silently; the fake always reported a Codex sign-in. Fixed: the fake fails a turn whose `printFiles` it can't read, keeps what it printed in `printed` (the test checks every canary is in it), and reports a ChatGPT account only when `CODEX_HOME` holds `auth.json`. The Claude turn also prints the last saved token's prefix-free body, which no pattern matches. With the final read, the leak check withholds that line (`[raw-output: line withheld, …]`); built with the read disabled, the smoke failed (`rawOutputSavedSecond… leaked`).
+2. Minor: a trailer read after the 500 ms wait could still be accepted if it beat an overdue timer, and the guest computed its received cutoff after setup. Fixed: `awaitTrailer` checks its own deadline (the earlier of the wait and the cutoff) before accepting, and the guest anchors the cutoff at the command's arrival. A test with an injected clock covers the late read; reverting the check fails it.
+3. Minor: the worker's shutdown discarded the sink but left the trailer reader holding the socket until its wait ended. Fixed: `RawOutputSink.discarded` is passed to the reader at both hand-offs, so a discard closes the connection at once. The shutdown test now sends no trailer and requires the close within 200 ms; removing the signal fails it.
+
+Impact check for round 2: `discarded` is read only by the two hand-offs (`grep -rn "trailer.discarded" src`); the sink's other `stop` readers (`take`, `collect`) are unchanged. The runner's routine `turnControl.abort()` does not discard, so a trailer after it is still kept (tested). `receivedCutoff` callers (`grep -rn receivedCutoff src`): the guest (now anchored) and the tool worker (already computed right after its read).
+
+PR-C review round 2 (GPT-6.2 Sol, at `abb3cf33`): round 1's fixes confirmed; three findings, all fixed:
+
+1. Important (smoke only): the VM test could print the credential it was looking for, through capture excerpts in its progress lines and assertions that dump their input, and it never checked the capability itself was absent. Fixed: every assertion has a fixed message; the fake keeps the capability it was given beside what it printed (`printed`, as JSON), and the test checks the capability, the three tokens and the last token's body are each printed and each absent from the row.
+2. Minor (smoke only): the fake took any `auth.json` as a ChatGPT sign-in. Fixed: it requires the access and refresh tokens, as the CLI does; `smoke.sh` writes an inert, correctly shaped account with the canary as its access token. `tests/fake-codex-account.test.ts` covers no file, no tokens, malformed JSON, a missing refresh token and a shaped file.
+3. Minor: each hop added the command's transit time back to its cutoff. Fixed as the design says for the guest, which counts from its greeting. Departure: the tool worker sends no ready message; it counts from accepting the connection, since its supervisor stamps the cutoff only after connecting. That can trail the stamp by the local accept latency on the unix socket, and the coordinator's own cutoff still bounds the record. A test delays the command at each hop past most of a 400 ms budget and expects no trailer; reverting either anchor fails it.
+
+Impact check for round 3: `receivedCutoff` callers (`grep -rn receivedCutoff src`): the guest (greeting) and the worker (accept), both changed. `workerTurn` callers (`grep -rn "workerTurn(" src tests`): `runToolWorker` only. The fake's `printed` format: read only by `shared-vm-raw-output-vm.test.ts`. `account/read` is sent only by subscription turns (`session-adapters.ts`).
+
+PR-C review round 3 (GPT-6.2 Sol, at `d0dbacb8`): earlier fixes confirmed, no production finding; one minor smoke-fixture finding, fixed. The seeded Codex account's `id_token` was `"inert"`, which the pinned CLI would refuse to load because it parses the ID token as a JWT. Rounds 2 and 3 both found the fake's account check accepting files the CLI can't load, so the check now follows the pinned loader as a whole (`codex-rs/login` `storage.rs` and `token_data.rs`, rust-v0.166.0) instead of one more field: an `id_token` that is a JWT with a JSON object payload, and string access and refresh tokens. `smoke.sh` seeds an unsigned JWT with a placeholder subject, and `fake-codex-account.test.ts` adds no ID token, a non-JWT, a non-JSON payload and a non-object payload. The VM smoke passed again.
+
+PR-C review round 4 (GPT-6.2 Sol, at `3512892c`): no production finding; one minor smoke-fixture finding, fixed. The seeded ID token's signature segment was empty, which the pinned CLI refuses. This was the third round in a row to find the fake accepting an account the CLI can't load, so the seed is now checked against the real loader rather than only against the fake: the exact `auth.json` that `smoke.sh` writes, run through `codex login status` offline in a throwaway `CODEX_HOME` with the local CLI (0.173.0), reports "Logged in using ChatGPT", and the empty-signature version fails with "invalid credential JSON". The fake now requires three nonempty JWT segments, and `fake-codex-account.test.ts` adds the empty-signature case. The VM smoke passed again.
+
+PR-C review round 5 (GPT-6.2 Sol, at `7ea290ee`): no production finding; one minor smoke-fixture finding. The seed's synthetic `account_id` would make the pinned app-server try workspace discovery during `account/read`, which the fake skips. Fixed by omitting it; the seed still loads (`codex login status`: "Logged in using ChatGPT") and the VM smoke passed. This is the fourth round in a row about the fake's model of the Codex sign-in, each at a deeper boundary. The loop is not converging on this class: the fake can't reproduce the real app-server's account check, which reaches the network, offline. Proposed to Mitch: record that as the controlled-provider fixture's stated limit and stop the review loop on it, since the class touches only smoke fixtures and no production path.
+
+Review loop ended after round 5 (Mitch, 2026-12-10). Known limit of the `controlled-provider` fixture: the fake CLI's `account/read` stands in for the real app-server's ChatGPT account check, which loads `auth.json` and may reach the network (workspace discovery), so it can't be reproduced offline. The seeded account is checked against the real loader instead (`codex login status`), and the Codex smoke turn proves only that a Codex subscription record is withheld across the hops, not the CLI's sign-in.
+
+Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on a test build with retention on. Departure from "an isolated dev build": instead of `pnpm dev`, a local harness that was never committed ran the smoke world against a throwaway Postgres, with the worker's raw output writer passed in (the effect of `RAW_OUTPUT_RETENTION` on), and started the two personal relays as `pnpm dev` does (`tooling/dev/vm.cjs`), with this branch's `personal` runner image under its own tag and status forwarding off. Mitch's dev namespace, `personal-dev` image and personal services were untouched; the image was removed from the VM afterwards. Results, with each stored row searched for a 64-hex run (the guest-local capability's form, `mcp-proxy.ts`):
+
+| Turn | Outcome | Stored record | 64-hex runs |
+| --- | --- | --- | --- |
+| Claude subscription, `haiku` | `waiting_input` | text kept, 17,028 bytes | 0 |
+| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes | 0 |
+| Codex subscription, `gpt-6.1-sol` | `waiting_input` | withheld (`credentials_unestablished`) | 0 |
+| Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
+
+No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
+
+PR-C post-round review (GPT-6.2 Sol, at `6697b1be`: the merge of `main` with #549, the CI flake fix and `d6e60ed1`): no launch regression; one low test finding, fixed. The flake fix ignored every sender error, so a failed fixture write could let a framing case pass as a timeout. The sender now ignores only `ECONNRESET` and `EPIPE` (anything else fails the test), each fixture write is awaited, and each case asserts its drop reason; expecting the wrong reason for one case fails the test.
+
+## PR-D
+
+Plan change (Mitch, 2026-12-11): task 6.4.1 moves to a new PR-E (task 7.1). #532, #533 and #534 are still open, and fixing them with the four retention-on limits is about as large as the reads and UI together. PR-D ships the reads, button and dialog with `RAW_OUTPUT_RETENTION` still off, so a deployed build shows every turn as unavailable until PR-E turns retention on and syncs the main specs. PR-D's demo runs on `pnpm dev` with a local, uncommitted override (Mitch's go-ahead, same date).
+
+Task 5 (reads):
+
+- Turn numbers in the read contracts are int64 strings (`Revision`, `turn_count` as `CursorSequence`), as `SessionFailure.turn` is, so a `bigint` turn count never passes through a JS number.
+- The route takes a turn as any well-formed int64, so turn 0 reads as not found rather than invalid, as task 5 asks; a number past int64 is a 400 before any query.
+- A row whose `meta`, provider or state doesn't validate reads as unavailable in both reads, and the turn read also treats a malformed `capture` that way, so a bad row is never a 500.
+- Grants (5.3): the API role already has `SELECT` on `agent_session_raw_output` (PR-B); the PG tests read through the routes as that role. Both reads run in `READ ONLY` transactions and the routes are `GET`s calling only them, so no write path is reachable from the routes.
+- The list's "never selects `capture`" is checked on the SQL each statement sends (a spied pool), matching the column as a whole word, since `captured_at` contains it.
+
+Task 6 (button and dialog):
+
+- The dialog always defaults to the newest turn. The design's "the failure's own turn, else the newest" is the same rule: the list gives `failure_turn` only for the current turn, which is always the newest listed, so a separate `fromFailure` branch was dead code (its mutant survived) and was removed. `failure_turn` stays in the contract as designed.
+- The cache test holds the query client and checks no raw output query survives closing; the app's `refetchOnMount: 'always'` meant "reads afresh on reopen" alone couldn't show the cache was dropped (that mutant survived first).
+- The reader travels as a prop beside `loadFailure` (the `client.failure` pattern), as `rawOutput` on the Agents table and cell, `RowRecovery`, the session page, its conversation rows and dividers, and the drawer's client.
+- Departure: tests and code were written together per component rather than all tests first; each placement and dialog rule has a test, and the dialog's cache and default-turn rules were checked by mutation.
+- "Provider message text in raw output" is checked at the server boundary by `raw-output-reads.test.ts`: the real recorder redacts a rate-limit assistant frame, `retainRawOutput` stores it and the route reads back the message with the known value replaced. Its test's secret must share no 10-character piece with the message, or the leak check withholds the whole line (the first version did). Departure: the controlled Claude VM turn for that scenario is not added here. PR-C's `raw-output` smoke proves VM records cross the hops, and the scenario's end-to-end check moves to PR-E's real-turn verification with retention on.
+
+PR-D pre-review impact check (at `d0b35e6c`):
+
+- Persisted state: none added or changed. The reads only select; `RAW_OUTPUT_RETENTION` changed only in its comment.
+- Sibling sites, found with `grep -rn "loadFailure=\|load={client.failure}\|loadFailure: client.failure\|failure: client.failure"` over `frontend/src` (tests excluded): `SessionPanel.tsx:98` (drawer, via its client), `ProcessingWorkspace.tsx:772` (row recovery), `:1052` (session page), `:1582` (drawer client), `SessionPage.tsx:197` (conversation), `ConversationRow.tsx:50` (divider), `AgentSessionTable.tsx:79` (row cell), `AgentSessions.tsx:368` (table). Each now also passes the raw output reader. `components/processing/fixtures/ProcessingProof.tsx` builds a client without the reads, so it offers no button.
+- Adversarial pass over the dialog's two reads: a sweep between the list and the turn read leaves the turn read `available: false`, which the dialog shows as no output saved; a new turn after the list was read isn't listed until the dialog reopens; a scope change gives new query keys; debug mode off unmounts the debug entry's dialog; the dialog is bound to the attempt it opened for, so a session moving to a new attempt doesn't change it.
+
+PR-D review round 1 (GPT-6.2 Sol, at `e0778ef7`): eight findings, all fixed.
+
+1. High: a stored `captured_at` of `infinity` (the column takes it; `pg` returns a number) made both reads 500. Both now read a non-date as unavailable.
+2. High: the turn read validated only the reply's schema, which allows text beside `withheld` and multibyte text over the byte limit. It now applies `assertRawOutputCapture` to what was stored. PG regression covers 1 and 2; reverting both fixes fails it.
+3. High: closing during a read didn't cancel it, so a late reply could fill the cache and a quick reopen joined the old read. Both client methods take an `AbortSignal`, and the queries pass theirs, so TanStack cancels an unobserved read.
+4. Medium: a live refresh could mark a turn unavailable while its earlier text stayed shown and exportable. Text and export now follow the latest list's availability.
+5. Medium: the header hid its debug entry on failed sessions, and a retained diagnostic on a running turn (a pending reap) showed the ordinary entry with debug off. The debug block now offers it for every session; the ordinary entry, the drawer's and the dividers' follow the attempt's session state alone, as the rows' `needsRecovery` and `NEEDS_RECOVERY` already did.
+6. Medium: an open dialog followed its row to a new attempt. The button now keeps the attempt it was clicked for.
+7. Low: a refused copy was silent; it now shows a status, as `DevToolActions` does.
+8. Low: the stream tabs declared ARIA tabs without their keyboard behaviour. The stream switch is now `SegmentedControl` (roving focus, pressed state), with Copy and Download outside it.
+
+Each UI fix has a test that fails when the fix is reverted (signal pass-through, the availability gate, the attempt pin, the header's state rule).
+
+Pre-round-2 impact check: the clients' new `signal` parameter is optional, and `rawOutputReader` passes the methods through, as the drawer's client does. The raw output button's failed rule now matches across all five sites (rows by `needsRecovery`/`NEEDS_RECOVERY`, drawer, header and dividers by `FAILED_SESSION_STATES` on the session state); the failure details' own rule is unchanged. The server's new checks only turn more rows unavailable; no read path changed authority or cutoff.
+
+PR-D review round 2 (GPT-6.2 Sol, at `a78a1e94`): round 1's fixes confirmed; one High and two smaller findings fixed, one out of scope documented.
+
+1. High: both reads fetched whole `meta` and `capture` columns before checking them, so a huge malformed row cost API memory, and the turn read passed a `capture` with extra keys. The selects now return a column only within the writer's limits (`META_MAX_BYTES`, `CAPTURE_MAX_BYTES`, now exported), and the turn read requires exactly `stdout` and `stderr`. The PG regression adds whitespace-padded `meta` and `capture` and an extra key; loosening the limits and dropping the shape check fails it.
+2. Medium: a chosen turn that a refreshed list no longer held left the picker showing another turn and the output blank. The choice now falls back to the newest listed turn; a test refreshes the list past the chosen turn.
+3. Low: the Copy/Download test's list skipped turns 1–3, which the real list always returns; fixed.
+4. Out of scope (the router's existing limit): an argument over 128 characters gets 414 before the route's 400 check. Documented in the agents architecture; no issue filed, as nothing is wrong.
+
+Rounds 1 and 2 both found malformed-row handling in the reads (timestamps and constraint rules, then sizes and shape). The shared rule is now in one place: a read returns a row only if it passes the writer's own size, shape and `assertRawOutputCapture` checks, and anything else is unavailable.
+
+Pre-round-3 impact check: the size limits are read from the writer's constants, so the two can't drift; the list still never selects `capture`; the picker's fallback changes only what is shown, and its reads stay keyed by turn.
+
+PR-D review round 3 (GPT-6.2 Sol, at `0e777348`): two blocking and two low findings, all fixed.
+
+1. High: `provider` and `settled_state` were selected unbounded, and a state the writer never stores (`running`) read as available. This was the third round in a row to find malformed-row handling in the reads, so the fix closes the class rather than one more column (the loop was not converging on it; reported to Mitch). The rule: a read sends a row to the API only if every column it returns is within the writer's own size limits (a shared `WHERE` clause, `STORED_ROW`, used by both reads), and treats it as available only if it passes the writer's own checks, through one predicate the writer now uses too (`storedKind`, for provider and state), the contract for `meta`, and `assertRawOutputCapture` for the text. The PG regression has a row for each bound and check; removing the shared predicate fails it.
+2. Medium: the 14-day cutoff was calendar days in the session's time zone, so across a fall-back it could admit a record an hour past 14 elapsed days. Reads and the sweep (PR-B's code, the same rule) now use `RAW_OUTPUT_RETENTION_HOURS` (336). A regression checks one minute either side of 336 hours; a clock-change case isn't run, as the test can't place a DST transition in the last 14 days, and an hours interval is elapsed time by definition in PostgreSQL.
+3. Low: the generated OpenAPI described the turn parameter as invalid for 0. It was in fact a UUID pattern: the generator overwrites every path parameter with `Id` unless its name is in `PATH_PARAMETER_SCHEMAS`, so the inline declarations had no effect. `turn` is now mapped there to `CursorSequence`, and the redundant declarations are gone.
+4. Low: the picker regression used a list the server can't return; it now uses the 50-turn window, with turn 51 pushing turn 1 out.
+
+Pre-round-4 impact check: the writer now also refuses an unknown provider (`storedKind`), which its typed callers never pass, so no stored path changes; PR-B's storage PG tests pass with the sweep's hour cutoff (`raw-output-storage.test.ts` and `raw-output-reads.test.ts`, 50 passed). The list's SQL still never names `capture`. `STORED_ROW`'s parameters are shared by position from `$2` to `$4` in both reads, so each read's own parameters start at `$5`.
+
+PR-D review round 4 (GPT-6.2 Sol, at `ec06e459`): one blocking and two low findings, all fixed.
+
+1. Medium: a row dated in the future passed the cutoff and read as available. Part of round 3's rule was missing: "within the retention period" needs both ends. `STORED_ROW` now also requires `captured_at <= now()`; a regression reads a row dated a day ahead through both routes, and removing the bound fails it.
+2. Low: the elapsed-time regression seeded rows with day intervals, so it couldn't tell days from hours. The fixture now seeds by elapsed hours, and the cutoff expression is one helper, `retainedSince(clock, hours)`, used by the sweep and both reads. A PG test evaluates it at a fixed clock in `America/New_York` across its 1 November fall-back, where 14 calendar days and 336 hours differ by an hour; a day-based helper fails it.
+3. Low: the design's note that redaction is best effort for values the app didn't issue was missing. The dialog now shows it under every turn's text.
+
+A test fixture deadlock found on the way: `t.after` hooks run in registration order, so a test that released a checked-out client in a later hook than the fixture's `dispose` hung the file until the runner cut it. The clock-change test releases its client in `finally`.
+
+Pre-round-5 impact check: the sweep's delete now builds its cutoff through `retainedSince('now()', '$1')`, the same SQL as before; PR-B's storage tests pass (37). The upper bound only removes rows from the reads.
+
+PR-D review round 5 (GPT-6.2 Sol, at `74062482`): no blocking finding. The malformed-row rule held as a whole, in both reads and the sweep. Two low findings, fixed after the round:
+
+1. Two dialog notes named causes the recorder doesn't establish: `bytes_refused` covers invalid, partial and unterminated stdout and refused stderr, not only long lines, and `incomplete` can be set by the final token read after the turn ended. They now report what was left out without a cause; the text's markers say where.
+2. The dialog tests used attempt IDs the routes refuse and a notes fixture the recorder can't produce (12 lines omitted of 2 read). They now use valid IDs and consistent counts.
+
+The review loop ends here: five rounds, the last with nothing blocking. These two low fixes (wording and test fixtures) landed after round 5 and were not reviewed again.
+
+Tasks 6.4 and 6.5 (2026-12-11, on `pnpm dev` from this branch with a local, uncommitted `RAW_OUTPUT_RETENTION = true`, Mitch's go-ahead; the override was reverted afterwards):
+
+- Real turn: one message to the only session of a paused one-session batch, after resuming that batch's agents and pausing them again once the turn settled. The turn settled `resume_unavailable` (the provider couldn't resume the older conversation), which the app shows as failed, and its record was kept: 800 bytes of Claude's error result frame, with no 64-hex capability and no `sk-ant` token in it. An earlier message sent to a session in another paused batch stays queued until that batch is resumed.
+- 6.4: in light and dark themes, Enter on a row's Raw output button opens the dialog with focus inside it, and Escape closes it with focus back on the button. A 256 KiB stdout, served for the real turn through a browser route override, took 855 ms from the click to the whole text drawn in the dialog's `<pre>` (both reads included), so no virtualization is needed.
+- 6.5: a 35-second demo and screenshots of the Agents row, the drawer, the session page header and an earlier failed attempt's divider are on PR #572. The headless browser blocks the app's live WebSocket as local-network access, so the film's header shows "Updating…" and a stale InvenTree status; nothing else is staged.

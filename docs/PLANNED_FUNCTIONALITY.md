@@ -139,6 +139,26 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 - Prerequisites: BI-016 (`settings-debug-mode`) for the Settings › Agents structure (#226) and agent-setting sealing (#227), both merged. Read BI-010 before changing the Codex tool surface. Requalifying needs Mitch's fresh go-ahead for a live provider run.
 - OpenSpec: [simplify-vm-agent-web-and-setup](../openspec/changes/archive/2026-11-23-simplify-vm-agent-web-and-setup/)
 
+#### BI-042 — Write approved imports to a real InvenTree
+
+Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
+
+- Change: `write-to-real-inventree`
+- Status: Planned — proposal, specs, design and tasks written; not started.
+- Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+- Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation and the `/3` cutover) before PR-E, and BI-022's archive before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
+- OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
+
+#### BI-043 — Import parity with the CLI
+
+The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
+
+- Change: `import-parity-with-cli`
+- Status: Planned — proposal, specs, design and tasks written; not started.
+- Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
+- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) PR-D (`/4` and manifest gating) before PR-E, and PR-E and PR-G (cutover and local qualification) before PR-H. Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
+
 ## Fixes
 
 ### High
@@ -261,13 +281,13 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 
 #### BI-038 — Faster VM agent turns
 
-Each VM guest starts its containers from cold, and most turns wait for that start-up; and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, aiming to roughly halve the guest's code load (a probe import went from about 1.2 s to 0.6 s); live timings land with PR-1 and PR-2. Keeping a guest ready ahead of demand is BI-036.
+VM guests used to load their TypeScript through `tsx` on every start, including database code they never used. The runner image now carries the guest's code prebuilt as bundles, and no bundle imports the database layer. On the real VM, the bundles cut guest start-up (`go` to greeting) from 2.3–4.9 s to 0.8–2.1 s, and the import split saved about 1 s more on most runs. Each guest still starts its containers from cold; keeping one ready ahead of demand is BI-036.
 
 - Change: `faster-vm-agent-turns`
-- Status: Proposed
+- Status: Done — prebuilt guest bundles merged in #549 and the import split in #555, each with real-VM timings in its description. Open defects: #539, #540, #546, #548 and #554.
 - Size: S — a build step, then an import split in the guest: two PRs after the plan.
 - Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
-- OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
+- OpenSpec: [faster-vm-agent-turns](../openspec/changes/archive/2026-12-10-faster-vm-agent-turns/)
 
 #### BI-036 — Prepared VM guests
 
@@ -276,7 +296,7 @@ Even with prebuilt code, a VM turn still waits for its three containers and Node
 - Change: `prepared-vm-guests`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: M — coordinator state, a memory reserve and VM evidence, with the open findings resolved first.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; satisfied.
 - OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
 
 #### BI-037 — Automatic cleanup for VM qualification
@@ -286,17 +306,17 @@ VM qualification is run by hand, and after a failed or timed-out row the operato
 - Change: `automatic-qualification-cleanup`
 - Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
 - Size: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the qualification matrix and launch commands; satisfied.
 - OpenSpec: [automatic-qualification-cleanup](../openspec/changes/automatic-qualification-cleanup/)
 
 #### BI-039 — One checkout owns the agent VM at a time
 
-Every checkout on a machine points the agent VM at the same runner tag, and nothing stops one checkout from refreshing the image while another checkout's relays are using it. Once BI-038 requires launchers and runner from the same version, that makes the first checkout's guests fail before they greet. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
+Checkouts on one machine that target the same VM and runner tag, as they all do by default (`INTAKE_VM_NAME` and `INTAKE_VM_RUNNER_IMAGE` can override them), can replace each other's image: nothing stops one from refreshing it while another's relays are using it. Since BI-038, launchers and runner must come from the same version: if the refresh puts an image without the guest bundles under a checkout whose launchers start bundles, that checkout's next guest fails before it greets. Make `pnpm vm:setup` and the managed refresh refuse to change the runner while another checkout owns the VM. Until then, operators stop the other checkout's relays first.
 
 - Change: `vm-checkout-ownership`
 - Status: Proposed — deferred limit from BI-038's plan review; planned in full when picked up.
 - Size: S — an ownership record in the VM, a refusal in setup and refresh, and a two-checkout regression.
-- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; not yet satisfied.
+- Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; satisfied.
 - OpenSpec: [vm-checkout-ownership](../openspec/changes/vm-checkout-ownership/)
 
 ### Unassessed
@@ -456,6 +476,17 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 - Size: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in six delivery PRs and a final sync-and-archive PR; no migration.
 - Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
 - OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
+
+#### BI-041 — Test kinds and a shared test kit
+
+The TypeScript tests are grouped by the environment they need, not by kind. The "fast" suites mix unit tests with process and functional tests, and rules are mostly checked through large feature suites that every change has to edit. Seeded harnesses, fixtures and fakes are rebuilt file by file, and nothing runs the UI against the real server. The tests move to directories and Vitest projects by kind (unit, integration, functional, system, policy), checked by lint and a placement check, with speed budgets and run profiles. A shared test kit, contract-validated builders and a contract-checked fake transport replace the duplicates, and the largest files are split. A few Playwright journeys add an end-to-end layer.
+
+- Change: `test-kinds-and-test-kit`
+- Status: Planned
+- Size: L — about 600 files moved, a test-kit package, builders and a fake transport, five large files split, and an end-to-end package, in eight delivery PRs and a final sync-and-archive PR; no product change.
+- Prerequisites: None. The move PRs rename most TypeScript test paths, so other changes' open branches pick up the renames on their next merge from `main`.
+- Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
+- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
 
 #### BI-011 — Remove unused legacy code
 

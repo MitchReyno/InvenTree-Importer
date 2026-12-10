@@ -13,6 +13,7 @@ import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { workState } from '#/header/workSegments'
 import { listedLots, sessionSubject, shownLots } from '#/processing/source'
 import type { FailureLoader } from './SessionFailureDetails'
+import type { RawOutputReader } from './RawOutputDialog'
 import { AgentSessionCell, ENDED } from './AgentSessionCell'
 import type { BatchNames } from './AgentSessions'
 
@@ -40,11 +41,13 @@ export function AgentSessionTable({
   rows,
   names,
   loadFailure,
+  rawOutput,
 }: {
   caption: string
   rows: readonly AgentSessionDto[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  rawOutput?: RawOutputReader
 }) {
   return (
     <Table>
@@ -74,6 +77,7 @@ export function AgentSessionTable({
                     lots={shownLots(lots)}
                     names={names}
                     loadFailure={loadFailure}
+                    rawOutput={rawOutput}
                   />
                 ),
               },

@@ -1434,6 +1434,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-sessions/{attemptId}/raw-output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description RawOutputTurnList */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RawOutputTurnList"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{attemptId}/raw-output/{turn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+                turn: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                    turn: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description RawOutputTurn */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RawOutputTurn"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-sessions": {
         parameters: {
             query?: never;
@@ -47552,6 +47650,136 @@ export interface components {
                 http_status: number | null;
             };
         };
+        RawOutputMeta: {
+            stdout: {
+                bytes_read: number;
+                bytes_kept: number;
+                bytes_omitted: number;
+                bytes_refused: number;
+                lines_read: number;
+                lines_omitted: number;
+            };
+            stderr: {
+                bytes_read: number;
+                bytes_kept: number;
+                bytes_omitted: number;
+                bytes_refused: number;
+            };
+            redactions: number;
+            incomplete: boolean;
+            /** @constant */
+            withheld?: "credentials_unestablished";
+        };
+        RawOutputTurnSummary: {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: false;
+        } | {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: true;
+            provider: "claude" | "codex";
+            settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            captured_at: string;
+            meta: {
+                stdout: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                    lines_read: number;
+                    lines_omitted: number;
+                };
+                stderr: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                };
+                redactions: number;
+                incomplete: boolean;
+                /** @constant */
+                withheld?: "credentials_unestablished";
+            };
+        };
+        RawOutputTurnList: {
+            /** Format: int64 */
+            turn_count: string;
+            turns: ({
+                /** Format: int64 */
+                turn: string;
+                /** @constant */
+                available: false;
+            } | {
+                /** Format: int64 */
+                turn: string;
+                /** @constant */
+                available: true;
+                provider: "claude" | "codex";
+                settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+                captured_at: string;
+                meta: {
+                    stdout: {
+                        bytes_read: number;
+                        bytes_kept: number;
+                        bytes_omitted: number;
+                        bytes_refused: number;
+                        lines_read: number;
+                        lines_omitted: number;
+                    };
+                    stderr: {
+                        bytes_read: number;
+                        bytes_kept: number;
+                        bytes_omitted: number;
+                        bytes_refused: number;
+                    };
+                    redactions: number;
+                    incomplete: boolean;
+                    /** @constant */
+                    withheld?: "credentials_unestablished";
+                };
+            })[];
+            /** Format: int64 */
+            failure_turn?: string;
+        };
+        RawOutputTurn: {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: false;
+        } | {
+            /** Format: int64 */
+            turn: string;
+            /** @constant */
+            available: true;
+            provider: "claude" | "codex";
+            settled_state: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
+            captured_at: string;
+            meta: {
+                stdout: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                    lines_read: number;
+                    lines_omitted: number;
+                };
+                stderr: {
+                    bytes_read: number;
+                    bytes_kept: number;
+                    bytes_omitted: number;
+                    bytes_refused: number;
+                };
+                redactions: number;
+                incomplete: boolean;
+                /** @constant */
+                withheld?: "credentials_unestablished";
+            };
+            stdout: string;
+            stderr: string;
+        };
         EvidenceRegion: {
             /** @constant */
             kind: "pixels";
@@ -67331,6 +67559,10 @@ export type SessionInboxReceipt = components['schemas']['SessionInboxReceipt']
 export type SessionFailure = components['schemas']['SessionFailure']
 export type SessionFailureSummary = components['schemas']['SessionFailureSummary']
 export type SessionFailureCause = components['schemas']['SessionFailureCause']
+export type RawOutputMeta = components['schemas']['RawOutputMeta']
+export type RawOutputTurnSummary = components['schemas']['RawOutputTurnSummary']
+export type RawOutputTurnList = components['schemas']['RawOutputTurnList']
+export type RawOutputTurn = components['schemas']['RawOutputTurn']
 export type EvidenceRegion = components['schemas']['EvidenceRegion']
 export type EvidenceReadings = components['schemas']['EvidenceReadings']
 export type CaptureEvidenceObservation = components['schemas']['CaptureEvidenceObservation']
