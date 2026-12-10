@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md); reuse recommendation: custom CSS on the existing stack, no new dependency.
 - Design: [design.md](design.md) (D1–D7).
 - Spec: [photo-framing](specs/photo-framing/spec.md), a new capability.
-- Change name: `frame-photos-by-shape`; item BI-042 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Change name: `frame-photos-by-shape`; item BI-044 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
 
@@ -56,7 +56,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 1.1 Confirm the dimension sources (pages, regions, figures) and the token names for the stage ground.
 
-- [ ] 1.2 RED: add `photo-frame.test.ts` covering shape boundaries, clamps, `fitsTile`, `chipWidth`, `fitBox` and `viewerFit`, and a `PhotoStage` test for the foreground, the `aria-hidden` copy and failure; run them and see them fail.
+- [ ] 1.2 RED: add `photo-frame.test.ts` covering shape boundaries, clamps, `tileFit`, `chipFrame`, `fitBox` and `viewerFit`, and a `PhotoStage` test for the foreground, the `aria-hidden` copy and failure; run them and see them fail.
 
 - [ ] 1.3 GREEN: implement `photo-frame.ts`, `PhotoStage` and `RegionChip`; run the tests.
 
@@ -84,7 +84,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 2.2 RED: add the thin-region tile regression; see it fail.
 
-- [ ] 2.3 GREEN: render tiles through `PhotoStage` with `fitsTile`; run the tests.
+- [ ] 2.3 GREEN: render tiles through `PhotoStage` with `tileFit`; run the tests.
 
 - [ ] 2.4 Inspect the screenshot diff and attach the changed shots to the PR.
 
@@ -94,13 +94,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Outcome: Capture's grids lay whole photos in rows of one height, with clamped, labelled extremes.
 
-- Scope and approach: `ui/EvidenceTile.tsx` (`EvidenceGrid`, `EvidenceTile`), `media/EvidenceFileTile.tsx` and the Capture grid callers (D4).
+- Scope and approach: paths under `frontend/src/components/`: `ui/EvidenceTile.tsx` (`EvidenceGrid`, `EvidenceTile`), `media/EvidenceDragHandle.tsx` (sets the ratio on the grid child), `media/EvidenceGroupPanel.tsx` (computes it), `media/EvidenceFileTile.tsx` (passes the clamp to the caption) and `media/UploadTile.tsx` (keeps 4:3) (D4).
 
 - Prerequisites: Task 1's geometry.
 
 - Acceptance: spec "Capture shows evidence in justified rows" scenarios.
 
-- TDD approach: tests expect the tile's ratio property, the "Page" and "Wide" labels, and 4:3 without a page; they fail before the change. Row layout is checked in a browser, since jsdom does not lay out.
+- TDD approach: tests expect the drag card's ratio property, the "Page" and "Wide" captions, and 4:3 without a page; they fail before the change. Row layout is checked in a browser, since jsdom does not lay out.
 
 - Verification: Capture, drag, selection and removal tests; browser captures at 1440, 1024, 720 and 390 px.
 
@@ -112,7 +112,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 3.3 GREEN: implement the rows and the spacer; run Capture tests.
 
-- [ ] 3.4 Check rows in the browser at the four widths, light and dark; attach captures.
+- [ ] 3.4 Check rows in the browser at the four widths, light and dark, including that a phone tile's handle and checkbox do not overlap; attach captures.
 
 ## 4. Evidence viewer by shape, with a rail
 
@@ -124,9 +124,9 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Prerequisites: Task 1.
 
-- Acceptance: spec "The evidence viewer fits by the page's shape" scenarios.
+- Acceptance: spec "The evidence viewer fits by the page's shape" and "Review places observations beside portrait pages" scenarios; the `capture-media` delta's viewer density scenarios.
 
-- TDD approach: with a stubbed `ResizeObserver` size, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
+- TDD approach: with stubbed root and stage sizes, tests expect the rail beside a portrait page at 680 px and below at 480 px or for a landscape page, and the image's rendered size to equal the fitted size at zoom 1; they fail today.
 
 - Verification: viewer and Review tests, existing full-resolution tests, browser captures.
 
@@ -136,7 +136,9 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 4.2 RED: add rail placement and fit regressions; see them fail.
 
-- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`; run the tests.
+- [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; update existing viewer tests with height stubs and the rewritten density case; run the tests.
+
+- [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
 
 - [ ] 4.4 Check Review › Lots in the browser with portrait and landscape lots; attach captures.
 
@@ -150,9 +152,9 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Prerequisites: Tasks 1 and 4.
 
-- Acceptance: spec stage scenarios for Processing › Images; "Image fails".
+- Acceptance: spec stage scenarios for Processing › Images, "Open a Processing › Images card" and "Image fails"; `capture-media` "Open on its own".
 
-- TDD approach: a test expects one stage per file with the file name and links; it fails while each file embeds a viewer.
+- TDD approach: a test expects one stage per file with the file name and the per-version preview links, and that opening it shows a dialog with the viewer's version choice; it fails while each file embeds a viewer.
 
 - Verification: Processing tests, browser captures.
 
@@ -162,7 +164,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 5.2 RED: add the card regression; see it fail.
 
-- [ ] 5.3 GREEN: implement the cards; run the tests.
+- [ ] 5.3 GREEN: implement the cards and their viewer dialog; run the tests.
 
 - [ ] 5.4 Check Processing › Images in the browser; attach captures.
 
@@ -172,7 +174,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Outcome: the region editor and question pictures are capped in height with overlays aligned; the Capture file viewer has a fixed stage; figure thumbnails share one height.
 
-- Scope and approach: `review/RegionStage.tsx`, `media/MediaEvidenceCard.tsx`, `processing/FigurePicture.tsx`, `processing/FigureThumbnails.tsx` (D6).
+- Scope and approach: `review/RegionStage.tsx`, `media/MediaEvidenceCard.tsx`, `processing/FigureTile.tsx` (the card cap), `processing/FigureThumbnails.tsx` (D6). `FigurePicture` and `FigureMarks` keep their geometry.
 
 - Prerequisites: Task 1.
 
@@ -192,19 +194,21 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 6.4 Check outlines and marks in the browser on portrait and landscape photos; attach captures.
 
+- [ ] 6.5 Update the question pictures' description ("One picture fills the card") in `frontend/ARCHITECTURE.md`.
+
 ## 7. Region chips beside readings
 
 - PR delivery: PR-D.
 
 - Outcome: Examine, Review observations, unassigned observations and session history show region chips with widths from the region, and history crops reserve their box.
 
-- Scope and approach: `processing/ExamineView.tsx`, `operator/LotObservations.tsx`, `operator/UnassignedObservations.tsx`, `processing/history-styles.ts` and its users (D6, D7).
+- Scope and approach: `processing/ExamineView.tsx`, `operator/LotObservations.tsx`, `operator/UnassignedObservations.tsx`, `processing/history-styles.ts` and its two callers, `processing/ObservationReading.tsx` (pixel region dimensions, plain fit for other regions) and `processing/PhotoViewDetails.tsx` (`view.delivered`) (D6, D7). Chips are 56 px in Examine and 64 px in Review.
 
 - Prerequisites: Task 1.
 
-- Acceptance: spec "Region chips take their width from the region"; "Image arrives late".
+- Acceptance: spec "Region chips take their width from the region"; "Image arrives late" and "Crop of unknown shape"; `capture-media` narrow-region scenario.
 
-- TDD approach: tests expect a 96 px chip for a 3:2 region at 64 px and a fitted 192 px chip for a slip line, and `width`/`height` on history crops; they fail today.
+- TDD approach: tests expect a 96 px chip for a 3:2 region at 64 px and a fitted 192 px chip for a slip line, and history crops in a fixed box with or without dimensions; they fail today.
 
 - Verification: touched component tests and browser captures.
 
@@ -230,8 +234,8 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 8.2 Run the overlap check, then sync the delta spec into `openspec/specs/photo-framing/spec.md`.
 
-- [ ] 8.3 Record final open items in `notes.md`, archive the change and update the index link and BI-042's status.
+- [ ] 8.3 Record final open items in `notes.md`, archive the change and update the index link and BI-044's status.
 
 ## Delivery evidence and lifecycle follow-up
 
-Each PR records the reviewed SHA, the review rounds, the checks and CI results, and attaches screenshots and browser captures rather than committing them. BI-042 is In progress while PRs land and moves to Done once PR-A to PR-D have merged and the captures show the spec's scenarios. Deferred limits (chip padding, opening at the cited line) are listed in each PR body and in `notes.md`.
+Each PR records the reviewed SHA, the review rounds, the checks and CI results, and attaches screenshots and browser captures rather than committing them. BI-044 is In progress while PRs land and moves to Done once PR-A to PR-D have merged and the captures show the spec's scenarios. Deferred limits (chip padding, opening at the cited line) are listed in each PR body and in `notes.md`.

@@ -17,6 +17,17 @@ None yet.
   - **Non-goals.** Server, contract and decoder changes; padding around region crops; scrolling to a cited line.
   - **Blocking bar.** A real operator reaches it in normal use on a deployed surface: an image cut that must be seen whole, a layout that shifts on load or between lots, an overlay out of place, a lost interaction, or an accessibility regression. Cosmetic spacing differences from the canvas are non-blocking.
 
+- **2026-12-11T16:10+11:00, plan review round 1:** an independent read-only reviewer found seven blocking findings, all fixed in the plan:
+  - BI-042 had been taken on `main` (#587), so the item is now BI-044;
+  - Capture's row rule moved to the grid's own children (`EvidenceDragHandle`, `UploadTile`) with a numeric fallback;
+  - Capture clamps to 0.75 with 132/150 px rows, so tiles keep room for their controls, and the "Page"/"Wide" label moved to the caption;
+  - the viewer's one-height rule now excepts strips;
+  - MODIFIED deltas cover `capture-media` and `processing-workspace` requirements the change alters;
+  - session history crops are a fixed box, not chips, with both callers' dimension sources named;
+  - Processing › Images cards open the viewer in a dialog and keep their preview links.
+  - Non-blocking points folded in: measuring the viewer root separately from the stage, the zoom scroller's composition, observations without media, the figure cap living in `FigureTile`, chip heights per surface, surfaces left unchanged, `frontend/ARCHITECTURE.md` updates, and reverting stray index blank lines.
+- **Pre-review impact check for round 2:** the fixes touch only planning text. Searched the change for every renamed rule (`fitsTile`, `chipWidth`, `0.6`, `BI-042`, `session history`, `full width`) and updated each match in the proposal, specs, design and tasks.
+
 ## Open items
 
 - Chip padding is deferred (design D3).

@@ -11,7 +11,7 @@ The requested design is the "Photos of any shape" section on the Proposals page 
 ## Change identity and linked items
 
 - Change: `frame-photos-by-shape`
-- Item: BI-042 — Frame photos by shape, in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Item: BI-044 — Frame photos by shape, in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Current behavior and evidence
 
@@ -41,7 +41,7 @@ Non-goals:
 - No server, contract or decoder change. Batch thumbnails keep `cover` without dimensions; adding inbox dimensions is not needed for a fixed square.
 - No padding around region crops. Crops are served exactly to the region; padding would need a new crop route parameter or the full page loaded per chip (see design D3).
 - The document case opens at fit-width at the top of the page. Scrolling to the line an observation cites needs the viewer to know which observation is being inspected, which it does not today; recorded as a limit.
-- No change to rendition sizes, zoom limits, crop editing or the masthead and batch thumbnails.
+- No change to rendition sizes, zoom limits, crop editing or the masthead and batch thumbnails. Images review's crop previews, the question dialog's whole-page view and the crop dialog's output preview already fit fixed boxes and are left as they are.
 
 ## Reuse and dependency assessment
 
@@ -65,7 +65,8 @@ Recommendation: custom CSS on the existing stack. It meets the goal with no depe
 
 ### Modified capabilities
 
-None. `capture-media`'s "Media previews fit their surface" (which renditions load) and `processing-workspace`'s "Questions show the agent's pictures" (order, layout counts, marks) still hold unchanged; this change adds how the pictures are framed.
+- `capture-media` — "Media previews fit their surface": the narrow-region scenario now describes a fitted region chip, and the high-density viewer scenario is stated against the fitted width, with a portrait case added.
+- `processing-workspace` — "Questions show the agent's pictures": one picture shows across the card within a height cap, not at full width.
 
 ## Impact and dependencies
 

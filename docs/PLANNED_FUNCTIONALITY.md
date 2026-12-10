@@ -107,25 +107,16 @@ Build the backend for the design-refresh controls that BI-014 shipped disabled, 
 #### BI-022 — Agent stage inputs and outputs
 
 Give each processing agent its own job, the context earlier stages found, and an output something actually uses.
-
 - Examine, Research and Images each get a sealed brief that weighs the operator's corrections, answers and notes first.
-
 - Each stage publishes a typed output that the server keeps within the stage's scope, and Images proposes crop recipes the app renders.
-
 - The Inventory agent is replaced by an app-side Match step. Match searches InvenTree after Examine, after Research identifies an item, and before approval, and asks the operator before spending research or photo work on a Part that may already exist.
-
 - The repository's skills become per-stage instruction packs and intake MCP tools.
-
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
-
 - Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320) the effects cutover (#328) and the lot group views (#338) have merged. The switch-on is split into the VM stage profile (PR-G2a, in progress), the activity popover's Match row (PR-G2b) and activation with the cutover and the live requalification on the VM (PR-G2c). All-candidate Match pagination is still open.
-
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, and multi-lot sessions with their caps, and a new profile with a live requalification, in eleven PRs after the plan.
-
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2 waits for, is satisfied. The live requalification needs Mitch's go-ahead.
-
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -268,7 +259,7 @@ Settings › Agents saves each control as it changes and each credential as its 
 
 ### Medium
 
-#### BI-042 — Frame photos by shape
+#### BI-044 — Frame photos by shape
 
 Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
 
