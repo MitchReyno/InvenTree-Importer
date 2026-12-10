@@ -147,7 +147,8 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
   - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes.
-  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`.
+  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`. The feature files get the same treatment: until task 3 adds the suffix, task 1 lists them explicitly in `feature` and excludes them from `component`, so no project is empty in PR-A.
+  - Each per-project timing step first checks collection. A project declared empty is skipped with a note; a project that unexpectedly collects nothing fails the step.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
 - **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
   - The one-time migration comparisons are separate checks:
@@ -157,55 +158,60 @@ Tests stay colocated, because the frontend guidelines and existing structure put
   - So later additions and splits pass the permanent gate.
 - **Restoration:** `restoreMocks`, `unstubGlobals` and `unstubEnvs` become true for every project. The three files that leave stubs in place are fixed in the same PR.
 
-### Placement is enforced by a capability check, with ESLint for fast feedback
+### Placement is enforced at runtime for unit and policy tests, and statically for tiers
 
-Two mechanisms enforce placement. Both work from **capabilities**: what a test can start, rather than which module names it imports.
+Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer each time: a support wrapper, then an application class (`BlobStore`), then a returned method whose default transport is real HTTP (`inventory/read-target.ts:48–60`). No static analysis can follow every wrapper, closure or returned function. So placement is decided where the effect happens, not where it is imported.
 
-**1. A capability map for support code.** `tooling/test-placement/capabilities.cjs` walks the import graph of the support code tests can reach: `tests/support/` and `tests/fixtures/` in each package, `frontend/src/test/`, and the `test-kit` workspace through its exports. It ignores `import type` and `export type`. Each module is tagged with the capabilities it uses directly or through other support modules:
+**1. A runtime guard, the authority for unit and policy tests.** `tooling/test-placement/guard.mjs` is a preload: `--import` for `node:test`, and a `setupFiles` entry for Vitest's `unit`, `unit-dom` and `policy` projects.
 
-| Capability | Direct sources |
+- **Activation.** It activates only when the running test file is under `tests/unit/` or `tests/policy/`, or is a frontend `*.test.ts`, `*.dom.test.ts` or `*.policy.test.ts` file. So one package script can run unit and integration files together.
+- **What it blocks.** It replaces the Node built-ins that start effects, then calls `module.syncBuiltinESMExports()` so ES module imports see the replacements as well:
+  - `child_process` (every spawn, exec and fork form, sync included);
+  - `worker_threads.Worker`;
+  - socket connect and listen in `net`, which also covers `http`, `https`, `http2` and `pg`;
+  - `dgram.createSocket`;
+  - every filesystem write form (callback, sync and promise): writes, appends, `mkdir`, `mkdtemp`, `rm`, `rename`, `copyFile`, `symlink`, `truncate` and `open` with a write flag.
+- **Failures.** A blocked call throws `test_placement_guard: <capability> in <file>`. The test fails wherever the call came from: directly, through support code, through the kit or through `src`.
+- **Reads stay allowed,** so unit tests read fixtures and policy tests read source.
+- **Exceptions.** A file may name an exception in a `test-placement-allow: <capability> <reason>` header comment. The guard reads it at activation, and the placement check lists every exception, so review sees each one.
+- **Real waits** cannot be blocked without breaking the runners' own timers. They show up instead as time, which the unit budgets and the elapsed-time gates measure. Fake timers (`t.mock.timers`, Vitest's) are the rule, stated in the root `TESTING.md`.
+
+**2. A static check, for tiers and fast feedback.** `tooling/test-placement/check.cjs` keeps a capability map of support code: `tests/support/` and `tests/fixtures/` in each package, `frontend/src/test/`, and the `test-kit` workspace through its separate exports. It ignores type-only imports. It enforces what the guard does not:
+
+| Location | Rule |
 | --- | --- |
-| `db` | `support/database.ts` (`isolatedDatabase`), runtime `pg` imports that construct a `Pool` or `Client` |
-| `process` | runtime `node:child_process` and `node:worker_threads` imports |
-| `network` | runtime `node:net`, `node:http`, `node:https`, `node:http2` and `node:dgram` imports |
-| `docker` | `support/docker` helpers and `INTAKE_MEDIA_DECODER_IMAGE` users |
-| `timers` | real `setTimeout` or `setInterval` waits, or `node:timers/promises` |
-| `fs-write` | filesystem writes or temporary directories: `mkdtemp`, `writeFile`, `mkdir`, `rm`, `rename` and their sync and promise forms. Reads stay allowed, so unit tests can read fixtures and policy tests can read source. |
+| any test | sits in an approved location and name for its package |
+| `*/local/` | reaches no `db` support (`isolatedDatabase` and the modules that call it) |
+| `*/pg/` | reaches `db` support |
+| unit and policy files | import no support module tagged `db`, `process`, `network` or `fs-write`. This catches a misplaced file before its first run, but the guard decides. |
+| frontend `*.test.ts` | contains no JSX |
 
-**Effectful application entry points.** Following every `src` import would tag nearly every test `db`, because repository modules import `pg` at runtime even when a test uses only their pure functions. So the map does not walk `src`. Instead, `tooling/test-placement/effects.cjs` declares capability summaries for the `src` exports that perform I/O when called. For example, `BlobStore` (`src/media/blob-store.ts:119–159`) is `fs-write`, and the process spawners are `process`. A test that imports a summarised export inherits its capabilities.
-- **Keeping the table complete.** A policy test fails when a `src` module that directly uses a write, process, network or database API exports something the table neither summarises nor marks as reviewed-pure.
-- **The control case.** A unit-placed test that imports the real `BlobStore`, without importing `node:fs` itself, must fail.
+`support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. The check runs in `pnpm lint` and the CI lint job.
 
-For example, `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. A test file has its own direct capabilities plus those of every support module it imports.
+**ESLint** flags direct runtime imports of `node:child_process`, `pg` and `@dbos-inc/dbos-sdk` in unit and policy files, using `@typescript-eslint/no-restricted-imports` with `allowTypeImports: true`, so editors show the error immediately.
 
-**2. Rules per kind and tier.** `tooling/test-placement/check.cjs` applies the rules below, and runs in `pnpm lint` and the CI lint job:
+**Tests.** `tooling/tests/test-placement.test.mjs` covers the guard and the check with cases cut from real files:
 
-| Location | Must not have | Must have |
-| --- | --- | --- |
-| `unit/`, `policy/` (intake-server, contracts, media-decoder) | `db`, `process`, `network`, `docker`, `timers`, `fs-write` | – |
-| frontend `unit`, `unit-dom` and `policy` projects | `db`, `process`, `network`, `docker`, `timers`, `fs-write`, and JSX (`unit-dom` may use the DOM, nothing else) | – |
-| `*/local/` | `db` | – |
-| `*/pg/` | – | `db` |
-
-- **Type-only imports never count.** So `projection-gate.test.ts` can import `Pool` types next to a fake pool and stay a unit test.
-- **The fake timers check** accepts `t.mock.timers` and Vitest fake timers.
-- **Exceptions** are written as a `test-placement-allow: <capability> <reason>` comment in the file. The check lists them in its output, so review sees each one.
-
-The check's tests in `tooling/tests/test-placement.test.mjs` use cases cut from real files:
-
-- the fake-pool unit test with a type-only `pg` import, which must pass;
-- a `local` file importing `support/lot-pipeline.ts`, an indirect `db`, which must fail;
-- a `local` file using `support/capture-process.ts` under `unit`, which must fail;
-- a `pg` file with no `db` capability, which must fail;
-- `synthetic-lead.test.ts` placed under `unit`, which must fail: it writes and rereads checkpoints in temporary directories (`synthetic-lead.test.ts:682–701`), so it is `integration/local`;
-- a valid control for each location.
-
-**ESLint stays for the simplest rule.** A small block in `eslint.config.mjs` applies only to unit and policy files. It flags direct runtime imports of `node:child_process`, `pg` and `@dbos-inc/dbos-sdk`, using `@typescript-eslint/no-restricted-imports` with `allowTypeImports: true`, so editors show the error immediately. The check script is the authority; ESLint duplicates only the direct-import case for fast feedback.
+- **Must fail under the guard:**
+  - a unit file calling the real `BlobStore` (`fs-write` through `src`);
+  - a unit file calling `configureReadTarget(...).probeWith` with its default transport (`network` through a returned method);
+  - `synthetic-lead.test.ts`'s checkpoint writes (`fs-write`);
+  - `owned-resources.test.ts`'s real-child cases (`process`).
+- **Must pass under the guard:**
+  - the same `probeWith` with an injected fake transport;
+  - the fake-pool unit test with a type-only `pg` import;
+  - a policy test that reads source.
+- **Static-check cases:**
+  - a `local` file importing `support/lot-pipeline.ts` must fail;
+  - a `pg` file with no `db` support must fail;
+  - a valid control for each location.
+- **Guard activation:** the guard is inactive for an `integration/local` file run by the same command.
 
 Rejected:
 
-- **ESLint rules alone:** module-name rules miss capabilities reached through support wrappers, and reject type-only imports unless configured carefully.
-- **A custom ESLint plugin:** the transitive graph walk is simpler as a script.
+- **Declared effect summaries for `src` exports**, tried in round 7: a completeness rule over modules that use effects directly still misses wrappers and returned methods (round 8). The guard sees the effect itself.
+- **Node's permission model** (`--permission`): Node 24.22.2 has no network permission, `tsx` writes its own cache, and the permission set is per process, not per test file.
+- **ESLint rules alone, or a custom plugin:** both see imports, not effects.
 
 ### Speed budgets and run profiles
 
@@ -273,7 +279,7 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
 | `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
 | `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
-| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. The existing regressions (`tests/owned-resources.test.ts`) move with it. | #425's call sites, which still register their own `t.after` hooks out of order |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
@@ -348,10 +354,15 @@ Where a feature test only checks a rule that a pure function or repository owns,
 For `App.test.tsx` specifically:
 
 - the 17 `fetch` stubs become the fake transport, which closes #418 and #557;
-- the no-database transition tests (#456) start with a dirty Capture draft held while the database was online. The fake then goes offline, answering 404 for Capture and live routes as the real no-database server does, and comes back. The tests assert:
-  - the draft survives;
-  - the Capture read after adoption is a fresh read;
-  - the live socket in use after adoption was opened after adoption, not before;
+- the no-database transition tests (#456) cover two distinct histories, as today, with the fake answering 404 for Capture and live routes while offline, as the real no-database server does:
+  - **Dirty handoff.** A dirty Capture draft is made while the database is online. The fake goes offline and comes back. The tests assert:
+    - the draft survives;
+    - the Capture read after adoption is a fresh read;
+    - the live socket in use was opened after adoption.
+  - **Clean cold boot** (`App.test.tsx:3225–3308`). The app starts with no database, no Capture and no live socket. The database comes online and the app adopts it automatically. The tests assert:
+    - a fresh socket is opened after adoption;
+    - the CSRF token rotates within the same history;
+    - no write is sent while the write latch stays closed;
 - the real-time waits become fake timers;
 - the full-`App` tests that time out under load (#419) are split so every feature test meets the feature budget. The tests named in #419 are repeated five times under load with no timeout.
 
@@ -452,7 +463,7 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 | Claim | Check | Boundary it establishes |
 | --- | --- | --- |
 | A move keeps every test in its tier | Before and after each move PR, collect test names and pass/skip/todo counts per tier from the JUnit and Vitest JSON reports, summing PG and process shards, then diff them. The multisets must be identical per tier, and each project's collected files must equal its baseline with no file twice. | Fast tiers locally; PG and process tiers through CI's JUnit artifacts on the base and the PR |
-| Placement rules catch what they claim | `tooling/tests/test-placement.test.mjs` runs the capability map and the check against cases cut from real files, each breaking one rule, plus a valid control per location | The rules and the check, not the classification's accuracy |
+| Placement rules catch what they claim | `tooling/tests/test-placement.test.mjs` runs the guard and the check against cases cut from real files, including effects reached through `src` wrappers and returned methods, plus valid controls | The guard covers effects through any call path; the static check covers tier rules |
 | The classification is right | The check passes on the moved tree; a reviewer reads `classification.json` | Grep-based and reviewed, so not proof that every file's kind is ideal |
 | Budgets and profiles | Unit tests of `report.cjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
 | Kit helpers | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL. | In-memory behaviour |
@@ -487,7 +498,7 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 
 ## Risks and open decisions
 
-- **Classification errors.** Some files will land in the wrong kind. The capability check catches the expensive mistakes: a database, process or real timer in a unit file, or a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.
+- **Classification errors.** Some files will land in the wrong kind. The runtime guard catches every process, socket or file write in a unit or policy file, the budgets catch real waits, and the static check catches a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.
 - **End-to-end stack startup in CI is unproven.** Journey 1 proves it first.

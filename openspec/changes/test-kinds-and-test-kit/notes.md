@@ -21,7 +21,7 @@ None yet.
     - the outlier splits;
     - the end-to-end layer;
     - the root and per-package `TESTING.md` files;
-    - the ten known issues it says it fixes.
+    - the known issues the proposal lists as fixed (nine since round 1 dropped #414).
   - **Non-goals:**
     - the backend Python tests;
     - product behaviour;
@@ -241,3 +241,28 @@ Impact check of these fixes:
 - **`ref` input.** Readers: the three checkouts in `intake-database.yml` (`grep -n "actions/checkout" .github/workflows/intake-database.yml`). Every one takes the input. `ci.yml` passes no `ref`, so PR CI is unchanged.
 - **Effect summaries.** Readers: the capability map, and every test importing a summarised export. Tests already classified `integration` or above are unaffected. A unit test importing one, such as `media-blob.test.ts` if it were unit, would now fail, which is intended.
 - **Class check.** Findings 3 here and 3 in round 1 share a class: capabilities reached indirectly. The rule is now written once, in the design's capability section, and covers support code, kit exports and `src` exports. Any further boundary goes into the same table rather than a new mechanism.
+
+### Round 8 (2026-12-11, GPT-6.2 Sol, reviewed `39f3f559`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **Moving `owned-resources.test.ts` into the kit dropped its real-child regressions from required CI.**
+   - Fixed: it stays in the intake fast tier, as `integration/local`, with its import redirected. The kit's own tests become a step in the required intake job.
+2. **PR-A would time an empty `feature` project.**
+   - Fixed: a temporary explicit `feature` list, as for `unit-dom`. Timing checks collection first and fails on an unexpected empty project.
+3. **Placement still missed effects reached through application wrappers and returned methods** (`configureReadTarget(...).probeWith` defaults to real HTTP).
+   - This is the third round with this class (rounds 1, 7, 8). Per the review standards, the design changed rather than patching another case.
+   - A runtime guard now blocks process, worker, socket and file-write calls inside unit and policy tests, whatever the call path. The static check remains only for tier rules and early feedback, and the declared `src` effect summaries are dropped.
+4. **The #456 rewrite merged two histories.**
+   - Fixed: the dirty handoff and the clean cold boot keep separate tests, each with its own assertions.
+5. **Minor: the notes' issue count.** Fixed.
+
+Impact check of these fixes:
+
+- **Runtime guard.**
+  - Readers: every unit and policy file. Files the static map once let through as unit, yet which perform effects through `src`, now fail at runtime. That is intended, and task 2's classification moves them to `integration/local` in the same tier, so CI membership is unchanged.
+  - The guard is active only for unit and policy paths, so integration files run by the same command are unaffected. A test checks that.
+  - Vitest's `unit-dom` runs in jsdom; jsdom itself does not use the blocked Node APIs for a test that does no I/O, and task 1's RED runs confirm it.
+- **`effects.cjs` dropped.** Its mentions are removed from the design and tasks (`grep -n "effects.cjs"` shows none left).
+- **Temporary feature list.** Its readers are the `feature` and `component` projects and the collection check. Task 3 removes the list with the renames.
+- **Class closure.** Indirect capabilities are now stopped at the effect, so no further boundary needs a mechanism. If a future round finds an effect the guard does not block, the fix is one more API in the guard's list.

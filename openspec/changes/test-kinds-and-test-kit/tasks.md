@@ -73,7 +73,7 @@ Verification rows are numbered in the order of the design's verification table.
     - `AGENTS.md` (Testing, the guidelines-first list, the project map) and the three `CODE_GUIDELINES.md` files linking to them.
     - Each package file describes the layout its package will have after task 2 or 3, marked as the target until those tasks land.
   - Placement:
-    - `tooling/test-placement/capabilities.cjs` and `check.cjs`, plus the small ESLint block, as the design describes;
+    - the runtime guard `tooling/test-placement/guard.mjs` and the static `check.cjs` (with its support-code capability map), plus the small ESLint block, as the design describes;
     - `pnpm lint:tests` in `pnpm lint` and the CI lint job;
     - rules apply only to the new path names, so the unmoved tree passes.
   - Budgets:
@@ -118,12 +118,12 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
 - [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The capability map with `effects.cjs`'s summaries of effectful `src` exports, its completeness policy test, and the `BlobStore` unit-placement control. Type-only imports are excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
+  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` for `node:test` unit and policy runs and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. Its RED cases are the `BlobStore` and default-transport `probeWith` controls, which must fail, and the injected-fake `probeWith`, which must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
   - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
   - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
 - [ ] 1.4 Frontend Vitest projects and mock restoration.
-  - [ ] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` list and setup scoped to jsdom.
+  - [ ] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` and `feature` lists, and setup scoped to jsdom. Per-project timing checks collection first and fails on an unexpected empty project.
   - [ ] 1.4.2 The permanent collection check against the current checkout's test inventory, run in CI, plus the one-time comparison with the 1.1.3 baseline.
   - [ ] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
 
@@ -211,7 +211,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The 9 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
   - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
-  - The temporary list removed.
+  - The temporary `unit-dom` and `feature` lists removed.
 
 - Prerequisites: task 1.
 
@@ -256,7 +256,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `TEST_PROFILE=ci` set in every CI job that runs tests.
   - Each harness logs the (variant ID, seed, steps) tuples it executed; the variant ID covers every scenario-changing input, such as `labelOnly`.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
-  - The existing `ownedResources` helper and its regressions moved into the kit unchanged; the files listed in #425 moved onto it.
+  - The existing `ownedResources` helper moved into the kit unchanged. Its regression file stays in the intake fast tier with its import redirected, and the kit's own tests become a step in `Test / Intake contracts and HTTP`. The files listed in #425 move onto the kit's helper.
   - The seven harnesses' knobs read the profile; `SEQUENCE_SEED` replays one seed.
   - The synthetic lead's sequence test split into one top-level test per mode and seed chunk, keeping every mode, seed and order.
   - `.github/workflows/deep.yml` with `timeout-minutes` per job.
@@ -268,7 +268,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach:
   - Kit modules are written test-first. RED cases:
-    - `owned`, already covered by the moved `owned-resources.test.ts` regressions: one for retain-on-failure, one for `continuePastFailure`;
+    - `owned`, covered by the existing `owned-resources.test.ts` regressions, which stay in the intake fast tier and still run once, including the real-child cases; the PR body compares their case names with the base;
     - the fake pool refusing unknown SQL;
     - `until` reporting its named deadline;
     - `profile` rejecting unknown values and choosing `ci` under `CI`.
@@ -431,7 +431,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - TDD approach:
   - As task 6.
-  - #456: the new assertions are written first against the old fixture and must fail there. The draft must have been made while the database was online, and the socket in use must have been opened after adoption.
+  - #456: both histories from the design keep separate tests: the dirty handoff and the clean cold boot. The new assertions are written first against the old fixture and must fail there. For the dirty handoff: a draft made online, and a socket opened after adoption. For the cold boot: a fresh socket, token rotation and zero writes.
   - #419: the tests it names are run five times under load (`pnpm test:frontend` with the intake fast suite running alongside) with no timeout, and each split file meets the feature budget in CI.
 
 - Verification:
