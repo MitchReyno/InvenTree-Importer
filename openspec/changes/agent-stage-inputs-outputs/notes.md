@@ -1096,6 +1096,16 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`stageCause` order:** `match_unsettled` before `done` affects every reader of row state (bars, popover pill, headline). Examine's lots still to be matched now read queued rather than done; held successors are unchanged.
 - **Chip spinner:** Processing and Match-only chips spin from segments; import chips still from the import's steps.
 
+### PR-G2b review round 14 (Codex gpt-6.2-sol, `323005c6`, 2026-12-11)
+
+- **Four blocking, open; the loop is not converging** (blocking per round from 9: 3, 2, 3, 3, 4, 4). Every case is two inputs refreshed at different times (the header read, the attention read, retained counts) feeding one display part.
+  - The chip spins from retained counts after the headline says Updating (spinner not gated on `fresh`).
+  - The popover heading's pill falls back to an older listed job when the newer counted rows are all done (`countedBatchState`).
+  - A working row lets an older read's `active` label ("Import working") name the headline.
+  - With `work_truncated`, a counted batch with no active row claims idle; the counts don't cover imports.
+  - Non-blocking: the property test's generator produces states the server can't (more unsettled lots than lots, Match subcounts above unsettled) and never varies sessions, lane, truncation or read order.
+- Stopped after the authorised rounds; a design decision is put to Mitch.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)
