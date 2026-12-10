@@ -86,8 +86,12 @@ function readJunit(xml, packageName) {
 
 /** Per-file execution time from a Vitest JSON report; the list gives each file's project. */
 function readVitest(report, projectList, frontend = 'frontend') {
+  // The collection list's paths are relative to the frontend; the report's are absolute.
   const projects = new Map(
-    projectList.map(({ file, projectName }) => [repositoryPath(file), projectName]),
+    projectList.map(({ file, projectName }) => [
+      repositoryPath(file.startsWith('/') ? file : join(ROOT, frontend, file)),
+      projectName,
+    ]),
   )
   return report.testResults.map((result) => {
     const path = repositoryPath(result.name)

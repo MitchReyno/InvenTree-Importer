@@ -19,7 +19,7 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 - **Nested `node:test` runs.** A child `node --test` inherits `NODE_TEST_CONTEXT` and skips its files, and TAP output does not map tests to files. The guard controls each run in a fixture of their own with that variable removed, and are judged by exit status, the guard's diagnostic and the pass counts.
 - **Vitest probes write into `frontend/src`.** The Vitest guard tests write a probe file there for the duration of the test and delete it. A frontend run at the same moment could collect it.
 - **`formatting.test.mjs` was broken on `main`.** Its fixture links `backend`, so `uv run` resynced the shared environment and rewrote its scripts' shebangs to the fixture's temporary path; it also lacked `typed-rules.mjs`, the placement ESLint module, the package `tsconfig.json` files and a `media-decoder/src` file. It now runs with `UV_NO_SYNC=1` and copies those inputs.
-- **The budget tests came after the report.** `test-budgets.test.mjs` was written once `report.cjs` existed, so it was not seen failing first.
+- **The budget tests came after the report.** `test-budgets.test.mjs` was written once `report.cjs` existed, so it was not seen failing first. It was run against an empty `report.cjs` afterwards: 12 of 16 tests failed, and the 4 that passed test the runner, not the report. With the frontend path join of PR-A round 1, finding 2, reintroduced, 2 failed. The file was restored from a copy each time.
 - **Frontend failures under load.** Two full runs on a busy machine failed 17 and 69 tests, all timeouts or later DOM lookups; every failing file passed alone. A quiet full run passed all 2,796 tests, with the same name multiset as the baseline.
 
 ## Decisions made during implementation
@@ -329,3 +329,29 @@ Impact check of these fixes:
 - **The base-SHA trigger.** It reads only `pull_request` events, and dispatch runs keep their `sha` input.
 
 Pattern across rounds 6–10: one class recurred, effects reached indirectly. It was closed by a design change in round 8 (the runtime guard), and rounds 9–10 found only wiring of that guard. Every other finding was a one-off wiring or fixture fidelity detail: workflow refs, globs, routes, fixture histories. Over 10 rounds, the overall design changed twice: tier preservation in round 1 and the runtime guard in round 8.
+
+## PR-A review rounds
+
+### PR-A round 1 (2026-12-11, GPT-6.2 Sol, reviewed `d61a924d`)
+
+Scope and bar: task 1 of `tasks.md`. A finding blocks if it loses, skips or weakens a test, breaks a required check, lets a guarded file make a blocked effect unnoticed or blocks the toolchain, makes a documented claim false, or leaves a ticked task undelivered. Nine blocking findings, all fixed:
+
+1. **CI never ran `lint:tests`.** Fixed: a `Check test placement` step in the TypeScript lint job, with a route test for guard, budget and test-file changes.
+2. **Every frontend timing was unclassified.** The collection list has frontend-relative paths and the Vitest report absolute ones. Fixed by resolving the list against the frontend. The test fixture had made both formats agree, so it now uses the formats each tool writes.
+3. **`execFile`'s promisified form and `mkdtempDisposable` bypassed the guard.** Fixed: the custom promisifier is wrapped and the disposable temporary-directory calls are guarded. Controls check the diagnostic, and that the child never ran.
+4. **Vitest could pass a file after a violation**, through `test.fails`, a passing retry or a `beforeAll` cleanup. Fixed: a file-level record the per-test check cannot clear, checked in the setup file's `beforeAll` cleanup. A probe showed that cleanup runs after every hook of the file and that a throw there fails the file.
+5. **A quoted or split directive could grant an exception.** Fixed: `allow.cjs` reads only leading `//` lines with the reason on the same line, for both the guard and the static check; a malformed directive fails.
+6. **The static check ignored `#/` imports.** Fixed: `#/x` resolves to `<package>/src/x`, and support is any package's `src/test`.
+7. **JSX in a `.test.ts` file went unseen**, because it does not parse as TypeScript. Fixed: such a file is read again as TSX; a type assertion stays clean.
+8. **The timed runs came before the collection check.** Fixed: CI writes the collection list first and the runner plans from it, failing on an empty project before timing and skipping a declared-empty one with a note.
+9. **Task 1.2 was ticked though the budget suite was never seen failing.** Recorded above, with the negative runs.
+
+Findings 3, 4 and 5 are one class: ways past the guard. The new controls were run against the pre-fix guard and hook: all eight failed.
+
+Impact check of these fixes:
+
+- **Readers of the violation record.** The Vitest `afterEach` takes the per-test list. The setup file's `beforeAll` cleanup and the `node:test` exit handler read the file-level list. `activate` resets both.
+- **The allow parser.** Its readers are the guard and `check.cjs`. A search for `test-placement-allow` finds one other consumer, `comment_changes.py`, which treats the line as code and still does.
+- **Support detection and `#/`.** Intake has no `src/test`, and its `#/` imports resolve into `src`, which is not support; the repository check still passes.
+- **The runner's new argument.** Its callers are the Frontend job, which passes the list, and the tooling tests.
+

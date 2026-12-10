@@ -10,16 +10,17 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
-export const CAPABILITIES = ['process', 'network', 'fs-write']
+import allow from './allow.cjs'
+
+export const CAPABILITIES = allow.CAPABILITIES
 
 const GUARD_STATE = Symbol.for('invimport.testPlacementGuard')
 
 const NODE_TEST_GUARDED = /[\\/]tests[\\/](?:unit|policy)[\\/]/
 const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
-const ALLOW_COMMENT = /test-placement-allow:\s*([a-z-]+)\s+(\S.*)$/gm
-const HEADER_BYTES = 4096
 
 const PROCESS_CALLS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']
 
@@ -36,6 +37,7 @@ const FS_WRITE_CALLS = [
   'lutimes',
   'mkdir',
   'mkdtemp',
+  'mkdtempDisposable',
   'rename',
   'rm',
   'rmdir',
@@ -53,17 +55,13 @@ const PROMISE_WRITE_CALLS = FS_WRITE_CALLS.filter(
 
 const READ_ONLY_FLAGS = new Set(['r', 'rs', 'sr'])
 
-/** Reads the `test-placement-allow` comments in a file's header. */
+/** Reads the `test-placement-allow` comments in a file's header; a malformed one throws. */
 export function allowedCapabilities(source) {
-  const allowed = new Map()
-  for (const match of source.slice(0, HEADER_BYTES).matchAll(ALLOW_COMMENT)) {
-    const capability = match[1]
-    if (!CAPABILITIES.includes(capability)) {
-      throw new Error(`test-placement-allow names unknown capability "${capability}"`)
-    }
-    allowed.set(capability, match[2].trim())
+  const { allowances, problems } = allow.headerAllowances(source)
+  if (problems.length > 0) {
+    throw new Error(problems.join('\n'))
   }
-  return allowed
+  return new Map(allowances.map(({ capability, reason }) => [capability, reason]))
 }
 
 /** Whether a node:test file path is one the guard owns. */
@@ -93,6 +91,7 @@ function createState() {
     file: null,
     allowed: new Map(),
     violations: [],
+    fileViolations: [],
     originalReadFileSync: fs.readFileSync,
   }
 }
@@ -130,6 +129,7 @@ function block(state, capability, call) {
   }
   const message = `test_placement_guard: ${capability} in ${state.file} (${call})`
   state.violations.push(message)
+  state.fileViolations.push(message)
   const error = new Error(message)
   error.code = 'TEST_PLACEMENT_GUARD'
   throw error
@@ -147,7 +147,21 @@ function wrap(target, name, capability, label, shouldBlock = () => true) {
     }
     return Reflect.apply(original, this, args)
   }
-  Object.defineProperties(guarded, Object.getOwnPropertyDescriptors(original))
+  const descriptors = Object.getOwnPropertyDescriptors(original)
+  delete descriptors[promisify.custom]
+  Object.defineProperties(guarded, descriptors)
+  // `exec` and `execFile` carry their own promisified form, which would skip the wrapper.
+  const promisified = original[promisify.custom]
+  if (typeof promisified === 'function') {
+    Object.defineProperty(guarded, promisify.custom, {
+      value: function (...args) {
+        if (shouldBlock(args)) {
+          block(state, capability, `${label} (promisified)`)
+        }
+        return Reflect.apply(promisified, this, args)
+      },
+    })
+  }
   target[name] = guarded
 }
 
@@ -198,12 +212,18 @@ export function activate(file) {
   state.file = path.relative(process.cwd(), file) || file
   state.allowed = allowedCapabilities(source)
   state.violations = []
+  state.fileViolations = []
   state.active = true
 }
 
 /** Stops guarding, for runner work that follows a file. */
 export function deactivate() {
   guardState().active = false
+}
+
+/** Every violation the current file has recorded; `takeViolations` does not clear these. */
+export function fileViolations() {
+  return [...guardState().fileViolations]
 }
 
 /** Returns the violations recorded since the last call and forgets them. */
@@ -215,7 +235,7 @@ export function takeViolations() {
 }
 
 function reportAtExit() {
-  const violations = takeViolations()
+  const violations = fileViolations()
   if (violations.length === 0) {
     return
   }

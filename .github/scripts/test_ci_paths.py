@@ -247,6 +247,17 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "frontend", "intake", "formatting")
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
+    def test_placement_lint_runs_for_guard_budget_and_test_changes(self):
+        for path in (
+            "tooling/test-placement/check.cjs",
+            "tooling/test-placement/allow.cjs",
+            "tooling/test-budgets/report.cjs",
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(PLACEMENT_LINT, ci_commands([path]))
+
     def test_tooling_scripts_select_the_lint_that_checks_them(self):
         for path in ("tooling/deployment/bridge/relay.mjs", "tooling/unrelated.cjs"):
             with self.subTest(path=path):
@@ -852,8 +863,10 @@ def missing_audits(script, package=ROOT / "intake-server"):
 
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TESTS = (
-    'node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"'
+    "node tooling/test-budgets/vitest-projects.cjs"
+    ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
 )
+PLACEMENT_LINT = "pnpm lint:tests"
 TEST_COMMANDS = (
     "uv run pytest",
     FRONTEND_TESTS,

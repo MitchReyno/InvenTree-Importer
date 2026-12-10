@@ -38,7 +38,7 @@ Each package file says how the kind shows in a path or a file name.
 - A blocked call is recorded before it throws. The file fails at the end of the run even when the code under test catches the error.
 - The message names the capability, the file and the call: `test_placement_guard: fs-write in tests/unit/local/x.test.ts (fs.writeFileSync)`.
 - The fix is to fake the seam, or to move the test to an integration tier.
-- A real exception is written in the file's first lines as `// test-placement-allow: <process|network|fs-write> <reason>`. The static check lists every exception, so review sees each one.
+- A real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 

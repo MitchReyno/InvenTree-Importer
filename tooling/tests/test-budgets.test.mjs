@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -8,15 +9,18 @@ import test from 'node:test'
 const require = createRequire(import.meta.url)
 const { evaluate, nodeTestKind, readJunit, readVitest, run } = require('../test-budgets/report.cjs')
 
+// The paths each producer really writes: absolute in reports, frontend-relative in the list.
+const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
+
 // A node:test JUnit report as Node 24 writes it: one testcase per leaf test, with its file.
 const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
 <testsuites>
-  <testcase name="decides a continuation" time="0.200000" classname="test" file="intake-server/tests/unit/local/agents/continuation.test.ts"/>
-  <testcase name="decides a stop" time="0.300000" classname="test" file="intake-server/tests/unit/local/agents/continuation.test.ts"/>
+  <testcase name="decides a continuation" time="0.200000" classname="test" file="${ROOT}/intake-server/tests/unit/local/agents/continuation.test.ts"/>
+  <testcase name="decides a stop" time="0.300000" classname="test" file="${ROOT}/intake-server/tests/unit/local/agents/continuation.test.ts"/>
   <testsuite name="a parent with subtests">
-    <testcase name="first" time="1.000000" classname="test" file="intake-server/tests/integration/local/agents/child.test.ts"/>
+    <testcase name="first" time="1.000000" classname="test" file="${ROOT}/intake-server/tests/integration/local/agents/child.test.ts"/>
   </testsuite>
-  <testcase name="legacy" time="2.500000" classname="test" file="intake-server/tests/legacy.test.ts"/>
+  <testcase name="legacy" time="2.500000" classname="test" file="${ROOT}/intake-server/tests/legacy.test.ts"/>
 </testsuites>
 `
 
@@ -24,13 +28,13 @@ const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
 const VITEST = {
   testResults: [
     {
-      name: 'frontend/src/lifecycle/write-gate.test.ts',
+      name: `${ROOT}/frontend/src/lifecycle/write-gate.test.ts`,
       startTime: 1000,
       endTime: 1050,
       assertionResults: [{ fullName: 'gates writes', duration: 40 }],
     },
     {
-      name: 'frontend/src/App.test.tsx',
+      name: `${ROOT}/frontend/src/App.test.tsx`,
       startTime: 2000,
       endTime: 14000,
       assertionResults: [
@@ -42,8 +46,8 @@ const VITEST = {
 }
 
 const VITEST_PROJECTS = [
-  { file: 'frontend/src/lifecycle/write-gate.test.ts', projectName: 'unit-dom' },
-  { file: 'frontend/src/App.test.tsx', projectName: 'feature' },
+  { file: 'src/lifecycle/write-gate.test.ts', projectName: 'unit-dom' },
+  { file: 'src/App.test.tsx', projectName: 'feature' },
 ]
 
 const NO_BUDGETS = { perFileSeconds: {}, perTestSeconds: {}, elapsedSeconds: {}, enforced: [] }
@@ -188,7 +192,12 @@ test('a Vitest report without its project list is refused', () => {
   assert.throws(() => run(['--vitest', 'report.json']), /--vitest needs --vitest-projects/)
 })
 
-const { RUNS, mergeReports, projectArguments } = require('../test-budgets/vitest-projects.cjs')
+const {
+  RUNS,
+  mergeReports,
+  planRuns,
+  projectArguments,
+} = require('../test-budgets/vitest-projects.cjs')
 const { PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
 test('per-project Vitest reports merge into one', () => {
@@ -218,9 +227,27 @@ test('per-project Vitest reports merge into one', () => {
   )
 })
 
-test('only a run of declared-empty projects may pass without tests', () => {
-  assert.ok(projectArguments(['policy'], 'r.json').includes('--passWithNoTests'))
-  assert.ok(!projectArguments(['unit'], 'r.json').includes('--passWithNoTests'))
+test('runs are planned from the collection list before anything is timed', () => {
+  const collected = [
+    { file: 'src/a.test.ts', projectName: 'unit' },
+    { file: 'src/b.test.tsx', projectName: 'component' },
+    { file: 'src/c.test.tsx', projectName: 'feature' },
+  ]
+  const runs = [['unit'], ['policy'], ['component', 'feature'], ['scripts']]
+  const declaredEmpty = new Set(['policy'])
+  assert.deepEqual(planRuns(collected, { runs, declaredEmpty }), {
+    planned: [['unit'], ['component', 'feature']],
+    notes: ['frontend policy: no files, declared empty; not run'],
+    problems: ['frontend scripts: no files collected'],
+  })
+  const withoutFeature = collected.filter((entry) => entry.projectName !== 'feature')
+  assert.deepEqual(planRuns(withoutFeature, { runs, declaredEmpty }).problems, [
+    'frontend feature: no files collected',
+    'frontend scripts: no files collected',
+  ])
+})
+
+test('a run names each of its projects', () => {
   assert.deepEqual(projectArguments(['component', 'feature'], 'r.json').slice(0, 5), [
     'run',
     '--project',

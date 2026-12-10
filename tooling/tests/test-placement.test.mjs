@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -155,7 +155,63 @@ test('integration files keep their effects', () => {
 `,
 }
 
+// Where the promisified-exec control's child would leave its mark if it ran.
+const EXEC_MARKER = join(tmpdir(), `placement-exec-marker-${process.pid}`)
+rmSync(EXEC_MARKER, { force: true })
+
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/promisified-exec.test.ts': `
+import test from 'node:test'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+test('runs a child through the promisified form', async () => {
+  const script = "require('node:fs').writeFileSync(" + ${JSON.stringify(JSON.stringify(EXEC_MARKER))} + ", 'x')"
+  await promisify(execFile)(process.execPath, ['-e', script]).catch(() => undefined)
+})
+`,
+  'tests/unit/local/disposable-temp.test.ts': `
+import test from 'node:test'
+import { mkdtempDisposableSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('makes a disposable temporary directory', () => {
+  try {
+    mkdtempDisposableSync(join(tmpdir(), 'disposable-')).remove()
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+  'tests/unit/local/quoted-allow.test.ts': `
+import test from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const quoted = '// test-placement-allow: fs-write quoted in data, not a header'
+
+test('a quoted directive grants nothing', () => {
+  try {
+    rmSync(mkdtempSync(join(tmpdir(), quoted.length > 0 ? 'quoted-' : 'x-')), { recursive: true })
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+  'tests/unit/local/split-allow.test.ts': `// test-placement-allow: fs-write
+// with its reason on the next line
+import test from 'node:test'
+
+test('never runs', () => {})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/promisified-exec.test.ts': 'process',
+  'tests/unit/local/disposable-temp.test.ts': 'fs-write',
+  'tests/unit/local/quoted-allow.test.ts': 'fs-write',
   'tests/unit/local/blob-store.test.ts': 'fs-write',
   'tests/unit/local/probe-default-transport.test.ts': 'network',
   'tests/unit/local/caught-probe.test.ts': 'network',
@@ -220,6 +276,33 @@ for (const file of MUST_PASS) {
     assert.ok(tests > 0 && passed === tests, `${file} did not run and pass:\n${output}`)
   })
 }
+
+test('the promisified child never ran', () => {
+  runControl('tests/unit/local/promisified-exec.test.ts')
+  assert.equal(existsSync(EXEC_MARKER), false)
+})
+
+test('a directive with its reason on the next line fails the file', () => {
+  const { output, status } = runControl('tests/unit/local/split-allow.test.ts')
+  assert.notEqual(status, 0, output)
+  assert.match(output, /needs a capability and a reason on the same line/)
+})
+
+test('only leading comment lines grant an exception', () => {
+  const { headerAllowances } = require('../test-placement/allow.cjs')
+  const header = (source) => headerAllowances(source).allowances.map((entry) => entry.capability)
+  assert.deepEqual(header('#!/usr/bin/env node\n// test-placement-allow: network one port\n'), [
+    'network',
+  ])
+  assert.deepEqual(header('/* licence\n */\n// test-placement-allow: process one child\n'), [
+    'process',
+  ])
+  assert.deepEqual(header("const s = '// test-placement-allow: network quoted'\n"), [])
+  assert.deepEqual(header('import x from "y"\n// test-placement-allow: network too late\n'), [])
+  assert.deepEqual(headerAllowances('// test-placement-allow: network\n').problems, [
+    'line 1: test-placement-allow needs a capability and a reason on the same line',
+  ])
+})
 
 test('allow comments name only guard capabilities', () => {
   assert.deepEqual(
@@ -334,6 +417,40 @@ test('allow comments are listed for review', () => {
       reason: 'binds one loopback port',
     },
   ])
+})
+
+test('frontend unit files: aliased support and JSX are checked', () => {
+  const directory = fixture({
+    'frontend/package.json': '{}',
+    'frontend/src/test/effectful.ts':
+      "import { spawn } from 'node:child_process'\nexport const run = spawn\n",
+    'frontend/src/test/pure.ts': 'export const answer = 42\n',
+    'frontend/src/aliased-effect.test.ts':
+      "import { run } from '#/test/effectful.ts'\nexport default run\n",
+    'frontend/src/aliased-pure.test.ts':
+      "import { answer } from '#/test/pure.ts'\nexport default answer\n",
+    'frontend/src/markup.test.ts': 'export const view = <div />\n',
+    'frontend/src/assertion.test.ts': 'export const value = <number>(1 as unknown)\n',
+  })
+  try {
+    const result = checkPackages([], { frontend: join(directory, 'frontend') })
+    assert.deepEqual(result.findings.map((finding) => `${finding.rule} ${finding.file}`).sort(), [
+      'jsx-in-unit-file src/markup.test.ts',
+      'unit-imports-effectful-support src/aliased-effect.test.ts',
+    ])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('the static check reports a malformed allow comment', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/split.test.ts': '// test-placement-allow: network\nexport {}\n',
+  })
+  assert.deepEqual(rules(result), [
+    'malformed-allow tests/unit/local/split.test.ts line 1: test-placement-allow needs a capability and a reason on the same line',
+  ])
+  assert.deepEqual(result.allowances, [])
 })
 
 test('the repository passes its own check', () => {
@@ -502,6 +619,59 @@ test('connects', async () => {
 `)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: network/)
+})
+
+const SWALLOWED_WRITE = `try {
+    writeFileSync('/tmp/placement-probe-should-not-exist', 'x')
+  } catch {
+    // swallowed on purpose
+  }`
+
+test('Vitest: an expected failure does not absorb a violation', () => {
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+test.fails('fails as expected', () => {
+  ${SWALLOWED_WRITE}
+  throw new Error('expected')
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: a retry that passes does not clear a violation', () => {
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+let attempts = 0
+test('passes on retry', { retry: 1 }, () => {
+  attempts += 1
+  if (attempts === 1) {
+    ${SWALLOWED_WRITE}
+    throw new Error('first attempt')
+  }
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: a beforeAll cleanup is still guarded', () => {
+  const { status, output } = runVitestProbe(`
+import { beforeAll, test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+beforeAll(() => () => {
+  ${SWALLOWED_WRITE}
+})
+
+test('passes', () => {})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
 })
 
 test('Vitest unit files that only compute pass', () => {

@@ -9,6 +9,8 @@ const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
 const { dirname, extname, join, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
+const { headerAllowances } = require('./allow.cjs')
+
 const ROOT = resolve(__dirname, '../..')
 
 const CAPABILITY_MODULES = new Map([
@@ -50,8 +52,6 @@ const UNIT_FORBIDDEN = ['db', 'process', 'network', 'fs-write']
 const LOCAL_ONLY_KINDS = new Set(['unit', 'policy', 'contract'])
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js']
-
-const ALLOW_COMMENT = /test-placement-allow:\s*([a-z-]+)\s+(\S.*)$/gm
 
 // Packages whose tests are placed by path. `legacyLayout` lets the unmoved tree pass until the
 // package's move PR turns it off.
@@ -204,14 +204,50 @@ function scanModule(file) {
   }
 
   visit(tree)
+  // A `.ts` file with JSX does not parse as TypeScript, so its JSX makes no JSX nodes; read it
+  // again as TSX to find it.
+  if (!hasJsx && !file.endsWith('.tsx') && tree.parseDiagnostics.length > 0) {
+    hasJsx = containsJsx(
+      ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX),
+    )
+  }
   return { source, imports, capabilities, hasJsx }
 }
 
-function resolveRelative(fromFile, specifier) {
-  if (!specifier.startsWith('.')) {
+function containsJsx(node) {
+  if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) {
+    return true
+  }
+  return ts.forEachChild(node, containsJsx) ?? false
+}
+
+/** The directory of the nearest package.json above a file. */
+function packageRoot(file) {
+  let directory = dirname(file)
+  while (!existsSync(join(directory, 'package.json'))) {
+    const parent = dirname(directory)
+    if (parent === directory) {
+      return null
+    }
+    directory = parent
+  }
+  return directory
+}
+
+/** A relative or `#/` import resolved to a file; `#/x` is `<package>/src/x` in every package. */
+function resolveImport(fromFile, specifier) {
+  let base
+  if (specifier.startsWith('.')) {
+    base = resolve(dirname(fromFile), specifier)
+  } else if (specifier.startsWith('#/')) {
+    const root = packageRoot(fromFile)
+    if (!root) {
+      return null
+    }
+    base = join(root, 'src', specifier.slice(2))
+  } else {
     return null
   }
-  const base = resolve(dirname(fromFile), specifier)
   const candidates = [base, ...SOURCE_EXTENSIONS.map((extension) => base + extension)]
   candidates.push(...SOURCE_EXTENSIONS.map((extension) => join(base, `index${extension}`)))
   return (
@@ -235,7 +271,7 @@ function capabilityMap() {
     const capabilities = new Set(scanned.capabilities)
     const supportImports = []
     for (const specifier of scanned.imports) {
-      const target = resolveRelative(file, specifier)
+      const target = resolveImport(file, specifier)
       if (!target || !isSupportModule(target)) {
         continue
       }
@@ -259,15 +295,18 @@ function isSupportModule(file) {
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
     return true
   }
-  return file.startsWith(join(FRONTEND, 'src', 'test') + sep)
+  const root = packageRoot(file)
+  return root !== null && file.startsWith(join(root, 'src', 'test') + sep)
 }
 
-function allowancesIn(source, file) {
-  return [...source.slice(0, 4096).matchAll(ALLOW_COMMENT)].map((match) => ({
-    file,
-    capability: match[1],
-    reason: match[2].trim(),
-  }))
+function recordAllowances(report, source, file) {
+  const { allowances, problems } = headerAllowances(source)
+  for (const { capability, reason } of allowances) {
+    report.allowances.push({ file, capability, reason })
+  }
+  for (const problem of problems) {
+    report.add('malformed-allow', `${file} ${problem}`)
+  }
 }
 
 function isNodeTestFile(file) {
@@ -282,7 +321,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
     const segments = relativeFile.split('/').slice(1)
     const [first, tier] = segments
     const { capabilities, scanned, supportImports } = capabilitiesOf(file)
-    report.allowances.push(...allowancesIn(scanned.source, relativeFile))
+    recordAllowances(report, scanned.source, relativeFile)
 
     if (first === 'qualification') {
       continue
@@ -320,16 +359,16 @@ function checkPackage(pkg, capabilitiesOf, report) {
   }
 }
 
-function checkFrontend(capabilitiesOf, report) {
-  const files = walk(join(FRONTEND, 'src'), (file) => /\.test\.[cm]?[jt]sx?$/.test(file))
+function checkFrontend(capabilitiesOf, report, frontend) {
+  const files = walk(join(frontend, 'src'), (file) => /\.test\.[cm]?[jt]sx?$/.test(file))
   for (const file of files) {
-    const relativeFile = relative(FRONTEND, file).split(sep).join('/')
+    const relativeFile = relative(frontend, file).split(sep).join('/')
     if (!FRONTEND_TEST_NAME.test(file)) {
       report.add('unknown-test-name', relativeFile)
       continue
     }
     const { scanned, supportImports } = capabilitiesOf(file)
-    report.allowances.push(...allowancesIn(scanned.source, relativeFile))
+    recordAllowances(report, scanned.source, relativeFile)
     const unitLike = extname(file) === '.ts'
     if (unitLike && scanned.hasJsx) {
       report.add('jsx-in-unit-file', relativeFile)
@@ -345,7 +384,10 @@ function checkFrontend(capabilitiesOf, report) {
   }
 }
 
-/** Checks the given packages; the repository's packages and frontend when none are given. */
+/**
+ * Checks the given packages; the repository's packages and frontend when none are given.
+ * `frontend` is a frontend directory to check, `true` for the repository's, or `false`.
+ */
 function checkPackages(packages = PACKAGES, { frontend = packages === PACKAGES } = {}) {
   const capabilitiesOf = capabilityMap()
   const report = {
@@ -359,7 +401,7 @@ function checkPackages(packages = PACKAGES, { frontend = packages === PACKAGES }
     checkPackage(pkg, capabilitiesOf, report)
   }
   if (frontend) {
-    checkFrontend(capabilitiesOf, report)
+    checkFrontend(capabilitiesOf, report, frontend === true ? FRONTEND : frontend)
   }
   return { findings: report.findings, allowances: report.allowances }
 }

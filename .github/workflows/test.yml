@@ -64,11 +64,13 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm --filter @invimport/frontend typecheck
-      # Each Vitest project runs on its own, so its elapsed time can be gated.
-      - name: Test
-        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports"
       - name: Each test file in exactly one Vitest project
-        run: node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-reports"
+          node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
+      # Timed per run from the collection list, so its elapsed time can be gated.
+      - name: Test
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
