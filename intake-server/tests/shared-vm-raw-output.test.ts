@@ -740,6 +740,7 @@ test('a trailer that has arrived is read only when its sink is taken', async (t)
         }),
       reader,
       sink.discarded,
+      sink.cutoff,
     ),
   )
   // Settlement would run here; the trailer waits, unread.
@@ -769,6 +770,7 @@ test('a trailer source discarded before it is taken closes its socket unread', a
       },
       reader,
       sink.discarded,
+      sink.cutoff,
     ),
   )
   sink.discard()
@@ -808,4 +810,33 @@ test('the tool worker takes its record only once its terminal frame is written',
   releaseWrite!()
   await serving
   assert.equal(taken, 1)
+})
+
+test('a trailer still unread at the cutoff has its socket closed', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  const sink = new RawOutputSink(performance.now() + 50)
+  let reads = 0
+  sink.collect(
+    trailerSource(
+      'claude',
+      () => {
+        reads += 1
+        return awaitTrailer({
+          frames,
+          socket: reader,
+          route: claude,
+          hop: 'final',
+          cutoff: sink.cutoff,
+        })
+      },
+      reader,
+      sink.discarded,
+      sink.cutoff,
+    ),
+  )
+  // Settlement still running past the cutoff: the socket closes without being read.
+  await closes(reader)
+  assert.equal(reads, 0)
+  assert.equal(await sink.take(), undefined)
 })

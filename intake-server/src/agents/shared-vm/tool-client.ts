@@ -49,6 +49,7 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
               }),
             socket,
             trailer.discarded,
+            trailer.cutoff,
           ),
         )
       }

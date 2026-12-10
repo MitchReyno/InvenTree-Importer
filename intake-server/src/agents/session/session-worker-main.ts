@@ -507,7 +507,13 @@ const SCHEDULER_SYSTEM_CONNECTIONS = 3
 const SCHEDULER_CLIENT_CONNECTIONS = 1
 
 function schedulerPool(connectionString: string, max: number, keepOpen: boolean) {
-  const pool = new Pool({ connectionString, max, idleTimeoutMillis: keepOpen ? 0 : 10_000 })
+  const pool = new Pool({
+    connectionString,
+    max,
+    idleTimeoutMillis: keepOpen ? 0 : 10_000,
+    // The SDK's own pool bounds a dial at 10 s; a pool passed in keeps that bound.
+    connectionTimeoutMillis: 10_000,
+  })
   pool.on('error', () => {
     /* DBOS reconnects through the pool; a dropped idle client is only removed. */
   })

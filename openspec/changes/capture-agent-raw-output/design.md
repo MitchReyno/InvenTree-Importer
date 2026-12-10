@@ -339,6 +339,7 @@ The bar is bounded, not absolute. Capture shares the worker's process, event loo
 - A blocked stderr can keep one libuv thread-pool thread busy with an event write. Turns' own file operations share that pool (four threads by default), so they run with one fewer until the write completes.
 - DBOS recovery at startup may claim work before raw output's connection is open. Those turns are recorded only if the connection opens; otherwise they settle without a record.
 - At shutdown, one event write already in flight to a blocked stderr can outlive the sink's deadline.
+- After a store is cut, its backend keeps its connection slot until PostgreSQL ends it: the protocol cancel stops the statement when it is delivered, and the connection's own `statement_timeout` (the store's deadline) bounds it when not. Raw output opens nothing in its place, so the slot is held by a connection already counted in the budget.
 
 Rejected:
 

@@ -1100,6 +1100,7 @@ export async function startSessionBridge(
             }),
           socket,
           trailer.discarded,
+          trailer.cutoff,
         ),
       )
     }

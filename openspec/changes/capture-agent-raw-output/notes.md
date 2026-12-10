@@ -671,3 +671,22 @@ PR-E pre-review impact check (at `3a5faa88`, tasks 7.1–7.5; 7.6 waits for #532
   - the raw output check moved after every pool is open;
   - event writes moved off `process.stderr`.
 - **Set and cleared:** the connection's `lost` is set once, by a loss or `close()`, and never cleared; the writer stops on loss; admission is read once per turn, before its driver.
+
+PR-E code review round 1 (GPT-6.2 Sol, at `13c4fdc9`): seven findings. All but the remaining test gaps are fixed.
+
+1. **P1:** retention could never start. The supervisor lock holds a client from the turns' pool, and `prewarm` waited for four more from that four-client pool. `prewarm` now counts clients already checked out toward its target.
+2. **P1:** capture work outside the queue, and serialization before the size check.
+   - The slicer's first call now waits for a unit.
+   - Stderr's redaction, the trailer's parse and its check are each a unit of their own.
+   - The writer takes a unit before each record's serialization.
+   - The store counts the JSON-escaped size (`jsonStringBytes`, exact against `JSON.stringify` over seeded random text) before building anything.
+   - node-postgres's own encode of the bound text is a unit listed in the design.
+3. **P1:** dial deadlines. The worker's DBOS pools keep the SDK's 10 s connection timeout, and a raw output dial that times out has its socket destroyed.
+4. **P2:** a lazy trailer source held its socket past the cutoff while settlement ran. It now arms a timer at the cutoff that closes the socket unread. New test.
+5. **P2:** ring eviction used `Array.shift()`. The ring is now an indexed deque, compacted when its dead front passes its live part. New test: the array stays bounded with six times the ring's lines.
+6. **P2:** the event sink held 65. The write in flight now counts toward the 64.
+7. **P2:** the regressions don't exercise every boundary they claim.
+   - **Still open:** a near-deadline adapter test, a held settlement commit with an early trailer, and telling a cancel apart from a refused login in the PG test.
+   - **Fixed in the design:** the cut backend's slot is now an accepted limit.
+
+Same classes as the plan rounds (startup budget, unit bounds, ownership while waiting); no new class.

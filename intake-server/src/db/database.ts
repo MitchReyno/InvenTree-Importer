@@ -48,11 +48,14 @@ export function database(
 }
 
 /**
- * Opens a pool's `count` connections at once and returns them to it, so a pool kept open holds
- * them from the start.
+ * Opens a pool up to `count` connections and returns the new ones to it, so a pool kept open
+ * holds them from the start. Clients already checked out count toward `count`, so a caller
+ * holding one (as the supervisor lock does) never waits on itself.
  */
 export async function prewarm(pool: Pool, count: number) {
-  const opened = await Promise.allSettled(Array.from({ length: count }, () => pool.connect()))
+  const held = pool.totalCount - pool.idleCount
+  const wanted = Math.max(0, count - held)
+  const opened = await Promise.allSettled(Array.from({ length: wanted }, () => pool.connect()))
   for (const result of opened) {
     if (result.status === 'fulfilled') {
       result.value.release()

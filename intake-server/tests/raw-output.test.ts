@@ -1548,3 +1548,18 @@ test("a session recorder is given its turn's capture cutoff", async () => {
   assert.ok(record)
   assert.equal(record.stdout.lines_omitted, 1)
 })
+
+test('the ring evicts its oldest entries in constant work and stays bounded', async () => {
+  const rec = recorder()
+  // Past the head, then many more short lines than the ring holds.
+  for (let seq = 0; seq < 200; seq += 1) {
+    line(rec, sized(200, seq))
+  }
+  for (let seq = 0; seq < 6 * RAW_OUTPUT_LIMITS.ringLines; seq += 1) {
+    line(rec, { type: 'system', subtype: 'status', seq })
+  }
+  const ring = Reflect.get(rec, 'ring') as unknown[]
+  assert.ok(ring.length <= 2 * RAW_OUTPUT_LIMITS.ringLines + 1, `${ring.length} entries kept`)
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record).at(-1)!).seq, 6 * RAW_OUTPUT_LIMITS.ringLines - 1)
+})

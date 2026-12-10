@@ -7,6 +7,7 @@ import type { RawOutputSource } from '#/agents/raw-output.ts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { Frames, frameLimit } from './frames.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { nextCaptureUnit } from '#/agents/raw-output.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500
@@ -127,6 +128,8 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
     onAbort = () => resolve('late')
     wait.signal?.addEventListener('abort', onAbort, { once: true })
   })
+  // The frame's parse, and its check below, each run as a capture unit of their own.
+  await nextCaptureUnit()
   const read = wait.frames.read().then(
     (frame) => frame,
     () => 'unreadable' as const,
@@ -141,6 +144,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
       reportTrailerDrop(wait.hop, 'late')
       return undefined
     }
+    await nextCaptureUnit()
     return readTrailer(result, wait.route, wait.hop)
   } finally {
     clearTimeout(timer)
@@ -161,11 +165,17 @@ export function trailerSource(
   read: () => Promise<RawOutputCaptureDto | undefined>,
   socket: { destroy(): void },
   discarded: AbortSignal,
+  /** The capture cutoff on the `performance.now()` clock; a socket still unread then is closed. */
+  cutoff: number,
 ): RawOutputSource {
   let started = false
+  let expiry: ReturnType<typeof setTimeout> | undefined
 
   const close = () => {
+    clearTimeout(expiry)
+    discarded.removeEventListener('abort', close)
     if (!started) {
+      started = true
       socket.destroy()
     }
   }
@@ -174,11 +184,18 @@ export function trailerSource(
     close()
   } else {
     discarded.addEventListener('abort', close, { once: true })
+    // A settlement that runs past the cutoff can no longer use the record: nothing waits for it.
+    expiry = setTimeout(close, Math.max(0, cutoff - performance.now()))
+    expiry.unref()
   }
   return {
     provider,
     finalize: () => {
+      if (started) {
+        return Promise.resolve(undefined)
+      }
       started = true
+      clearTimeout(expiry)
       discarded.removeEventListener('abort', close)
       return read()
     },

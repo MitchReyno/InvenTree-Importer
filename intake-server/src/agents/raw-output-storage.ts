@@ -6,6 +6,7 @@ import {
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { nextCaptureUnit } from '#/agents/raw-output.ts'
 import {
   DEFAULT_POOL_CONNECTIONS,
   cancelRunningStatement,
@@ -110,12 +111,48 @@ function serialize(row: RawOutputRow) {
   const { stdout, stderr, ...flags } = row.capture
   const { text: stdoutText, ...stdoutTotals } = stdout
   const { text: stderrText, ...stderrTotals } = stderr
+  // Measured before it is built: escaping can multiply the text's size several times over.
+  const captureBytes =
+    CAPTURE_FRAME_BYTES + jsonStringBytes(stdoutText) + jsonStringBytes(stderrText)
+  if (captureBytes > CAPTURE_MAX_BYTES) {
+    return undefined
+  }
   const meta = JSON.stringify({ stdout: stdoutTotals, stderr: stderrTotals, ...flags })
   const capture = JSON.stringify({ stdout: stdoutText, stderr: stderrText })
-  const fits =
-    utf8.encode(meta).byteLength <= META_MAX_BYTES &&
-    utf8.encode(capture).byteLength <= CAPTURE_MAX_BYTES
-  return fits ? { meta, capture } : undefined
+  return utf8.encode(meta).byteLength <= META_MAX_BYTES ? { meta, capture } : undefined
+}
+
+/** `{"stdout":,"stderr":}` around the two strings. */
+const CAPTURE_FRAME_BYTES = utf8.encode('{"stdout":,"stderr":}').byteLength
+
+/** The UTF-8 bytes `JSON.stringify` gives a string, quotes included, counted without building it. */
+export function jsonStringBytes(text: string) {
+  let bytes = 2
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    if (code === 0x22 || code === 0x5c || code === 0x08 || code === 0x0c) {
+      bytes += 2
+    } else if (code === 0x0a || code === 0x0d || code === 0x09) {
+      bytes += 2
+    } else if (code < 0x20) {
+      bytes += 6
+    } else if (code < 0x80) {
+      bytes += 1
+    } else if (code < 0x800) {
+      bytes += 2
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(index + 1)
+      const paired = next >= 0xdc00 && next <= 0xdfff
+      bytes += paired ? 4 : 6
+      index += paired ? 1 : 0
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      // A lone low surrogate is written as `\uXXXX`.
+      bytes += 6
+    } else {
+      bytes += 3
+    }
+  }
+  return bytes
 }
 
 class StoreDeadline extends Error {
@@ -311,6 +348,9 @@ export class RawOutputConnection implements ConnectionSource {
     try {
       await Promise.race([connecting, late])
     } catch (error) {
+      // The dial itself is ended, not left to finish after the worker gave up on it.
+      const dialing = client as unknown as { connection?: { stream?: { destroy(): void } } }
+      dialing.connection?.stream?.destroy()
       connecting.then(() => client.end()).catch(() => undefined)
       throw error
     } finally {
@@ -770,6 +810,8 @@ export function startRawOutputWriter(
       try {
         const capture = await next.capture
         if (capture && !stopped()) {
+          // Its serialization runs as a capture unit, taking its turn with every other one.
+          await nextCaptureUnit()
           await retainRawOutput(pool, { ...next.row, capture }, { signal })
         }
       } finally {

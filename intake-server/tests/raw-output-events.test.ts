@@ -51,11 +51,11 @@ test('past its capacity the sink drops events and reports how many once it has r
   for (let index = 0; index < emitted; index += 1) {
     sink.emit({ event: 'e', index })
   }
-  // One in flight, the capacity queued, the rest counted.
-  const dropped = emitted - 1 - RAW_OUTPUT_EVENT_CAPACITY
+  // The capacity held, the one in flight included, and the rest counted.
+  const dropped = emitted - RAW_OUTPUT_EVENT_CAPACITY
   await held.drain()
   const written = events(held.lines)
-  assert.equal(written.length, 1 + RAW_OUTPUT_EVENT_CAPACITY + 1)
+  assert.equal(written.length, RAW_OUTPUT_EVENT_CAPACITY + 1)
   assert.deepEqual(written.at(-1), { event: 'raw_output_events_dropped', dropped })
 })
 

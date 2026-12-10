@@ -32,7 +32,9 @@ export class RawOutputEvents {
     if (this.closed) {
       return
     }
-    if (this.queue.length >= RAW_OUTPUT_EVENT_CAPACITY) {
+    // The write in flight counts toward the capacity, so at most this many are ever held.
+    const held = this.queue.length + (this.writing ? 1 : 0)
+    if (held >= RAW_OUTPUT_EVENT_CAPACITY) {
       this.dropped += 1
       return
     }
