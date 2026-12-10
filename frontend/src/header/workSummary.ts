@@ -85,12 +85,13 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
 /** Match's need of the operator: choices, then searches that couldn't run, in lots. */
-const WORK_STATE_WORDS = {
+const WORK_STATE_WORDS: Partial<Record<WorkState, string>> = {
   failed: 'failed',
   waiting_for_you: 'waiting for you',
   working: 'working',
+  paused: 'paused',
   queued: 'queued',
-} as const
+}
 
 function matchNeeds(match: MatchWorkDto | undefined) {
   if (!match) {
@@ -244,13 +245,18 @@ export function workSummary({
   }
   // Lots still to be matched, or held for Match, are work the batch hasn't finished.
   if (own && hasMatchWork({ match: own })) {
-    return { headline: 'Match queued', state: 'queued', idle: false, batchId: scope }
+    return {
+      headline: own.archived_batch ? 'Resume archived batch for Match' : 'Match queued',
+      state: 'queued',
+      idle: false,
+      batchId: scope,
+    }
   }
   // Jobs the bars count but the work list leaves out, such as those queued for a group claim.
-  const unlisted = inBatch ? countedStageWork(counts) : undefined
+  const unlisted = inBatch ? countedStageWork(counts, work) : undefined
   if (unlisted) {
     return {
-      headline: `${unlisted.label} ${WORK_STATE_WORDS[unlisted.state]}`,
+      headline: `${unlisted.label} ${WORK_STATE_WORDS[unlisted.state] ?? ''}`.trim(),
       state: unlisted.state,
       idle: false,
       batchId: scope,

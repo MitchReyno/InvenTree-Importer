@@ -321,3 +321,27 @@ test('Match work keeps its counting rules for any mix of lots, jobs and Research
     )
   }
 })
+
+test('in an archived batch a rebound lot with no search requested isn’t searching; a requested one is', () => {
+  const lot = (id: string, generation: string) => ({
+    lot_id: id,
+    state: 'searching' as const,
+    waits: [],
+    generation,
+    settled_generation: '2',
+  })
+  const drifted = '00000000-0000-4000-8000-0000000000d1'
+  const requested = '00000000-0000-4000-8000-0000000000d2'
+  const sources = {
+    lots: [lot(drifted, '2'), lot(requested, '3')],
+    questions: [],
+    jobs: [],
+    researchOwned: new Set<string>(),
+    answerable: new Set<string>(),
+    liveLotIds: new Set([drifted, requested]),
+  }
+  const archived = matchWork({ ...sources, archived: true }).examine
+  assert.deepEqual([archived.searching, archived.unsettled], [1, 2])
+  // Unarchived, the sweep requests the rebound lot's search, so both are under way.
+  assert.equal(matchWork(sources).examine.searching, 2)
+})

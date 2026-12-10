@@ -440,6 +440,16 @@ describe('Match within Examine and Research', () => {
     })
   })
 
+  it('asks for Resume archived batch for lots an archived batch hasn’t matched', () => {
+    const unsettled = matchCounts({ examine: { unsettled: 1 } }, readyLead)
+    const archived = { ...unsettled, match: { ...unsettled.match!, archived_batch: true as const } }
+
+    expect(row(archived, 0)).toMatchObject({
+      state: 'queued',
+      reason: 'Resume archived batch to match 1 lot',
+    })
+  })
+
   it('lists three stages for a Match batch and four for an earlier one', () => {
     expect(batchStages(matchCounts({}))).toEqual(['examine', 'research', 'images'])
     expect(batchStages(counts({}))).toEqual(['examine', 'research', 'images', 'inventory'])

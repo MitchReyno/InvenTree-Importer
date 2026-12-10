@@ -1058,6 +1058,18 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`hasMatchWork` callers:** the chip's `openMatch` (Match work alone keeps its rows) and `hasCountedWork`; the popover now lists by `hasCountedWork`.
 - No server code changed this round.
 
+### PR-G2b review round 11 (Codex gpt-6.2-sol, `5778a788`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — after a clear verdict the chip dropped its bars, or showed an import's, beside "Research queued".** The chip picks the open batch by `hasCountedWork`, the same decision as the headline and popover. Tests: three stage bars with nothing listed and beside a finished import (red on `5778a788`).
+  - **Fixed — a paused batch's counted-only work read "queued".** `countedStageWork` takes the most pressing row as `processingSegments` resolves it, with the counts' pause. Test: chip headline says paused (red on `5778a788`).
+  - **Fixed — an archived rebound lot read "Searching InvenTree" with no search requested.** `matchWork` counts it unsettled, not searching, in an archived batch; the row and headline ask for Resume archived batch. Tests: `match-work` unit, row reason (red without the fix).
+
+### PR-G2b pre-review impact check (round 12)
+
+- **`countedStageWork` callers:** `workSummary` and `hasCountedWork` (chip, popover). Rows-based, so a Match cause, a pause and agent work resolve as the rows do.
+- **`matchWork` searching count:** read by the stage cause (`match_searching`), the headline's "Match searching" and the bar's sheen; an archived drift lot now reaches none of them and stays in `unsettled` and the successors' holds.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

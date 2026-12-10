@@ -10,7 +10,7 @@ import { serverQueryKey } from '#/queries/scope'
 import {
   batchPaused,
   batchStepCounts,
-  hasMatchWork,
+  hasCountedWork,
   isMatchBatch,
   jobGroup,
   otherOpenJobs,
@@ -94,8 +94,8 @@ export function ActivityIndicator({
     unavailable,
     fresh,
   })
-  // The open batch's Match work is its own Processing work, so it is shown before another batch's.
-  const openMatch = !!batchId && hasMatchWork(openCounts)
+  // The open batch's counted Processing work, Match's or jobs awaiting a claim, is shown first.
+  const openMatch = !!batchId && hasCountedWork(openCounts)
   const preferred = shownWork(data, batchId, summary, openMatch)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.

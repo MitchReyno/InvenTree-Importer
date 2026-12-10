@@ -585,26 +585,21 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
  * cause. A batch with no active row reads its listed jobs.
  */
 /**
- * A counted batch's most pressing stage with jobs that need, do or await work, and its state, in
- * plan order: its failed, waiting, running or queued jobs, as the bars count them.
+ * A counted batch's most pressing active row, from the same causes as its rows: a pause, Match
+ * and jobs the work list leaves out (queued for a group claim) included.
  */
-export function countedStageWork(counts: BatchCounts | undefined) {
+export function countedStageWork(counts: BatchCounts | undefined, items: WorkItem[] = []) {
   if (!counts) {
     return undefined
   }
-  const stages = batchStages(counts)
-  const states = [
-    ['failed', 'failed'],
-    ['waiting_for_you', 'waiting'],
-    ['working', 'running'],
-    ['queued', 'queued'],
-  ] as const
-  for (const [state, key] of states) {
-    const stage = stages.find((candidate) => counts.steps[candidate][key] > 0)
-    if (stage) {
-      return { label: capitalised(PLANNED_STEP[stage] ?? stage), state }
+  const rows = processingSegments(items, counts, counts.paused)
+  for (const state of PRESSING) {
+    const row = ACTIVE.has(state) ? rows.find((candidate) => candidate.state === state) : undefined
+    if (row) {
+      return { label: row.label, state }
     }
   }
+
   return undefined
 }
 
@@ -736,6 +731,10 @@ function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchC
         `${plural(own.waiting_questions, 'match question')} wait${own.waiting_questions === 1 ? 's' : ''} for Match to search again`
       )
     case 'match_unsettled':
+      // An archived batch requests no search until its Resume.
+      if (own && counts?.match?.archived_batch) {
+        return `Resume archived batch to match ${plural(own.unsettled, 'lot')}`
+      }
       return own && `${plural(own.unsettled, 'lot')} still to be matched`
     case 'failed':
     case 'agent_running':

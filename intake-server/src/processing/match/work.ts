@@ -12,7 +12,7 @@ export type MatchOwningStage = 'examine' | 'research'
 export type MatchWorkJob = { subject_id: string | null; stage: string; state: string }
 
 type MatchWorkLot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'> &
-  Partial<Pick<MatchLotDto, 'question_id'>>
+  Partial<Pick<MatchLotDto, 'question_id' | 'generation' | 'settled_generation'>>
 
 type MatchWorkQuestion = Pick<MatchQuestionDto, 'lot_id' | 'state'>
 
@@ -106,6 +106,8 @@ export function matchWork(sources: {
   /** The lots whose open question the operator can answer now, as the answer command checks. */
   answerable: ReadonlySet<string>
   liveLotIds: ReadonlySet<string>
+  /** The batch is archived: the drift sweep requests no search until Resume. */
+  archived?: boolean
 }): MatchWorkDto {
   const work: MatchWorkDto = {
     examine: emptyStageWork(),
@@ -136,7 +138,10 @@ export function matchWork(sources: {
     }
     const own = work[matchOwningStage(lot, sources.researchOwned)]
     own.unsettled += 1
-    if (lot.state === 'searching') {
+    // A rebound lot reads as searching before the sweep requests its search; in an archived batch
+    // the sweep waits for Resume, so only a search already requested is under way.
+    const requested = lot.generation === undefined || lot.generation !== lot.settled_generation
+    if (lot.state === 'searching' && (requested || !sources.archived)) {
       own.searching += 1
     }
     if (lot.state === 'unavailable') {
@@ -179,6 +184,7 @@ export async function readMatchWork(
 ) {
   const work = matchWork({
     ...sources,
+    archived,
     researchOwned: await researchOwnedLots(client, batchId),
     answerable: await answerableLots(client, batchId, sources.lots),
   })

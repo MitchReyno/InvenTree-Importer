@@ -1290,10 +1290,8 @@ for (const [name, examine, pill] of [
   })
 }
 
-test('after a clear verdict queues Research and Images, before any claim, the batch is listed and not idle', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
+function clearVerdict(extra: Partial<HeaderWorkDto> = {}, paused = false): HeaderWorkDto {
+  return {
     ...processingWork(),
     // An operator-entered lot: no Examine attempt, and its stages wait for a group claim.
     work: [],
@@ -1302,7 +1300,7 @@ test('after a clear verdict queues Research and Images, before any claim, the ba
     batch_steps: [
       {
         batch_id: batchId,
-        paused: false,
+        paused,
         lots: 1,
         steps: {
           examine: quietStep,
@@ -1319,16 +1317,57 @@ test('after a clear verdict queues Research and Images, before any claim, the ba
       },
     ],
     match_batches: [batchId],
+    ...extra,
+  }
+}
+
+const partialImport = {
+  kind: 'import' as const,
+  id: 'd0000000-0000-4000-8000-00000000000e',
+  batch_id: batchId,
+  stage: 'inventory' as const,
+  state: 'settled_complete' as const,
+  steps: [{ name: 'approval' as const, state: 'confirmed' as const }],
+  steps_complete: true,
+}
+
+for (const [name, work] of [
+  ['with nothing listed', []],
+  ['beside a finished import of some lots', [partialImport]],
+] as const) {
+  test(`after a clear verdict queues Research and Images, before any claim, the chip shows their bars ${name}`, async () => {
+    const user = userEvent.setup()
+    const api = client()
+    vi.mocked(api.work).mockResolvedValue(clearVerdict({ work: [...work] }))
+    render(<HeaderStatus client={api} batchId={batchId} />)
+
+    expect(await screen.findByText('Research queued')).toBeInTheDocument()
+    expect(screen.queryByText(/no agents working/)).toBeNull()
+    const trigger = screen.getByRole('button', { name: 'Workflow activity' })
+    const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+    expect(steps.map((step) => step.textContent)).toEqual([
+      'Examine: not started',
+      'Research: queued',
+      'Images: queued',
+    ])
+    await user.click(trigger)
+    const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole(
+      'region',
+      { name: /· Processing$/ },
+    )
+    expect(job.firstElementChild).toHaveTextContent('Queued')
   })
+}
+
+test('a paused batch whose cleared lots wait for a claim says paused, not queued', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(clearVerdict({}, true))
   render(<HeaderStatus client={api} batchId={batchId} />)
 
-  expect(await screen.findByText('Research queued')).toBeInTheDocument()
-  expect(screen.queryByText(/no agents working/)).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
-  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
-    name: /· Processing$/,
-  })
-  expect(job.firstElementChild).toHaveTextContent('Queued')
+  // The headline follows the rows, which the pause decides.
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/ paused/))
+  expect(screen.queryByText('Research queued')).toBeNull()
 })
 
 test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the attention read', async () => {
