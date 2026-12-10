@@ -11,6 +11,8 @@ import { processingSummary } from '#/processing/read.ts'
 import { processingJobs } from '#/processing/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
+import { batchMatchIn } from '#/processing/match/read.ts'
+import { matchWork } from '#/processing/match/work.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
@@ -28,11 +30,23 @@ export async function processingHeaderWork(
     const current = await processingSummary(client, config, capture.snapshot)
     const counted = activeSubjectJobs(current.jobs, retiredLotIds(capture.snapshot))
     const live = liveLotIds(capture.snapshot)
+    // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
+    const match = await batchMatchIn(client, config, capture.snapshot)
     batchSteps.push({
       batch_id: id,
       paused: current.paused,
       lots: live.size,
       steps: countStageWork(counted, live),
+      ...(match.pipeline === 'match'
+        ? {
+            match_work: matchWork({
+              lots: match.lots,
+              questions: match.questions,
+              jobs: counted,
+              liveLotIds: live,
+            }),
+          }
+        : {}),
     })
     return current.jobs
   }

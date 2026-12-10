@@ -4,7 +4,9 @@ import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { batchHref } from '#/navigation/batch-route'
 import {
   stageCountText,
+  stageLinkStep,
   stagePillWord,
+  stageSearching,
   stageReason,
   stageStatus,
   type BatchCounts,
@@ -15,7 +17,7 @@ import { EventTime, media, StatePill, VisuallyHidden, type ProgressStep } from '
 type Session = HeaderWorkDto['active_sessions'][number]
 
 /**
- * One stage: a link to its step page with its count, state and a status line, which is its newest
+ * One stage: a link to its step page, or to Match when Match decides its state, with its count, state and a status line, which is its newest
  * listed agent line or else a plain reason.
  */
 export function StageRow({
@@ -37,7 +39,12 @@ export function StageRow({
 
   return (
     <li>
-      <RowLink href={batchHref(batch, { tab: 'processing', step: stage })}>
+      <RowLink
+        href={batchHref(batch, {
+          tab: 'processing',
+          step: stageLinkStep(stage, step.state, counts),
+        })}
+      >
         <RowHead>
           <b>{step.label}</b>
           {count && (
@@ -47,7 +54,10 @@ export function StageRow({
             </RowCount>
           )}
           <VisuallyHidden> · </VisuallyHidden>
-          <StatePill state={step.state} label={stagePillWord(step.state, counts?.steps[stage])} />
+          <StatePill
+            state={step.state}
+            label={stagePillWord(step.state, counts?.steps[stage], stageSearching(stage, counts))}
+          />
         </RowHead>
         <RowStatus>
           {status ? (

@@ -6,7 +6,8 @@ import { batchHref } from '#/navigation/batch-route'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
-  PLANNED,
+  batchQuestions,
+  batchStages,
   batchPaused,
   batchState,
   batchStepCounts,
@@ -205,7 +206,7 @@ function ProcessingJob({
   // From the same read as the rows' counts, so the heading never disagrees with them.
   let questions = attention?.processing.questions ?? 0
   if (!attention && counts) {
-    questions = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
+    questions = batchQuestions(counts)
   }
   let state: WorkState = questions > 0 ? 'waiting_for_you' : batchState(jobs)
   if (questions === 0 && jobs.length === 0) {
@@ -237,7 +238,7 @@ function ProcessingJob({
       )}
       <ProgressSegments steps={steps} size="lg" still={!moving} />
       <StageRows aria-label="Stages">
-        {PLANNED.map((stage, index) => (
+        {batchStages(counts).map((stage, index) => (
           <StageRow
             key={stage}
             batch={batch}

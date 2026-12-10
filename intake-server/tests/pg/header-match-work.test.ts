@@ -9,6 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -36,10 +37,10 @@ function processing(fixture: Fixture) {
   return fixture.config as unknown as ProcessingConfig
 }
 
-async function observe(
+async function observe<M extends 'category' | 'company'>(
   fixture: Fixture,
   batchId: string,
-  model: 'category' | 'company',
+  model: M,
   pk: string,
 ) {
   const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
@@ -131,7 +132,7 @@ async function assertMatchWork(
 }
 
 async function matchFixture(t: TestContext) {
-  const fixture = await manualFixture({ effects: true, match: true })
+  const fixture = await manualFixture({ effects: true, match: true, sessions: true })
   t.after(() => fixture.dispose())
   await fixture.fake.seedMatch(RES_0144)
   return fixture
@@ -176,23 +177,33 @@ test('a Match batch’s searches, questions and holds count within Examine until
   )
 
   // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
-  // couldn't answer stays Research's.
-  await fixture.api.pool.query(
-    "UPDATE processing_job SET state='ready' WHERE subject_id=$1 AND stage='research'",
+  // couldn't answer stays Research's. A search doesn't hold its finished stages, but one that
+  // couldn't run holds them again.
+  // The session worker's claim gives the queued job its attempt, which then finishes.
+  await claimLotGroups(fixture.writer!.pool, processing(fixture))
+  const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
+    "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
     [capture.b.id],
   )
+  assert.equal(ran.rows.length, 1)
+  await fixture.api.pool.query("UPDATE processing_attempt SET state='ready' WHERE id=$1", [
+    ran.rows[0].current_attempt_id,
+  ])
+  await fixture.api.pool.query("UPDATE processing_job SET state='ready' WHERE id=$1", [
+    ran.rows[0].id,
+  ])
   await fixture.fake.fault('read_unavailable')
   const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
     lot_ids: [capture.b.id],
   })
-  assert.equal(checked.status, 200, JSON.stringify(checked.value))
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
   await assertMatchWork(
     fixture,
     batchId,
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, searching: 1, unsettled: 1 },
-      held_lots: 2,
+      held_lots: 1,
     },
     'packet B searched again after its Research',
   )

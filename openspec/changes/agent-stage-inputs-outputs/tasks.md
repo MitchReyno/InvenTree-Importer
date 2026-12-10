@@ -428,7 +428,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **Verification:** intake `tsc`, the PG files covering both reads, contracts check, frontend checks, and a demo video.
 
 - [x] 15.1 RED: write the read and popover tests.
-- [ ] 15.2 GREEN: implement Match within Examine and Research.
+- [x] 15.2 GREEN: implement Match within Examine and Research.
 - [ ] 15.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up

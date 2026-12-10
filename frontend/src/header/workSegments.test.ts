@@ -400,6 +400,15 @@ describe('Match within Examine and Research', () => {
     expect(stageReason('examine', 'done', matchCounts({}, readyLead))).toBe('Examine finished')
   })
 
+  it('queues Examine on lots still to be matched, and names a single lot', () => {
+    const unmatched = matchCounts({ examine: { unsettled: 2 } }, readyLead)
+    expect(stageReason('examine', 'queued', unmatched)).toBe('2 lots waiting for a match')
+    expect(stageLinkStep('examine', 'queued', unmatched)).toBe('match')
+
+    const one = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
+    expect(stageReason('examine', 'waiting_for_you', one)).toBe('1 lot needs you to choose a match')
+  })
+
   it('leaves an earlier batch’s rows and links as they were', () => {
     const earlier = counts({ examine: { jobs: 1, ready: 1, questions: 1 } })
 

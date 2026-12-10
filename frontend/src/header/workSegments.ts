@@ -1,4 +1,9 @@
-import type { BatchAttentionDto, HeaderWorkDto, ProcessingJobDto } from '@invimport/contracts'
+import type {
+  BatchAttentionDto,
+  HeaderWorkDto,
+  MatchWorkDto,
+  ProcessingJobDto,
+} from '@invimport/contracts'
 import { WORK_STATE, type ProgressStep, type WorkState } from '#/components/ui'
 
 type WorkItem = HeaderWorkDto['work'][number]
@@ -8,6 +13,9 @@ type Session = HeaderWorkDto['active_sessions'][number]
 export const PLANNED = ['examine', 'research', 'images', 'inventory'] as const
 
 export type Stage = (typeof PLANNED)[number]
+
+/** A Match batch's stages: its Match work shows within Examine and Research, so no fourth row. */
+export const MATCH_PLANNED = ['examine', 'research', 'images'] as const
 
 /** Reading and Identifying are the Examine step on the redesigned Processing tab. */
 export const PLANNED_STEP: Record<string, Stage> = {
@@ -22,8 +30,45 @@ export const PLANNED_STEP: Record<string, Stage> = {
 /** One stage's counted work; the header and attention reads count the same fields. */
 export type StageCounts = BatchAttentionDto['processing']['steps']['examine']
 
-/** A counted batch: its live lots, whether it is paused, and each stage's work. */
-export type BatchCounts = { paused: boolean; lots: number; steps: Record<Stage, StageCounts> }
+/** One stage's share of a Match batch's Match work. */
+export type MatchStageCounts = MatchWorkDto['examine']
+
+/**
+ * A counted batch: its live lots, whether it is paused, each stage's work and, for a Match batch,
+ * its Match work.
+ */
+export type BatchCounts = {
+  paused: boolean
+  lots: number
+  steps: Record<Stage, StageCounts>
+  match?: MatchWorkDto
+}
+
+/** A batch's stages in plan order: three for a Match batch, else the four with Inventory. */
+export function batchStages(counts: BatchCounts | undefined): readonly Stage[] {
+  return counts?.match ? MATCH_PLANNED : PLANNED
+}
+
+/** The Match work a stage owns, for a Match batch's Examine and Research. */
+function ownMatch(stage: Stage, counts: BatchCounts | undefined): MatchStageCounts | undefined {
+  if (!counts?.match || (stage !== 'examine' && stage !== 'research')) {
+    return undefined
+  }
+
+  return counts.match[stage]
+}
+
+/** What Match adds to one stage's state: the work it owns, and the lots held for a choice. */
+export type StageMatch = { own?: MatchStageCounts; held: number }
+
+function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch | undefined {
+  if (!counts?.match) {
+    return undefined
+  }
+  const held = stage === 'research' || stage === 'images' ? counts.match.held_lots : 0
+
+  return { own: ownMatch(stage, counts), held }
+}
 
 export function capitalised(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
@@ -140,12 +185,21 @@ export function batchStepCounts(
     return undefined
   }
   if (attention?.batch_id === batch) {
-    const { paused, lots, steps } = attention.processing
-    return { paused, lots, steps }
+    const { paused, lots, steps, match_work: match } = attention.processing
+    return { paused, lots, steps, ...(match ? { match } : {}) }
   }
 
   const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
-  return entry && { paused: entry.paused, lots: entry.lots, steps: entry.steps }
+  if (!entry) {
+    return undefined
+  }
+
+  return {
+    paused: entry.paused,
+    lots: entry.lots,
+    steps: entry.steps,
+    ...(entry.match_work ? { match: entry.match_work } : {}),
+  }
 }
 
 /**
@@ -172,21 +226,44 @@ export function batchPaused(
   return counts?.paused ?? false
 }
 
-/** Examine is done once its lead job is ready; a lot stage once every live lot is ready there. */
-function stageDone(stage: Stage, counts: StageCounts, lots: number) {
+/**
+ * Examine is done once its lead job is ready and, for a Match batch, every lot's Match has settled;
+ * a lot stage once every live lot is ready there.
+ */
+function stageDone(stage: Stage, counts: StageCounts, lots: number, match?: StageMatch) {
   if (stage === 'examine') {
-    return counts.jobs > 0 && counts.ready >= counts.jobs
+    const leadReady = counts.jobs > 0 && counts.ready >= counts.jobs
+    return leadReady && (match?.own?.unsettled ?? 0) === 0
   }
 
   return lots > 0 && counts.ready_lots >= lots
+}
+
+/** Whether a stage's Match work needs the operator: a match question or a search that failed. */
+function matchNeedsYou(match: StageMatch | undefined) {
+  return (match?.own?.questions ?? 0) > 0 || (match?.own?.unavailable ?? 0) > 0
+}
+
+/**
+ * Whether Match keeps a stage from being done although nothing of its own is under way: Research
+ * or Images holding lots for a choice, or Examine's lots not yet settled.
+ */
+function matchHolds(match: StageMatch | undefined) {
+  return (match?.held ?? 0) > 0 || (match?.own?.unsettled ?? 0) > 0
 }
 
 /**
  * A counted stage's state, most pressing first. A turn already running finishes even in a paused
  * batch, so working outranks paused; a stage with no jobs yet is never done.
  */
-function countedState(stage: Stage, counts: StageCounts, lots: number, paused: boolean) {
-  const done = stageDone(stage, counts, lots)
+function countedState(
+  stage: Stage,
+  counts: StageCounts,
+  lots: number,
+  paused: boolean,
+  match?: StageMatch,
+): WorkState {
+  const done = stageDone(stage, counts, lots, match)
   if (counts.failed > 0) {
     return 'failed'
   }
@@ -196,14 +273,21 @@ function countedState(stage: Stage, counts: StageCounts, lots: number, paused: b
   if (paused && !done) {
     return 'paused'
   }
-  if (counts.waiting > 0 || counts.questions > 0) {
+  if (counts.waiting > 0 || counts.questions > 0 || matchNeedsYou(match)) {
     return 'waiting_for_you'
+  }
+  // The app searching InvenTree for the stage's lots is work under way, as an agent's turn is.
+  if ((match?.own?.searching ?? 0) > 0) {
+    return 'working'
   }
   if (counts.queued > 0) {
     return 'queued'
   }
+  if (done) {
+    return 'done'
+  }
 
-  return done ? 'done' : 'not_started'
+  return matchHolds(match) ? 'queued' : 'not_started'
 }
 
 /** An uncounted stage reads its retained jobs' states, so it is never drawn as not started. */
@@ -234,16 +318,34 @@ export function stageSegment(
   lots: number | undefined,
   paused: boolean,
   retained: readonly RetainedState[] = [],
+  match?: StageMatch,
 ): ProgressStep {
   const label = capitalised(stage)
   if (!counts || lots === undefined) {
     return { label, state: retainedState(retained, paused) }
   }
 
-  const state = countedState(stage, counts, lots, paused)
-  // Examine fills by its lead job's state; a lot stage by its share of the batch's live lots.
-  const fraction = stage !== 'examine' && lots > 0 ? counts.ready_lots / lots : undefined
+  const state = countedState(stage, counts, lots, paused, match)
+  const fraction = stageFraction(stage, counts, lots, match)
   return { label, state, ...(fraction === undefined ? {} : { fraction }) }
+}
+
+/**
+ * A lot stage fills to its share of the batch's live lots. Examine fills by its lead job's state,
+ * except in a Match batch, where it fills to the lots past it: those whose Match has settled.
+ */
+function stageFraction(stage: Stage, counts: StageCounts, lots: number, match?: StageMatch) {
+  if (lots === 0) {
+    return undefined
+  }
+  if (stage !== 'examine') {
+    return counts.ready_lots / lots
+  }
+  if (!match?.own) {
+    return undefined
+  }
+
+  return (lots - match.own.unsettled) / lots
 }
 
 /**
@@ -262,7 +364,7 @@ export function processingSegments(
     items.flatMap((item) => (item.kind === 'processing' ? [item.attempt_id] : [])),
   )
   const unlisted = sessions.filter((session) => session.current && !listed.has(session.attempt_id))
-  return PLANNED.map((stage) => {
+  return batchStages(counts).map((stage) => {
     const states: RetainedState[] = [
       ...retained
         .filter((own) => 'stage' in own && stageOf(own.stage) === stage)
@@ -271,7 +373,14 @@ export function processingSegments(
         .filter((session) => stageOf(session.stage) === stage)
         .map((session) => session.state),
     ]
-    return stageSegment(stage, counts?.steps[stage], counts?.lots, paused, states)
+    return stageSegment(
+      stage,
+      counts?.steps[stage],
+      counts?.lots,
+      paused,
+      states,
+      stageMatch(stage, counts),
+    )
   })
 }
 
@@ -304,13 +413,33 @@ export function stageCountText(stage: Stage, counts: BatchCounts | undefined) {
   }
 
   const formed = `${plural(counts.lots, 'lot')} formed`
-  return own.questions > 0 ? `${formed} · ${plural(own.questions, 'question')}` : formed
+  const questions = own.questions + (ownMatch(stage, counts)?.questions ?? 0)
+  return questions > 0 ? `${formed} · ${plural(questions, 'question')}` : formed
 }
 
-/** A stage row's pill word: "2 working" where the read counts who is working. */
-export function stagePillWord(state: WorkState, counts: StageCounts | undefined) {
+/** How many of a stage's lots the app is searching InvenTree for, for its pill. */
+export function stageSearching(stage: Stage, counts: BatchCounts | undefined) {
+  return ownMatch(stage, counts)?.searching ?? 0
+}
+
+/** The questions a batch's heading counts: its agents' and, for a Match batch, Match's. */
+export function batchQuestions(counts: BatchCounts) {
+  const agents = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
+  return (
+    agents + (counts.match ? counts.match.examine.questions + counts.match.research.questions : 0)
+  )
+}
+
+/**
+ * A stage row's pill word: "2 working" where the read counts who is working, else "Searching 3"
+ * while the app searches InvenTree for the stage's lots.
+ */
+export function stagePillWord(state: WorkState, counts: StageCounts | undefined, searching = 0) {
   if (state === 'working' && counts && counts.running > 0) {
     return `${counts.running} working`
+  }
+  if (state === 'working' && searching > 0) {
+    return `Searching ${searching}`
   }
 
   return WORK_STATE[state].word
@@ -354,9 +483,63 @@ function waitsOn(stage: Stage, counts: BatchCounts | undefined) {
   return undefined
 }
 
+/**
+ * Why a Match batch's stage shows its state, when its Match work rather than its agents decides
+ * it: an agent's running turn, failure or question comes first.
+ */
+function matchReason(stage: Stage, state: WorkState, counts: BatchCounts | undefined) {
+  const own = counts?.steps[stage]
+  const match = stageMatch(stage, counts)
+  if (!own || !match) {
+    return undefined
+  }
+  const work = match.own
+  switch (state) {
+    case 'waiting_for_you':
+      if (own.questions > 0 || own.waiting > 0 || !work) {
+        return undefined
+      }
+      if (work.questions > 0) {
+        return `${plural(work.questions, 'lot')} need${work.questions === 1 ? 's' : ''} you to choose a match`
+      }
+      return work.unavailable > 0
+        ? `InvenTree couldn’t be searched for ${plural(work.unavailable, 'lot')}`
+        : undefined
+    case 'working':
+      return own.running === 0 && work && work.searching > 0
+        ? `Searching InvenTree for ${plural(work.searching, 'lot')}`
+        : undefined
+    case 'queued':
+      if (match.held > 0) {
+        return `${plural(match.held, 'lot')} held for a match choice`
+      }
+      return own.queued === 0 && work && work.unsettled > 0
+        ? `${plural(work.unsettled, 'lot')} waiting for a match`
+        : undefined
+    case 'done':
+    case 'failed':
+    case 'not_started':
+    case 'paused':
+      return undefined
+  }
+}
+
+/** The step a stage row opens: Processing › Match when Match decides its state, else its own. */
+export function stageLinkStep(
+  stage: Stage,
+  state: WorkState,
+  counts: BatchCounts | undefined,
+): Stage | 'match' {
+  return matchReason(stage, state, counts) ? 'match' : stage
+}
+
 /** A stage row's plain reason, shown when no listed agent session gives it a status line. */
 export function stageReason(stage: Stage, state: WorkState, counts: BatchCounts | undefined) {
   const own = counts?.steps[stage]
+  const match = matchReason(stage, state, counts)
+  if (match) {
+    return match
+  }
   switch (state) {
     case 'failed':
       return own && own.failed > 1
