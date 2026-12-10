@@ -8,6 +8,7 @@ import {
   startRawOutputWriter,
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -493,6 +494,8 @@ async function main() {
     owner?.release(true)
     await writer?.close()
     await rawOutputConnection?.close()
+    // Anything still queued for stderr is dropped; a write in flight finishes on its own.
+    rawOutputEvents.close()
     await schedulerPools.client.end().catch(() => undefined)
     await schedulerPools.system.end().catch(() => undefined)
     await db.close()
@@ -534,7 +537,7 @@ async function openRawOutputConnection(
       signal,
     )
   } catch {
-    process.stderr.write(JSON.stringify({ event: 'raw_output_connection_unavailable' }) + '\n')
+    rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
     return undefined
   }
 }

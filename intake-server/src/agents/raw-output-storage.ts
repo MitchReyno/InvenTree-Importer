@@ -5,6 +5,7 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import {
   DEFAULT_POOL_CONNECTIONS,
   cancelRunningStatement,
@@ -83,7 +84,7 @@ const utf8 = new TextEncoder()
 function report(event: string, error?: unknown) {
   const code = (error as { code?: unknown } | undefined)?.code
   const sqlstate = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : undefined
-  process.stderr.write(JSON.stringify(sqlstate ? { event, sqlstate } : { event }) + '\n')
+  rawOutputEvents.emit(sqlstate ? { event, sqlstate } : { event })
 }
 
 const STORED_PROVIDERS = new Set<string>(['claude', 'codex'])
@@ -755,7 +756,7 @@ export function startRawOutputWriter(
   const drop = () => {
     if (dropped++ === 0) {
       setImmediate(() => {
-        process.stderr.write(JSON.stringify({ event: 'raw_output_queue_full', dropped }) + '\n')
+        rawOutputEvents.emit({ event: 'raw_output_queue_full', dropped })
         dropped = 0
       })
     }

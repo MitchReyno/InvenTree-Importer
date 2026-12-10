@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
@@ -39,9 +40,15 @@ async function events(work: () => Promise<void>) {
     written.push(String(chunk))
     return true
   }) as typeof process.stderr.write
+  // Raw output events go through their sink; here it writes them where this helper reads.
+  const restoreWriter = rawOutputEvents.useWriter((line, done) => {
+    process.stderr.write(line)
+    done()
+  })
   try {
     await work()
   } finally {
+    restoreWriter()
     process.stderr.write = write
   }
   return written.flatMap((text) => text.split('\n').filter(Boolean))

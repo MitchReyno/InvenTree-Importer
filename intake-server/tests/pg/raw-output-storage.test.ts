@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -154,9 +155,15 @@ async function capturingStderr<T>(action: () => Promise<T>, seen?: (text: string
     seen?.(chunk.toString())
     return write(chunk as never, ...(rest as []))
   }) as typeof process.stderr.write
+  // Raw output events go through their sink; here it writes them where this helper reads.
+  const restoreWriter = rawOutputEvents.useWriter((line, done) => {
+    process.stderr.write(line)
+    done()
+  })
   try {
     return { result: await action(), written: written.join('') }
   } finally {
+    restoreWriter()
     process.stderr.write = write
   }
 }

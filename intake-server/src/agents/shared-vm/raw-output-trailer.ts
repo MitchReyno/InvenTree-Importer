@@ -6,6 +6,7 @@ import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/con
 import type { RawOutputSource } from '#/agents/raw-output.ts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { Frames, frameLimit } from './frames.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500
@@ -25,7 +26,7 @@ export type TrailerDrop =
 
 /** Logs a dropped record as a fixed event; nothing of the record is logged. */
 export function reportTrailerDrop(hop: TrailerHop, reason: TrailerDrop) {
-  process.stderr.write(JSON.stringify({ event: 'raw_output_dropped', hop, reason }) + '\n')
+  rawOutputEvents.emit({ event: 'raw_output_dropped', hop, reason })
 }
 
 /** A turn's selection, as far as the route check needs it. */

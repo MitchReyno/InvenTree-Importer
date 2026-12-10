@@ -2,6 +2,7 @@
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
@@ -80,9 +81,15 @@ async function dropEvents(run: () => Promise<unknown>) {
     }
     return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
   }) as typeof process.stderr.write
+  // Raw output events go through their sink; here it writes them where this helper reads.
+  const restoreWriter = rawOutputEvents.useWriter((line, done) => {
+    process.stderr.write(line)
+    done()
+  })
   try {
     await run()
   } finally {
+    restoreWriter()
     process.stderr.write = write
   }
   return events

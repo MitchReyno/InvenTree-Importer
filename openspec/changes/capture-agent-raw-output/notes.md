@@ -640,3 +640,12 @@ PR-E task 7.4 (VM ordering):
 
   The shared-VM unit suite passes (23 in the raw output file; 185 across `shared-vm-*`), and so does the direct VM process test.
 - **Departure:** the guest's order (send, then take) has no test of its own. It shares the lazy source with the tool worker's test, and the direct VM process test runs it.
+
+PR-E task 7.5 (the event sink):
+
+- **The sink:** `raw-output-events.ts` holds raw output's events: the storage reports, `raw_output_queue_full`, `raw_output_dropped` and the worker's `raw_output_connection_unavailable`.
+  - It writes them one at a time with asynchronous `fs.write` on fd 2, on libuv's thread pool, because `process.stderr.write` can be synchronous for a terminal or a file.
+  - At most 64 wait. Later ones are counted and reported as `raw_output_events_dropped` once there's room.
+  - The worker's shutdown drops what is still queued; a write in flight finishes on its own (an accepted limit).
+  - The provisioning event in `processing/grants.ts` isn't a worker event and stays as it was.
+- **Tests:** they read events through a writer swap (`useWriter`) that passes each line to the patched `process.stderr.write`. New unit tests cover the order, the bound and the dropped count, and dropping at close. A test with a write blocked on a FIFO nobody reads shows file I/O and the event loop still run. The raw output unit (165) and PG (44) suites pass.

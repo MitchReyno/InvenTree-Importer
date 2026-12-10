@@ -1,0 +1,120 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { closeSync, openSync, read, write, writeFileSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { RAW_OUTPUT_EVENT_CAPACITY, RawOutputEvents } from '#/agents/raw-output-events.ts'
+
+/** A writer that holds each write until the test lets it finish. */
+function heldWriter() {
+  const lines: string[] = []
+  const pending: (() => void)[] = []
+  return {
+    lines,
+    writer: (line: string, done: () => void) => {
+      lines.push(line)
+      pending.push(done)
+    },
+    /** Finishes the writes in flight, one at a time, until none is left. */
+    async drain() {
+      while (pending.length) {
+        pending.shift()!()
+        await Promise.resolve()
+      }
+    },
+    get inFlight() {
+      return pending.length
+    },
+  }
+}
+
+const events = (lines: string[]) => lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+
+test('events are written one at a time, in order', async () => {
+  const held = heldWriter()
+  const sink = new RawOutputEvents(held.writer)
+  sink.emit({ event: 'first' })
+  sink.emit({ event: 'second' })
+  assert.equal(held.inFlight, 1)
+  assert.deepEqual(events(held.lines), [{ event: 'first' }])
+  await held.drain()
+  assert.deepEqual(events(held.lines), [{ event: 'first' }, { event: 'second' }])
+})
+
+test('past its capacity the sink drops events and reports how many once it has room', async () => {
+  const held = heldWriter()
+  const sink = new RawOutputEvents(held.writer)
+  const emitted = RAW_OUTPUT_EVENT_CAPACITY + 40
+  for (let index = 0; index < emitted; index += 1) {
+    sink.emit({ event: 'e', index })
+  }
+  // One in flight, the capacity queued, the rest counted.
+  const dropped = emitted - 1 - RAW_OUTPUT_EVENT_CAPACITY
+  await held.drain()
+  const written = events(held.lines)
+  assert.equal(written.length, 1 + RAW_OUTPUT_EVENT_CAPACITY + 1)
+  assert.deepEqual(written.at(-1), { event: 'raw_output_events_dropped', dropped })
+})
+
+test('closing drops what is still queued and writes nothing more', async () => {
+  const held = heldWriter()
+  const sink = new RawOutputEvents(held.writer)
+  sink.emit({ event: 'in flight' })
+  sink.emit({ event: 'queued' })
+  sink.close()
+  sink.emit({ event: 'after close' })
+  await held.drain()
+  assert.deepEqual(events(held.lines), [{ event: 'in flight' }])
+})
+
+test('a write blocked on a stalled stderr leaves the event loop and file I/O running', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'raw-output-events-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const fifo = join(root, 'stderr')
+  execFileSync('mkfifo', [fifo])
+  // Read and write ends, so the write end opens; nothing reads until the test drains it.
+  const reader = openSync(fifo, 'r+')
+  const writerFd = openSync(fifo, 'w')
+  const sink = new RawOutputEvents((line, done) => write(writerFd, line, () => done()))
+  const big = 'x'.repeat(64 * 1024)
+  for (let index = 0; index < 8; index += 1) {
+    sink.emit({ event: 'big', text: big })
+  }
+  await sleep(100)
+  // The pipe is full and a write is blocked in the thread pool; other work goes on.
+  const file = join(root, 'turn.txt')
+  writeFileSync(file, 'turn data')
+  const started = performance.now()
+  assert.equal(await readFile(file, 'utf8'), 'turn data')
+  let ticks = 0
+  await new Promise<void>((resolve) => {
+    const tick = () => {
+      ticks += 1
+      if (ticks < 5) {
+        setImmediate(tick)
+      } else {
+        resolve()
+      }
+    }
+    setImmediate(tick)
+  })
+  assert.ok(performance.now() - started < 1000)
+  sink.close()
+  // Drain the pipe so the blocked write can finish before the descriptors close.
+  const buffer = Buffer.alloc(256 * 1024)
+  let drained = 0
+  for (let round = 0; round < 40; round += 1) {
+    drained += await new Promise<number>((resolve) =>
+      read(reader, buffer, 0, buffer.length, null, (_error, bytes) => resolve(bytes ?? 0)),
+    )
+    if (drained >= big.length) {
+      await sleep(20)
+      break
+    }
+  }
+  closeSync(writerFd)
+  closeSync(reader)
+})

@@ -1,0 +1,84 @@
+import { write } from 'node:fs'
+
+/** Raw output events held for stderr at most; past it, events are dropped and counted. */
+export const RAW_OUTPUT_EVENT_CAPACITY = 64
+
+/** Writes one line and calls `done` when the write has finished, whatever its result. */
+export type EventWriter = (line: string, done: () => void) => void
+
+/**
+ * Writes on fd 2 from libuv's thread pool, so a terminal, file or pipe that stalls never blocks
+ * the event loop. `process.stderr.write` can be synchronous for a terminal or a file.
+ */
+const threadPoolWriter: EventWriter = (line, done) => {
+  write(2, line, () => done())
+}
+
+/**
+ * Raw output's events, written one at a time off the event loop. The queue holds at most
+ * `RAW_OUTPUT_EVENT_CAPACITY` events; later ones are counted and reported once the queue has
+ * room. At shutdown, whatever is still queued is dropped; a write already in flight finishes on
+ * its own.
+ */
+export class RawOutputEvents {
+  private readonly queue: string[] = []
+  private writing = false
+  private dropped = 0
+  private closed = false
+
+  constructor(private writer: EventWriter = threadPoolWriter) {}
+
+  emit(event: Record<string, unknown>) {
+    if (this.closed) {
+      return
+    }
+    if (this.queue.length >= RAW_OUTPUT_EVENT_CAPACITY) {
+      this.dropped += 1
+      return
+    }
+    this.queue.push(JSON.stringify(event) + '\n')
+    this.pump()
+  }
+
+  /** Drops what is queued; nothing more is written. */
+  close() {
+    this.closed = true
+    this.queue.length = 0
+  }
+
+  /** Swaps the writer, for tests; returns a function that puts the previous one back. */
+  useWriter(writer: EventWriter) {
+    const previous = this.writer
+    this.writer = writer
+    return () => {
+      this.writer = previous
+    }
+  }
+
+  private pump() {
+    if (this.writing || this.closed) {
+      return
+    }
+    const next = this.queue.shift() ?? this.droppedReport()
+    if (next === undefined) {
+      return
+    }
+    this.writing = true
+    this.writer(next, () => {
+      this.writing = false
+      this.pump()
+    })
+  }
+
+  private droppedReport() {
+    if (this.dropped === 0) {
+      return undefined
+    }
+    const dropped = this.dropped
+    this.dropped = 0
+    return JSON.stringify({ event: 'raw_output_events_dropped', dropped }) + '\n'
+  }
+}
+
+/** This process's raw output events. */
+export const rawOutputEvents = new RawOutputEvents()
