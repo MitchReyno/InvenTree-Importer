@@ -470,6 +470,15 @@ class CommentClassifierTests(unittest.TestCase):
                 self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
 
     @needs_typescript
+    def test_placement_exceptions_are_code(self):
+        # The placement guard reads this comment, so adding or removing one changes a test run.
+        allow = "// test-placement-allow: network binds one loopback port\n"
+        for path in ("intake-server/tests/unit/local/a.test.ts", "frontend/src/a.test.ts"):
+            for before, after in (("x()\n", allow + "x()\n"), (allow + "x()\n", "x()\n")):
+                with self.subTest(path=path, adding=before == "x()\n"):
+                    self.assert_comment_only(path, before, after, False)
+
+    @needs_typescript
     def test_compiler_directives_are_code_in_any_case(self):
         directives = (
             "// @TS-NOCHECK\n",
