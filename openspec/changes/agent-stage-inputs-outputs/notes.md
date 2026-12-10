@@ -1153,6 +1153,16 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **`countsRead` removed:** its only reader was the agent count. Searched `countsRead`: none left.
 - **`shownWork` with counts:** its other branches are unchanged; with counts and active rows the open batch's own Processing is taken first, as before.
 
+### PR-G2b review round 18 (Codex gpt-6.2-sol, `960937f6`, 2026-12-11)
+
+- **One blocking.** Round 17's fixes held.
+  - **Fixed — a paused, archived Match batch offered a Resume that sent nothing.** Its Match work keeps it listed and its counts keep the pause, but the header's paused list (which Resume checks at the press) leaves archived batches out. An archived batch now asks for Resume archived batch from its page, with no button; any other paused batch the header doesn't list gets Resume disabled, with the reason. Tests: both (red on `960937f6`).
+- **Non-blocking, not done — the round 17 chip regression reaches attention's counts by the header leaving the batch uncounted**, not by a newer attention read superseding a counted header. The seeded test covers either order on the view; a chip-level two-read regression is left for follow-up.
+
+### PR-G2b pre-review impact check (round 19)
+
+- **Resume:** only the popover's paused row renders `ResumeBatch`; the session drawer's pause control is separate and unchanged.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

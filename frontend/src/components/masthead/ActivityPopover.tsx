@@ -153,7 +153,14 @@ export function ActivityPopover({
             moving={moving}
             view={batch === batchId && view.counts ? view : undefined}
             workKey={workKey}
-            resumeUnavailable={resumeUnavailable}
+            // Resume sends only for a batch the header read lists as paused, which leaves out
+            // archived batches; the button says the same.
+            resumeUnavailable={
+              resumeUnavailable ??
+              (paused.some((entry) => entry.batch_id === batch)
+                ? undefined
+                : 'Resume waits for a current workflow read.')
+            }
           />
         )
       })}
@@ -265,8 +272,15 @@ function ProcessingJob({
       {paused && (
         <PausedRow>
           <StatePill state="paused" />
-          <span>No session starts new work until you resume.</span>
-          <ResumeBatch batchId={batch} readKey={workKey} unavailable={resumeUnavailable} />
+          {counts?.match?.archived_batch ? (
+            // An archived batch resumes from its own page, which restores it first.
+            <span>Resume archived batch from its page before any session starts new work.</span>
+          ) : (
+            <>
+              <span>No session starts new work until you resume.</span>
+              <ResumeBatch batchId={batch} readKey={workKey} unavailable={resumeUnavailable} />
+            </>
+          )}
         </PausedRow>
       )}
       <ProgressSegments steps={steps} size="lg" still={!moving} />

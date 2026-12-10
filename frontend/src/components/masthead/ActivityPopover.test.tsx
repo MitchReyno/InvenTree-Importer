@@ -573,6 +573,53 @@ describe('ActivityPopover stage rows for sessions alone', () => {
 })
 
 describe('ActivityPopover Resume', () => {
+  const pausedCounts = (archived: boolean) => {
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    return workingBatch({
+      work: [],
+      active_sessions: [],
+      lane_occupied: false,
+      // The header leaves an archived batch out of its paused list.
+      paused_batches: [],
+      batch_steps: [
+        {
+          batch_id: batch,
+          paused: true,
+          lots: 1,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: none,
+            images: none,
+            inventory: none,
+          },
+          match_work: {
+            examine: { ...quiet, questions: 1, unsettled: 1 },
+            research: quiet,
+            open_questions: 1,
+            held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+            ...(archived ? { archived_batch: true as const } : {}),
+          },
+        },
+      ],
+    })
+  }
+
+  it('asks a paused, archived batch to be resumed from its page, with no Resume that does nothing', async () => {
+    await popover(pausedCounts(true))
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+
+    expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
+    expect(group).toHaveTextContent('Resume archived batch from its page')
+  })
+
+  it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
+    await popover(pausedCounts(false))
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+
+    expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
+    expect(group).toHaveTextContent('Resume waits for a current workflow read.')
+  })
+
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {
     const user = userEvent.setup()
     const pause = vi.fn(async () => ({ batch_id: batch, paused: false }))
