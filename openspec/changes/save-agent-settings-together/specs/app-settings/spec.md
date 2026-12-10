@@ -140,7 +140,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 ### Requirement: Agent settings saves report their outcome
 
-A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one.
+A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one, or Reload once the outcome can no longer be proven.
 
 #### Scenario: Changed in another tab
 
@@ -153,6 +153,12 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **GIVEN** a draft with a checked new Claude key, and the agent VM stopped since the check
 - **WHEN** the operator saves
 - **THEN** the save succeeds without reaching the agent VM, and sessions use the new key once the VM is back
+
+#### Scenario: Outcome no longer provable
+
+- **GIVEN** a save whose commit answer was lost, and whose receipt has since been pruned
+- **WHEN** the operator chooses Try again
+- **THEN** the bar says the outcome can no longer be confirmed and offers Reload, which shows the saved settings; no save is sent again
 
 #### Scenario: Outcome unknown
 
@@ -620,3 +626,43 @@ When a provider's most recently queued session, in either sign-in mode, used its
 **Reason**: Text fields are part of the page draft, saved by the same page Save as every other setting.
 
 **Migration**: "Agent settings save with one page Save" covers text fields. Discard restores the saved text.
+
+### Requirement: Effort beside every model picker
+
+Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels and no saved effort SHALL show a disabled "No effort levels". Picking a model that the current sign-in's list says lacks the chosen level SHALL set Effort to Default and say so under the row.
+
+#### Scenario: Pick a level
+
+- **GIVEN** Research on Codex GPT-6.2-Sol, whose levels are Low, Medium, High, Extra high, Max and Ultra and whose default is Low
+- **WHEN** the operator opens Research's Effort
+- **THEN** it lists "Default · Low" and those six levels, and choosing High changes the draft, saved with the other edits by the page Save.
+
+#### Scenario: Claude's default
+
+- **GIVEN** a Claude model with levels
+- **WHEN** its Effort opens
+- **THEN** its first entry reads "Default", since Claude doesn't name its default level.
+
+#### Scenario: New model lacks the level
+
+- **GIVEN** Images at Max on a model that accepts Max
+- **WHEN** the operator picks a model whose levels, in a list read under the current sign-in, stop at High
+- **THEN** Effort becomes Default, "Effort set to Default: <model> has no Max." shows under the row, and both are saved together by the page Save.
+
+#### Scenario: Effort support unknown
+
+- **GIVEN** Images at Max
+- **WHEN** the operator types an exact ID, or picks a model from the built-in list or from a list read under an earlier sign-in
+- **THEN** Effort stays at Max and is saved with the new model, since nothing current says the model lacks it.
+
+#### Scenario: Model without levels
+
+- **GIVEN** a model that a list read under the current sign-in says has no effort levels
+- **WHEN** it is chosen
+- **THEN** Effort is disabled, reads "No effort levels" and is saved as Default.
+
+#### Scenario: A provider's default model and effort
+
+- **GIVEN** the Claude provider card
+- **WHEN** the operator picks Opus 5.5 and High under "Default model and effort"
+- **THEN** both are saved, and steps on Default run Claude's default model at High.

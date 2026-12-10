@@ -383,3 +383,26 @@ On 2026-12-10, Mitch chose all three proposed changes ("All three") for round 9'
   - app-settings' "can't confirm the key" scenario became "Saved while the agent VM is offline".
   - The "outside the app" list scenario is updated.
   - A new "A launcher dies while its turn starts" scenario is added.
+
+## 2026-12-11T01:30+11:00 — Plan review round 10 (a82eacd2)
+
+GPT-6.2 Sol found no critical issues and 8 important ones, and said the one-transaction design should stay. All are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The refresh fence couldn't protect the keeper's first install. | Step 0: stop the old relays and launchers, remove every turn container, install the keeper closed. Task 2.2.16. |
+| 2 | Keeper recovery gaps. | A launcher's closed connection counts as a stop. A restart in any phase restarts Docker and writes receipts. Retirements are journaled. The keeper writes the digest-checked reap receipt. Interrupted turns settle through the exact-journal probe, never retried blindly. Task 2.2.17. |
+| 3 | Tasks still had the save preflight. | Tasks 5.1, 5.4 and the verification row now have no guest call. The answer is sent on commit with after-commit work in the background. Clean-up's `list` holds no lock. |
+| 4 | Clean-up had no recovery selector independent of the guest's list. | `deleting`, released, retired and expired records are selected whether or not they are listed, and an idempotent delete settles them. Task 5.2.10. |
+| 5 | Catalogue v2 couldn't learn the default's ID. | A `default` selector whose answer names the concrete version; the scope shows the newest row read as default. |
+| 6 | The projection contradicted the hold, `not_listed` and failure scenarios. | Held versions are never read. Projection states are spelled out. The earlier list is kept after its version is deleted until a later list lands. |
+| 7 | Check again had no version-bound route. | `POST …/providers/{provider}/check` with method and version, 409 `credential_changed` on a mismatch, and the status GET loses `refresh`. Task 5.2.11. |
+| 8 | Two UI outcomes were lost. | MODIFIED "Effort beside every model picker" (changes go to the draft). Added the "Outcome no longer provable" scenario with Reload. |
+
+**Impact check:**
+
+- **Searches:** `fail and retry` (none left), `Deleted with its version` (state row updated), `refresh=true` / `refresh` (design Check again and task 5.2.11), `confirm` in tasks (5.1 and 5.4 updated), `default` in catalogue text (decision 6 and decision 10's table).
+- **Readers of the kept list rows:** the scope projection and clean-up's delete settlement, which removes a row only once a later list exists.
+- **Keeper restart vs. resume:** interrupted turns go through the existing exact-journal probe, and the main "Fenced resumes" requirement is unchanged.
+
+**Classes:** findings 1–2 extend the keeper's ownership to its install and crash edges. Findings 5–7 are identity at the catalogue and Check again boundaries. Findings 3 and 8 are propagation. No finding reopens a class the round 9 design removed.

@@ -94,7 +94,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - Both launchers, `tool-turn.sh` and the relay's plain-turn arguments, ask the turn keeper (`bench-turn-keeper`, a new guest service with its journal and root-only socket) to start and stop every container of a launch, and no longer call Docker themselves; the relay's overdue path asks the keeper to stop; `session/session-adapters.ts` drops its `use.lock` `flock` wrapper (design decision 7). `lane-offers.ts` and the coordinator start a lane for one attempt's version with `go <version_id>`, record the version a peer greets with, and let an attempt claim only a peer of its route and version; journal and reap probes start with `go probe`, mounting nothing; a failed mount greets `credential_missing`. The worker sends `go default` until task 5 names the version in use.
   - The rollback conversion (design decision 7).
   - `tooling/dev/vm-setup.cjs`: one refresh helper for `vm:setup` and `pnpm dev`'s auto-refresh, closing admission and draining through the turn keeper's `close` and `drain`, and admission reopened only once the matching relays are active (design decision 10).
-  - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.ts`) keep each read's own `source` and version. `shared-vm/model-catalog.ts` and `credential-catalog.ts`: the version 2 catalogue protocol and the trimmed models-endpoint answer (design decision 6).
+  - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.ts`) keep each read's own `source` and version. `shared-vm/model-catalog.ts` and `credential-catalog.ts`: the version 2 catalogue protocol, with `default` resolved by the guest and the concrete version in each answer, and the trimmed models-endpoint answer (design decision 6).
   - Contracts for the guest command frames.
   - Follow design decisions 3, 5, 7 and 10, the Claude subscription list in decision 6, and the state table rows for credential version, guest default and turn keeper journal.
 
@@ -135,6 +135,8 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - [ ] 2.2.7 A Claude or Codex subscription turn's start record carries its route and the version it mounted. Two waiting attempts of one route across a credential save each claim a peer of their own version. A reap after a sign-out starts with `go probe` and succeeds.
   - [ ] 2.2.11 Codex threads live in `codex-threads/<route>`, bind-mounted over the thread paths in `CODEX_HOME`. A second turn resumes its thread after the sign-in is replaced and the old version deleted, and after an API-key rotation; the import moves existing threads out of `account` first.
   - [ ] 2.2.12 The start line carries `<version_id>`, `default` or `probe`; `default` resolves once, when the keeper journals the run; a greeting binds to its offer, and only that attempt claims it; a start line split across reads is read whole.
+  - [ ] 2.2.16 First install: from the current release's image, both refresh entry points stop the old relays and launchers, remove every turn container in any state and install the keeper closed before any new turn starts.
+  - [ ] 2.2.17 A launcher whose keeper connection closes without `stop` has its run stopped; a tool worker removed by the keeper, including after its launcher died, gets the digest-checked reap receipt; a keeper restart with a run in any phase restarts Docker, writes receipts and keeps retirements, and the interrupted attempt settles through the exact-journal probe.
   - [ ] 2.2.13 With a fake Docker: a launcher killed between `start` and Docker's answer leaves the run journaled, so delete and the drain wait for it; an overdue `stop` after its launcher died still removes every container of the run; a keeper restarted with a create in flight restarts Docker and clears its journal before answering.
   - [ ] 2.2.14 A poll that completed a login answers the same version to a later poll under a new dispatch key, and the device code is never stored.
   - [ ] 2.2.15 Codex account checks run for one version: a status read naming another version, or a delete of the checked version, stops the running check without waiting, and its result is never reported for another version.
@@ -231,7 +233,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Outcome:
   - `PUT /api/v1/agent-settings` validates the page as it would be after the save, and refuses with every problem.
-  - A request marked `page_save: 1` (with credentials only from PR-D, design decision 10) confirms with the guest that each chosen version exists, then writes the settings, receipt, in-use rows and hold states in one transaction under the scope lock and the VM credential lock (design decision 4).
+  - A request marked `page_save: 1` (with credentials only from PR-D, design decision 10) makes no guest call: it writes the settings, receipt, in-use rows and hold states in one transaction under the scope lock and the VM credential lock, answers on commit, and runs its after-commit work in the background (design decision 4).
   - Unmarked requests keep today's checks until task 7 makes the marker required.
   - Dispatch seals the version in use, or `default`, into each VM attempt's manifest and start line.
   - Clean-up deletes versions nothing uses, after saves and releases and on reads at most every ten minutes.
@@ -247,7 +249,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 
 - Acceptance: app-settings scenarios for:
   - "Save refuses an invalid agent settings page" (server refusal, no provider, removal without replacement, host profile key);
-  - "Agent settings saves report their outcome" (the agent VM can't confirm the key, outcome unknown, changed in another tab);
+  - "Agent settings saves report their outcome" (saved while the agent VM is offline, outcome unknown, outcome no longer provable, changed in another tab);
   - "Credential changes held until the page saves" (expired hold);
   - shared-vm-execution "Committing held credentials" (commit, commit repeated, two scopes change one credential, a lost check answer).
 
@@ -271,12 +273,14 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
   - [ ] 5.2.3 The seeded sequence test and its generator.
   - [ ] 5.2.4 PG tests: a committed save's retry answered from its receipt with the VM offline and with its version since deleted; prune, replay, watermark and revision in today's order; settings, receipt, in-use rows and hold states written together; two scopes changing one kind serialising, each validating against the row it reads; a lost `COMMIT` answer replayed from the receipt.
   - [ ] 5.2.5 An unmarked request keeps today's checks, and a marked one gets the page rules. In PR-C a marked request with `credentials` is refused and no in-use row is written; PR-D's tests turn credential changes on.
+  - [ ] 5.2.10 Clean-up settles a `deleting` record whose delete answer was lost and whose version the guest no longer lists, and an expired hold whose version a reset removed: both end `deleted`. Its guest `list` holds no lock, so a save never waits on it.
+  - [ ] 5.2.11 `POST /api/v1/agents/providers/{provider}/check` with method and version: 409 `credential_changed` when a save from another tab changed the version; otherwise `recheck` for that version, a Codex account check under today's interval rules, and a list read for that method and version. The status GET no longer accepts `refresh`.
   - [ ] 5.2.9 The session worker runs clean-up on start, when the guest's command connection returns and every ten minutes, so a removal made offline is cleaned up without a page read.
   - [ ] 5.2.6 An expired `held` record doesn't count toward the four-hold limit, a check succeeds after expiry, and clean-up deletes the expired version but keeps its record as `deleted`, so a save naming it is still refused as not saved in time; expiry racing a save's adoption is serialised by the VM credential lock. A removal-only save succeeds with the VM offline. Clean-up never chooses an in-use, unexpired `held` or `adopted` version, or one retired less than ten minutes ago; deletes an unknown version only past an hour; keeps a refused or lost delete `deleting` and sends it again.
-  - [ ] 5.2.7 VM list rows are keyed by version; the worker reads every version in use, default or held that has no fresh row, worked out from the in-use rows and hold records rather than its configured scope; a late list, `not_listed` or failure changes only its own version's row; a scope whose version has no list yet shows the newest other version's list as from an earlier sign-in. Dispatch names the version in use, or `default` with no row; an attempt queued before a save and dispatched after it keeps its sealed provider, method and model and uses the new version; settles `none` as waiting for login without a lane, and an attempt whose version was deleted before mount retries with the row read again.
+  - [ ] 5.2.7 VM list rows are keyed by version; the worker reads every version in use, and `default` for kinds with no in-use row, worked out from the in-use rows rather than its configured scope, and never a held version; a `default` read's answer names the concrete version and lands in its row; a late list, `not_listed` or failure changes only its own version's row; a scope shows each projection state as design decision 6 lists, including `not_listed` showing the built-in list and a failed new read showing the earlier list, kept after its version is deleted. Dispatch names the version in use, or `default` with no row; an attempt queued before a save and dispatched after it keeps its sealed provider, method and model and uses the new version; settles `none` as waiting for login without a lane, and an attempt whose version was deleted before mount retries with the row read again.
   - [ ] 5.2.8 A host-profile save with a working worker-environment key saves an unrelated edit, and one with no key is refused as today.
 - [ ] 5.3 GREEN: implement validation, the marker gate, the transaction, dispatch by version and clean-up.
-- [ ] 5.4 Refactor the save into named stages (confirm versions, validate, write), keeping their order visible.
+- [ ] 5.4 Refactor the save into named stages (replay and revision, validate, write, after-commit), keeping their order visible.
 - [ ] 5.5 Run the checks above, including the seed search, and record results and limits in the PR description.
 
 ## 6. Readiness read
@@ -389,7 +393,7 @@ Tasks 3 and 4 can run in parallel once task 2 is merged. Task 6 and task 7 can a
 - Risks and decisions: Fixes #402 (host steps on VM profiles), #496 (polls no longer promote a login) and #502 (Use is offered only for the checked text).
 
 - [ ] 8.1 Confirm the card, dialogs and status words against the S1–S3 boards.
-- [ ] 8.2 RED: add the failing card and dialog tests, including Check again sending the method the card shows, a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
+- [ ] 8.2 RED: add the failing card and dialog tests, including Check again sending the method and version the card shows, and re-reading on `credential_changed`, a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
 - [ ] 8.3 GREEN: implement the cards, help buttons, dialogs and API key dialogs.
 - [ ] 8.4 Refactor shared dialog steps and help content.
 - [ ] 8.5 Run the checks above, record the demo and attach it to PR-D.

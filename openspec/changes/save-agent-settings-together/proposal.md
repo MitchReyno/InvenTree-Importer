@@ -164,6 +164,7 @@ None. The behaviour extends existing capabilities.
 
 - `agents/settings.ts`: whole-page validation, the one-transaction save writing the in-use rows, and the `page_save` marker gate; a clean-up module that deletes unused versions.
 - `agents/credential-commands.ts`: the check, `list` and `delete` commands.
+- `agents/routes.ts`: a Check again route taking the method and version; the status GET loses `refresh`.
 - `model-catalog/store.ts` and `worker.ts`: VM list rows keyed by credential version, and reads due for every version in use, default or held.
 - A new guest service, `bench-turn-keeper`, that creates and removes every turn container and journals each run.
 - `agents/routes.ts`: the readiness route.
