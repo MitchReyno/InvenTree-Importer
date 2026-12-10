@@ -82,3 +82,29 @@ GPT-6.2 Sol, read-only. It found 1 critical and 10 important issues, all fixed i
 | Mounts | `gains an api_key`, `gains columns`, `private /run` | Task 2's stale store line is fixed. The catalogue container gains `claude-key` read-only for Claude's API-key list (task 3). Status and catalogue still read only credentials in place. |
 | Catalogue | `source` readers | `guestReader`, the publisher and the stored row are covered by task 2.2.6. The frame trim applies to Claude's subscription and both API-key guest reads. |
 | Readiness | Who reads the failure | The readiness read only. The card line stays historical; task 6 tests the replacement case. |
+
+## 2026-12-10T14:55+11:00 — Plan review round 2 (946feb6e)
+
+GPT-6.2 Sol found 10 important issues and no critical ones. It confirmed that round 1's other fixes hold. Nothing is fixed yet: the loop paused for Mitch's decision.
+
+**The class that isn't converging: recovery and ownership of the cross-system save.** Round 1 found 2, 3 and 11 in it; round 2 found five more:
+
+| # | Finding |
+| --- | --- |
+| 1 | A lost Postgres `COMMIT` reply is treated as failure, which undoes credentials whose settings did save. |
+| 2 | A guest crash between the live write and the journal write is unrecoverable. |
+| 3 | The finish work is lost once the intent is deleted, and a confirmed undo drops its own replay fence. |
+| 4 | The lease fences the settings scope, but the guest credential is shared across scopes and legacy commands. |
+| 10 | Codex rollback can delete the only restore point. |
+
+The shared rule: the save is a distributed transaction with no durable decision record. Each case is a crash or lost reply at a boundary where neither side can work out the outcome.
+
+**Other findings, outside the class:**
+
+| # | Finding |
+| --- | --- |
+| 5 | A confirmed undo leaves the draft naming a consumed hold. |
+| 6 | PR-B doesn't own the coordinator, relay and launcher route contract for VM API-key turns. Codex subscription egress must deny `api.openai.com`, even on the public branch. |
+| 7 | The versioned catalogue request must name the authentication method; PR-D must own catalogue invalidation on page save. |
+| 8 | Readiness needs a projection keyed by route and credential generation, plus status-cache invalidation on save. |
+| 9 | PR-C changes the live validator before its client exists. PR-D removes guest commands an app-only rollback needs. |
