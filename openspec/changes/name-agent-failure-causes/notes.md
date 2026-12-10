@@ -1593,4 +1593,25 @@ Restored from a copy taken before it and checked with `cmp` (0), run alone under
 
 ### Open items
 
-Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567. New, pending a decision: main's step counts and header treat a crash-limited interrupted session as waiting.
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567. Main's step counts and header treating a crash-limited session as waiting: fixed in the follow-up below.
+
+### Follow-up: crash-limited sessions in main's counts (coordinator's decision)
+
+The crash limit is this branch's, so a crash-limited `interrupted` session counted as waiting for a message by main's step counts and header is introduced here; fixed rather than deferred.
+
+- **One rule.** `interruptedCannotResume(sessionState, continuation)` in `contracts/src/session-continuation.ts`: an interrupted session can't continue on a message when its session is `resume_unavailable`, or its continuation is `fresh`, stopped `crashed`. Both sides call it, so the counts follow the continuation the advice renders. Where a read has the continuation (the Processing read's jobs, the history's attempts, group lots), it passes it. The two server reads that count without working out whole continuations (`processingSummary` for the header's current jobs, and the header's other interrupted jobs) take `crashedStop(state, crashLimited)` from `agents/session/continuation.ts`, the same function `stateStep` uses to decide a continuation, with `crashLimitSql`; so there is no second copy of the crash-limit rule.
+- **Readers of main's interrupted-waiting rule**, by `grep -rn "resume_unavailable" intake-server/src frontend/src` and `grep -rn "sessionAwareState\|stageJobState\|countStageWork\|unresumable\|ENDED_SESSIONS"`:
+  - `processing/steps.ts` `stageJobState`: now asks the rule with the job's continuation. Its callers: the header's `countStageWork` (summary jobs, now carrying the crash stop), attention's `stepWork` and Review records' `stageWork` (the Processing read's jobs, with their continuations).
+  - `processing/read.ts` `processingSummary`: its interrupted jobs now carry the crash stop beside their session state.
+  - `header/processing.ts`: the current batch's `resume_unavailable` flag asks the rule; the other batches' flag (`unresumable`) now reads each interrupted session's state and crash limit and asks the rule.
+  - Frontend `header/workSegments.ts` `sessionAwareState` and `workPill` take the continuation; their callers pass it: `processing/source.ts` step counts, `processing/lot-steps.ts` (two), `ProcessingJobCard`, `LotStatusPill` (via `SessionLotStatus.continuation`, set from the Processing read's member or the group lot's continuation), and the history attempt pill. `jobState` and the stage steps read the header's `resume_unavailable` flag, which the server now sets.
+  - `ENDED_SESSIONS` (sessions that won't read another message): a new `sessionEnded` adds a crash-limited interrupted session; status lines (`subjectStatuses`) and Review › Records' chat target use it.
+  - Not readers of this rule: the recovery sets (`RECOVERABLE`, `NEEDS_RECOVERY`, `FAILED_SESSION_STATES`) already include `interrupted`; the raw output and failure-text lists name the state.
+- **Regressions.** PG: "a crash-limited interrupted session counts as failed, not waiting, in the header and the step counts" (below the limit: the header flag false and the research step waiting 1, inside the batch and from outside it, and the Processing read's step count; at the limit: flag true, failed 1, waiting 0 in all three). Frontend: `workPill`/`sessionAwareState` with a crashed continuation, the step counts in `retainedJobsSource`, and `subjectStatuses` treating a crash-limited session as ended.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| C1 | The rule ignores the continuation | the PG count test (every read waiting 1) |
+| C2 | The summary drops the crash stop | the PG count test (inside the batch) |
+| C3 | The header's other-batch flag drops the crash stop | the PG count test (from outside the batch) |
+| F1 | `sessionAwareState` ignores the continuation | the frontend pill and step-count tests |

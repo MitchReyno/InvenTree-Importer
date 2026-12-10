@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
@@ -40,7 +40,8 @@ import {
 import { decodeJobInput, isSessionInput } from './session-input.ts'
 import { agentSessions } from '#/agents/schema.ts'
 import { mediaVersions } from '#/media/schema.ts'
-import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
+import { crashedStop, readContinuations, viewKey } from '#/agents/session/continuation.ts'
+import { crashLimitSql } from '#/agents/session/crash-limit.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 import { verifyRetainedResearchSources } from './research-sources.ts'
@@ -708,7 +709,20 @@ export interface ProcessingSummaryJob {
   parked?: true
   /** An interrupted job's session state, which says whether it can resume. */
   session_state?: ProcessingJobDto['session_state']
+  /** An interrupted job's continuation when it is crash-limited (`crashedStop`). */
+  continuation?: ReturnType<typeof crashedStop>
   open_questions: number
+}
+
+/** An interrupted job's session state, and its continuation when it is crash-limited. */
+function sessionOf(
+  session: { state: ProcessingJobDto['session_state'] | null; crashLimited: boolean } | undefined,
+) {
+  if (!session?.state) {
+    return {}
+  }
+  const continuation = crashedStop(session.state, session.crashLimited)
+  return { session_state: session.state, ...(continuation ? { continuation } : {}) }
 }
 
 export interface ProcessingSummary {
@@ -768,7 +782,11 @@ export async function processingSummary(
       ? (
           await executeDatabaseQuery(
             queryDatabase(client)
-              .select({ attemptId: agentSessions.attemptId, state: agentSessions.sessionState })
+              .select({
+                attemptId: agentSessions.attemptId,
+                state: agentSessions.sessionState,
+                crashLimited: sql<boolean>`${sql.raw(crashLimitSql('agent_session'))}`,
+              })
               .from(agentSessions)
               .where(
                 inArray(
@@ -777,7 +795,7 @@ export async function processingSummary(
                 ),
               ),
           )
-        ).map((row) => [row.attemptId, row.state])
+        ).map((row) => [row.attemptId, row])
       : [],
   )
   return {
@@ -790,9 +808,7 @@ export async function processingSummary(
       attempt_id: job.attemptId,
       ...(blockedCode ? { blocked_code: blockedCode } : {}),
       ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-      ...(interruptedSessions.get(job.attemptId)
-        ? { session_state: interruptedSessions.get(job.attemptId)! }
-        : {}),
+      ...sessionOf(interruptedSessions.get(job.attemptId)),
       open_questions: openCountByJob.get(job.id) ?? 0,
     })),
   }

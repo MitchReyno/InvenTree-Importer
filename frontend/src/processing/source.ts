@@ -1,7 +1,9 @@
 import {
+  interruptedCannotResume,
   oldestQuestionFirst,
   questionView,
   type AgentSessionDto,
+  type ContinuationStop,
   type ProcessingJobDto,
   type ProcessingSnapshotDto,
   type SessionFailureSummaryDto,
@@ -96,6 +98,8 @@ export type SessionLotStatus =
       state: Job['state']
       /** The session the lot is in, so an attempt that can't resume reads as failed. */
       sessionState?: SessionStateDto | null
+      /** How the session continues from this lot, so a crash-limited one reads as failed too. */
+      continuation?: ContinuationStop | null
     }
   | { kind: 'held' }
   | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
@@ -160,6 +164,22 @@ export const ENDED_SESSIONS: ReadonlySet<string> = new Set([
   'resume_unavailable',
 ])
 
+/**
+ * Whether a job's session will not read another message: an ended state, or an interrupted session
+ * only Start fresh continues after its crash limit (`interruptedCannotResume`).
+ */
+export function sessionEnded(job: {
+  session_state?: string | null | undefined
+  continuation?: ContinuationStop | undefined
+}) {
+  return (
+    !!job.session_state &&
+    (ENDED_SESSIONS.has(job.session_state) ||
+      (job.session_state === 'interrupted' &&
+        interruptedCannotResume(job.session_state, job.continuation)))
+  )
+}
+
 /** The batch's Examine lead job: the batch-level Examine job that runs as a session. */
 export function examineLead(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
   return (
@@ -177,7 +197,7 @@ export function subjectStatuses(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
       job.subject_id === null ||
       !job.session_state ||
       job.session_state === 'finished' ||
-      ENDED_SESSIONS.has(job.session_state) ||
+      sessionEnded(job) ||
       !job.latest_status
     ) {
       continue
@@ -284,9 +304,13 @@ export function retainedJobsSource(
         queued: count((job) => QUEUED.has(job.state)),
         running: count((job) => job.state === 'running'),
         // TODO(#558): a parked group member counts as waiting here; read its `parked`.
-        waiting: count((job) => WAITING.has(sessionAwareState(job.state, job.session_state))),
+        waiting: count((job) =>
+          WAITING.has(sessionAwareState(job.state, job.session_state, job.continuation)),
+        ),
         ready: count((job) => job.state === 'ready'),
-        failed: count((job) => FAILED.has(sessionAwareState(job.state, job.session_state))),
+        failed: count((job) =>
+          FAILED.has(sessionAwareState(job.state, job.session_state, job.continuation)),
+        ),
         questions: questions.filter((question) => question.step === step).length,
         readyLots: readyLots.size,
         lots: activeLotIds.size,
@@ -376,7 +400,7 @@ function snapshotLotStatus(
   if (standing === 'departed') {
     return { kind: 'left', how: LEFT_BY_JOB[member.state] ?? 'released' }
   }
-  return { kind: 'job', state: member.state, sessionState }
+  return { kind: 'job', state: member.state, sessionState, continuation: member.continuation }
 }
 
 /** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */
@@ -387,7 +411,9 @@ export function lotStatus(
   if (lot.membership !== 'active') {
     return { kind: 'left', how: lot.membership }
   }
-  return lot.held ? { kind: 'held' } : { kind: 'job', state: lot.state, sessionState }
+  return lot.held
+    ? { kind: 'held' }
+    : { kind: 'job', state: lot.state, sessionState, continuation: lot.continuation }
 }
 
 /** The batch's session list as Processing's session rows, each with its earlier attempts. */

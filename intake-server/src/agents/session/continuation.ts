@@ -121,6 +121,17 @@ const STOPPED: Partial<Record<SessionStateDto, Stopped>> = {
 }
 
 /**
+ * The continuation a crash-limited `interrupted` session has, whatever else holds: only Start
+ * fresh continues it. Reads that count sessions without working out their whole continuation
+ * (`processingSummary`, the header) take this, so they agree with it.
+ */
+export function crashedStop(state: SessionStateDto | null, crashLimited: boolean) {
+  return state === 'interrupted' && crashLimited
+    ? ({ action: 'fresh', stopped: 'crashed' } as const)
+    : undefined
+}
+
+/**
  * The action the committed state gives, and what stopped the session when only a fresh one
  * continues it: a crash-limited `interrupted` session no message or wake continues.
  */
@@ -128,8 +139,9 @@ function stateStep(
   state: SessionStateDto,
   facts: ContinuationFacts,
 ): { action: Action; stopped?: Stopped } {
-  if (state === 'interrupted' && facts.crashLimited) {
-    return { action: 'fresh', stopped: 'crashed' }
+  const crashed = crashedStop(state, facts.crashLimited)
+  if (crashed) {
+    return crashed
   }
   return { action: BY_STATE[state], stopped: STOPPED[state] }
 }

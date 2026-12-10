@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   type AgentSessionListDto,
+  type ProcessingSnapshotDto,
   continuationAdvice,
   CRASHED_TURN_LIMIT,
   READ_LEVEL_HEADER,
@@ -10,6 +11,8 @@ import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { clientLevel } from '../support/client-level.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import { type Fixture } from '../support/lot-pipeline.ts'
@@ -1112,6 +1115,70 @@ test('a delivery that reads a session before its third crash settles counts no w
     )
     assert.equal(continuation.action, 'fresh')
     assert.equal(continuation.stopped, 'crashed')
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+test('a crash-limited interrupted session counts as failed, not waiting, in the header and the step counts', async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    assert.equal(await runner.claim(session.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, session.job, session.attempt), 'accepted')
+    const counts = async (label: string) => {
+      const config = fixture.config as unknown as HeaderReadConfig
+      const read = []
+      // Inside the batch and from outside it, the job and its stage's counts agree.
+      for (const open of [batchId, undefined]) {
+        const header = await headerWork(fixture.db.pool, config, open)
+        const item = header.work.find(
+          (entry) => entry.kind === 'processing' && entry.id === session.job,
+        )
+        assert.equal(item?.kind === 'processing' && item.state, 'interrupted', label)
+        const steps = header.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+        read.push({
+          flag: item?.kind === 'processing' && item.resume_unavailable === true,
+          failed: steps?.research.failed,
+          waiting: steps?.research.waiting,
+        })
+      }
+      // Attention and Review's records count the Processing read's jobs (`countStageWork`).
+      const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+        .value as ProcessingSnapshotDto
+      const live = new Set(snapshot.jobs.flatMap((job) => (job.subject_id ? [job.subject_id] : [])))
+      const research = countStageWork(snapshot.jobs, live).research
+      read.push({ flag: undefined, failed: research.failed, waiting: research.waiting })
+      return read
+    }
+    // Below the limit a message continues it, so it waits for the operator.
+    assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    assert.deepEqual(await counts('below the limit'), [
+      { flag: false, failed: 0, waiting: 1 },
+      { flag: false, failed: 0, waiting: 1 },
+      { flag: undefined, failed: 0, waiting: 1 },
+    ])
+    for (let crash = 2; crash <= CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, session.attempt, crashes), 'interrupted')
+    }
+    // At the limit only Start fresh continues it, as its continuation says: it counts as failed.
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, session.job, session.attempt, 'limited'),
+      { action: 'fresh', needs: [], stopped: 'crashed' },
+    )
+    assert.deepEqual(await counts('at the limit'), [
+      { flag: true, failed: 1, waiting: 0 },
+      { flag: true, failed: 1, waiting: 0 },
+      { flag: undefined, failed: 1, waiting: 0 },
+    ])
   } finally {
     await runner.dispose()
     await fixture.dispose()

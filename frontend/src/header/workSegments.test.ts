@@ -10,6 +10,7 @@ import {
   mostPressing,
   workPill,
   workState,
+  sessionAwareState,
   processingSegments,
   stageCountText,
   stagePillWord,
@@ -315,6 +316,21 @@ describe('workPill', () => {
     ['running', 'running', { state: 'working' }],
   ] as const)('reads a %s attempt whose session is %s as %o', (state, sessionState, pill) => {
     expect(workPill(state, sessionState)).toEqual(pill)
+  })
+
+  it('reads an interrupted attempt past its crash limit as failed, as its continuation says', () => {
+    const crashed = { action: 'fresh', stopped: 'crashed' } as const
+    expect(workPill('interrupted', 'interrupted', { continuation: crashed })).toEqual({
+      state: 'failed',
+    })
+    expect(sessionAwareState('interrupted', 'interrupted', crashed)).toBe('resume_unavailable')
+    // A message still continues one below the limit, or one cancelled after it reads cancelled.
+    expect(workPill('interrupted', 'interrupted', { continuation: { action: 'message' } })).toEqual(
+      { state: 'waiting_for_you', label: 'Interrupted' },
+    )
+    expect(
+      sessionAwareState('cancelled', 'cancelled', { action: 'fresh', stopped: 'cancelled' }),
+    ).toBe('cancelled')
   })
 })
 

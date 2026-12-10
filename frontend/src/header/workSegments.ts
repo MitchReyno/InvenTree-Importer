@@ -6,6 +6,7 @@ import type {
   SessionContinuationDto,
   SessionStateDto,
 } from '@invimport/contracts'
+import { interruptedCannotResume, type ContinuationStop } from '@invimport/contracts'
 import { WORK_STATE, type ProgressStep, type WorkState } from '#/components/ui'
 
 type WorkItem = HeaderWorkDto['work'][number]
@@ -157,17 +158,26 @@ export type WorkPill = { state: WorkState; label?: string }
 export function sessionAwareState(
   state: RetainedState,
   sessionState: SessionStateDto | null | undefined,
+  continuation?: ContinuationStop | null,
 ): RetainedState {
-  return state === 'interrupted' && sessionState === 'resume_unavailable' ? sessionState : state
+  // One that only Start fresh continues after its crash limit has failed too, so a count or pill
+  // agrees with the advice (`interruptedCannotResume`).
+  return state === 'interrupted' && interruptedCannotResume(sessionState, continuation)
+    ? 'resume_unavailable'
+    : state
 }
 
 /** An attempt's or session's pill; an interrupted one says so in its own word. */
 export function workPill(
   state: RetainedState,
   sessionState: SessionStateDto | null = null,
-  context: { occupiesLane?: boolean; paused?: boolean } = {},
+  context: {
+    occupiesLane?: boolean
+    paused?: boolean
+    continuation?: ContinuationStop | null
+  } = {},
 ): WorkPill {
-  const own = sessionAwareState(state, sessionState)
+  const own = sessionAwareState(state, sessionState, context.continuation)
 
   return own === 'interrupted'
     ? { state: workState(own, context), label: 'Interrupted' }
@@ -202,7 +212,7 @@ export function attemptPill(attempt: {
     return CONTINUATION_WORDS[action]
   }
   const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
-  const pill = workPill(own, attempt.session_state)
+  const pill = workPill(own, attempt.session_state, { continuation: attempt.continuation })
   return { state: pill.state, label: OWN_WORDS[own] ?? pill.label }
 }
 

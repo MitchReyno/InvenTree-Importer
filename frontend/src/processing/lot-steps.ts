@@ -37,7 +37,11 @@ export function lotStepWord(step: LotStep) {
   if (step.state === 'queued' && step.job?.state === 'unclaimed') {
     return 'Waiting for a session'
   }
-  const own = step.job ? workPill(step.job.state, step.job.session_state ?? null).label : undefined
+  const own = step.job
+    ? workPill(step.job.state, step.job.session_state ?? null, {
+        continuation: step.job.continuation,
+      }).label
+    : undefined
 
   return own ?? WORK_STATE[step.state].word
 }
@@ -64,7 +68,9 @@ function lotStep(jobs: Job[], lot: Lot, step: LotStage, paused: boolean): LotSte
   if (!job) {
     return { state: 'not_started', job: null, partId: null, hasOutput: false }
   }
-  const state = workState(sessionAwareState(job.state, job.session_state), { paused })
+  const state = workState(sessionAwareState(job.state, job.session_state, job.continuation), {
+    paused,
+  })
 
   return {
     state,
@@ -121,7 +127,7 @@ export function stepSummary(
     const states = lead
       ? [workState(lead.session_state ?? lead.state, { paused })]
       : examineJobs.map((job) =>
-          workState(sessionAwareState(job.state, job.session_state), { paused }),
+          workState(sessionAwareState(job.state, job.session_state, job.continuation), { paused }),
         )
     const state = mostPressing(states) ?? 'not_started'
     const text = rows.length ? `${plural(rows.length, 'lot')} formed` : 'No lots formed yet'

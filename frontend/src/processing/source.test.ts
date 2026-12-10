@@ -305,6 +305,27 @@ it('links a question to Review only when it is about an active lot', () => {
   ])
 })
 
+describe('step counts of an interrupted session', () => {
+  it('count one past its crash limit as failed, as its continuation says, and one below as waiting', () => {
+    const counts = (continuation: Job['continuation']) =>
+      retainedJobsSource(
+        snapshot([
+          job(1, 'research', 'interrupted', {
+            session_state: 'interrupted',
+            ...(continuation ? { continuation } : {}),
+          } as Partial<Job>),
+        ]),
+        subjects,
+        lots,
+      ).steps.find((step) => step.step === 'research')
+    expect(counts({ action: 'fresh', needs: [], stopped: 'crashed' })).toMatchObject({
+      failed: 1,
+      waiting: 0,
+    })
+    expect(counts({ action: 'message', needs: [] })).toMatchObject({ failed: 0, waiting: 1 })
+  })
+})
+
 describe('subjectStatuses', () => {
   const status = (n: number, stage: string, state: string, text: string, at: string) =>
     job(n, stage, 'running', { session_state: state, latest_status: { text, at } } as Partial<Job>)
@@ -325,6 +346,19 @@ describe('subjectStatuses', () => {
         ]),
       ).has(lot),
     ).toBe(false)
+  })
+
+  it('treats a session past its crash limit as ended, though it is interrupted', () => {
+    const limited = {
+      ...status(1, 'images', 'interrupted', 'Stopped again', '2026-11-06T10:00:00.000Z'),
+      continuation: { action: 'fresh', needs: [], stopped: 'crashed' },
+    } as Job
+    expect(subjectStatuses(snapshot([limited])).has(lot)).toBe(false)
+    const waiting = {
+      ...status(1, 'images', 'interrupted', 'Stopped once', '2026-11-06T10:00:00.000Z'),
+      continuation: { action: 'message', needs: [] },
+    } as Job
+    expect(subjectStatuses(snapshot([waiting])).get(lot)?.text).toBe('Stopped once')
   })
 })
 

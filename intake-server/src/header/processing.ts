@@ -1,4 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { interruptedCannotResume } from '@invimport/contracts'
+import { crashedStop } from '#/agents/session/continuation.ts'
+import { crashLimitSql } from '#/agents/session/crash-limit.ts'
+import { inArray, sql } from 'drizzle-orm'
 import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -99,7 +102,7 @@ export async function processingHeaderWork(
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
         ...(job.parked ? { parked: true as const } : {}),
-        ...(job.session_state === 'resume_unavailable'
+        ...(interruptedCannotResume(job.session_state, job.continuation)
           ? { resume_unavailable: true as const }
           : {}),
         steps: [{ stage: job.stage, state: job.state }],
@@ -125,26 +128,32 @@ export async function processingHeaderWork(
       )
     : []
   const stageById = new Map(stages.map((job) => [job.id, job.stage]))
-  // An interrupted session that can't resume has failed, as the counts read it.
+  // An interrupted session that can't resume, or that only Start fresh continues after its crash
+  // limit, has failed, as the counts read it (`interruptedCannotResume`).
   const interrupted = remaining.filter((job) => job.state === 'interrupted')
   const unresumable = new Set(
     interrupted.length
       ? (
           await executeDatabaseQuery(
             queryDatabase(client)
-              .select({ attemptId: agentSessions.attemptId })
+              .select({
+                attemptId: agentSessions.attemptId,
+                state: agentSessions.sessionState,
+                crashLimited: sql<boolean>`${sql.raw(crashLimitSql('agent_session'))}`,
+              })
               .from(agentSessions)
               .where(
-                and(
-                  inArray(
-                    agentSessions.attemptId,
-                    interrupted.map((job) => job.attempt_id),
-                  ),
-                  eq(agentSessions.sessionState, 'resume_unavailable'),
+                inArray(
+                  agentSessions.attemptId,
+                  interrupted.map((job) => job.attempt_id),
                 ),
               ),
           )
-        ).map((row) => row.attemptId)
+        )
+          .filter((row) =>
+            interruptedCannotResume(row.state, crashedStop(row.state, row.crashLimited)),
+          )
+          .map((row) => row.attemptId)
       : [],
   )
   for (const job of remaining) {

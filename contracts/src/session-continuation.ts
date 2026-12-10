@@ -249,3 +249,24 @@ export function continuationAdvice(
       return null
   }
 }
+
+/** The part of a continuation that says whether, and why, only a fresh session continues it. */
+export type ContinuationStop = {
+  action: SessionContinuationDto['action']
+  stopped?: SessionContinuationDto['stopped']
+}
+
+/**
+ * Whether an interrupted session can't continue on a message, so it counts as failed rather than
+ * waiting for the operator: its conversation can't be resumed, or its continuation is Start fresh
+ * after the crash limit. Counts and pills ask this, so they agree with the advice.
+ */
+export function interruptedCannotResume(
+  sessionState: string | null | undefined,
+  continuation: ContinuationStop | null | undefined,
+) {
+  return (
+    sessionState === 'resume_unavailable' ||
+    (continuation?.action === 'fresh' && continuation.stopped === 'crashed')
+  )
+}

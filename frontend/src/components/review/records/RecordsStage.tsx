@@ -8,7 +8,7 @@ import {
 } from '@invimport/contracts'
 import { batchHref, parseBatchRoute, processingStepFor } from '#/navigation/batch-route'
 import { serverQueryKey } from '#/queries/scope'
-import { ENDED_SESSIONS } from '#/processing/source'
+import { sessionEnded } from '#/processing/source'
 import { clearPending } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -191,7 +191,7 @@ export function RecordsStage({
           (item) =>
             item.subject_id === owner &&
             item.session_state &&
-            !ENDED_SESSIONS.has(item.session_state) &&
+            !sessionEnded(item) &&
             processingStepFor(item.stage) === step,
         ),
       )
