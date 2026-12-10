@@ -1,6 +1,6 @@
 # vm-checkout-ownership
 
-Stop one checkout's `pnpm dev` or `pnpm vm:setup` from replacing the agent VM's runner image while another checkout's relays are using it. This is BI-039. It came out of [`faster-vm-agent-turns`](../faster-vm-agent-turns/) (BI-038) plan review round 33 and was deferred there on 2026-12-09.
+Stop one checkout's `pnpm dev` or `pnpm vm:setup` from replacing the agent VM's runner image while another checkout's relays are using it. This is BI-039. It came out of [`faster-vm-agent-turns`](../archive/2026-12-10-faster-vm-agent-turns/) (BI-038) plan review round 33 and was deferred there on 2026-12-09.
 
 Not planned yet, and nothing here is implemented.
 

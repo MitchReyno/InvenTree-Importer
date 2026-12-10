@@ -167,6 +167,7 @@ None yet.
   - Task 2.5 stays unchecked until the timings are attached at publication; the note now says they go in the PR description.
   - Round 1's entry had a time later than round 2's; it now carries the round 1 fix commit's time.
   - Checks: `guest-bundle-imports` and `build-guest` pass, and Prettier. The stopping rule ends the loop here; the round 3 fixes were not reviewed again.
+- **2026-12-10T21:40+11:00, archive (task 3).** PR-1 merged as [#549](https://github.com/MitchReyno/InvenTree-Importer/pull/549) and PR-2 as [#555](https://github.com/MitchReyno/InvenTree-Importer/pull/555), each after green CI including the full PostgreSQL and process tiers. Their timing evidence is in each PR description's Evidence section, and `prepared-vm-guests` (BI-036) links both as its starting point. `prepared-vm-guests`, `automatic-qualification-cleanup` (BI-037) and `vm-checkout-ownership` (BI-039) now link to the archived change. Every open item below is a filed known issue or is owned by one of those three changes.
 
 ## Plan review
 
