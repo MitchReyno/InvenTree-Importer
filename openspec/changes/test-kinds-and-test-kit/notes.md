@@ -614,3 +614,13 @@ Two blocking findings and one non-blocking, all fixed:
 Both blocking fixes' regressions failed against `6625c13f`.
 
 Impact check: the capability map's interface is unchanged (`{ capabilities, scanned, supportImports }`), and every rule that reads it passes on the repository. A file's capabilities are now cached only as complete results. The new route only adds the Intake job for `tooling/tests/` paths that did not select it before.
+
+
+### PR-A round 19 (2026-12-11, GPT-6.2 Sol, reviewed `c8ade067`)
+
+Two blocking findings: one fixed, one recorded below the bar.
+
+1. **A spy on a stubbed global could leave the stub in place.** After `vi.stubGlobal('fetch', fake)` and `vi.spyOn(globalThis, 'fetch')`, the bulk unstub restored the real `fetch`, then restoring the spy put the fake back. Both registries were then empty, so no later cleanup could undo it. Fixed: the frontend runner wraps `vi.stubGlobal` and `vi.spyOn` (on `globalThis` or `window`) to remember each global's own property before its first stub or spy, and puts it back after the bulk cleanup. The regression covers both orders and an added global, and checks in `afterAll` after the last test. It failed against `c8ade067`.
+2. **Decided, not fixed: Vite's and esbuild's build APIs write from native code past the guard.** No test in the repository calls either. This is the same class as `@napi-rs/canvas` `savePng` (round 13): a dependency writing natively. Under the 2026-12-11 bar, a native writer that no ordinary test reaches is a Low known issue, to be filed after merge with `savePng`. Sharp was fixed only because tests already use it.
+
+Impact check: `restore()` runs before each test, after it, and after a test skipped while running. Each now also restores the remembered globals. Only stubs made through `vi.stubGlobal`, and spies made through `vi.spyOn` on `globalThis` or `window`, are remembered. A stub made in a setup file is still undone before the first test, as before.

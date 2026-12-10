@@ -7,10 +7,39 @@ import { vi } from 'vitest'
 
 import PlacementRunner from '../../tooling/test-placement/vitest-runner.mjs'
 
+// A global's own property as it was before its first stub or spy. Bulk cleanup alone can leave
+// a stub in place: a spy taken on a stubbed global restores the stub after the unstub.
+const originalGlobals = new Map()
+
+function rememberGlobal(target, key) {
+  if ((target === globalThis || target === globalThis.window) && !originalGlobals.has(key)) {
+    originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+  }
+}
+
+const stubGlobal = vi.stubGlobal.bind(vi)
+vi.stubGlobal = (key, value) => {
+  rememberGlobal(globalThis, key)
+  return stubGlobal(key, value)
+}
+const spyOn = vi.spyOn.bind(vi)
+vi.spyOn = (target, key, ...rest) => {
+  rememberGlobal(target, key)
+  return spyOn(target, key, ...rest)
+}
+
 function restore() {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+  for (const [key, descriptor] of originalGlobals) {
+    if (descriptor) {
+      Object.defineProperty(globalThis, key, descriptor)
+    } else {
+      delete globalThis[key]
+    }
+  }
+  originalGlobals.clear()
 }
 
 function concurrentTasks(tasks) {

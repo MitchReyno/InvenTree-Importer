@@ -1411,6 +1411,43 @@ afterAll(() => {
   assert.equal(status, 0, output)
 })
 
+test('Vitest: a spy on a stubbed global cannot outlive its test, in either order', () => {
+  const { status, report, output } = runVitestProbe(`
+import { afterAll, expect, test, vi } from 'vitest'
+
+const original = globalThis.fetch
+const fake = async () => new Response('fake')
+
+test('stubs, then spies', () => {
+  vi.stubGlobal('fetch', fake)
+  vi.spyOn(globalThis, 'fetch')
+})
+
+test('sees the real fetch after a stub then a spy', () => {
+  expect(globalThis.fetch).toBe(original)
+  vi.spyOn(globalThis, 'fetch')
+  vi.stubGlobal('fetch', fake)
+})
+
+test('sees the real fetch after a spy then a stub', () => {
+  expect(globalThis.fetch).toBe(original)
+  vi.stubGlobal('placementProbeAdded', fake)
+  vi.spyOn(globalThis, 'placementProbeAdded')
+})
+
+afterAll(() => {
+  if (globalThis.fetch !== original) {
+    throw new Error('a stubbed fetch outlived the last test')
+  }
+  if ('placementProbeAdded' in globalThis) {
+    throw new Error('an added global outlived its test')
+  }
+})
+`)
+  assert.equal(status, 0, output)
+  assert.equal(report.numPassedTests, 3, output)
+})
+
 test('Vitest: cases asking to run concurrently fail the file, whatever the syntax', () => {
   const { status, output } = runVitestProbe(`
 import { test } from 'vitest'
