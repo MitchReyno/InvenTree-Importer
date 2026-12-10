@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+
+const require = createRequire(import.meta.url)
+const { evaluate, nodeTestKind, readJunit, readVitest, run } = require('../test-budgets/report.cjs')
+
+// A node:test JUnit report as Node 24 writes it: one testcase per leaf test, with its file.
+const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testcase name="decides a continuation" time="0.200000" classname="test" file="intake-server/tests/unit/local/agents/continuation.test.ts"/>
+  <testcase name="decides a stop" time="0.300000" classname="test" file="intake-server/tests/unit/local/agents/continuation.test.ts"/>
+  <testsuite name="a parent with subtests">
+    <testcase name="first" time="1.000000" classname="test" file="intake-server/tests/integration/local/agents/child.test.ts"/>
+  </testsuite>
+  <testcase name="legacy" time="2.500000" classname="test" file="intake-server/tests/legacy.test.ts"/>
+</testsuites>
+`
+
+// A Vitest JSON report: per-file start and end span the cases only, not import or setup.
+const VITEST = {
+  testResults: [
+    {
+      name: 'frontend/src/lifecycle/write-gate.test.ts',
+      startTime: 1000,
+      endTime: 1050,
+      assertionResults: [{ fullName: 'gates writes', duration: 40 }],
+    },
+    {
+      name: 'frontend/src/App.test.tsx',
+      startTime: 2000,
+      endTime: 14000,
+      assertionResults: [
+        { fullName: 'renders the app', duration: 9000 },
+        { fullName: 'navigates', duration: 2000 },
+      ],
+    },
+  ],
+}
+
+const VITEST_PROJECTS = [
+  { file: 'frontend/src/lifecycle/write-gate.test.ts', projectName: 'unit-dom' },
+  { file: 'frontend/src/App.test.tsx', projectName: 'feature' },
+]
+
+const NO_BUDGETS = { perFileSeconds: {}, perTestSeconds: {}, elapsedSeconds: {}, enforced: [] }
+
+test('node:test files are timed as the sum of their leaf cases', () => {
+  const files = readJunit(JUNIT, 'intake-server')
+  const byFile = Object.fromEntries(files.map((file) => [file.file, file]))
+  assert.equal(
+    byFile['intake-server/tests/unit/local/agents/continuation.test.ts'].seconds.toFixed(2),
+    '0.50',
+  )
+  assert.equal(byFile['intake-server/tests/unit/local/agents/continuation.test.ts'].kind, 'unit')
+  assert.equal(
+    byFile['intake-server/tests/integration/local/agents/child.test.ts'].kind,
+    'integration',
+  )
+  assert.equal(byFile['intake-server/tests/legacy.test.ts'].kind, 'unclassified')
+})
+
+test('a node:test kind comes only from a known kind directory', () => {
+  assert.equal(nodeTestKind('contracts/tests/contract/local/schemas.test.ts'), 'contract')
+  assert.equal(nodeTestKind('intake-server/tests/pg/capture.test.ts'), 'unclassified')
+})
+
+test('Vitest files take their kind from their project', () => {
+  const files = readVitest(VITEST, VITEST_PROJECTS)
+  assert.deepEqual(
+    files.map((file) => [file.file, file.kind, file.seconds]),
+    [
+      ['frontend/src/lifecycle/write-gate.test.ts', 'unit', 0.05],
+      ['frontend/src/App.test.tsx', 'feature', 12],
+    ],
+  )
+})
+
+test('a report-only budget never fails', () => {
+  const files = readJunit(JUNIT, 'intake-server')
+  const budgets = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 } }
+  const result = evaluate(files, {}, budgets, [])
+  assert.deepEqual(result.violations, [])
+  assert.equal(result.notices.length, 1)
+  assert.match(
+    result.notices[0],
+    /continuation\.test\.ts: 0\.50 s over the unit budget of 0\.1 s \(report only\)/,
+  )
+})
+
+test('an enforced budget fails a file over it', () => {
+  const files = readJunit(JUNIT, 'intake-server')
+  const budgets = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 }, enforced: ['file:unit'] }
+  const result = evaluate(files, {}, budgets, [])
+  assert.equal(result.violations.length, 1)
+})
+
+test('an allow entry with its issue keeps an enforced file from failing', () => {
+  const files = readJunit(JUNIT, 'intake-server')
+  const budgets = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 }, enforced: ['file:unit'] }
+  const allow = [{ file: 'intake-server/tests/unit/local/agents/continuation.test.ts', issue: 484 }]
+  const result = evaluate(files, {}, budgets, allow)
+  assert.deepEqual(result.violations, [])
+  assert.match(result.notices[0], /\(allowed, #484\)/)
+})
+
+test('the per-test feature budget fails a slow feature test even when Vitest passed it', () => {
+  const files = readVitest(VITEST, VITEST_PROJECTS)
+  const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
+  const result = evaluate(files, {}, budgets, [])
+  assert.deepEqual(result.violations, [
+    'frontend/src/App.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
+  ])
+})
+
+test('a slow import passes its file budget but fails its project’s elapsed gate', () => {
+  // The file's cases take 50 ms; the project run took 9 s because the import was slow.
+  const files = readVitest(VITEST, VITEST_PROJECTS).filter((file) => file.kind === 'unit')
+  const budgets = {
+    ...NO_BUDGETS,
+    perFileSeconds: { unit: 1 },
+    elapsedSeconds: { 'frontend unit-dom': 5 },
+    enforced: ['file:unit', 'elapsed:frontend unit-dom'],
+  }
+  const result = evaluate(files, { 'frontend unit-dom': 9 }, budgets, [])
+  assert.deepEqual(result.violations, ['frontend unit-dom: 9.00 s elapsed over its gate of 5 s'])
+})
+
+test('the summary suggests twice the 95th percentile per kind', () => {
+  const files = Array.from({ length: 20 }, (_, index) => ({
+    file: `f${index}`,
+    kind: 'unit',
+    seconds: index + 1,
+    tests: [],
+  }))
+  const [row] = evaluate(files, {}, NO_BUDGETS, []).summary
+  assert.equal(row.p95, 19)
+  assert.equal(row.suggested, 38)
+})
+
+test('the command prints Markdown and fails only on an enforced violation', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'test-budgets-'))
+  try {
+    const junit = join(directory, 'intake.xml')
+    const budgetsFile = join(directory, 'budgets.json')
+    const allowFile = join(directory, 'allow.json')
+    writeFileSync(junit, JUNIT)
+    writeFileSync(allowFile, '[]')
+    writeFileSync(budgetsFile, JSON.stringify(NO_BUDGETS))
+    const quiet = run([
+      '--junit',
+      `intake-server=${junit}`,
+      '--budgets',
+      budgetsFile,
+      '--allow',
+      allowFile,
+    ])
+    assert.equal(quiet.failed, false)
+    assert.match(quiet.text, /^## Test speed/)
+    assert.match(quiet.text, /\| unit \| 1 \|/)
+    writeFileSync(
+      budgetsFile,
+      JSON.stringify({
+        ...NO_BUDGETS,
+        perFileSeconds: { unclassified: 1 },
+        enforced: ['file:unclassified'],
+      }),
+    )
+    const failing = run([
+      '--junit',
+      `intake-server=${junit}`,
+      '--budgets',
+      budgetsFile,
+      '--allow',
+      allowFile,
+    ])
+    assert.equal(failing.failed, true)
+    assert.match(failing.text, /Over budget \(fails\)/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a Vitest report without its project list is refused', () => {
+  assert.throws(() => run(['--vitest', 'report.json']), /--vitest needs --vitest-projects/)
+})

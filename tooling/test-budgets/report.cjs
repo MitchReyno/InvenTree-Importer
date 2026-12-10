@@ -1,0 +1,302 @@
+'use strict'
+
+// Test speed report: each file's time against its kind's budget, and each run's elapsed time
+// against its gate. See TESTING.md, "Speed budgets".
+//
+// Usage:
+//   node tooling/test-budgets/report.cjs
+//     [--junit <package>=<junit.xml>]...        node:test reports; a file's time is its summed case time
+//     [--vitest <report.json> --vitest-projects <list.json>]
+//                                               Vitest JSON report and `vitest list --filesOnly --json`
+//     [--elapsed <gate>=<seconds>]...           a whole run, start to finish (import and setup included)
+//     [--budgets <budgets.json>] [--allow <allow.json>]
+//
+// Prints Markdown for the job summary. Fails only for an enforced budget a file or gate exceeds
+// without an allow entry.
+
+const { readFileSync } = require('node:fs')
+const { join, relative, sep } = require('node:path')
+
+const ROOT = join(__dirname, '../..')
+const DEFAULT_BUDGETS = join(__dirname, 'budgets.json')
+const DEFAULT_ALLOW = join(__dirname, 'allow.json')
+
+const NODE_TEST_KINDS = new Set([
+  'unit',
+  'integration',
+  'functional',
+  'system',
+  'policy',
+  'contract',
+])
+
+// A Vitest project's kind. DOM unit tests are unit tests that need a document.
+const PROJECT_KIND = {
+  unit: 'unit',
+  'unit-dom': 'unit',
+  component: 'component',
+  feature: 'feature',
+  policy: 'policy',
+  scripts: 'scripts',
+}
+
+const SLOWEST_SHOWN = 15
+
+function repositoryPath(file) {
+  const path = file.startsWith('/') ? relative(ROOT, file) : file
+  return path.split(sep).join('/')
+}
+
+/** A node:test file's kind from its path: `tests/<kind>/<tier>/...`, else unclassified. */
+function nodeTestKind(path) {
+  const match = path.match(/(?:^|\/)tests\/([^/]+)\//)
+  return match && NODE_TEST_KINDS.has(match[1]) ? match[1] : 'unclassified'
+}
+
+function attribute(tag, name) {
+  const match = tag.match(new RegExp(`\\s${name}="([^"]*)"`))
+  return match ? match[1] : null
+}
+
+/** Per-file summed case time from a node:test JUnit report. Only leaf cases count. */
+function readJunit(xml, packageName) {
+  const files = new Map()
+  for (const match of xml.matchAll(/<testcase\b[^>]*>/g)) {
+    const tag = match[0]
+    const file = attribute(tag, 'file')
+    const seconds = Number(attribute(tag, 'time') ?? 0)
+    if (!file) {
+      continue
+    }
+    const path = repositoryPath(file)
+    const entry = files.get(path) ?? {
+      file: path,
+      package: packageName,
+      kind: nodeTestKind(path),
+      seconds: 0,
+      tests: [],
+    }
+    entry.seconds += seconds
+    entry.tests.push({ name: attribute(tag, 'name'), seconds })
+    files.set(path, entry)
+  }
+  return [...files.values()]
+}
+
+/** Per-file execution time from a Vitest JSON report; the list gives each file's project. */
+function readVitest(report, projectList, frontend = 'frontend') {
+  const projects = new Map(
+    projectList.map(({ file, projectName }) => [repositoryPath(file), projectName]),
+  )
+  return report.testResults.map((result) => {
+    const path = repositoryPath(result.name)
+    const project = projects.get(path)
+    const tests = result.assertionResults.map((assertion) => ({
+      name: assertion.fullName,
+      seconds: (assertion.duration ?? 0) / 1000,
+    }))
+    return {
+      file: path,
+      package: frontend,
+      project: project ?? 'unknown',
+      kind: PROJECT_KIND[project] ?? 'unclassified',
+      seconds: Math.max(0, (result.endTime - result.startTime) / 1000),
+      tests,
+    }
+  })
+}
+
+function percentile(values, fraction) {
+  if (values.length === 0) {
+    return 0
+  }
+  const sorted = [...values].sort((a, b) => a - b)
+  const index = Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)
+  return sorted[Math.max(0, index)]
+}
+
+function allowedFor(allow, file) {
+  return allow.find((entry) => entry.file === file) ?? null
+}
+
+/** Evaluates files and gates against budgets; returns rows, violations and summaries. */
+function evaluate(files, elapsed, budgets, allow) {
+  const violations = []
+  const notices = []
+  const enforced = new Set(budgets.enforced ?? [])
+
+  function record(target, kind, message, enforcedHere) {
+    const exception = allowedFor(allow, target)
+    if (enforcedHere && !exception) {
+      violations.push(message)
+    } else {
+      notices.push(
+        exception ? `${message} (allowed, #${exception.issue})` : `${message} (report only)`,
+      )
+    }
+  }
+
+  for (const file of files) {
+    const budget = budgets.perFileSeconds?.[file.kind]
+    if (budget != null && file.seconds > budget) {
+      record(
+        file.file,
+        file.kind,
+        `${file.file}: ${file.seconds.toFixed(2)} s over the ${file.kind} budget of ${budget} s`,
+        enforced.has(`file:${file.kind}`),
+      )
+    }
+    const testBudget = budgets.perTestSeconds?.[file.kind]
+    if (testBudget != null) {
+      for (const test of file.tests) {
+        if (test.seconds > testBudget) {
+          record(
+            file.file,
+            file.kind,
+            `${file.file} > ${test.name}: ${test.seconds.toFixed(2)} s over the ${file.kind} per-test budget of ${testBudget} s`,
+            enforced.has(`test:${file.kind}`),
+          )
+        }
+      }
+    }
+  }
+
+  for (const [gate, seconds] of Object.entries(elapsed)) {
+    const budget = budgets.elapsedSeconds?.[gate]
+    if (budget != null && seconds > budget) {
+      record(
+        `elapsed:${gate}`,
+        'elapsed',
+        `${gate}: ${seconds.toFixed(2)} s elapsed over its gate of ${budget} s`,
+        enforced.has(`elapsed:${gate}`),
+      )
+    }
+  }
+
+  const kinds = new Map()
+  for (const file of files) {
+    kinds.set(file.kind, [...(kinds.get(file.kind) ?? []), file.seconds])
+  }
+  const summary = [...kinds.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([kind, seconds]) => {
+      const p95 = percentile(seconds, 0.95)
+      return {
+        kind,
+        files: seconds.length,
+        p50: percentile(seconds, 0.5),
+        p95,
+        max: Math.max(...seconds),
+        total: seconds.reduce((sum, value) => sum + value, 0),
+        suggested: 2 * p95,
+        budget: budgets.perFileSeconds?.[kind] ?? null,
+      }
+    })
+
+  return { violations, notices, summary }
+}
+
+function formatSeconds(value) {
+  return value == null ? '–' : value.toFixed(2)
+}
+
+function markdown(files, elapsed, budgets, result) {
+  const lines = ['## Test speed', '']
+  lines.push('| Kind | Files | p50 s | p95 s | Max s | Total s | 2×p95 s | Budget s |')
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
+  for (const row of result.summary) {
+    lines.push(
+      `| ${row.kind} | ${row.files} | ${formatSeconds(row.p50)} | ${formatSeconds(row.p95)} | ${formatSeconds(row.max)} | ${formatSeconds(row.total)} | ${formatSeconds(row.suggested)} | ${formatSeconds(row.budget)} |`,
+    )
+  }
+  const gates = Object.entries(elapsed)
+  if (gates.length > 0) {
+    lines.push('', '| Elapsed gate | Seconds | Gate s |', '| --- | --- | --- |')
+    for (const [gate, seconds] of gates) {
+      lines.push(
+        `| ${gate} | ${formatSeconds(seconds)} | ${formatSeconds(budgets.elapsedSeconds?.[gate] ?? null)} |`,
+      )
+    }
+  }
+  lines.push(
+    '',
+    `Slowest ${SLOWEST_SHOWN} files:`,
+    '',
+    '| File | Kind | Seconds |',
+    '| --- | --- | --- |',
+  )
+  for (const file of [...files].sort((a, b) => b.seconds - a.seconds).slice(0, SLOWEST_SHOWN)) {
+    lines.push(`| \`${file.file}\` | ${file.kind} | ${formatSeconds(file.seconds)} |`)
+  }
+  for (const [title, entries] of [
+    ['Over budget (fails)', result.violations],
+    ['Over budget (not failing)', result.notices],
+  ]) {
+    if (entries.length > 0) {
+      lines.push('', `${title}:`, '', ...entries.map((entry) => `- ${entry}`))
+    }
+  }
+  return `${lines.join('\n')}\n`
+}
+
+function parseArguments(argv) {
+  const options = { junit: [], elapsed: {}, budgets: DEFAULT_BUDGETS, allow: DEFAULT_ALLOW }
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index]
+    const value = argv[index + 1]
+    index += 1
+    if (flag === '--junit') {
+      const [packageName, path] = value.split(/=(.*)/s)
+      options.junit.push({ packageName, path })
+    } else if (flag === '--vitest') {
+      options.vitest = value
+    } else if (flag === '--vitest-projects') {
+      options.vitestProjects = value
+    } else if (flag === '--elapsed') {
+      const [gate, seconds] = value.split(/=(?=[^=]*$)/)
+      options.elapsed[gate] = Number(seconds)
+    } else if (flag === '--budgets') {
+      options.budgets = value
+    } else if (flag === '--allow') {
+      options.allow = value
+    } else {
+      throw new Error(`unknown argument: ${flag}`)
+    }
+  }
+  if (options.vitest && !options.vitestProjects) {
+    throw new Error('--vitest needs --vitest-projects, to know each file’s project')
+  }
+  return options
+}
+
+function readJson(path) {
+  return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+function run(argv) {
+  const options = parseArguments(argv)
+  const files = []
+  for (const { packageName, path } of options.junit) {
+    files.push(...readJunit(readFileSync(path, 'utf8'), packageName))
+  }
+  if (options.vitest) {
+    files.push(...readVitest(readJson(options.vitest), readJson(options.vitestProjects)))
+  }
+  const budgets = readJson(options.budgets)
+  const allow = readJson(options.allow)
+  const result = evaluate(files, options.elapsed, budgets, allow)
+  return {
+    text: markdown(files, options.elapsed, budgets, result),
+    failed: result.violations.length > 0,
+  }
+}
+
+module.exports = { evaluate, nodeTestKind, readJunit, readVitest, run }
+
+if (require.main === module) {
+  const { text, failed } = run(process.argv.slice(2))
+  process.stdout.write(text)
+  if (failed) {
+    process.exitCode = 1
+  }
+}

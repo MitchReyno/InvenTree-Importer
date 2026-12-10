@@ -1,0 +1,11 @@
+{
+  "perFileSeconds": {
+    "unit": null,
+    "component": null
+  },
+  "perTestSeconds": {
+    "feature": null
+  },
+  "elapsedSeconds": {},
+  "enforced": []
+}
