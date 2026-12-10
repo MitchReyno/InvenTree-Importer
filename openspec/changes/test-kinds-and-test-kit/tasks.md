@@ -118,7 +118,7 @@ Verification rows are numbered in the order of the design's verification table.
 - [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
 - [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` for `node:test` unit and policy runs and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. Its RED cases are the `BlobStore` and default-transport `probeWith` controls, which must fail, and the injected-fake `probeWith`, which must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
+  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` on every Node package script that can collect guarded files (the mixed `test` scripts included) and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. It records each violation and fails the file at a runner-owned boundary: the exit code for `node:test`, `afterEach` and `afterAll` for Vitest. The controls run through the real package commands. Its RED cases are the `BlobStore`, the default-transport `probeWith` and the caught-probe (`probeResult` returning `unavailable`) controls, which must fail. The probe with a fake injected through `inventoryTransport` must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
   - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
   - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
@@ -134,7 +134,8 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
   - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
   - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts.
-  - [ ] 1.5.7 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
+  - [ ] 1.5.7 `test-placement-allow` added to `SCRIPT_PRAGMA` in `.github/scripts/comment_changes.py`, with path-selection tests for adding and removing it.
+  - [ ] 1.5.8 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
 - [ ] 1.6 Testing documentation.
   - [ ] 1.6.1 Write the root `TESTING.md`.
@@ -273,7 +274,7 @@ Verification rows are numbered in the order of the design's verification table.
     - `until` reporting its named deadline;
     - `profile` rejecting unknown values and choosing `ci` under `CI`.
   - For #425, a regression shows a fixture disposed while a deferred user still holds it. It fails with the current `t.after` order and passes with `owned`.
-  - For #484, the sequence test becomes top-level chunk tests. Their executed tuples equal the baseline's, and they pass five loaded runs, each with the fast suite and individual PG files running alongside.
+  - For #484, the sequence test becomes top-level chunk tests. Their executed tuples equal the baseline's. They pass five loaded runs, each with `TEST_PROFILE=ci`, no seed overrides, and the fast suite and individual PG files running alongside, and each run's tuples are compared with the baseline.
   - The fast-check proof is its own RED: the ported harness has to find the reintroduced defect.
 
 - Verification:
@@ -302,7 +303,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [ ] 4.5.2 The other harnesses' knobs on the profile, and the `SEQUENCE_SEED` fix.
   - [ ] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
 
-- [ ] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests, compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
+- [ ] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests. Run the loaded runs with `TEST_PROFILE=ci` and no seed overrides, and compare each run's tuples with the baseline; compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
 
 - [ ] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 

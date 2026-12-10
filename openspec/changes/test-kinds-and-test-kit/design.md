@@ -123,7 +123,9 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
   - PR-B dispatches it for its exact base and compares only when all seven reports exist and each names that SHA. The full tiers stay off local machines.
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
-The same rule applies to `contracts` (`tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/`) and `media-decoder` (`tests/unit/local/`, `tests/integration/local/`). Each has only the `local` tier and no area folders.
+The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
+- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage, and only `test:unit` leaves them out.
+- **media-decoder:** `tests/unit/local/` and `tests/integration/local/`.
 
 Rejected:
 
@@ -165,15 +167,26 @@ Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer
 **1. A runtime guard, the authority for unit and policy tests.** `tooling/test-placement/guard.mjs` is a preload: `--import` for `node:test`, and a `setupFiles` entry for Vitest's `unit`, `unit-dom` and `policy` projects.
 
 - **Activation.** It activates only when the running test file is under `tests/unit/` or `tests/policy/`, or is a frontend `*.test.ts`, `*.dom.test.ts` or `*.policy.test.ts` file. So one package script can run unit and integration files together.
+- **Wiring.** The preload is on every Node entry point that can collect a guarded file, not only `test:unit`:
+  - the mixed `test` scripts of intake-server, contracts and media-decoder, which the required CI jobs call;
+  - their `test:unit` and `test:policy` scripts;
+  - every Vitest project config that includes unit, DOM-unit or policy files.
+
+  A tooling test runs the forbidden-I/O controls and a permitted integration control through those actual package commands, and checks that the first fail and the second passes.
 - **What it blocks.** It replaces the Node built-ins that start effects, then calls `module.syncBuiltinESMExports()` so ES module imports see the replacements as well:
   - `child_process` (every spawn, exec and fork form, sync included);
   - `worker_threads.Worker`;
   - socket connect and listen in `net`, which also covers `http`, `https`, `http2` and `pg`;
   - `dgram.createSocket`;
   - every filesystem write form (callback, sync and promise): writes, appends, `mkdir`, `mkdtemp`, `rm`, `rename`, `copyFile`, `symlink`, `truncate` and `open` with a write flag.
-- **Failures.** A blocked call throws `test_placement_guard: <capability> in <file>`. The test fails wherever the call came from: directly, through support code, through the kit or through `src`.
+- **Failures.** A blocked call records the violation first, then throws `test_placement_guard: <capability> in <file>`.
+  - Throwing alone is not enough: application code can catch the error and carry on. For example, `header/connection.ts:53–87` turns a failed probe into `unavailable`, which a test might expect.
+  - So the file also fails at a boundary the runner owns, whatever the code under test did with the error:
+    - **`node:test`:** the guard reports every recorded violation on stderr and sets `process.exitCode = 1` at exit, which fails the file's subprocess.
+    - **Vitest:** the guard's `afterEach` and `afterAll` hooks fail the test and the file when any violation was recorded.
+  - The file fails wherever the call came from: directly, through support code, through the kit or through `src`.
 - **Reads stay allowed,** so unit tests read fixtures and policy tests read source.
-- **Exceptions.** A file may name an exception in a `test-placement-allow: <capability> <reason>` header comment. The guard reads it at activation, and the placement check lists every exception, so review sees each one.
+- **Exceptions.** A file may name an exception in a `test-placement-allow: <capability> <reason>` header comment. Because tools act on it, `.github/scripts/comment_changes.py` adds it to `SCRIPT_PRAGMA`, so a change to that comment alone still selects the test jobs. Path-selection tests cover adding and removing one. The guard reads it at activation, and the placement check lists every exception, so review sees each one.
 - **Real waits** cannot be blocked without breaking the runners' own timers. They show up instead as time, which the unit budgets and the elapsed-time gates measure. Fake timers (`t.mock.timers`, Vitest's) are the rule, stated in the root `TESTING.md`.
 
 **2. A static check, for tiers and fast feedback.** `tooling/test-placement/check.cjs` keeps a capability map of support code: `tests/support/` and `tests/fixtures/` in each package, `frontend/src/test/`, and the `test-kit` workspace through its separate exports. It ignores type-only imports. It enforces what the guard does not:
@@ -195,10 +208,11 @@ Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer
 - **Must fail under the guard:**
   - a unit file calling the real `BlobStore` (`fs-write` through `src`);
   - a unit file calling `configureReadTarget(...).probeWith` with its default transport (`network` through a returned method);
+  - a unit file that passes the real probe through `probeResult` and asserts `unavailable`: the application catches the guard's error, and the file must still fail;
   - `synthetic-lead.test.ts`'s checkpoint writes (`fs-write`);
   - `owned-resources.test.ts`'s real-child cases (`process`).
 - **Must pass under the guard:**
-  - the same `probeWith` with an injected fake transport;
+  - the probe with a fake transport injected through `inventoryTransport`'s injection seam, or through an explicit module mock, since `probeWith` itself hardcodes the default transport (`read-target.ts:56–60`);
   - the fake-pool unit test with a type-only `pg` import;
   - a policy test that reads source.
 - **Static-check cases:**
@@ -253,7 +267,7 @@ Rejected:
 - **#484.** The synthetic lead's sequence test today runs every mode and seed inside one test with the fast tier's 60 s timeout.
   - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
-  - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout.
+  - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout. Each loaded run sets `TEST_PROFILE=ci` and clears every seed override, so it runs the full corpus rather than the `quick` default. Each run's executed tuples are compared with the baseline.
 - **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
   - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
   - The local delta must be exactly the named equivalence case.

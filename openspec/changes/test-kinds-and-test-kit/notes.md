@@ -266,3 +266,31 @@ Impact check of these fixes:
 - **`effects.cjs` dropped.** Its mentions are removed from the design and tasks (`grep -n "effects.cjs"` shows none left).
 - **Temporary feature list.** Its readers are the `feature` and `component` projects and the collection check. Task 3 removes the list with the renames.
 - **Class closure.** Indirect capabilities are now stopped at the effect, so no further boundary needs a mechanism. If a future round finds an effect the guard does not block, the fix is one more API in the guard's list.
+
+### Round 9 (2026-12-11, GPT-6.2 Sol, reviewed `9a4cc361`)
+
+Four blocking findings and one minor. All were fixed in the next commit.
+
+1. **Application code can catch the guard's error and pass.**
+   - Fixed: violations are recorded and fail the file at a runner-owned boundary: the exit code for `node:test`, and `afterEach`/`afterAll` for Vitest. A caught-probe control covers it.
+   - The injected-fake control uses `inventoryTransport`'s seam, since `probeWith` hardcodes its transport.
+2. **The required CI commands did not load the guard.**
+   - Fixed: the preload is on every Node entry point that can collect guarded files, including the mixed `test` scripts, and the controls run through the real commands.
+3. **The contracts layout had no home for its real-HTTP client tests.**
+   - Fixed: `tests/integration/local/` for the four listener-binding files. They stay in the normal command and are excluded only from `test:unit`.
+4. **#484's loaded runs could use the reduced `quick` corpus.**
+   - Fixed: each loaded run sets `TEST_PROFILE=ci` and clears overrides, and its tuples are compared with the baseline.
+5. **Minor: the allow comment is a tool directive that path selection ignored.**
+   - Fixed: it is added to `SCRIPT_PRAGMA`, with tests.
+
+Impact check of these fixes:
+
+- **Exit-code failure.**
+  - Its readers are `node:test`'s file runner, which marks a file failed on a non-zero exit, and the CI JUnit reports.
+  - A guard-failed file therefore shows as failed in the shard reports, so the per-tier comparison sees it.
+  - Integration files are not guarded, so their exit codes are untouched.
+- **Mixed-script preload.**
+  - The preload is a no-op outside guarded paths, so every integration file in the same command is unaffected.
+  - The tooling test proves this with a permitted integration control.
+- **contracts `integration/local`.**
+  - Its readers are the contracts `test` command (unchanged membership), `test:unit` (excludes it), the knip entry (recursive since round 4) and the static check's location rules, which now list that directory.
