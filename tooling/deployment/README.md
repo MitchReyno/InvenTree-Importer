@@ -353,7 +353,7 @@ The shell scripts in `tests/` and `tests/dispatch/` are manual qualification. Th
 - `tests/journal-recovery.sh <runner image>` runs inside a qualification VM, with disposable containers and one fresh named volume.
 - `tests/tool-worker-smoke.sh [host]` runs inside a network-disabled worker and checks that the egress proxy refuses public hosts when no turn policy is set. The host defaults to `inventory.invalid`.
 
-`pnpm test:deployment:smoke` checks that every one of them parses, with the shell its first line names. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
+`pnpm test:deployment:smoke` checks that every one of them parses, with the shell its first line names. A file with no shebang is a library that other scripts source, such as `dispatch/witness.sh`, and is parsed with the shell of the scripts that source it. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
 
 ### Qualification, restart and troubleshooting
 

@@ -183,6 +183,8 @@ def path_checks(path: str) -> set[str]:
         )
         # The OpenSpec sync overlap check runs with the other Node tooling tests.
         or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
+        # Any file under tooling/tests, whatever its name, meets the suite's inventory test.
+        or (not markdown and path.startswith("tooling/tests/"))
         # Guest egress and turn keeper tests run in the intake job.
         or (not markdown and path.startswith("tooling/deployment/"))
         or (not markdown and path.startswith("tooling/inventree-dev/"))
@@ -209,7 +211,8 @@ def path_checks(path: str) -> set[str]:
         or path in WORKSPACE_INPUTS
         or path == ".pre-commit-config.yaml"
         # The hook tests install Ruff and pre-commit from the backend project.
-        or path in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
+        or path
+        in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
     ):
         selected["formatting"] = True
     # This targeted backend test also validates the root/frontend command surface.

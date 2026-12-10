@@ -24,6 +24,10 @@ import comment_changes
 from comment_changes import is_comment_only_change
 
 
+def select_checks_names(paths):
+    return {name for name, selected in select_checks(paths).items() if selected}
+
+
 class SelectionTests(unittest.TestCase):
     def assert_checks(self, paths, *expected):
         """Compares the application checks; formatting selection has its own tests."""
@@ -267,6 +271,14 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertIn(PLACEMENT_LINT, ci_commands([path]))
+
+    def test_any_file_under_tooling_tests_selects_the_suite_inventory(self):
+        for path in (
+            "tooling/tests/nested/example.test.js",
+            "tooling/tests/example.spec.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("intake", select_checks_names([path]))
 
     def test_frontend_runner_and_config_select_the_tooling_tests_that_probe_them(self):
         # The placement probes in `pnpm test:tooling` run in the Intake job.

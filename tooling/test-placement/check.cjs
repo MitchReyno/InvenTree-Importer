@@ -353,36 +353,47 @@ function resolveImport(fromFile, specifier) {
 
 /** Capabilities a module has directly or through the relative modules it imports at runtime. */
 function capabilityMap() {
-  const cache = new Map()
+  // Each module's own scan is cached; what a file reaches is worked out over the whole graph
+  // of support modules it imports, so an import cycle cannot hide a capability.
+  const direct = new Map()
 
-  function capabilitiesOf(file, visiting = new Set()) {
-    if (cache.has(file)) {
-      return cache.get(file)
+  function directOf(file) {
+    if (!direct.has(file)) {
+      const scanned = scanModule(file)
+      const supportImports = scanned.imports
+        .map((specifier) => resolveImport(file, specifier))
+        .filter((target) => target && isSupportModule(target))
+      direct.set(file, { scanned, supportImports })
     }
-    if (visiting.has(file)) {
-      return { capabilities: new Set(), scanned: null, supportImports: [] }
-    }
-    visiting.add(file)
-    const scanned = scanModule(file)
-    const capabilities = new Set(scanned.capabilities)
-    const supportImports = []
-    for (const specifier of scanned.imports) {
-      const target = resolveImport(file, specifier)
-      if (!target || !isSupportModule(target)) {
-        continue
-      }
-      supportImports.push(target)
-      for (const capability of capabilitiesOf(target, visiting).capabilities) {
-        capabilities.add(capability)
-      }
-    }
-    visiting.delete(file)
-    const result = { capabilities, scanned, supportImports }
-    cache.set(file, result)
-    return result
+    return direct.get(file)
   }
 
-  return (file) => capabilitiesOf(file)
+  const results = new Map()
+
+  return (file) => {
+    if (results.has(file)) {
+      return results.get(file)
+    }
+    const { scanned, supportImports } = directOf(file)
+    const capabilities = new Set(scanned.capabilities)
+    const seen = new Set([file])
+    const pending = [...supportImports]
+    while (pending.length > 0) {
+      const support = pending.pop()
+      if (seen.has(support)) {
+        continue
+      }
+      seen.add(support)
+      const reached = directOf(support)
+      for (const capability of reached.scanned.capabilities) {
+        capabilities.add(capability)
+      }
+      pending.push(...reached.supportImports)
+    }
+    const result = { capabilities, scanned, supportImports }
+    results.set(file, result)
+    return result
+  }
 }
 
 function isSupportModule(file) {

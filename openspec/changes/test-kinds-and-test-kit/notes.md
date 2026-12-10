@@ -601,3 +601,16 @@ Two blocking findings, both fixed:
 The merge of `main` (`f6d462fc`) resolved one conflict, in `tooling/deployment/README.md`. Both sides had added a section, and both are kept. The full local checks passed on the merged tree; collection found main's new frontend files (unit 48, component 207).
 
 **Found by CI on `f6d462fc`, not by review: the smoke check parsed a sourced library with `dash`.** `tooling/deployment/tests/dispatch/witness.sh` has no shebang, because `smoke.sh` and `live-tools.sh` source it from bash. The check parsed any file without a shebang as `sh`. That is bash on macOS, where it passed, and `dash` on Ubuntu, where it failed on a `for ((…))` loop. Fixed: a file with no shebang is parsed with the shell of the scripts that source it, and `sh` when none do. The regressions assert the shell chosen, not a parse failure, since macOS's `sh` would hide one. The same CI run's `Intake PostgreSQL 3/4` failure was the known flaky #426 (`provider-status.test.ts`), unrelated to this change.
+
+
+### PR-A round 18 (2026-12-11, GPT-6.2 Sol, reviewed `6625c13f`)
+
+Two blocking findings and one non-blocking, all fixed:
+
+1. **A tooling test the runner rejects was routed away from the test that rejects it.** A nested `.test.js` or a `.spec.ts` under `tooling/tests/` selected only Formatting, but round 17's inventory test runs in the Intake job. Fixed: any non-Markdown file under `tooling/tests/` selects Intake, with selector cases for both examples.
+2. **An import cycle among support modules made database placement depend on scan order.** The capability walk cached a module part-way through a cycle, without the capability the cycle led back to. Fixed: each module's own scan is cached, and a file's capabilities are collected over every support module it reaches, so a cycle cannot cut the walk short. The regression orders its files through the kind folders, `functional` before `integration`, and checks both orders. It failed in the first order against `6625c13f`.
+3. **Non-blocking: `tooling/deployment/README.md` did not mention the sourced-library rule.** It now says how a file with no shebang is parsed.
+
+Both blocking fixes' regressions failed against `6625c13f`.
+
+Impact check: the capability map's interface is unchanged (`{ capabilities, scanned, supportImports }`), and every rule that reads it passes on the repository. A file's capabilities are now cached only as complete results. The new route only adds the Intake job for `tooling/tests/` paths that did not select it before.

@@ -823,6 +823,32 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
   ])
 })
 
+test('a support import cycle cannot hide database support, in either scan order', () => {
+  const support = {
+    'pkg/tests/support/barrel.ts':
+      "import { helper } from './helper.ts'\nimport pg from 'pg'\nexport { helper, pg }\n",
+    'pkg/tests/support/helper.ts':
+      "import { pg } from './barrel.ts'\nexport const helper = () => pg\n",
+  }
+  // Files are checked in path order, and `functional` sorts before `integration`.
+  for (const [first, second] of [
+    ['pkg/tests/functional/pg/a.test.ts', 'pkg/tests/integration/local/b.test.ts'],
+    ['pkg/tests/functional/local/a.test.ts', 'pkg/tests/integration/pg/b.test.ts'],
+  ]) {
+    const result = checkFixture({
+      ...support,
+      [first]: first.includes('/pg/')
+        ? "import { pg } from '../../support/barrel.ts'\nexport default pg\n"
+        : "import { helper } from '../../support/helper.ts'\nexport default helper\n",
+      [second]: second.includes('/pg/')
+        ? "import { pg } from '../../support/barrel.ts'\nexport default pg\n"
+        : "import { helper } from '../../support/helper.ts'\nexport default helper\n",
+    })
+    const local = [first, second].find((file) => file.includes('/local/')).replace('pkg/', '')
+    assert.deepEqual(rules(result), [`local-reaches-db ${local}`], first)
+  }
+})
+
 test('a type-only pg import keeps a unit file clean', () => {
   const result = checkFixture({
     'pkg/tests/unit/local/db/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../../../support/pure.ts'\nexport type P = Pool\nrows\n`,
