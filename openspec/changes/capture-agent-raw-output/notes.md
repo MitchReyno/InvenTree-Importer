@@ -649,3 +649,25 @@ PR-E task 7.5 (the event sink):
   - The worker's shutdown drops what is still queued; a write in flight finishes on its own (an accepted limit).
   - The provisioning event in `processing/grants.ts` isn't a worker event and stays as it was.
 - **Tests:** they read events through a writer swap (`useWriter`) that passes each line to the patched `process.stderr.write`. New unit tests cover the order, the bound and the dropped count, and dropping at close. A test with a write blocked on a FIFO nobody reads shows file I/O and the event loop still run. The raw output unit (165) and PG (44) suites pass.
+
+PR-E pre-review impact check (at `3a5faa88`, tasks 7.1–7.5; 7.6 waits for #532 and #534):
+
+- **Readers of the changed state.**
+  - The recorder's raw head and cutoff: read only by `finalize` and the live tap.
+  - The lazy trailer source: read only when its sink is taken or discarded.
+  - `RawOutputConnection`: used by the writer, the sweep and `rawOutputRetentionAllowed`; the startup check runs on the turns' pool.
+  - `running()`: read by the runner's per-turn admission only.
+- **Sibling sites,** found with `grep -rn "\.take()\|trailerSource(\|\.discard()" intake-server/src` (outside `raw-output.ts`):
+  - guest-turn 178, 272, 277 and 280: discard on abort, on a replayed turn, and on a failed send; take after the final frame;
+  - worker-turn 69, 121, 124 and 127: discard on abort and on a pending reap; take after the terminal frame on both paths;
+  - tool-client 39 and coordinator 1090: lazy sources;
+  - session-runner 1372, 1515, 1702, 1719 and 1825: discard on shutdown, a pending reap, a settlement error and an unkept record; take after settlement.
+
+  Every path ends in a take or a discard, so a lazy source never holds its socket.
+- **What moved:**
+  - the recorder's walk moved from the live tap to `finalize`;
+  - the guest's and the worker's take moved after their terminal send;
+  - the trailer read moved from hand-off to take;
+  - the raw output check moved after every pool is open;
+  - event writes moved off `process.stderr`.
+- **Set and cleared:** the connection's `lost` is set once, by a loss or `close()`, and never cleared; the writer stops on loss; admission is read once per turn, before its driver.
