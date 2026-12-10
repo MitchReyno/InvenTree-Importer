@@ -3,6 +3,8 @@ import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
 import { database } from '#/db/database.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
+import { raiseConnectionLimit } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -63,8 +65,9 @@ async function newState(
     async function role(purpose: 'processing' | 'media' | 'fake') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
+      const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
       await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )
       if (purpose === 'processing') {
         await grantProcessing(fixture.db.pool, name, 'runner')
@@ -179,6 +182,8 @@ async function main() {
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
     await grantProcessing(db.pool, processingRole, 'runner')
+    // A namespace made before the worker kept a raw output connection gets room for it here.
+    await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
     await grantMedia(db.pool, mediaRole, 'decoder')
     await grantProjection(db.pool, mediaRole)
     await grantCaptureRead(db.pool, mediaRole)
