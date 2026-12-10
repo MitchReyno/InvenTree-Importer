@@ -202,6 +202,7 @@ async function openStatusPeer(container, socketPath) {
   peer.stdin.on('error', () => {})
   const settled = new AbortController()
   const ready = await Promise.race([
+    // TODO(#540): a Lima multiplexing warning before `ready` makes a working pump count as failed.
     once(peer.stderr, 'data').then(
       ([data]) => data.toString().trim() === 'ready',
       () => false,

@@ -26,6 +26,8 @@ fi
 # The run's names, before anything is allocated, so cleanup can find whatever was.
 id=$(openssl rand -hex 8)
 remote="/tmp/bench-pair-$id"
+# The launch witness's PID file in the VM, outside the pairing directory guests can see.
+witness_file="/tmp/bench-witness-$id.pid"
 db="bench-dispatch-$id"
 app="bench-coordinator-$id"
 state=''
@@ -115,6 +117,7 @@ cleanup() {
       bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name"
     done
   fi
+  bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c "$WITNESS_STOP" witness-stop "$witness_file"
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
   if [[ -n "$app_image" ]]; then bounded "$(remaining)" /dev/null docker rm -f "$app"; fi
   bounded "$(remaining)" /dev/null docker rm -f "$db"
@@ -122,11 +125,13 @@ cleanup() {
   # What is left: processes, guest containers, the pairing directory, host containers.
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
-    'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
-    sh "$remote"; then
+    'if [ -e "$1" ]; then echo "directory $1"; fi; if [ -e "$2" ]; then echo "witness $2"; fi
+    docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+    sh "$remote" "$witness_file"; then
     out=$(< "$scratch")
     if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
-    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
+    if grep -q '^witness ' <<< "$out"; then left+=("VM launch witness $witness_file"); fi
+    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory \|^witness ' <<< "$out" | sort)); do
       left+=("VM container $name")
     done
   else
@@ -168,6 +173,7 @@ critical=0
 if ((signalled)); then exit "$signalled"; fi
 
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+source "$root/tooling/deployment/tests/dispatch/witness.sh"
 
 # Puts a guard in front of limactl for every mode. It refuses any `docker exec` in the VM and any
 # command naming one of the VM's other containers or the personal pairing directory, recording
@@ -275,37 +281,23 @@ watched() {
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
 
 # Docker's own list of the containers that start in the VM from now on: the launch check's witness
-# of what really ran. Replaying from the start time covers the stream's own start-up.
+# of what really ran; see witness.sh.
 start_witness() {
-  local since
-  since=$(guest date +%s)
-  guest docker events --since "$since" --filter type=container --filter event=start \
-    --format '{{.Actor.Attributes.name}}' > "$state/started.log" &
-  witness=$!
+  witness_start "$state/started.log" "$witness_file"
 }
 
 # Stops the relays, then fails unless every guest container Docker saw start has its own launch
 # record with its bundle command; see check-launches.cjs. A container named as the end marker,
 # started last, proves the witness still captured events at the end of the run.
 check_launches() {
-  local marker="bench-witness-end-$id" waited
+  local marker="bench-witness-end-$id"
   stop_relay
   if [[ -n $sibling ]]; then
     kill "$sibling" 2>/dev/null || true
     wait "$sibling" 2>/dev/null || true
     sibling=''
   fi
-  if ! kill -0 "$witness" 2>/dev/null; then
-    echo 'smoke: the Docker event witness stopped before the run ended' >&2
-    return 1
-  fi
-  guest docker run --rm --network=none --entrypoint true --name "$marker" "$image" >/dev/null
-  for ((waited = 0; waited < 30; waited++)); do
-    grep -qxF "$marker" "$state/started.log" && break
-    sleep 1
-  done
-  kill "$witness" 2>/dev/null || true
-  wait "$witness" 2>/dev/null || true
+  witness_finish "$marker" "$image" || return 1
   "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
 }
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
@@ -392,7 +384,6 @@ run_body() {
   set +m
   relay=''
   sibling=''
-  witness=''
   guard_vm
   # Status and catalogue forwarding starts processes in the provider's containers. A VM that
   # already holds containers (a personal installation's services) gets none: forwarding is off,
