@@ -1,7 +1,15 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { chmodSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const test = require('node:test')
@@ -121,4 +129,149 @@ test('a tracked file missing from the working tree is skipped, but an unreadable
     chmodSync(join(root, 'locked.ts'), 0o600)
     rmSync(root, { recursive: true })
   }
+})
+
+const {
+  checkClosingReferences,
+  parseChangesCode,
+  pullRequestNumber,
+} = require('../known-issues/closing-references.cjs')
+
+const REPO = 'owner/repo'
+const CLOSING_SCRIPT = join(__dirname, '..', 'known-issues', 'closing-references.cjs')
+
+function closes(...numbers) {
+  return numbers.map((number) => ({ number, repository: REPO }))
+}
+
+test('a docs-only pull request that closes an issue fails', () => {
+  const problems = checkClosingReferences({
+    references: closes(418),
+    changesCode: false,
+    files: [{ path: 'docs/plan.md', text: 'Planned fix: #418' }],
+    repo: REPO,
+  })
+
+  assert.deepEqual(problems, ['#418: this pull request changes only docs, plans or comments'])
+})
+
+test('a fix that leaves a TODO for its issue fails with every location', () => {
+  const files = [
+    { path: 'a.ts', text: `x\n// ${todo(5)}: still wrong` },
+    { path: 'b.ts', text: `// ${todo(5)}: here too\n// ${todo(6)}: another issue` },
+  ]
+
+  assert.deepEqual(
+    checkClosingReferences({ references: closes(5), changesCode: true, files, repo: REPO }),
+    [`#5: ${todo(5)} is still at a.ts:2, b.ts:1`],
+  )
+})
+
+test('a fix that removed its TODOs, or a pull request closing nothing, passes', () => {
+  const files = [{ path: 'a.ts', text: `// ${todo(6)}: another issue` }]
+
+  assert.deepEqual(
+    checkClosingReferences({ references: closes(5), changesCode: true, files, repo: REPO }),
+    [],
+  )
+  assert.deepEqual(
+    checkClosingReferences({ references: [], changesCode: false, files, repo: REPO }),
+    [],
+  )
+})
+
+test('an issue in another repository is named in full and not matched to TODOs', () => {
+  const references = [{ number: 6, repository: 'other/repo' }]
+  const files = [{ path: 'a.ts', text: todo(6) }]
+
+  assert.deepEqual(checkClosingReferences({ references, changesCode: true, files, repo: REPO }), [])
+  assert.deepEqual(checkClosingReferences({ references, changesCode: false, files, repo: REPO }), [
+    'other/repo#6: this pull request changes only docs, plans or comments',
+  ])
+})
+
+test('the change classification and pull request number must be present', () => {
+  assert.equal(parseChangesCode('true'), true)
+  assert.equal(parseChangesCode('false'), false)
+  assert.throws(() => parseChangesCode(''), /CHANGES_CODE must be true or false/)
+  assert.throws(() => parseChangesCode(undefined), /CHANGES_CODE must be true or false/)
+  assert.equal(pullRequestNumber({ pull_request: { number: 42 } }), 42)
+  assert.throws(() => pullRequestNumber({}), /no pull request number/)
+})
+
+/** Runs the check as CI does, with `gh` replaced by a script that records its arguments and prints `reply`. */
+function runClosingCheck({ event, changesCode, reply }) {
+  const root = mkdtempSync(join(tmpdir(), 'closing-references-'))
+  try {
+    const eventPath = join(root, 'event.json')
+    writeFileSync(eventPath, JSON.stringify({ pull_request: { number: 42 } }))
+    writeFileSync(join(root, 'reply.json'), JSON.stringify(reply))
+    const argsPath = join(root, 'gh-args')
+    const gh = join(root, 'gh')
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "$0-args"\ncat "$(dirname "$0")/reply.json"\n`,
+    )
+    chmodSync(gh, 0o755)
+    const run = spawnSync(process.execPath, [CLOSING_SCRIPT], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${root}:${process.env.PATH}`,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_REPOSITORY: REPO,
+        CHANGES_CODE: changesCode,
+      },
+    })
+    const args = existsSync(argsPath) ? readFileSync(argsPath, 'utf8').split('\n') : []
+    return { ...run, args }
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+}
+
+function referencesReply(numbers) {
+  const nodes = numbers.map((number) => ({ number, repository: { nameWithOwner: REPO } }))
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          closingIssuesReferences: { pageInfo: { hasNextPage: false }, nodes },
+        },
+      },
+    },
+  }
+}
+
+test('the closing check is skipped, without calling GitHub, on an event other than a pull request', () => {
+  const run = runClosingCheck({ event: 'push', changesCode: '', reply: referencesReply([1]) })
+
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /Not a pull request/)
+  assert.deepEqual(run.args, [])
+})
+
+test('the closing check reads the pull request references and fails a docs-only change', () => {
+  const failed = runClosingCheck({
+    event: 'pull_request',
+    changesCode: 'false',
+    reply: referencesReply([999999]),
+  })
+
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, /#999999: this pull request changes only docs, plans or comments/)
+  assert.match(failed.stderr, /"Planned fix: #n" or "Related: #n"/)
+  for (const argument of ['owner=owner', 'name=repo', 'number=42']) {
+    assert.ok(failed.args.includes(argument), `gh was not given ${argument}: ${failed.args}`)
+  }
+
+  const passed = runClosingCheck({
+    event: 'pull_request',
+    changesCode: 'true',
+    reply: referencesReply([999999]),
+  })
+
+  assert.equal(passed.status, 0, passed.stderr)
+  assert.match(passed.stdout, /Checked 1 closing reference/)
 })
