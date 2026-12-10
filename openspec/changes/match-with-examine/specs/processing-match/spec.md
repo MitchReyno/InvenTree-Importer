@@ -42,6 +42,22 @@ When a match question opens on a lot whose Match belongs to Examine, and the bat
 - **WHEN** a question opens on a lot Examine owns
 - **THEN** the lead is not told of it, has no `match_advice` tool, and the question is answered only by the operator
 
+### Requirement: The lead reads the question it was told of
+
+The notice that tells the lead of a question SHALL stay within the inbox's limit for any valid question, so it never stops the question opening. The lead SHALL read the question's stored candidate facts through a read the app allows only to the lead it told.
+
+#### Scenario: A question at the largest size the contract allows
+
+- **GIVEN** a search that opens packet B's question with five candidates, each with every missing field and label at its largest
+- **WHEN** the question opens on a lot Examine owns
+- **THEN** the question opens, the lead is told of it, and the lead can read every candidate's stored facts
+
+#### Scenario: Another session reads the question
+
+- **GIVEN** packet B's question, told to the batch's Examine lead
+- **WHEN** a Research session of the batch tries to read it
+- **THEN** the read is refused
+
 ### Requirement: The question shows Examine's advice
 
 Where Examine has advised on the question, the question SHALL mark the suggested option "Examine suggests" with Examine's reasons. The mark SHALL show only while the app would accept an answer to the question, by the same check that accepts answers and advice.

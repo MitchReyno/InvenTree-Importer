@@ -34,7 +34,7 @@ Complexity is high. The change adds an agent write path to Match decisions and a
   - Its match is exact on MPN with the manufacturer.
   - The lot has a batch code, and no stock item of that Part carries it.
   - The Part's uncoded stock fact is `none` (see `match-outcome-levels`' "Levels and uncoded stock are read completely").
-  - Neither the manufacturer nor the supplier level is `ambiguous` or `unknown`.
+  - Neither the manufacturer nor the supplier level is `ambiguous`, `unresolved` or `unknown` (`unresolved`: the lot's keys don't settle one company and code; see `match-outcome-levels`' "Which company and code a level settles").
   - There is no import-reference hit and no competing lot.
 - **(c) Not the operator's.** The question is not `operator_only`, and it is still open.
 
@@ -51,19 +51,21 @@ Complexity is high. The change adds an agent write path to Match decisions and a
 - `INSERT` on `processing_match_answer`, `processing_match_outcome` and `processing_match_provisional`;
 - the Capture columns the bind writes that `grantCaptureAgentWrites` lacks, listed from `bindTarget` in task 1 (such as the Part subject's choice), and nothing else.
 
-A database guard keeps the grant narrow. It has two parts, because the answer path closes the question in the same transaction (`settleAnswer` inserts the answer and then calls `closeQuestion`, `processing/match/answers.ts`), so a check of the question's state at commit would see it closed and refuse a valid answer:
+A database guard keeps the grant narrow. It checks the decision the row authorises, not only the advice: the answer's decision and Part live in the answer row's own `answer_bytes` (`recordAnswer`, `processing/match/answers.ts`), separate from the advice, so a guard on the advice alone would let a valid add-stock advice row stand beside a different answer, New Part included. The provisional row therefore records the decision it authorises, `decision` (`add_stock` or `fill_gaps`) and `part_pk`. The guard has two parts, because the answer path closes the question in the same transaction (`settleAnswer` inserts the answer and then calls `closeQuestion`), so a check of the question's state at commit would see it closed and refuse a valid answer:
 
-- **At insertion.** `provisionalBindAndSettle` inserts the `processing_match_provisional` row first, before `recordAnswer` and `closeQuestion`, while it holds the Capture, session and Match locks. A row-level trigger that runs at once (not deferred) refuses that row unless its question is open and not `operator_only`, and the option of the advice it names is add stock or fill what's missing.
-- **At commit.** A deferred constraint trigger checks only the pairing: an answer row inserted by a role in `intake_agent_writer_marker` needs a `processing_match_provisional` row for the same question, and a provisional row needs an answer row for its question, both in the same transaction. It reads no question state.
+- **At insertion.** `provisionalBindAndSettle` inserts the `processing_match_provisional` row first, before `recordAnswer` and `closeQuestion`, while it holds the Capture, session and Match locks. A row-level trigger that runs at once (not deferred) refuses that row unless its question is open and not `operator_only`, the advice it names chose the option for its `decision` (add stock or fill what's missing), and its `part_pk` is the question's one Part candidate, read from the stored `question_bytes`.
+- **At commit.** A deferred constraint trigger checks the pairing and the decision. An answer row inserted by a role in `intake_agent_writer_marker` needs a `processing_match_provisional` row for the same question, and a provisional row needs an answer row for its question, both in the same transaction. The answer's decoded `answer_bytes` must carry the provisional row's `decision` and `part_pk`, with no `text`, and the `processing_match_outcome` row written for that question in the transaction must have the same `target_part_pk`. It reads no question state.
 
-So the agent writer still can't write an ordinary operator answer, and a valid provisional answer commits.
+Both trigger functions are `SECURITY DEFINER` with `search_path=pg_catalog` and schema-qualified names, as `require_session_instruction_binding` is (migration `0030`), so they can read `question_bytes`, `answer_bytes` and the outcome row without granting the agent writer `SELECT` on them. The bytes are canonical JSON (`canonicalRecord`), so the triggers decode them with `convert_from(…, 'UTF8')::jsonb`.
+
+So the agent writer still can't write an ordinary operator answer, can't pair a valid advice with a different decision or Part, and a valid provisional answer commits.
 
 - **Rejected: handing the tool an `OperatorCommandScope`.** It would give the agent every operator Capture command, including quantity, location and other lots.
 - **Rejected: a `SECURITY DEFINER` function that records the whole decision.** The outcome bytes and stage modes are built in TypeScript, so the function would either trust them unchecked or duplicate the decision logic in SQL.
 
 If (a)–(c) refuse, the advice is still committed and the result names the refusal; the question stays open for the operator. Any other refusal commits nothing.
 
-**Provenance.** The answer row is inserted as any answer is, with `actor_id` the batch's configured operator, on whose grant the session runs. In the same transaction, an immutable `processing_match_provisional` row keyed by the question records the agent's lineage, attempt and advice. An answer is provisional exactly when that row exists.
+**Provenance.** The answer row is inserted as any answer is, with `actor_id` the batch's configured operator, on whose grant the session runs. In the same transaction, an immutable `processing_match_provisional` row keyed by the question records the agent's lineage, attempt and advice, and the decision and Part it authorised. An answer is provisional exactly when that row exists.
 
 The lot settles as for any decision: `decided`, waits cleared, and an outcome written with the decision's modes. Those modes apply at once, so add stock skips Research and starts Images.
 
@@ -128,7 +130,7 @@ Confirm does not move the outcome revision. A still-current preparation therefor
 | Field | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
 | `processing_match_answer` (unchanged, immutable) | An answer to a question | The shared decision logic, from `applyAnswers` or `provisionalBindAndSettle` | Never | Outcome, Confirm, `provisionalRefusals` | `actor_id` is an operator: the operator who answered, or the batch's configured operator for a provisional answer |
-| `processing_match_provisional` (question_id, lineage, attempt, advice, at), immutable | The answer was recorded by an agent | `provisionalBindAndSettle`, from `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match, the database guard | Only add stock or fill what's missing; never on an `operator_only` or closed question, checked when the row is inserted, before the answer closes the question; every answer the agent writer inserts has one, and every provisional row has its answer, checked at commit (database guard) |
+| `processing_match_provisional` (question_id, lineage, attempt, advice, decision, part_pk, at), immutable | The answer was recorded by an agent, and the decision it authorised | `provisionalBindAndSettle`, from `match_advice` with `answer: true`, when (a)–(c) hold, in the answer's transaction | Never | `provisionalRefusals`, the Review › Ready notice, Processing › Match, the database guard | Only add stock or fill what's missing, on the question's one Part candidate, matching its advice's option; never on an `operator_only` or closed question, checked when the row is inserted, before the answer closes the question; every answer the agent writer inserts has one, every provisional row has its answer, and the answer's decision and Part, and the outcome's target Part, equal the row's, checked at commit (database guard) |
 | `processing_match_confirmation` (question_id, outcome revision, operator, at), immutable | The operator confirmed a provisional answer | Confirm or Confirm all | Never; Change makes a new active answer | `provisionalRefusals`, the notice | References a provisional row; its outcome revision was the lot's when inserted |
 | Active answer (derived) | The lot's current answer | Derived: the answer of `outcome(row.outcome_revision).question_id` | — | Confirm, `provisionalRefusals`, the notice | No other answer row counts |
 
@@ -147,14 +149,15 @@ This change also reads `match-with-examine`'s `operator_only` and `match-outcome
 
 ## Verification strategy
 
-- **Fast tests:** `match-rules` for the provisional conditions (a)–(c).
+- **Fast tests:** `match-rules` for the provisional conditions (a)–(c), including a level `unresolved` (a name-only maker, or competing part numbers) refusing eligibility.
 - **PG tests:**
   - a provisional answer that rebinds the lot to the decided Part, settling it and applying its modes in one transaction, run as the agent writer role provisioned by `grantAgentWriter` (production-equivalent roles, not the test superuser);
   - the provisional answer's transaction asserted to **commit** as that role, with its answer, provisional and outcome rows read back afterwards, not only its statements succeeding, since the pairing check runs at commit;
-  - the same role refused a direct answer insert with no provisional row (at commit), a provisional row with no answer (at commit), and a provisional row on an `operator_only` or closed question or for New Part (at insertion), by the database guard;
+  - the same role refused a direct answer insert with no provisional row (at commit), a provisional row with no answer (at commit), and a provisional row on an `operator_only` or closed question, for New Part, or with a Part that isn't the question's candidate (at insertion), by the database guard;
+  - the same role, with a valid provisional row and add-stock advice, refused at commit when its answer row says New Part, or add stock to another Part, or when the outcome's target Part differs: the transaction rolls back and no answer, outcome or provisional row remains;
   - each ordering in the transitions table, and an eligibility refusal committing advice only;
   - Confirm writing a confirmation row, the live notice clearing, approval refused until confirmed and then allowed, and preparation succeeding with unconfirmed answers.
-- **Sequence tests:** task 3 extends `match-with-examine`'s base generator (its task 4) with provisional answers, Confirm and Confirm all. The generator models the lead's turn as separate tool calls (read the inbox, read evidence, then `match_advice` with or without `answer: true`) and injects Review events in the gaps between them: edits, Undo, removal, Check again (new, equivalent and replacing), Change, operator answers and stale retries of an earlier call. It checks the state table's invariants after every step. The transaction-level scenario tests above stay.
+- **Sequence tests:** task 3 extends `match-with-examine`'s base generator (its task 4) with provisional answers, Confirm and Confirm all. The generator models the lead's turn as separate tool calls (read the inbox, read the question with `read_match_question` or read evidence, then `match_advice` with or without `answer: true`) and injects Review events in the gaps between them: edits, Undo, removal, Check again (new, equivalent and replacing), Change, operator answers and stale retries of an earlier call. It checks the state table's invariants after every step. The transaction-level scenario tests above stay.
 - **Frontend:** the provisional card, and Review › Ready's live confirm notice.
 - **Live check:** one VM run on `bench-agent-m1-local` covering a provisional answer and its confirmation (ask Mitch first).
 

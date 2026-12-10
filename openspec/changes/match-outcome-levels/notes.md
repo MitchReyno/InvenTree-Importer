@@ -8,11 +8,14 @@ Planned; no delivery PR has started.
 
 Mitch decided on 2026-12-11 to split "Match with Examine" into four changes, so each is planned and reviewed on its own. This change holds the outcome levels part. See [`match-with-examine`'s notes](../match-with-examine/notes.md#changes-to-the-plan) for the whole split.
 
-| Task here | Task in `match-with-examine` before the split |
-| --- | --- |
-| 1. Level reads on the outcome and stock without a code | 8 |
-| 2. Validation and apply for levels under an existing Part | 9 |
-| 3. Sync specs and archive | 11 (this change's share) |
+| Task now | Task in `match-with-examine` before the split | Task here at the split |
+| --- | --- | --- |
+| 1. Level reads on the outcome and stock without a code | 8 | 1 |
+| 2. Validation and display for levels | 9 (validation and apply) | 2. Validation and apply for levels under an existing Part |
+| 3. Plan the level effects after BI-043 merges | None: added after round 2 | None (round 1 added a cutover task 3, removed in round 2) |
+| 4. Sync specs and archive | 11 (this change's share) | 3 |
+
+The table below, "Level effects become a planning task", records the numbering between the split and now as history.
 
 - Old PR-B became PR-A. This part has no agent path, so it has no live VM check.
 - PM-3 and PM-8 moved here with their recommendations and alternatives unchanged.
@@ -86,7 +89,29 @@ Mitch asked to keep all four features; the level effects stay in BI-049 as a pla
 - Readers of `MatchOutcome.levels`: pass 3, the preparation tree and Part record, Processing › Match. The state table's "Read by" now names the planned effects as a future reader only.
 - Ordering: PR-A no longer waits on BI-042 PR-D or BI-043 PR-E, so it can merge before them; preparation and apply are unchanged by it, so nothing BI-042 or BI-043 builds sees a new plan field.
 
+### Round 3 (2026-12-11, gpt-6.2-sol on 4cf729fd)
+
+The review covered all four changes and found 8 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. Findings 2–6 are this change's:
+
+- **Finding 2 (blocking): no rule for which company and code a level settles.** Verified: a lot can carry several ranked MPNs, aliases, makers named only by name, a name-only MPN and supplier-less SKUs or house numbers (`processing/match/keys.ts:154–168,180–204,221–236`; `operatorKeys` alone carries company pks). Fixed: "Which company and code a level settles" gives a precedence (the operator's pk-carrying keys, then a key a row of the candidate Part confirms), pins the resolved company pk and normalised code with the fact, and adds a sixth fact, `unresolved` (no confirmed company, or competing pairs): shown as not settled, no pass 3 read or finding, and refused by BI-050's eligibility. A new requirement, "Each level settles one company and one code", with name-only and competing-codes scenarios; `match-rules` tests for each case; the limit that a maker known only by name stays unresolved goes to task 3.
+- **Finding 3 (blocking): a complete list didn't prove its rows were in scope.** Verified: `everyRow` proves completeness (`search.ts:113–124`), and `rowMatchesOperation` enforces scope only for Part parameters, attachments and Part-filtered stock (`inventory/match-reads.ts:354–366`). Fixed: `rowMatchesOperation` also refuses a `list_manufacturer_parts {part}` row of another Part and a `list_supplier_parts {part, supplier}` row of another Part or supplier, making the read `unknown`; pass 3 and C6 use the same check. "One rule for equal MPNs and SKUs" gains the rule and a wrong-scope scenario; fast and PG tests added.
+- **Finding 4 (blocking): the preparation tree's levels weren't pinned.** Verified: `tree` builds from the retained plan and preview (`review/repository.ts:153–196`), and `PreparationNode`'s state set is closed (`contracts/src/preparation-tree.ts`). Fixed: the tree projects levels from the `processing_match_outcome` row at the `outcome_revision` the preparation's `manual_match_validation` row pinned, and the level findings from its retained findings (immutable, migrations `0052`, `0057`), never from live Match. A display-only `not_created` node state shows a `create` or `unresolved` level; `accountsForPlan` doesn't count it and the frontend's groups and counts (`frontend/src/changes/model.ts`) exclude it. A state-table row records the pin. A new requirement, "A preparation shows the levels it validated", and a PG test of an old preparation after Match changes.
+- **Finding 5 (blocking): C4 narrowed BI-042's unknown-create hold.** Verified against `write-to-real-inventree/specs/apply-execution/spec.md:84–98`: an unknown create blocks sibling operations, earlier recovery selections, later rounds for the same source and further creates. Fixed: C4 requires the full scope and forbids narrowing it, with a regression of a lost supplier Part response refusing its own stock step and an independent sibling or later round.
+- **Finding 6 (blocking): PM-9's fold option gave the effect deltas two owners.** Verified: the fold put them in BI-043's plan while task 3 and PR-P still wrote deltas here. Fixed: ownership is conditional on PM-9 in the design, task 3, the task and PR maps, the proposal and the index. New version: BI-049 owns the deltas after BI-043 archives. Fold: BI-043 owns the deltas, delivery and cutover gates through its own plan PR, and BI-049's PR-P only records the dependency; PR-P's gate runs the overlap check on both changes.
+- **Non-blocking: stale task numbers in the split table.** Fixed: the table maps current tasks to the pre-split and split-time numbers; the restructure table stays as history.
+- **Non-blocking: the delivery gates named file classes, not files.** Fixed: each delivery PR's gate names the fast and PG test files (existing and planned), the one-file PG command and the expanded frontend commands (`pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`). The command `pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts <file>` follows the `test:pg` script's flags and is planned, not yet run.
+
+**Pre-review impact check.** Line numbers are at 4cf729fd, before the fixes.
+
+- Search: `git grep -n -e "five facts" -e "\`n/a\`" -e "or ambiguous"` over the four changes → this change's `design.md:35,41,55,72,110`, `spec.md:63`, `tasks.md:44,46`. Each now has six facts and the pinned pair. Search: `git grep -n -e ambiguous -e "not applicable"` → also `match-provisional-answers/design.md:37` and its `spec.md:75`, the only readers outside this change; both now refuse `unresolved` (see BI-050's notes).
+- Search in `intake-server/src`: `grep -rn "rowMatchesOperation\|kind: 'list_manufacturer_parts'\|kind: 'list_supplier_parts'"` → `inventory/match-reads.ts:354,433`, `processing/match/search.ts:179,193,260,452,462`. The check applies where the operation carries `part` (and `supplier` for supplier Parts): the new level walks and `partGaps`' one-row reads at `search.ts:452,462`, which now fail closed on an out-of-scope row. The key reads at `179,193,260` carry no `part` and are unchanged.
+- Search: `grep -rln "accountsForPlan\|'not_ticked'\|state === 'new'"` over `intake-server/src` and `frontend/src` → `review/preparation-tree.ts`, `review/repository.ts`, `frontend/src/changes/model.ts`, `components/changes/PreparationTreeView.tsx`, its test and `fixtures/ChangesProof.tsx`. `model.ts:26,49,61` (labels, groups, counts) must handle `not_created` as they handle `not_ticked`, now in the design and task 2; `accountsForPlan` needs no change since it checks only that writes are shown.
+- Search: `git grep -n -e "preparation tree" -e "preparation-tree"` → `design.md:64,72,129,130`, `proposal.md:81`, `spec.md:69,79`, `tasks.md:63,66`, and history in notes. Each now names the pinned projection or the `not_created` node.
+- Search: `git grep -n -e "PM-9" -e fold -e C4` → `design.md:94,98,150,152`, `proposal.md:87`, `tasks.md:8,11,26,35,79,87`, index `:147`. All ownership statements are now conditional; `proposal.md:87` and the index status line still hold.
+- Set and clear: the preparation pin reuses immutable `manual_match_validation` rows, set by pass 3 and never cleared; the outcome's pinned pair is set by `recordOutcome` and replaced only by a newer outcome; `processing_match_outcome` rows are immutable (migration `0050`), so the pinned revision stays readable.
+
 ## Open items
 
 - PM-3 and PM-8 await Mitch before PR-A; PM-9 is decided when task 3 starts ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
-- Task 3 owns the level effects and constraints C1–C6. Until they ship, apply creates no missing level and links no stock to a supplier Part; Review says so on each affected lot.
+- Task 3 owns the level effects and constraints C1–C6, in whichever change PM-9 makes their owner. Until they ship, apply creates no missing level and links no stock to a supplier Part; Review says so on each affected lot.
+- Task 3 also owns the limit that a maker or supplier known only by name, with no row of the candidate Part to confirm it, leaves its level `unresolved` (design, Deferred limits).

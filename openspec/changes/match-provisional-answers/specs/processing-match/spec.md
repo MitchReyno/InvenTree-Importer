@@ -72,7 +72,7 @@ Examine MAY answer a question it owns provisionally with add as new stock of the
 
 ### Requirement: Provisional add stock needs clear stock and levels
 
-Examine SHALL answer add stock, or add stock and fill what's missing, provisionally only when the lot has a batch code that no stock of the Part carries, Match has read all the Part's stock and found none without a batch code, and neither its manufacturer nor its supplier Part is ambiguous or unknown. An empty batch-code read, or a partial stock list, SHALL NOT make the answer eligible.
+Examine SHALL answer add stock, or add stock and fill what's missing, provisionally only when the lot has a batch code that no stock of the Part carries, Match has read all the Part's stock and found none without a batch code, and neither its manufacturer nor its supplier Part is ambiguous, unresolved or unknown. An empty batch-code read, or a partial stock list, SHALL NOT make the answer eligible.
 
 #### Scenario: Stock with the lot's batch code
 
@@ -91,6 +91,12 @@ Examine SHALL answer add stock, or add stock and fill what's missing, provisiona
 - **GIVEN** one exact candidate with more stock than one page of InvenTree's list holds
 - **WHEN** Examine tries to answer Add as new stock provisionally
 - **THEN** the answer is refused and the question says the Part has more stock than Match can list
+
+#### Scenario: A manufacturer Part Match couldn't settle
+
+- **GIVEN** one exact candidate, and the lot's part numbers leave its manufacturer Part unresolved
+- **WHEN** Examine tries to answer Add as new stock provisionally
+- **THEN** the answer is refused, the advice is kept, and the question stays open
 
 ### Requirement: Questions Examine may not answer
 

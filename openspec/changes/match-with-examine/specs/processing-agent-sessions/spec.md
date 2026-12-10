@@ -6,7 +6,7 @@
 
 For sessions whose input is `/7`, the intake tool server SHALL add these tools to the common set, which is the list in "Session tool boundary":
 
-- Examine: read_batch with full readings, inspect_region, match_logo and read_guide, and match_advice for a lead sealed with `native-session-stage-tools/2`.
+- Examine: read_batch with full readings, inspect_region, match_logo and read_guide, and match_advice and read_match_question for a lead sealed with `native-session-stage-tools/2`.
 - Research: read_lot, read_vocabulary, match_logo and read_guide.
 - Images: read_lot, inspect_region, preview_images, propose_images and read_guide.
 
@@ -22,7 +22,7 @@ This requirement does not change the guest built-in and web tools a shared VM pr
 
 - **GIVEN** a `/7` Examine lead sealed with `native-session-stage-tools/2`
 - **WHEN** admission compares its intake tool list
-- **THEN** the list holds the common tools plus read_batch, inspect_region, match_logo, read_guide and match_advice
+- **THEN** the list holds the common tools plus read_batch, inspect_region, match_logo, read_guide, match_advice and read_match_question
 
 ## ADDED Requirements
 

@@ -73,7 +73,7 @@ No external package fits: this is the app's own Match state and agent tool surfa
 - **Questions:** the existing question tables and outcome revision. Change is today's reopen.
 - **Answerability:** the checks in `requireAnswerable`, extracted into one predicate shared by answers and advice.
 - **Agent messaging:** the existing inbox and wake sweep. A question reaches the Examine lead as an inbox item, as a chat does.
-- **Advice tool:** the tool server's existing pattern for a new `match_advice` tool, and the sealed-brief contract for what the tool may read.
+- **Advice tool:** the tool server's existing pattern for a new `match_advice` tool and a read-only `read_match_question`, and the sealed-brief contract for what the tool may read. No existing read returns a stored question: `read_batch`'s Match section is the latest search's view (`agents/tools/server.ts`, `contracts/src/brief.ts`).
 - **Helpers:** BI-022's `matchOwningStage` with `researchOwnedLots`, `matchSettled` and `matchWork`, which this change reads rather than duplicates.
 - **Sequence tests:** a seeded base generator of the lead's turn and Review events, which `match-provisional-answers` and `match-something-else-follow-ups` extend.
 
@@ -87,11 +87,11 @@ None.
 
 - `processing-match`: advice on the questions Examine owns. It exists only as BI-022's delta until BI-022 archives.
 - `ui-design-system`: the `ai` rule for the suggested option.
-- `processing-agent-sessions`: the `match_advice` tool and the second stage tool profile.
+- `processing-agent-sessions`: the `match_advice` and `read_match_question` tools and the second stage tool profile.
 
 ## Impact and dependencies
 
-- `contracts`: the advice record and tool, the `match_question` inbox kind, refusal codes and `native-session-stage-tools/2`.
+- `contracts`: the advice record and tool, `read_match_question`'s pages, the bounded `match_question` inbox kind, refusal codes and `native-session-stage-tools/2`.
 - `intake-server`:
   - Match (`processing/match/*`), the session tools and inbox (`agents/*`) and the stage policy (`processing/stage-policy.ts`);
   - one migration for the advice table, `operator_only` and the inbox kind.

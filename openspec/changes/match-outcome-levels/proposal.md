@@ -6,7 +6,7 @@ Match (the `bench-intake-input/7` pipeline) can only decide at the Part level. A
 
 After this change:
 
-- **Match settles the manufacturer and supplier Part.** A lot decided as stock of a Part the question showed names its manufacturer Part and supplier Part, each existing, to be created or not applicable. Pass 3 checks them again, and Review shows them. Clear verdicts and Parts the operator chose by key plan as today (PM-8). The candidate shows the Part's stock without a batch code, so the operator can judge new stock against already imported. Adding to an existing stock item is deferred (PM-3).
+- **Match settles the manufacturer and supplier Part.** A lot decided as stock of a Part the question showed names its manufacturer Part and supplier Part, each existing, to be created, not applicable or unresolved (when the lot's keys don't settle one company and code). Pass 3 checks them again, and Review shows the levels each preparation validated. Clear verdicts and Parts the operator chose by key plan as today (PM-8). The candidate shows the Part's stock without a batch code, so the operator can judge new stock against already imported. Adding to an existing stock item is deferred (PM-3).
 - **Creating a missing level is planned later, in this change.** Apply creating a missing manufacturer or supplier Part under the existing Part needs a new effects plan built on BI-042's and BI-043's apply code, which hasn't merged. So this change holds it as a planning task, "Plan the level effects after BI-043 merges", whose output is a design addendum, spec deltas and delivery tasks written against that merged code. Until those deliver, a level to be created shows in Review as a gap this import doesn't create, and apply runs as today.
 
 This change is one of four that together build "Match with Examine", split on 2026-12-11 (see [`match-with-examine`'s notes](../match-with-examine/notes.md#changes-to-the-plan)). It is independent of [`match-with-examine`](../match-with-examine/) (Advice). [`match-provisional-answers`](../match-provisional-answers/) reads its level and uncoded stock facts.
@@ -31,6 +31,8 @@ Paths are under `intake-server/src` unless noted.
   - Apply creates manufacturer and supplier Parts only with a new Part, keyed by the Part's subject (`execution/effects/effects-body.ts`). The stock body has no supplier Part link. The executor allows only creates its typed plan bindings name, and recovery resolves a supplier's manufacturer by the Part subject's key (`effects-plan.ts`, `effects-sent-body.ts`). The transport has a stock-create route and no stock-add operation (`inventory/transport.ts`).
   - `main` has effects plans `/1`–`/3` (`effects-plan.ts`). BI-042 (`write-to-real-inventree`) plans `/4` (its design D3, PR-D), and BI-043 (`import-parity-with-cli`) plans `/5` (its D1, PR-E, with datasheets in PR-F, provenance and the archive in PR-G and its cutover in PR-H), including a new manufacturer or supplier Part on an existing Part as an expected-state create (its D5). Neither has merged its apply code.
   - Review already shows what this deployment can't apply: "Unsupported record changes are honest" (`openspec/specs/review-records/spec.md`), and a confirmed fill on a deployment that can't apply it reads `confirmed_unavailable` (`frontend/src/components/review/records/ExistingPartFills.tsx`; BI-022's notes, "Fills promise only what this deployment applies").
+  - A lot can carry several ranked MPNs, aliases, makers named only by name, name-only MPNs and supplier-less SKUs (`processing/match/keys.ts`: `examineKeys`, `aliasKey`, `operatorKeys`); only the operator's draft keys carry company pks.
+  - The reader checks that a list's rows are in scope only for Part parameters, attachments and Part-filtered stock, not for manufacturer or supplier Part reads (`inventory/match-reads.ts`, `rowMatchesOperation`).
   - Search accepts a manufacturer or supplier row when its `mpnKey` equals the lot's (`processing/match/keys.ts`). InvenTree's MPN and SKU filters are exact, so search asks for several spellings and runs a case-insensitive search (`search.ts`); that finds candidates but can't prove absence.
 - **Pass 3.** Pass 3 re-runs the search at preparation (`review/prepare-selection.ts`). `nextStep` keeps a question or outcome only while its covered fingerprint is unchanged (`processing/match/outcome.ts`).
 
@@ -39,7 +41,7 @@ Paths are under `intake-server/src` unless noted.
 In scope:
 
 1. Match beyond the Part: a decision on a Part the question showed names the manufacturer Part and the supplier Part, pass 3 checks them, and Review shows them, with a level to be created shown as a gap this import doesn't create yet. Candidates show the Part's stock without a batch code.
-2. Planning the level effects: once BI-043 has archived, a planning task writes the design addendum, spec deltas and delivery tasks for apply creating a missing level under the existing Part, against the merged BI-042 and BI-043 code. Their delivery PRs belong to this change, and it archives only after they merge.
+2. Planning the level effects: a planning task plans apply creating a missing level under the existing Part, against the merged BI-042 and BI-043 code. PM-9 decides where: for a new version after `/5`, once BI-043 has archived, its design addendum, spec deltas and delivery tasks belong to this change; for a fold into `/5`, before BI-043's cutover, they go into BI-043's plan and this change records the dependency. This change archives only after the level effects merge.
 
 Non-goals:
 
@@ -72,14 +74,14 @@ None.
 ### Modified capabilities
 
 - `processing-match`: levels, uncoded stock, their validation and display. It exists only as BI-022's delta until BI-022 archives.
-- The planning task adds the apply capabilities it modifies (such as `apply-execution`, `inventory-target-protection` and `approval-preparation`) when it writes its deltas against the then-current main specs.
+- For a new version, the planning task adds the apply capabilities it modifies (such as `apply-execution`, `inventory-target-protection` and `approval-preparation`) when it writes its deltas against the then-current main specs. For a fold into `/5`, BI-043 owns those deltas and this change adds none.
 
 ## Impact and dependencies
 
-- `contracts`: outcome levels, candidate stock without a code and refusal codes.
-- `intake-server`: Match search and outcomes (`processing/match/*`), preparation and validation (`review/*`). Apply effects (`execution/effects/*`) only through the planning task's later delivery PRs.
+- `contracts`: outcome levels, candidate stock without a code, refusal codes and the preparation tree's display-only `not_created` node state.
+- `intake-server`: Match search and outcomes (`processing/match/*`), the reader's row-scope check (`inventory/match-reads.ts`), preparation, validation and the preparation tree (`review/*`). Apply effects (`execution/effects/*`) only through the planning task's later delivery PRs.
 - `frontend`: Processing › Match, the question's level rows and uncoded stock, and the preparation tree and records with a level shown as not created yet.
-- Dependencies: the Match part (PR-A) waits only on BI-022 PR-G2c. The planning task waits on BI-043's archive, which follows BI-042's. This change's sync waits on BI-022's archive and on the planned level effects merging. Independent of `match-with-examine`.
+- Dependencies: the Match part (PR-A) waits only on BI-022 PR-G2c. The planning task waits on BI-043's archive, which follows BI-042's, for a new version, or runs between BI-043's PR-E and its cutover for a fold into `/5` (PM-9). This change's sync waits on BI-022's archive and on the planned level effects merging. Independent of `match-with-examine`.
 - Dependents: `match-provisional-answers` reads the level and uncoded stock facts in its provisional check.
 
 ## Open decisions and assumptions

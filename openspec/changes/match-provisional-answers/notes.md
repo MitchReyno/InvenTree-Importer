@@ -65,6 +65,22 @@ The review covered all four changes; see [`match-with-examine`'s notes](../match
 - Set and clear: the provisional row is still set once and never cleared; only when its checks run changed.
 - Readers of BI-049's facts: the provisional conditions (design (b)) and the spec "Provisional add stock needs clear stock and levels"; neither reads a level effect, so the restructure changes nothing here but the archive wait.
 
+### Round 3 (2026-12-11, gpt-6.2-sol on 4cf729fd)
+
+The review covered all four changes and found 8 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. This change's:
+
+- **Finding 7 (blocking): the guard checked the advice, not the decision.** Verified: the answer's decision and Part live in the answer row's own `answer_bytes` (`recordAnswer`, `processing/match/answers.ts:315–342`), so a valid add-stock advice row could pair with a different answer, New Part included. Fixed: the provisional row records the `decision` and `part_pk` it authorises; the immediate trigger also checks that they match the advice's option and the question's one Part candidate; the deferred trigger also checks that the answer's decoded decision and Part, and the outcome's `target_part_pk`, equal the row's. Both triggers are `SECURITY DEFINER` with a fixed `search_path`, as migration `0030`'s guard is. A production-role PG test commits a valid provisional row with a mismatched answer and expects the rollback (design, "One decision core, two narrow entries", state table, verification; task 1).
+- **Finding 2's effect here.** BI-049 adds an `unresolved` level fact; condition (b) and "Provisional add stock needs clear stock and levels" now refuse it, with a scenario and fast and PG tests.
+- **Non-blocking: the delivery gates named file classes, not files.** Fixed: each delivery PR's gate names the fast and PG test files (existing and planned), the one-file PG command and the expanded frontend commands (`pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`). The command `pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts <file>` follows the `test:pg` script's flags and is planned, not yet run.
+
+**Pre-review impact check.** Line numbers are at 4cf729fd, before the fixes.
+
+- Search: `git grep -n -e pairing -e answer_bytes -e processing_match_provisional` over the four changes → this change's `design.md:51,56,57,66,131,153,163`, `tasks.md:50,51`. `design.md:56,57,131` and `tasks.md:51` hold the guard and now check the decision; `design.md:66` (provenance) names the new columns; `153` (commit test) still holds and gains the mismatch case; `51,163` and `tasks.md:50` (grants, migration) are unchanged.
+- Search in `intake-server/src`: `grep -n "answerBytes\|insert(processingMatchAnswers)"` in `processing/match/answers.ts` → `recordAnswer` only, which writes `decision`, `part_pk` and `text` as canonical JSON, the shape the trigger decodes. `processing_match_outcome.target_part_pk` (`processing/match/schema.ts`) is the outcome column the trigger compares.
+- Siblings: the operator's `applyAnswers` inserts no provisional row and runs as the API role, so neither trigger touches it; BI-051's reply inserts no answer.
+- Search: `git grep -n -e ambiguous` → `design.md:37`, `spec.md:75`, the two readers of BI-049's level facts here; both now name `unresolved`.
+- Set and clear: the provisional row gains two columns, set once at insert and never cleared; the triggers read them only in the same transaction.
+
 ## Open items
 
 - PM-4 and PM-7 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

@@ -62,6 +62,21 @@ The review covered all four changes; see [`match-with-examine`'s notes](../match
 - Siblings: BI-022's "Stage rows in workflow details" (finished successors not held) is kept by reference, not modified, so the overlap rule still holds.
 - Set and clear: no stored field changes; the states are derived from `follow_up_id` and `asked_question_id` on each read.
 
+### Round 3 (2026-12-11, gpt-6.2-sol on 4cf729fd)
+
+The review covered all four changes and found 8 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. This change's:
+
+- **Finding 8 (blocking): one `asked_question_id` could lose an open ask.** Verified: `ask` can insert a second distinct question without replacing the first (`agents/tools/handlers.ts:3341–3357,3372–3432`), so overwriting the pointer and answering the second first would stop the lot showing Waiting for you while the first was open. Fixed: each linked ask is its own immutable `processing_match_follow_up_ask` row, and the waiting state is derived on each read from whether any linked question is open now, counted once per lot. "Examine's follow-up question in the activity popover" says so, with a scenario of two questions answered out of order; the PG test and `match-work` fast test cover both orders; the generator adds second and replacement asks and answers in any order, with the invariant that the lot waits for you exactly when some linked ask is open.
+- **Non-blocking: the delivery gates named file classes, not files.** Fixed: each delivery PR's gate names the fast and PG test files (existing and planned), the one-file PG command and the expanded frontend commands (`pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`). The command `pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts <file>` follows the `test:pg` script's flags and is planned, not yet run.
+
+**Pre-review impact check.** Line numbers are at 4cf729fd, before the fixes.
+
+- Search: `git grep -n asked_question_id` over the four changes → this change's `design.md:44,55,57,75,76`, `tasks.md:48`, and history in `notes.md:48,56,60,63`. All live matches now use the link rows; `design.md:75`'s column list drops the field and `76` becomes the link table's row. The history keeps the old name.
+- Search: `git grep -n -e "linked ask" -e "that question"` over this change → `design.md:44,55,62,93,96`, `specs/header-workflow-status/spec.md:23,29`, `tasks.md:49,51,53`. Each now reads "any linked ask" or names the second ask, except `design.md:55` (the linked ask after the end), which still holds, and `spec.md:29`, a one-question scenario that still holds. `spec.md:7` ("no open question Examine asked for it"), outside the search, already reads as any.
+- Search in `intake-server/src`: `grep -n "replaceQuestion(\|coveringQuestion("` in `agents/tools/handlers.ts` → the replacement path supersedes the replaced question and the covering path returns an existing one; both are linked only after the existing checks, and a superseded question is no longer open, so the derived state follows it.
+- Set and clear: link rows are inserted under the follow-up context check and never cleared; the waiting state is derived, so no stored field can go stale when a linked question is answered or superseded.
+- Siblings: BI-050's popover line counts `decided` lots, which never have a follow-up, so the two counts still can't overlap.
+
 ## Open items
 
 - PM-1 and PM-5 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

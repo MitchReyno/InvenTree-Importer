@@ -65,7 +65,22 @@ The candidate contract has an image-present flag and stock summaries, and no can
 
 ### Examine learns of its questions through one routing helper
 
-`routeQuestion` sends a `match_question` inbox item to the batch's Examine lead lineage when a question opens on a lot that Examine owns and the lead is eligible. The item carries the question ID, its pins, `operator_only`, the title, the options and the candidates' stored facts.
+`routeQuestion` sends a `match_question` inbox item to the batch's Examine lead lineage when a question opens on a lot that Examine owns and the lead is eligible.
+
+**The item is a bounded notice, not the question.** It is inserted in the same transaction that opens the question, so its size can never be allowed to fail that transaction. `agent_session_inbox.payload` is limited to 32,768 bytes of jsonb text for every kind but `instruction` (migration `0030`), while a valid question can be far larger: up to five candidates (`MAX_MATCH_CANDIDATES`), each with up to 104 missing-field entries, matched keys and stock, and labels of up to 256 characters that can escape to six bytes each (`contracts/src/match.ts`). So the item carries only:
+
+- the question ID, its pins (outcome revision and identity revision) and `operator_only`;
+- the option IDs;
+- each candidate's Part pk, and its name clipped to a short named bound.
+
+Its largest possible payload, with every field at its contract maximum in characters that escape to six bytes, stays under a named bound, `MAX_MATCH_QUESTION_ITEM_BYTES`, well inside the inbox limit, measured as PostgreSQL's jsonb text as `requireInboxPayloadFits` measures answers (`processing/session-answers.ts`). Settlement therefore can't roll back on the item's size.
+
+**The full facts come from an authorised read.** No existing tool returns a stored question: `read_batch`'s current view carries each lot's latest Match state (`MatchLot`), whose candidates come from the latest settled search, not the stored question bytes that advice references resolve against, and a kept question can outlive the search that wrote it. So tools `/2` adds a read-only tool, `read_match_question {question_id, page?}`, offered only with `match_advice` (see "Rollout needs a second stage tool profile"). It returns the stored question bytes as validated `MatchQuestion` content: the question's title, reason, options, keys and notes on its first page, then one candidate per page, each page within a named bound under the brief's entry bound (`BRIEF_ENTRY_MAX_BYTES`, `processing/brief-pages.ts`). It answers only:
+
+- the batch's current Examine lead lineage, sealed with tools `/2`, not superseded;
+- for a question whose `match_question` item was delivered to that lineage.
+
+It reads in a read-only transaction, takes no Match lock, and returns the question's state with it, so a closed or replaced question reads as such. Advice's `candidate_fact` references still resolve against the same stored bytes.
 
 **An eligible lead** is the batch's current Examine lineage, sealed with tools `/2`, not superseded, not retired or terminal, on a batch that is not archived. `match-something-else-follow-ups` uses the same rule for its follow-ups.
 
@@ -81,12 +96,16 @@ Every path that opens a question calls it in the same transaction: a search sett
 
 **Rejected: adding questions to the sealed brief.** The brief is sealed when the input is built, and questions open later.
 
+**Rejected: the candidates' facts in the item, or split across several items.** One item can exceed the inbox limit and roll back the question; several items per question would need ordering and completeness rules of their own, while a read returns the stored bytes as they are.
+
+**Rejected: `read_batch` for the facts.** Its Match section is the latest search's view, not the stored question that advice cites.
+
 ### Rollout needs a second stage tool profile
 
 Tools are offered on the sealed schema version and stage. The claim refuses a sealed tool profile other than `expectedToolProfile`, and the native worker admits a session only when its tools equal `sessionToolNames(manifest)`. Bumping `native-session-stage-tools/1` in place would make every existing `/7` session fail its claim.
 
 - New `/7` inputs seal `native-session-stage-tools/2`. The `/7` manifest decoder (`contracts/src/stage-input.ts`) accepts `/1` or `/2`. `expectedToolProfile` and the claim guard `sealedToolProfile` accept the sealed one if it is either.
-- One function of the sealed manifest, `stageToolSet(manifest)`, lists a `/7` session's intake tools. A `/2` Examine lead's list adds `match_advice`. `sessionToolNames` and the tool server's offering both read it, so admission and offering can't disagree.
+- One function of the sealed manifest, `stageToolSet(manifest)`, lists a `/7` session's intake tools. A `/2` Examine lead's list adds `match_advice` and `read_match_question`. `sessionToolNames` and the tool server's offering both read it, so admission and offering can't disagree.
 - `match_question` items are sent only to a lead sealed with `/2`, and so are the `match_follow_up` items that `match-something-else-follow-ups` adds. A Start fresh lead reseals as `/2`.
 - Guidance for the tool and items lives in the tool description and the item text, not the profile instructions, so sealed instruction digests are unaffected.
 - The inbox kind constraint is recreated with each new kind, as migration `0030` did, and `SessionInboxItem` gains the kinds. System items keep having no actor.
@@ -98,7 +117,7 @@ Tools are offered on the sealed schema version and stage. The claim refuses a se
 | `processing_match_advice` (question_id, outcome revision, identity revision, option, reasons, evidence refs, lineage, inbox item, at) | An agent's latest advice on a question | `match_advice` | Replaced by newer advice from the lineage on the same question; kept as history when the question closes | Match read ("Examine suggests", under "When advice shows"), the drawer, Needs you | Names an option of the question at its pins |
 | `processing_match_question.operator_only` | Only the operator may answer | Insert, by `reopenMatch` (and, from `match-something-else-follow-ups`, a reply reopen) | Never | `match_question` item; from `match-provisional-answers`, the provisional check | False for questions a search or amendment opens |
 | Sealed `tool_profile_version` | `native-session-stage-tools/1` or `/2` | Input sealing | Never; Start fresh seals anew | Claim, `stageToolSet`, item routing | `/7` claims accept both; only `/2` gets the tool and items |
-| Inbox item `match_question` (question_id, pins, operator_only) | Telling the lead of a question | `routeQuestion` | Read by the lead | Lead turn, advice checks | Sent only to an eligible `/2` lead |
+| Inbox item `match_question` (question_id, pins, operator_only, option IDs, candidate pks and clipped names) | Telling the lead of a question | `routeQuestion` | Read by the lead | Lead turn, `read_match_question`'s authorisation, advice checks | Sent only to an eligible `/2` lead; at most `MAX_MATCH_QUESTION_ITEM_BYTES` for any valid question, so it never fails the question's transaction |
 
 `match-something-else-follow-ups` adds the follow-up columns to `processing_match_advice` (`follow_up_id`, `reply`) in its own state table.
 
@@ -113,11 +132,13 @@ Tools are offered on the sealed schema version and stage. The claim refuses a se
 
 ## Verification strategy
 
-- **Fast tests:** contract tests for the advice and the `match_question` inbox item shape.
+- **Fast tests:** contract tests for the advice, the `match_question` inbox item shape and `read_match_question`'s pages; a test that builds the item and every `read_match_question` page for a maximum-size valid question (five candidates, every array and label at its contract maximum, characters that escape to six bytes) and checks each against its named bound.
 - **PG tests:**
+  - a maximum-size valid question opened by a search: the `match_question` item inserted through the real `agent_session_inbox` insert, under its constraint, and the settlement committed; and `read_match_question` returning every page of it to the lead;
+  - `read_match_question` refused for a foreign or superseded lineage, a `/1` lead and a question whose item went to another lineage;
   - advice recorded and replaced; hidden while a search is pending, shown again after an equivalent search keeps the question, and refused and hidden after a replacing search; hidden and refused after a search settles `unavailable`, and after a Review rebind with the drift sweep held back, both with the question still open; refused for a foreign lineage or evidence; `match_question` items for a Change question, marked operator-only;
   - one test with two `/7` batches that runs native admission through both the Claude and Codex adapters: a lead sealed with tools `/1` (no tool, no items, operator-only, Something else held as today) and a lead sealed with `/2`, plus a Start fresh lead that reseals as `/2`.
-- **Sequence tests:** a seeded base generator in PR-A (task 4). It models the lead's turn as separate tool calls (read the inbox, read the batch or fetch evidence, then `match_advice`) and injects Review events in every gap between two calls, not only inside one locked call: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice`. It also injects a search settling `unavailable` and a Review rebind with the drift sweep held back. After every step it checks this design's invariants: advice shows only under "When advice shows", and never while `questionAnswerableNow` is false for its question; every advice row names an option of its question at its pins; no advice is accepted for a question that isn't answerable at its pins or a lot Examine doesn't own; each open question on an Examine-owned lot of a `/2` lead has its `match_question` item, and a `/1` lead has none. It prints the seed and the sequence on failure. `match-provisional-answers` and `match-something-else-follow-ups` extend it.
+- **Sequence tests:** a seeded base generator in PR-A (task 4). It models the lead's turn as separate tool calls (read the inbox, read the question with `read_match_question`, read the batch or fetch evidence, then `match_advice`) and injects Review events in every gap between two calls, not only inside one locked call: lot edits that change identity, Undo, lot removal, Check again settling new, equivalent or replacing, Change, operator answers, and stale retries of an earlier `match_advice`. It also injects a search settling `unavailable` and a Review rebind with the drift sweep held back. After every step it checks this design's invariants: advice shows only under "When advice shows", and never while `questionAnswerableNow` is false for its question; every advice row names an option of its question at its pins; no advice is accepted for a question that isn't answerable at its pins or a lot Examine doesn't own; each open question on an Examine-owned lot of a `/2` lead has its `match_question` item, and a `/1` lead has none. It prints the seed and the sequence on failure. `match-provisional-answers` and `match-something-else-follow-ups` extend it.
 - **Frontend:** the "Examine suggests" option in both states.
 - **Live check:** one VM run on `bench-agent-m1-local` covering advice (ask Mitch first).
 

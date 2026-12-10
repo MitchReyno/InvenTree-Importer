@@ -20,10 +20,16 @@ For a `/7` lot with an open follow-up to Something else and no open question Exa
 
 ### Requirement: Examine's follow-up question in the activity popover
 
-While a question Examine asked for a lot's open follow-up is open, Examine's row SHALL count the lot as waiting for you for that question, and SHALL NOT also say it waits for Examine's follow-up. Research and Images SHALL still show it as held for Examine's follow-up, except a successor stage that has already finished the lot.
+While any question Examine asked for a lot's open follow-up is open, Examine's row SHALL count the lot once as waiting for you, however many such questions are open and in whatever order the operator answers them, and SHALL NOT also say it waits for Examine's follow-up. Research and Images SHALL still show it as held for Examine's follow-up, except a successor stage that has already finished the lot.
 
 #### Scenario: Examine asks about the follow-up
 
 - **GIVEN** Examine's follow-up on packet B asked the operator a question, and the question is open
 - **WHEN** the popover renders
 - **THEN** Examine's row reads Waiting for you for that question and doesn't say packet B waits for Examine's follow-up, and Research and Images still say packet B is held for Examine's follow-up
+
+#### Scenario: Two questions answered out of order
+
+- **GIVEN** Examine's follow-up on packet B asked the operator two questions, and both are open
+- **WHEN** the operator answers the second question first
+- **THEN** Examine's row still reads Waiting for you for packet B, once, until the first question is answered too, and then says packet B waits for Examine's follow-up
