@@ -1324,3 +1324,45 @@ What can land between a failed try-lock (rolled back) and the retry 500 ms later
 - Planned worker restarts count toward the limit (Medium; reported, nothing filed).
 - #559, the claim's group-gate lock order, rated High by the round-3 reviewer; outside the pairwise test.
 - The pairwise test covers one-lot sessions; lot-group pairs are not overlapped.
+
+## 2026-12-11 — #527 review round 4 (at 5c25a4e9)
+
+Six findings. Classification: finding 1 is a defect already on main; findings 2–6 are this branch's and are fixed here. A confirming round runs on these fixes only.
+
+### Findings and decisions
+
+1. **High (reviewer), Medium (filed): the claim's cancel exit supersedes before it locks the job.** `claimGate` returning `cancel` calls `supersedeJobAttempts`, which writes the attempt before its job is locked, so a stale wake holding the job can deadlock with it. It predates this branch and is on main, so it is #567 (Medium), not fixed here; `TODO(#567)` marks the line in `session-runner.ts`, and design.md's lock rule names it with #559.
+2. **High: a wake's lock wait could stop the coordinator.** A wake waiting past the 5 s statement timeout raised `57014`, which `wakeLineage` rethrew, ending the sweep and the worker. **Decision:** the wake sets `lock_timeout` to `WAKE_LOCK_TIMEOUT_MS` (1 s) before its first lock; `wakeLineage` treats `55P03` and `57014` as contended, with `40P01` and `40001`: the transaction rolled back, the lineage is logged (`session_wake_contended`) and left for the next sweep, and the pass goes on. Any other error still ends the pass, since it means the wake or the database is broken; design.md says which and why. Regression: a held job makes the first lineage's wake time out, the pass ends within the lock timeout plus 2 s, and the same pass queues the second lineage; the next sweep queues the first. The injected-code test also covers `55P03` and `57014`.
+3. **Medium: the receipt counted wakes per row.** `woken` now counts each session given a new item in this delivery once (`wakesDue`), by the gate a wake asks (`resumeOwed`), for a session idle in a batch not paused, read under the appends' job locks. A replay that appends nothing counts 0. Regression in `session-continuation-groups`: a batch whose group sessions have several lots each gets `woken` ≤ `sessions`, at least 1, and a replay gets 0.
+4. **Medium: the lock-pairs harness hid failures.** It now runs claims through its own runner, which keeps rejections, with a driver per attempt, and checks every outcome against the writer's explicit list (`allowed`); anything else, a deadlock, a timeout or any other error, fails the test, all collected and printed together. The wait for the first pause is bounded as well as completion. The lists, each from what the run produced and why: settlement `finished`/`cancelled`/`interrupted`/`queued` (a message arrived during the turn)/`running` (the start sweep took it after its setup freed the slot); claim `finished`/`cancelled`/`queued`; wake `queued`/`none`; Start fresh `ok`/`session_not_replaceable`/`stale_attempt`; Cancel `ok`/`stale_attempt`/`attempt_terminal`; recovery, start sweep, delivery and inbox append `ok` only. A second test injects a `40P01` into the claim's slot write and a `57014` into the inbox insert and asserts the harness records each as a failure.
+5. **Medium: the stale-grant code was not logged.** `session_role_grants_stale` is in the worker's startup allowlist. A process test starts the real worker under a role without `UPDATE(crash_streak)` and asserts it exits 1 with `{event: session_agent_stopped, code: session_role_grants_stale}`.
+6. **Medium: the lock rule still put the session row before the slot.** design.md now gives the shared order through the attempt, then branches: the claim tries the slot lock and a free slot row before its session update; settlement and held-slot recovery update the session row, then release their own slot row; every other writer updates the session row and takes no slot. Checked against `session-runner.ts` (claim, settlement), `held-capacity.ts` (`releaseConfirmedSlot`) and `slots.ts`.
+
+### Mutations (round 4)
+
+Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| W1 | No `lock_timeout` on the wake | "a wake that can't get a held job's lock in time…" (the pass took past its bound) |
+| D1 | `woken` counted per destination row | the group delivery regression (`woken` 4 against 3 sessions) |
+| D2 | `woken` counted over every session, not those given an item | the same test's replay (`woken: 2`) |
+| H1 | The harness runner turns a claim's rejection into a string, as `scriptedRunner` does | "the overlap check fails when the claim loses a deadlock or a writer hits a database timeout" |
+
+### Pre-review impact check
+
+- **Lock waits this branch added, and their failure scope** (search: `git diff origin/main...HEAD -- intake-server/src | grep -n "FOR UPDATE\|FOR SHARE\|lockSessionAttempt\|advisory"`):
+  - the wake's batch, job, attempt and session locks: bounded by `lock_timeout` 1 s; a timeout defers one lineage (fixed here);
+  - the claim's `lockSessionAttempt` before its slot (round 2): bounded by the 5 s statement timeout; a timeout fails that claim's workflow step, which the sweep starts again; it never reaches the sweep loop or the worker;
+  - `interruptLeftRunning` through `lockSessionAttempt` (round 2): runs at worker start, where a timeout refuses that start, as it did before;
+  - `recordCrashStreak`'s session row lock: taken in transactions that already hold the row; no new wait;
+  - delivery's post-append reads and `wakesDue`: plain reads, no lock; the slot try-lock: never waits.
+- **Readers of `woken`:** the agents route, Operator Review's delivery (ignores it), the frontend (no longer shows it).
+- **`CONTENDED`'s callers:** only `wakeLineage`.
+- **What moved:** the wake's lock timeout now applies to every statement after it in the wake's transaction (the session update and the resume record), all inside the 1 s per-lock bound.
+
+### Open items
+
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559, the claim's group-gate lock order (Medium).
+- #567, the claim's cancel exit supersedes before locking its job (Medium).
