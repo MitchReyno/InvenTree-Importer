@@ -4,6 +4,7 @@ import {
   batchPaused,
   batchStages,
   stageLinkStep,
+  stageSearching,
   mostPressing,
   workPill,
   workState,
@@ -321,25 +322,42 @@ describe('mostPressing', () => {
 
 describe('Match within Examine and Research', () => {
   const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  type Held = MatchWorkDto['held']['research']
 
   function matchCounts(
     match: {
       examine?: Partial<typeof quiet>
       research?: Partial<typeof quiet>
-      held_lots?: number
-      held?: Partial<MatchWorkDto['held']>
+      held?: { research?: Partial<Held>; images?: Partial<Held> }
     },
     steps: Parameters<typeof counts>[0] = {},
   ): BatchCounts {
+    const held = (stage: 'research' | 'images') => ({ choice: 0, other: 0, ...match.held?.[stage] })
+
     const work: MatchWorkDto = {
       examine: { ...quiet, ...match.examine },
       research: { ...quiet, ...match.research },
-      held: { research: match.held_lots ?? 0, images: match.held_lots ?? 0, ...match.held },
+      held: { research: held('research'), images: held('images') },
     }
     return { ...counts(steps), match: work }
   }
 
+  /** A row as StageRow draws it: state, pill, reason and the step it opens. */
+  function row(counted: BatchCounts, index: number, paused = false) {
+    const stage = (['examine', 'research', 'images'] as const)[index]
+    const step = processingSegments([], counted, paused)[index]
+    return {
+      state: step.state,
+      pill: stagePillWord(step, counted.steps[stage], stageSearching(stage, counted)),
+      reason: stageReason(stage, step, counted),
+      link: stageLinkStep(stage, step),
+      fraction: step.fraction,
+    }
+  }
+
   const readyLead = { examine: { jobs: 1, ready: 1 } }
+
+  const choice = (n: number) => ({ research: { choice: n }, images: { choice: n } })
 
   it('lists three stages for a Match batch and four for an earlier one', () => {
     expect(batchStages(matchCounts({}))).toEqual(['examine', 'research', 'images'])
@@ -352,114 +370,203 @@ describe('Match within Examine and Research', () => {
     ])
   })
 
-  it('shows a match question on Examine and holds Research and Images as queued', () => {
+  it('shows a match question on Examine and holds Research and Images for the choice only', () => {
+    // Two lots ask and three search: the successors name the two choices, not the searches.
     const asking = matchCounts(
-      { examine: { questions: 2, searching: 3, unsettled: 5 }, held_lots: 2 },
-      readyLead,
+      {
+        examine: { questions: 2, searching: 3, unsettled: 5 },
+        held: { research: { choice: 2, other: 3 }, images: { choice: 2, other: 3 } },
+      },
+      // The jobs Match holds are queued, as the server counts them.
+      { ...readyLead, research: { jobs: 5, queued: 5 }, images: { jobs: 5, queued: 5 } },
     )
-    const steps = processingSegments([], asking, false)
 
-    expect(states(steps)).toEqual(['waiting_for_you', 'queued', 'queued'])
-    // Examine fills to the lots past it: 7 of 12 have settled.
-    expect(steps[0].fraction).toBe(7 / 12)
-    expect(stageReason('examine', 'waiting_for_you', asking)).toBe(
-      '2 lots need you to choose a match',
-    )
-    expect(stageReason('research', 'queued', asking)).toBe('2 lots held for a match choice')
-    expect(stageReason('images', 'queued', asking)).toBe('2 lots held for a match choice')
+    expect(row(asking, 0)).toEqual({
+      state: 'waiting_for_you',
+      pill: 'Waiting for you',
+      reason: '2 lots need you to choose a match',
+      link: 'match',
+      fraction: 7 / 12,
+    })
+    for (const index of [1, 2]) {
+      expect(row(asking, index)).toMatchObject({
+        state: 'queued',
+        reason: '2 lots held for a match choice',
+        link: 'match',
+      })
+    }
     expect(stageCountText('examine', asking)).toBe('12 lots formed · 2 questions')
-    expect(stageLinkStep('examine', 'waiting_for_you', asking)).toBe('match')
-    expect(stageLinkStep('research', 'queued', asking)).toBe('match')
   })
 
-  it('animates the owning row while it searches, and names how many', () => {
-    const searching = matchCounts({ examine: { searching: 3, unsettled: 3 } }, readyLead)
-    const steps = processingSegments([], searching, false)
-
-    expect(steps[0].state).toBe('working')
-    expect(stagePillWord('working', searching.steps.examine, 3)).toBe('Searching 3')
-    expect(stageReason('examine', 'working', searching)).toBe('Searching InvenTree for 3 lots')
-    expect(stageLinkStep('examine', 'working', searching)).toBe('match')
+  it('says a successor waits for Match when nothing waits on a choice', () => {
+    const searching = matchCounts(
+      {
+        examine: { searching: 3, unsettled: 3 },
+        held: { research: { other: 3 }, images: { other: 3 } },
+      },
+      { ...readyLead, research: { jobs: 3, queued: 3 } },
+    )
+    expect(row(searching, 0)).toMatchObject({
+      state: 'working',
+      pill: 'Searching 3',
+      reason: 'Searching InvenTree for 3 lots',
+      link: 'match',
+    })
+    expect(row(searching, 1)).toMatchObject({ reason: '3 lots waiting for Match', link: 'match' })
   })
 
-  it('keeps an agent turn running ahead of a search, as it is ahead of questions', () => {
+  it('keeps an agent turn running ahead of a search, with its own pill, reason and link', () => {
     const both = matchCounts(
       { examine: { searching: 2, unsettled: 2 } },
       { examine: { jobs: 1, running: 1 } },
     )
-
-    expect(processingSegments([], both, false)[0].state).toBe('working')
-    expect(stagePillWord('working', both.steps.examine, 2)).toBe('1 working')
-    expect(stageReason('examine', 'working', both)).toBe('An agent is working on this step')
-    expect(stageLinkStep('examine', 'working', both)).toBe('examine')
+    expect(row(both, 0)).toMatchObject({
+      state: 'working',
+      pill: '1 working',
+      reason: 'An agent is working on this step',
+      link: 'examine',
+    })
   })
 
-  it('asks for a search that couldn’t run on the row that owns it', () => {
-    const failed = matchCounts(
-      { research: { unavailable: 1, unsettled: 1 }, held_lots: 1 },
-      { ...readyLead, research: { jobs: 12, ready: 11, ready_lots: 11 } },
+  it('lets one cause decide a row where an agent waits and Match asks', () => {
+    // Research waits on an agent question for one lot while another lot's recheck failed.
+    const mixed = matchCounts(
+      { research: { unavailable: 1, unsettled: 1 } },
+      { ...readyLead, research: { jobs: 2, waiting: 1, questions: 1, ready: 1, ready_lots: 1 } },
     )
-    const steps = processingSegments([], failed, false)
-
-    expect(steps[1].state).toBe('waiting_for_you')
-    expect(stageReason('research', 'waiting_for_you', failed)).toBe(
-      'InvenTree couldn’t be searched for 1 lot',
-    )
-    expect(stageLinkStep('research', 'waiting_for_you', failed)).toBe('match')
-  })
-
-  it('counts Examine done only once its lead is ready and every lot has settled, else queued', () => {
-    expect(
-      processingSegments([], matchCounts({ examine: { unsettled: 1 } }, readyLead), false)[0],
-    ).toMatchObject({ state: 'queued', fraction: 11 / 12 })
-    const settled = processingSegments([], matchCounts({}, readyLead), false)[0]
-    expect(settled).toMatchObject({ state: 'done', fraction: 1 })
-    expect(stageReason('examine', 'done', matchCounts({}, readyLead))).toBe('Examine finished')
-  })
-
-  it('queues Examine on lots still to be matched, and names a single lot', () => {
-    const unmatched = matchCounts({ examine: { unsettled: 2 } }, readyLead)
-    expect(stageReason('examine', 'queued', unmatched)).toBe('2 lots waiting for a match')
-    expect(stageLinkStep('examine', 'queued', unmatched)).toBe('match')
-
-    const one = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
-    expect(stageReason('examine', 'waiting_for_you', one)).toBe('1 lot needs you to choose a match')
+    expect(row(mixed, 1)).toMatchObject({
+      state: 'waiting_for_you',
+      reason: 'InvenTree couldn’t be searched for 1 lot',
+      link: 'match',
+    })
   })
 
   it('shows Match questions and searches on a paused batch, as Match doesn’t pause', () => {
     const asking = matchCounts({ examine: { questions: 1, unsettled: 1 } }, readyLead)
-    const steps = processingSegments([], { ...asking, paused: true }, true)
-    expect(steps[0].state).toBe('waiting_for_you')
-    expect(stageLinkStep('examine', 'waiting_for_you', asking)).toBe('match')
-
+    expect(row({ ...asking, paused: true }, 0, true)).toMatchObject({
+      state: 'waiting_for_you',
+      link: 'match',
+      reason: '1 lot needs you to choose a match',
+    })
     const searching = matchCounts({ research: { searching: 1, unsettled: 1 } }, readyLead)
-    expect(processingSegments([], { ...searching, paused: true }, true)[1].state).toBe('working')
+    expect(row({ ...searching, paused: true }, 1, true).state).toBe('working')
     // A row with no Match work still pauses.
-    expect(processingSegments([], { ...asking, paused: true }, true)[2].state).toBe('paused')
+    expect(row({ ...asking, paused: true }, 2, true).state).toBe('paused')
   })
 
-  it('holds only the stages a lot hasn’t finished', () => {
-    // Images finished every lot; a failed recheck holds only Research, which owns it.
+  it('counts Examine done only once its lead is ready and every lot has settled', () => {
+    expect(row(matchCounts({ examine: { unsettled: 2 } }, readyLead), 0)).toMatchObject({
+      state: 'queued',
+      fraction: 10 / 12,
+      reason: '2 lots still to be matched',
+      link: 'match',
+    })
+    expect(row(matchCounts({}, readyLead), 0)).toMatchObject({
+      state: 'done',
+      fraction: 1,
+      reason: 'Examine finished',
+      link: 'examine',
+    })
+  })
+
+  it('holds a successor for a choice ahead of a pause-free queue, but never a finished one', () => {
     const recheck = matchCounts(
-      { research: { unavailable: 1, unsettled: 1 }, held: { research: 1, images: 0 } },
+      { research: { unavailable: 1, unsettled: 1 } },
       {
         ...readyLead,
         research: { jobs: 12, ready: 11, ready_lots: 11 },
         images: { jobs: 12, ready: 12, ready_lots: 12 },
       },
     )
-    expect(states(processingSegments([], recheck, false))).toEqual([
+    expect(processingSegments([], recheck, false).map((step) => step.state)).toEqual([
       'done',
       'waiting_for_you',
       'done',
     ])
+    expect(row(matchCounts({ held: choice(1) }, readyLead), 2).reason).toBe(
+      '1 lot held for a match choice',
+    )
   })
 
   it('leaves an earlier batch’s rows and links as they were', () => {
     const earlier = counts({ examine: { jobs: 1, ready: 1, questions: 1 } })
+    const steps = processingSegments([], earlier, false)
 
-    expect(processingSegments([], earlier, false)[0].fraction).toBeUndefined()
-    expect(stageLinkStep('examine', 'waiting_for_you', earlier)).toBe('examine')
-    expect(stageLinkStep('inventory', 'queued', earlier)).toBe('inventory')
+    expect(steps[0].fraction).toBeUndefined()
+    expect(stageLinkStep('examine', steps[0])).toBe('examine')
+    expect(stageLinkStep('inventory', steps[3])).toBe('inventory')
+    expect(stageReason('examine', steps[0], earlier)).toBe('1 question waiting for your answer')
+  })
+
+  it('keeps every row’s state, pill, reason and link on one cause, for any mix', () => {
+    let state = 7
+
+    const next = () => {
+      state = (state * 1664525 + 1013904223) >>> 0
+      return state / 2 ** 32
+    }
+
+    const n = (max: number) => Math.floor(next() * (max + 1))
+
+    const stageCounts = () => ({
+      jobs: n(3),
+      ready: n(2),
+      running: n(1) * n(1),
+      waiting: n(1) * n(1),
+      queued: n(3),
+      questions: n(1) * n(1),
+      failed: n(1) * n(1) * n(1),
+      ready_lots: n(12),
+    })
+
+    const own = () => {
+      const unsettled = n(4)
+      const questions = Math.min(n(2), unsettled)
+      const searching = Math.min(n(2), unsettled - questions)
+      return {
+        questions,
+        searching,
+        unavailable: Math.min(n(1), unsettled - questions - searching),
+        unsettled,
+      }
+    }
+
+    for (let seed = 0; seed < 500; seed += 1) {
+      const counted = matchCounts(
+        {
+          examine: own(),
+          research: own(),
+          held: { research: { choice: n(2), other: n(2) }, images: { choice: n(2), other: n(2) } },
+        },
+        { examine: stageCounts(), research: stageCounts(), images: stageCounts() },
+      )
+      const paused = next() < 0.2
+      const sample = JSON.stringify({ seed, paused, counted })
+      for (const index of [0, 1, 2]) {
+        const shown = row({ ...counted, paused }, index, paused)
+        const step = processingSegments([], { ...counted, paused }, paused)[index]
+        // The link goes to Match exactly when Match decides the row, and its reason says why.
+        expect(shown.link === 'match', sample).toBe(step.cause?.startsWith('match_') ?? false)
+        expect(shown.reason, sample).not.toBe('')
+        // A running agent always shows its count; a search only when nothing else works.
+        if (step.cause === 'agent_running') {
+          expect(shown.pill, sample).toMatch(/working$/)
+        }
+        if (step.cause === 'match_searching') {
+          expect(shown.pill, sample).toMatch(/^Searching \d+$/)
+        }
+        // Match's questions and failed searches never read as paused.
+        const stage = (['examine', 'research', 'images'] as const)[index]
+        const work = stage === 'images' ? undefined : counted.match?.[stage]
+        if (
+          work &&
+          work.questions + work.unavailable > 0 &&
+          step.cause !== 'failed' &&
+          step.cause !== 'agent_running'
+        ) {
+          expect(shown.state, sample).toBe('waiting_for_you')
+        }
+      }
+    }
   })
 })

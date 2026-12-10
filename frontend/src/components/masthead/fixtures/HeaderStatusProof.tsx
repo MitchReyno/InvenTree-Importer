@@ -340,7 +340,11 @@ export function HeaderStatusProof() {
                 truncated: false,
               }}
             >
-              <IntakeConnectionProvider read={readHealth} refreshBootstrap={keepBootstrap} bootstrapFailed={false}>
+              <IntakeConnectionProvider
+                read={readHealth}
+                refreshBootstrap={keepBootstrap}
+                bootstrapFailed={false}
+              >
                 <HeaderStatus client={client} batchId={batchId} />
               </IntakeConnectionProvider>
             </UpdateHealthContext.Provider>

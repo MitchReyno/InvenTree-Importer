@@ -16,30 +16,22 @@ const lotD = '00000000-0000-4000-8000-0000000000a4'
 type Lot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'>
 type Question = Pick<MatchQuestionDto, 'lot_id' | 'state'>
 
-function research(lotId: string, state: string): MatchWorkJob {
-  return { subject_id: lotId, stage: 'research', state }
+function job(lotId: string, stage: 'research' | 'images', state: string): MatchWorkJob {
+  return { subject_id: lotId, stage, state }
 }
 
 const zero = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+const noHold = { choice: 0, other: 0 }
+const none = new Set<string>()
 
 test('a lot’s Match belongs to Examine until its Research has run, then to Research', () => {
   const lot: Lot = { lot_id: lotA, state: 'searching', waits: ['research', 'images'] }
-  assert.equal(matchOwningStage(lot, []), 'examine')
-  // Research queued, waiting for a slot or not yet claimed hasn't run.
-  for (const state of ['queued', 'waiting_for_capacity', 'unclaimed']) {
-    assert.equal(matchOwningStage(lot, [research(lotA, state)]), 'examine', state)
-  }
-  for (const state of ['running', 'ready', 'waiting_for_user', 'failed']) {
-    assert.equal(matchOwningStage(lot, [research(lotA, state)]), 'research', state)
-  }
-  // Another lot's Research, or this lot's Images, says nothing about this lot.
-  assert.equal(matchOwningStage(lot, [research(lotB, 'ready')]), 'examine')
-  assert.equal(
-    matchOwningStage(lot, [{ subject_id: lotA, stage: 'images', state: 'ready' }]),
-    'examine',
-  )
+  assert.equal(matchOwningStage(lot, none), 'examine')
+  // Research has run once the lot was claimed into an attempt, which a requeue keeps.
+  assert.equal(matchOwningStage(lot, new Set([lotA])), 'research')
+  assert.equal(matchOwningStage(lot, new Set([lotB])), 'examine')
   // Identify mode is Research's own work.
-  assert.equal(matchOwningStage({ ...lot, state: 'identifying' }, []), 'research')
+  assert.equal(matchOwningStage({ ...lot, state: 'identifying' }, none), 'research')
 })
 
 test('a Match has settled only with a clear verdict or a decision', () => {
@@ -62,20 +54,21 @@ test('Match work counts each live lot under its owning stage', () => {
     { lot_id: lotA, state: 'superseded' },
     { lot_id: lotB, state: 'answered' },
   ]
-  // lotC's Research has run, so its search is Research's; lotD has no Match row yet.
-  const jobs = [research(lotC, 'ready')]
+  // lotC's Research has run and finished, so its failed search is Research's; lotD has no Match
+  // row yet.
   const work = matchWork({
     lots,
     questions,
-    jobs,
+    jobs: [job(lotC, 'research', 'ready')],
+    researchRan: new Set([lotC]),
     liveLotIds: new Set([lotA, lotB, lotC, lotD]),
   })
   validate('MatchWork', work)
   assert.deepEqual(work, {
     examine: { questions: 1, searching: 1, unavailable: 0, unsettled: 3 },
     research: { questions: 0, searching: 0, unavailable: 1, unsettled: 1 },
-    // lotC's Research is done, so only its Images is held.
-    held: { research: 3, images: 4 },
+    // Only lotA waits on a choice; lotC's Research is done, so only its Images is held.
+    held: { research: { choice: 1, other: 2 }, images: { choice: 1, other: 3 } },
   })
 })
 
@@ -84,43 +77,56 @@ test('settled lots whose stages finished count nowhere', () => {
     { lot_id: lotA, state: 'clear', waits: [] },
     { lot_id: lotB, state: 'decided', waits: [] },
   ]
-  const work = matchWork({ lots, questions: [], jobs: [], liveLotIds: new Set([lotA, lotB]) })
-  assert.deepEqual(work, { examine: zero, research: zero, held: { research: 0, images: 0 } })
+  const work = matchWork({
+    lots,
+    questions: [],
+    jobs: [],
+    researchRan: none,
+    liveLotIds: new Set([lotA, lotB]),
+  })
+  assert.deepEqual(work, {
+    examine: zero,
+    research: zero,
+    held: { research: noHold, images: noHold },
+  })
 })
 
-test('a question counts as the Match read lists it, even for a lot a newer Review read retired', () => {
-  // The attention read takes Review and Match separately; the heading counts the Match read's
-  // open questions, so Match work must too, while the lot counts as neither unsettled nor held.
+test('a question counts as the Match read lists it, as the heading counts it', () => {
   const work = matchWork({
     lots: [{ lot_id: lotC, state: 'question', waits: ['research', 'images'] }],
     questions: [{ lot_id: lotC, state: 'open' }],
     jobs: [],
+    researchRan: none,
     liveLotIds: new Set(),
   })
-  assert.deepEqual(work, {
-    examine: { ...zero, questions: 1 },
-    research: zero,
-    held: { research: 0, images: 0 },
-  })
+  assert.deepEqual(work.examine, { ...zero, questions: 1 })
+  assert.deepEqual(work.held, { research: noHold, images: noHold })
 })
 
 test('a stage is held until it finishes the lot, whatever the stored waits say', () => {
-  const images = (state: string): MatchWorkJob => ({ subject_id: lotA, stage: 'images', state })
   // Check again on a clear lot keeps its empty waits, but the pending search holds both stages.
   const rechecked: Lot = { lot_id: lotA, state: 'searching', waits: [] }
-  const queued = [research(lotA, 'queued'), images('queued')]
-  assert.deepEqual(
-    matchWork({ lots: [rechecked], questions: [], jobs: queued, liveLotIds: new Set([lotA]) }).held,
-    { research: 1, images: 1 },
-  )
+  const live = new Set([lotA])
+  const queued = matchWork({
+    lots: [rechecked],
+    questions: [],
+    jobs: [job(lotA, 'research', 'unclaimed'), job(lotA, 'images', 'queued')],
+    researchRan: none,
+    liveLotIds: live,
+  })
+  assert.deepEqual(queued.held, {
+    research: { choice: 0, other: 1 },
+    images: { choice: 0, other: 1 },
+  })
   // Once both have finished the lot, nothing is held, and the search is Research's.
   const done = matchWork({
     lots: [rechecked],
     questions: [],
-    jobs: [research(lotA, 'ready'), images('ready')],
-    liveLotIds: new Set([lotA]),
+    jobs: [job(lotA, 'research', 'ready'), job(lotA, 'images', 'ready')],
+    researchRan: live,
+    liveLotIds: live,
   })
-  assert.deepEqual(done.held, { research: 0, images: 0 })
+  assert.deepEqual(done.held, { research: noHold, images: noHold })
   assert.equal(done.research.searching, 1)
   // Identifying holds only Images; a decision still waiting on Images holds only Images.
   for (const lot of [
@@ -128,23 +134,118 @@ test('a stage is held until it finishes the lot, whatever the stored waits say',
     { lot_id: lotA, state: 'decided', waits: ['images'] },
   ] satisfies Lot[]) {
     assert.deepEqual(
-      matchWork({ lots: [lot], questions: [], jobs: [], liveLotIds: new Set([lotA]) }).held,
-      { research: 0, images: 1 },
+      matchWork({ lots: [lot], questions: [], jobs: [], researchRan: none, liveLotIds: live }).held,
+      { research: noHold, images: { choice: 0, other: 1 } },
       lot.state,
     )
   }
 })
 
-test('a held lot after Something else is unsettled and holds its stages', () => {
+test('a held lot after Something else waits on the operator’s choice', () => {
   const work = matchWork({
     lots: [{ lot_id: lotA, state: 'held', waits: ['research', 'images'] }],
     questions: [{ lot_id: lotA, state: 'answered' }],
     jobs: [],
+    researchRan: none,
     liveLotIds: new Set([lotA]),
   })
   assert.deepEqual(work, {
     examine: { ...zero, unsettled: 1 },
     research: zero,
-    held: { research: 1, images: 1 },
+    held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
   })
+})
+
+/** A small seeded generator, so a failure prints a seed that replays it. */
+function random(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 2 ** 32
+  }
+}
+
+const STATES = [
+  'searching',
+  'unavailable',
+  'clear',
+  'question',
+  'decided',
+  'held',
+  'identifying',
+] as const
+const JOB_STATES = ['unclaimed', 'queued', 'running', 'ready', 'failed']
+
+test('Match work keeps its counting rules for any mix of lots, jobs and Research history', () => {
+  for (let seed = 1; seed <= 500; seed += 1) {
+    const next = random(seed)
+    const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)]
+    const ids = Array.from(
+      { length: 1 + Math.floor(next() * 6) },
+      (_, n) => `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+    )
+    const lots: Lot[] = ids
+      .filter(() => next() < 0.85)
+      .map((lot_id) => ({
+        lot_id,
+        state: pick(STATES),
+        waits: (['research', 'images'] as const).filter(() => next() < 0.3),
+      }))
+    const jobs = ids.flatMap((id) =>
+      (['research', 'images'] as const)
+        .filter(() => next() < 0.7)
+        .map((stage) => job(id, stage, pick(JOB_STATES))),
+    )
+    const researchRan = new Set(ids.filter(() => next() < 0.4))
+    const liveLotIds = new Set(ids.filter(() => next() < 0.9))
+    const questions: Question[] = lots
+      .filter(() => next() < 0.5)
+      .map((lot) => ({
+        lot_id: lot.lot_id,
+        state: pick(['open', 'answered', 'superseded'] as const),
+      }))
+    const sequence = JSON.stringify({
+      seed,
+      lots,
+      jobs,
+      ran: [...researchRan],
+      live: [...liveLotIds],
+    })
+    const work = matchWork({ lots, questions, jobs, researchRan, liveLotIds })
+    validate('MatchWork', work)
+
+    const lotById = new Map(lots.map((lot) => [lot.lot_id, lot]))
+    const liveRows = [...liveLotIds].map((id) => lotById.get(id))
+    const unsettled = liveRows.filter((lot) => !matchSettled(lot?.state)).length
+    assert.equal(work.examine.unsettled + work.research.unsettled, unsettled, sequence)
+    for (const stage of ['examine', 'research'] as const) {
+      const own = work[stage]
+      assert.ok(own.searching + own.unavailable <= own.unsettled, sequence)
+    }
+    const choosing = liveRows.filter((lot) => lot?.state === 'question' || lot?.state === 'held')
+    for (const stage of ['research', 'images'] as const) {
+      const unfinished = [...liveLotIds].filter(
+        (id) =>
+          !jobs.some(
+            (item) => item.subject_id === id && item.stage === stage && item.state === 'ready',
+          ),
+      ).length
+      const { choice, other } = work.held[stage]
+      assert.ok(choice + other <= unfinished, `${stage} held beyond unfinished lots: ${sequence}`)
+      // Only a lot waiting on the operator's choice counts as held for one.
+      assert.ok(choice <= choosing.length, sequence)
+    }
+    // Research having run never hands a lot back to Examine.
+    for (const lot of lots) {
+      if (matchOwningStage(lot, researchRan) === 'research') {
+        assert.equal(
+          matchOwningStage(lot, new Set([...researchRan, lot.lot_id])),
+          'research',
+          sequence,
+        )
+      }
+    }
+    const openQuestions = questions.filter((question) => question.state === 'open').length
+    assert.equal(work.examine.questions + work.research.questions, openQuestions, sequence)
+  }
 })

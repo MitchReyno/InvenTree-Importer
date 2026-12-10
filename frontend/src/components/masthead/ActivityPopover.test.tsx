@@ -180,6 +180,35 @@ function rows(group: HTMLElement) {
 }
 
 describe('ActivityPopover stage rows', () => {
+  it('shows the open batch’s rows from its Match work alone, with no agent job or session', async () => {
+    const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    const hold = { choice: 1, other: 0 }
+    await popover(
+      workingBatch({
+        work: [],
+        active_sessions: [],
+        lane_occupied: false,
+        batch_steps: [
+          {
+            batch_id: batch,
+            paused: false,
+            lots: 1,
+            steps: { examine: none, research: none, images: none, inventory: none },
+            match_work: {
+              examine: { ...quiet, questions: 1, unsettled: 1 },
+              research: quiet,
+              held: { research: hold, images: hold },
+            },
+          },
+        ],
+      }),
+    )
+    const links = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))
+
+    expect(links[0]).toHaveTextContent('1 lot needs you to choose a match')
+    expect(links[0].getAttribute('href')).toBe(`#${batch}/processing/match`)
+  })
+
   it('shows a Match batch’s Match work within Examine and Research, with no Match or Inventory row', async () => {
     const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     await popover(
@@ -205,7 +234,7 @@ describe('ActivityPopover stage rows', () => {
             match_work: {
               examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
               research: { ...quiet, searching: 1, unsettled: 1 },
-              held: { research: 2, images: 2 },
+              held: { research: { choice: 2, other: 0 }, images: { choice: 2, other: 0 } },
             },
           },
         ],

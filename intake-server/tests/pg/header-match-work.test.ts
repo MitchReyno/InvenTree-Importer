@@ -150,7 +150,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, searching: 2, unsettled: 2 },
       research: zero,
-      held: { research: 2, images: 2 },
+      held: { research: { choice: 0, other: 2 }, images: { choice: 0, other: 2 } },
     },
     'searching',
   )
@@ -171,7 +171,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: zero,
-      held: { research: 1, images: 1 },
+      held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
     },
     'packet A asks, packet B is clear',
   )
@@ -202,7 +202,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, searching: 1, unsettled: 1 },
-      held: { research: 1, images: 2 },
+      held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 1 } },
     },
     'packet B searched again after its Research',
   )
@@ -213,9 +213,30 @@ test('a Match batch’s searches, questions and holds count within Examine until
     {
       examine: { ...zero, questions: 1, unsettled: 1 },
       research: { ...zero, unavailable: 1, unsettled: 1 },
-      held: { research: 1, images: 2 },
+      held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 1 } },
     },
     'packet B’s search couldn’t reach InvenTree',
+  )
+
+  // A failed group puts packet B's Research back to unclaimed; it has still run, so its Match
+  // stays Research's, and its Research is held again until it finishes.
+  await fixture.api.pool.query("UPDATE processing_attempt SET state='superseded' WHERE id=$1", [
+    ran.rows[0].current_attempt_id,
+  ])
+  await fixture.api.pool.query(
+    `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
+       queue_generation=queue_generation+1, revision=revision+1 WHERE id=$1`,
+    [ran.rows[0].id],
+  )
+  await assertMatchWork(
+    fixture,
+    batchId,
+    {
+      examine: { ...zero, questions: 1, unsettled: 1 },
+      research: { ...zero, unavailable: 1, unsettled: 1 },
+      held: { research: { choice: 1, other: 1 }, images: { choice: 1, other: 1 } },
+    },
+    'packet B’s Research requeued after it ran',
   )
 })
 

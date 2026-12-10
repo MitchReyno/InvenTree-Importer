@@ -11,8 +11,9 @@ import {
   stageStatus,
   type BatchCounts,
   type Stage,
+  type StageStep,
 } from '#/header/workSegments'
-import { EventTime, media, StatePill, VisuallyHidden, type ProgressStep } from '#/components/ui'
+import { EventTime, media, StatePill, VisuallyHidden } from '#/components/ui'
 
 type Session = HeaderWorkDto['active_sessions'][number]
 
@@ -29,12 +30,12 @@ export function StageRow({
 }: {
   batch: string
   stage: Stage
-  step: ProgressStep
+  step: StageStep
   counts: BatchCounts | undefined
   sessions: Session[]
 }) {
   const count = stageCountText(stage, counts)
-  const linkStep = stageLinkStep(stage, step.state, counts)
+  const linkStep = stageLinkStep(stage, step)
   // A finished stage gives its reason: a listed session's line may predate the counts. So does a
   // row Match decides, so its line says why it links to Match.
   const status =
@@ -59,7 +60,7 @@ export function StageRow({
           <VisuallyHidden> · </VisuallyHidden>
           <StatePill
             state={step.state}
-            label={stagePillWord(step.state, counts?.steps[stage], stageSearching(stage, counts))}
+            label={stagePillWord(step, counts?.steps[stage], stageSearching(stage, counts))}
           />
         </RowHead>
         <RowStatus>
@@ -68,7 +69,7 @@ export function StageRow({
               {status.text} · <EventTime at={status.at} />
             </>
           ) : (
-            stageReason(stage, step.state, counts)
+            stageReason(stage, step, counts)
           )}
         </RowStatus>
       </RowLink>

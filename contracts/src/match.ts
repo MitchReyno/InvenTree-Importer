@@ -307,11 +307,16 @@ const MatchStageWork = object({
  * A `/7` batch's Match work for the activity popover. A lot's Match belongs to Examine until the
  * lot's Research has run, then to Research.
  */
+const MatchStageHeld = object({ choice: workCount, other: workCount })
+
 export const MatchWork = object({
   examine: MatchStageWork,
   research: MatchStageWork,
-  /** Live lots each successor stage hasn't finished and Match holds it for. */
-  held: object({ research: workCount, images: workCount }),
+  /**
+   * Per successor stage, the live lots it hasn't finished that Match holds it for: for the
+   * operator's choice (a question or Something else), or for anything else Match is doing.
+   */
+  held: object({ research: MatchStageHeld, images: MatchStageHeld }),
 })
 
 /** An answer to one match question: its one step's value. */

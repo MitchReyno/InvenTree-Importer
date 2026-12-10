@@ -891,6 +891,53 @@ test('away from the batch the header step counts give the partial fill and "Rese
   expect(job.querySelector('[data-state="working"] i')).toHaveStyle({ width: '60%' })
 })
 
+test('inside a Match batch with no agent work, the pill draws its bars from Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    lane_occupied: false,
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+          inventory: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
 test('a batch the header read does not count shows its running step without a fraction', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue({ ...processingWork(), batch_steps: [] })

@@ -10,6 +10,7 @@ import { serverQueryKey } from '#/queries/scope'
 import {
   batchPaused,
   batchStepCounts,
+  hasMatchWork,
   jobGroup,
   otherOpenJobs,
   processingProgress,
@@ -100,14 +101,16 @@ export function ActivityIndicator({
   // Processing work is agent work, so a fresh desktop pill for it leads with the AI mark. The phone
   // button is the agents status button, so it always carries it.
   const showMark = layout !== 'bar' || (fresh && preferred?.kind === 'processing')
-  const counts = batchStepCounts(
-    data,
-    preferred?.batch_id,
-    countsFromAttention ? attention : undefined,
-  )
+  // With no work listed, the open batch's Match work still draws its Processing bars.
+  const matchOnly =
+    !preferred &&
+    !!batchId &&
+    hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
+  const barsBatch = matchOnly ? batchId : preferred?.batch_id
+  const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
   const segments =
-    preferred?.kind === 'processing'
-      ? processingSegments(jobs, counts, batchPaused(data, preferred.batch_id, counts))
+    (preferred?.kind === 'processing' || matchOnly) && barsBatch
+      ? processingSegments(jobs, counts, batchPaused(data, barsBatch, counts))
       : preferred
         ? segmentSteps(preferred)
         : []
@@ -118,7 +121,7 @@ export function ActivityIndicator({
     : compactSummaryWord(summary, !!preferred && slotHeld(preferred))
   // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
   const held = fresh && compact === 'Slot held'
-  const showSegments = fresh && !!preferred && layout !== 'condensed'
+  const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
     .join(', ')

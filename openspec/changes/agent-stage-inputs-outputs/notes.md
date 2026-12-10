@@ -930,6 +930,25 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Ordering in `countedState`:** a failed job, then a running agent, then Match needs-you, then searching, then the pause, then agent waiting, queued, done and Match holds. `stageReason` and `stageLinkStep` read the same state, so the reason and the link follow it.
 - **Questions:** counted from the Match read in both reads, as `processing.questions` counts them.
 
+### PR-G2b review round 2 (Codex gpt-6.2-sol, `ca1dc717`, 2026-12-10)
+
+- **Five blocking, one class** (a row's parts deciding from different facts): a searching lot counted as held for a choice; an agent wait taking a Match row's reason and link while its state came from Match; a failed group's requeue (job back to `unclaimed`) handing a lot's Match back to Examine; the attention read counting Match work from a Records snapshot and a Review snapshot taken apart, so a retired lot returned as unsettled; and an open batch with only Match work drawing no rows or bars.
+- **Non-converging, so a design change, not another patch.** Rounds 1 and 2 found the same class. The rule: each stage row has one winning cause, from one snapshot, and that cause alone sets its state, pill, reason, link and hold count. The fixes, together:
+  - `stageCause` (`frontend/src/header/workSegments.ts`) picks one cause per counted row, most pressing first; `stagePillWord`, `stageReason` and `stageLinkStep` read the step's cause, never the bare state. A seeded test checks, over 500 mixes, that a row links to Match exactly when Match is its cause and that a match question or failed search never reads as paused.
+  - `held` per stage is split into `choice` (question or Something else) and `other` (a search, a failed search, identifying, no Match yet), with reasons "N lots held for a match choice" and "N lots waiting for Match".
+  - Ownership reads durable attempt history: Research has run once the lot was claimed into an attempt (`processing_attempt_lot`, or an attempt past queued and waiting for capacity), which a requeue keeps. PG regression: a requeue after a failed recheck keeps the wait on Research's row.
+  - The attention read's Match work is built in the records reader's one REPEATABLE READ transaction, beside Records, Processing and Match.
+  - The popover lists the open batch, and the chip draws its bars, from Match work alone. Tests: the popover's rows and link, and the chip's bars (red without the change).
+  - A seeded property test of `matchWork` (500 seeds) checks: unsettled totals the live unsettled lots; searching plus unavailable within unsettled; holds within each stage's unfinished lots; choice holds only for lots waiting on a choice; ownership never goes back; questions as listed.
+
+### PR-G2b pre-review impact check (round 3)
+
+- **Readers of the step's cause:** searched `stagePillWord|stageReason|stageLinkStep|processingSegments|stageSegment` in `frontend/src`. `StageRow` passes the step; `ProcessingOverview` calls `stageSegment` without Match and reads only state and fraction, so a cause it doesn't use changes nothing there.
+- **Readers of `held`:** searched `held\.` and `match_work` in `frontend/src` and `intake-server/src`: `stageMatch`, `hasMatchWork` and the server helper. The contract and generated types are regenerated.
+- **Readers of the records reader's result:** searched `recordsReader|readRecords` in `intake-server/src` and `tests`: the attention reader (now takes `matchWork`) and the stage-counts PG test's stub (given `matchWork: undefined`). The records route reads only `records`.
+- **Ownership history:** `researchRanLots` reads attempt rows, which a requeue supersedes but never deletes; retention deletes a batch's attempts only with the batch.
+- **Ordering:** in `stageCause`, a Match hold outranks queued agent work, since the jobs it holds are themselves queued; a pause outranks agent waits and holds, but not Match's questions or searches.
+
 ## Changes to the plan
 
 ### Task 15 (PR-G2b)

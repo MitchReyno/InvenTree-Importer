@@ -13,7 +13,6 @@ import {
   type MatchWorkDto,
 } from '@invimport/contracts'
 import { STEP_BY_STAGE, activeSubjectJobs, countStageWork } from '#/processing/steps.ts'
-import { matchWork } from '#/processing/match/work.ts'
 
 export type AttentionSources = {
   batchId: string
@@ -23,6 +22,8 @@ export type AttentionSources = {
   records: BatchRecordsDto
   /** The batch's Match step, for a batch whose pipeline has one. */
   match?: BatchMatchDto
+  /** The batch's Match work, counted in the same snapshot as `match`. */
+  matchWork?: MatchWorkDto
 }
 
 const STEP_LABEL: Record<string, string> = {
@@ -188,20 +189,6 @@ function withMatchWork(work: MatchWorkDto | undefined) {
   return work ? { match_work: work } : {}
 }
 
-function batchMatchWork({ match, processing, review }: AttentionSources) {
-  if (match?.pipeline !== 'match') {
-    return undefined
-  }
-  const retired = new Set(review.retired_lots.map((lot) => lot.lot_id))
-
-  return matchWork({
-    lots: match.lots,
-    questions: match.questions,
-    jobs: activeSubjectJobs(processing?.jobs ?? [], retired),
-    liveLotIds: new Set(review.lots.map((lot) => lot.lot_id)),
-  })
-}
-
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const questions = [...matchQuestionItems(sources), ...questionItems(sources)]
@@ -234,7 +221,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
             },
           }
         : {}),
-      ...withMatchWork(batchMatchWork(sources)),
+      ...withMatchWork(sources.matchWork),
     },
     review: {
       to_check: openLots(sources.review).filter((lot) => lot.review_state !== 'reviewed').length,

@@ -60,16 +60,33 @@ function ownMatch(stage: Stage, counts: BatchCounts | undefined): MatchStageCoun
   return counts.match[stage]
 }
 
-/** What Match adds to one stage's state: the work it owns, and the lots held for a choice. */
-export type StageMatch = { own?: MatchStageCounts; held: number }
+/** What Match adds to one stage's state: the work it owns, and the lots it holds the stage for. */
+export type StageMatch = { own?: MatchStageCounts; held: MatchWorkDto['held']['research'] }
 
 function stageMatch(stage: Stage, counts: BatchCounts | undefined): StageMatch | undefined {
   if (!counts?.match) {
     return undefined
   }
-  const held = stage === 'research' || stage === 'images' ? counts.match.held[stage] : 0
+  const held =
+    stage === 'research' || stage === 'images' ? counts.match.held[stage] : { choice: 0, other: 0 }
 
   return { own: ownMatch(stage, counts), held }
+}
+
+/** Whether a Match batch has any Match work for its rows to show. */
+export function hasMatchWork(counts: BatchCounts | undefined) {
+  const match = counts?.match
+  if (!match) {
+    return false
+  }
+  const own = [match.examine, match.research].some(
+    (stage) => stage.questions + stage.searching + stage.unavailable + stage.unsettled > 0,
+  )
+  const held = [match.held.research, match.held.images].some(
+    (stage) => stage.choice + stage.other > 0,
+  )
+
+  return own || held
 }
 
 export function capitalised(value: string) {
@@ -302,59 +319,72 @@ function stageDone(stage: Stage, counts: StageCounts, lots: number, match?: Stag
   return lots > 0 && counts.ready_lots >= lots
 }
 
-/** Whether a stage's Match work needs the operator: a match question or a search that failed. */
-function matchNeedsYou(match: StageMatch | undefined) {
-  return (match?.own?.questions ?? 0) > 0 || (match?.own?.unavailable ?? 0) > 0
+/**
+ * Why a counted stage shows its state. One cause decides the row's state, pill, reason and link
+ * together, so they never disagree.
+ */
+export type StageCause =
+  | 'failed'
+  | 'agent_running'
+  | 'match_question'
+  | 'match_unavailable'
+  | 'match_searching'
+  | 'paused'
+  | 'agent_waiting'
+  | 'match_held_choice'
+  | 'match_held'
+  | 'agent_queued'
+  | 'done'
+  | 'match_unsettled'
+  | 'not_started'
+
+const CAUSE_STATE: Record<StageCause, WorkState> = {
+  failed: 'failed',
+  agent_running: 'working',
+  match_question: 'waiting_for_you',
+  match_unavailable: 'waiting_for_you',
+  match_searching: 'working',
+  paused: 'paused',
+  agent_waiting: 'waiting_for_you',
+  match_held_choice: 'queued',
+  match_held: 'queued',
+  agent_queued: 'queued',
+  done: 'done',
+  match_unsettled: 'queued',
+  not_started: 'not_started',
 }
 
 /**
- * Whether Match keeps a stage from being done although nothing of its own is under way: Research
- * or Images holding lots for a choice, or Examine's lots not yet settled.
+ * A counted stage's cause, most pressing first. A turn already running finishes even in a paused
+ * batch, so it outranks the pause; pausing stops agents, not Match, so Match's questions, failed
+ * searches and searches do too. The jobs Match holds are themselves queued, so a hold outranks
+ * queued agent work. A stage with no jobs yet is never done.
  */
-function matchHolds(match: StageMatch | undefined) {
-  return (match?.held ?? 0) > 0 || (match?.own?.unsettled ?? 0) > 0
-}
-
-/**
- * A counted stage's state, most pressing first. A turn already running finishes even in a paused
- * batch, so working outranks paused; a stage with no jobs yet is never done.
- */
-function countedState(
+function stageCause(
   stage: Stage,
   counts: StageCounts,
   lots: number,
   paused: boolean,
   match?: StageMatch,
-): WorkState {
+): StageCause {
   const done = stageDone(stage, counts, lots, match)
-  if (counts.failed > 0) {
-    return 'failed'
-  }
-  if (counts.running > 0) {
-    return 'working'
-  }
-  // Pausing stops agents, not Match: its questions and searches still show on their row.
-  if (matchNeedsYou(match)) {
-    return 'waiting_for_you'
-  }
-  // The app searching InvenTree for the stage's lots is work under way, as an agent's turn is.
-  if ((match?.own?.searching ?? 0) > 0) {
-    return 'working'
-  }
-  if (paused && !done) {
-    return 'paused'
-  }
-  if (counts.waiting > 0 || counts.questions > 0) {
-    return 'waiting_for_you'
-  }
-  if (counts.queued > 0) {
-    return 'queued'
-  }
-  if (done) {
-    return 'done'
-  }
+  const own = match?.own
+  const ordered: [StageCause, boolean][] = [
+    ['failed', counts.failed > 0],
+    ['agent_running', counts.running > 0],
+    ['match_question', (own?.questions ?? 0) > 0],
+    ['match_unavailable', (own?.unavailable ?? 0) > 0],
+    ['match_searching', (own?.searching ?? 0) > 0],
+    ['paused', paused && !done],
+    ['agent_waiting', counts.waiting > 0 || counts.questions > 0],
+    ['match_held_choice', (match?.held.choice ?? 0) > 0],
+    ['match_held', (match?.held.other ?? 0) > 0],
+    ['agent_queued', counts.queued > 0],
+    ['done', done],
+    ['match_unsettled', (own?.unsettled ?? 0) > 0],
+  ]
 
-  return matchHolds(match) ? 'queued' : 'not_started'
+  return ordered.find(([, applies]) => applies)?.[0] ?? 'not_started'
 }
 
 /** An uncounted stage reads its retained jobs' states, so it is never drawn as not started. */
@@ -378,6 +408,9 @@ function retainedState(states: readonly RetainedState[], paused: boolean): WorkS
   return done ? 'done' : 'not_started'
 }
 
+/** A stage's segment, with the cause behind its state when the read counts it. */
+export type StageStep = ProgressStep & { cause?: StageCause }
+
 /** One stage's state and ready share, from its counts when the read has them. */
 export function stageSegment(
   stage: Stage,
@@ -386,15 +419,20 @@ export function stageSegment(
   paused: boolean,
   retained: readonly RetainedState[] = [],
   match?: StageMatch,
-): ProgressStep {
+): StageStep {
   const label = capitalised(stage)
   if (!counts || lots === undefined) {
     return { label, state: retainedState(retained, paused) }
   }
 
-  const state = countedState(stage, counts, lots, paused, match)
+  const cause = stageCause(stage, counts, lots, paused, match)
   const fraction = stageFraction(stage, counts, lots, match)
-  return { label, state, ...(fraction === undefined ? {} : { fraction }) }
+  return {
+    label,
+    state: CAUSE_STATE[cause],
+    cause,
+    ...(fraction === undefined ? {} : { fraction }),
+  }
 }
 
 /**
@@ -424,7 +462,7 @@ export function processingSegments(
   counts: BatchCounts | undefined,
   paused: boolean,
   sessions: readonly Session[] = [],
-): ProgressStep[] {
+): StageStep[] {
   const retained = items.flatMap((item) => (item.kind === 'processing' ? item.steps : []))
   // A session whose job was cut from the bounded work list still says what its stage is doing.
   const listed = new Set(
@@ -501,15 +539,25 @@ export function batchQuestions(counts: BatchCounts) {
  * A stage row's pill word: "2 working" where the read counts who is working, else "Searching 3"
  * while the app searches InvenTree for the stage's lots.
  */
-export function stagePillWord(state: WorkState, counts: StageCounts | undefined, searching = 0) {
+export function stagePillWord(
+  shown: StageStep | WorkState,
+  counts: StageCounts | undefined,
+  searching = 0,
+) {
+  const { state, cause } = asStep(shown)
+  if (cause === 'match_searching') {
+    return `Searching ${searching}`
+  }
   if (state === 'working' && counts && counts.running > 0) {
     return `${counts.running} working`
   }
-  if (state === 'working' && searching > 0) {
-    return `Searching ${searching}`
-  }
 
   return WORK_STATE[state].word
+}
+
+/** A bare state is a step whose cause the caller doesn't know, as for an uncounted stage. */
+function asStep(shown: StageStep | WorkState): Pick<StageStep, 'state' | 'cause'> {
+  return typeof shown === 'string' ? { state: shown } : shown
 }
 
 const ENDED_ATTEMPTS = new Set(['cancelled', 'superseded'])
@@ -550,60 +598,57 @@ function waitsOn(stage: Stage, counts: BatchCounts | undefined) {
   return undefined
 }
 
-/**
- * Why a Match batch's stage shows its state, when its Match work rather than its agents decides
- * it: an agent's running turn, failure or question comes first.
- */
-function matchReason(stage: Stage, state: WorkState, counts: BatchCounts | undefined) {
-  const own = counts?.steps[stage]
+/** Match's reason for a row whose cause is Match's, else undefined. */
+function matchReason(stage: Stage, cause: StageCause | undefined, counts: BatchCounts | undefined) {
   const match = stageMatch(stage, counts)
-  if (!own || !match) {
-    return undefined
-  }
-  const work = match.own
-  switch (state) {
-    case 'waiting_for_you':
-      if (own.questions > 0 || own.waiting > 0 || !work) {
-        return undefined
-      }
-      if (work.questions > 0) {
-        return `${plural(work.questions, 'lot')} need${work.questions === 1 ? 's' : ''} you to choose a match`
-      }
-      return work.unavailable > 0
-        ? `InvenTree couldn’t be searched for ${plural(work.unavailable, 'lot')}`
-        : undefined
-    case 'working':
-      return own.running === 0 && work && work.searching > 0
-        ? `Searching InvenTree for ${plural(work.searching, 'lot')}`
-        : undefined
-    case 'queued':
-      if (match.held > 0) {
-        return `${plural(match.held, 'lot')} held for a match choice`
-      }
-      return own.queued === 0 && work && work.unsettled > 0
-        ? `${plural(work.unsettled, 'lot')} waiting for a match`
-        : undefined
-    case 'done':
+  const own = match?.own
+  switch (cause) {
+    case 'match_question':
+      return (
+        own &&
+        `${plural(own.questions, 'lot')} need${own.questions === 1 ? 's' : ''} you to choose a match`
+      )
+    case 'match_unavailable':
+      return own && `InvenTree couldn’t be searched for ${plural(own.unavailable, 'lot')}`
+    case 'match_searching':
+      return own && `Searching InvenTree for ${plural(own.searching, 'lot')}`
+    case 'match_held_choice':
+      return match && `${plural(match.held.choice, 'lot')} held for a match choice`
+    case 'match_held':
+      return match && `${plural(match.held.other, 'lot')} waiting for Match`
+    case 'match_unsettled':
+      return own && `${plural(own.unsettled, 'lot')} still to be matched`
     case 'failed':
-    case 'not_started':
+    case 'agent_running':
     case 'paused':
+    case 'agent_waiting':
+    case 'agent_queued':
+    case 'done':
+    case 'not_started':
+    case undefined:
       return undefined
   }
 }
 
-/** The step a stage row opens: Processing › Match when Match decides its state, else its own. */
-export function stageLinkStep(
-  stage: Stage,
-  state: WorkState,
-  counts: BatchCounts | undefined,
-): Stage | 'match' {
-  return matchReason(stage, state, counts) ? 'match' : stage
+/** Whether Match decides a row: its cause is Match's. */
+function matchDecides(cause: StageCause | undefined) {
+  return cause?.startsWith('match_') ?? false
+}
+
+/** The step a stage row opens: Processing › Match when Match decides it, else its own. */
+export function stageLinkStep(stage: Stage, shown: StageStep | WorkState): Stage | 'match' {
+  return matchDecides(asStep(shown).cause) ? 'match' : stage
 }
 
 /** A stage row's plain reason, shown when no listed agent session gives it a status line. */
-export function stageReason(stage: Stage, state: WorkState, counts: BatchCounts | undefined) {
+export function stageReason(
+  stage: Stage,
+  shown: StageStep | WorkState,
+  counts: BatchCounts | undefined,
+) {
+  const { state, cause } = asStep(shown)
   const own = counts?.steps[stage]
-  const match = matchReason(stage, state, counts)
+  const match = matchDecides(cause) ? matchReason(stage, cause, counts) : undefined
   if (match) {
     return match
   }

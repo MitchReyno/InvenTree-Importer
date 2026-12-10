@@ -7,6 +7,7 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
   batchQuestions,
+  hasMatchWork,
   batchStages,
   batchPaused,
   batchState,
@@ -80,6 +81,11 @@ export function ActivityPopover({
       ...processing.map((item) => item.batch_id),
       ...paused.map((entry) => entry.batch_id),
       ...sessions.map((session) => session.batch_id),
+      // The open batch's Match work is Processing work, with or without an agent job.
+      ...(batchId &&
+      hasMatchWork(batchStepCounts(data, batchId, countsFromAttention ? attention : undefined))
+        ? [batchId]
+        : []),
     ]),
   ].sort((a, b) => Number(b === batchId) - Number(a === batchId))
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')

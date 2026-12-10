@@ -10615,8 +10615,14 @@ export interface components {
                         unsettled: number;
                     };
                     held: {
-                        research: number;
-                        images: number;
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
                     };
                 };
             }[];
@@ -10679,8 +10685,14 @@ export interface components {
                         unsettled: number;
                     };
                     held: {
-                        research: number;
-                        images: number;
+                        research: {
+                            choice: number;
+                            other: number;
+                        };
+                        images: {
+                            choice: number;
+                            other: number;
+                        };
                     };
                 };
                 steps: {
@@ -66672,8 +66684,14 @@ export interface components {
                 unsettled: number;
             };
             held: {
-                research: number;
-                images: number;
+                research: {
+                    choice: number;
+                    other: number;
+                };
+                images: {
+                    choice: number;
+                    other: number;
+                };
             };
         };
         MatchAnswer: {

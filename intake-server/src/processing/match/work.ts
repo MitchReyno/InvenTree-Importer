@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg'
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
 
 /** The stages a lot's Match work can belong to. */
@@ -10,9 +11,6 @@ type MatchWorkLot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'>
 
 type MatchWorkQuestion = Pick<MatchQuestionDto, 'lot_id' | 'state'>
 
-/** A Research job in one of these hasn't run yet: it waits to be claimed or for a slot. */
-const NOT_YET_RUN = new Set(['queued', 'waiting_for_capacity', 'unclaimed'])
-
 /**
  * Whether a lot's Match has settled: a clear verdict or the operator's decision. The one place
  * that says so, so a later kind of settled answer extends it here.
@@ -22,22 +20,35 @@ export function matchSettled(state: MatchLotDto['state'] | undefined) {
 }
 
 /**
+ * The batch's lots whose Research has run: claimed into an attempt at least once. Attempt
+ * membership is kept when a failed group requeues the job, so a lot never goes back to Examine.
+ */
+export async function researchRanLots(client: PoolClient, batchId: string) {
+  const rows = await client.query<{ lot_id: string }>(
+    `SELECT DISTINCT j.subject_id AS lot_id FROM public.processing_job j
+     WHERE j.batch_id=$1 AND j.stage='research' AND j.subject_id IS NOT NULL
+       AND (EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.job_id=j.id)
+         OR EXISTS (SELECT 1 FROM public.processing_attempt a
+                    WHERE a.job_id=j.id AND a.state NOT IN ('queued','waiting_for_capacity')))`,
+    [batchId],
+  )
+
+  return new Set(rows.rows.map((row) => row.lot_id))
+}
+
+/**
  * The stage a lot's Match belongs to: Examine until the lot's Research has run, then Research. A
  * lot Match is identifying is Research's own work.
  */
 export function matchOwningStage(
   lot: Pick<MatchLotDto, 'lot_id' | 'state'>,
-  jobs: readonly MatchWorkJob[],
+  researchRan: ReadonlySet<string>,
 ): MatchOwningStage {
-  if (lot.state === 'identifying') {
+  if (lot.state === 'identifying' || researchRan.has(lot.lot_id)) {
     return 'research'
   }
-  const researchRan = jobs.some(
-    (job) =>
-      job.subject_id === lot.lot_id && job.stage === 'research' && !NOT_YET_RUN.has(job.state),
-  )
 
-  return researchRan ? 'research' : 'examine'
+  return 'examine'
 }
 
 function emptyStageWork(): MatchWorkDto['examine'] {
@@ -62,22 +73,29 @@ function holdsStage(lot: MatchWorkLot | undefined, stage: (typeof SUCCESSORS)[nu
   return !matchSettled(lot.state) || lot.waits.includes(stage)
 }
 
+/** Whether a lot's Match waits on the operator's choice: an open question or Something else. */
+function waitsOnChoice(lot: MatchWorkLot | undefined) {
+  return lot?.state === 'question' || lot?.state === 'held'
+}
+
 /**
- * A batch's Match work for the activity popover: each live lot's searches, failed searches and
- * unsettled Match under the stage that owns it, open questions as the batch's Match read lists
- * them, and, per successor stage, the live lots it hasn't finished that Match holds it for. A live
- * lot with no Match row yet is unsettled under Examine.
+ * A batch's Match work for the activity popover, from one snapshot of its lots, jobs and Match:
+ * each live lot's searches, failed searches and unsettled Match under the stage that owns it, open
+ * questions as the Match read lists them (as the heading counts them), and, per successor stage,
+ * the live lots it hasn't finished that Match holds it for, split by whether they wait on the
+ * operator's choice. A live lot with no Match row yet is unsettled under Examine.
  */
 export function matchWork(sources: {
   lots: readonly MatchWorkLot[]
   questions: readonly MatchWorkQuestion[]
   jobs: readonly MatchWorkJob[]
+  researchRan: ReadonlySet<string>
   liveLotIds: ReadonlySet<string>
 }): MatchWorkDto {
   const work: MatchWorkDto = {
     examine: emptyStageWork(),
     research: emptyStageWork(),
-    held: { research: 0, images: 0 },
+    held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
   }
   const lotById = new Map(sources.lots.map((lot) => [lot.lot_id, lot]))
 
@@ -90,7 +108,7 @@ export function matchWork(sources: {
     const lot = lotById.get(lotId)
     for (const stage of SUCCESSORS) {
       if (holdsStage(lot, stage) && !finished(lotId, stage)) {
-        work.held[stage] += 1
+        work.held[stage][waitsOnChoice(lot) ? 'choice' : 'other'] += 1
       }
     }
     if (!lot) {
@@ -100,7 +118,7 @@ export function matchWork(sources: {
     if (matchSettled(lot.state)) {
       continue
     }
-    const own = work[matchOwningStage(lot, sources.jobs)]
+    const own = work[matchOwningStage(lot, sources.researchRan)]
     own.unsettled += 1
     if (lot.state === 'searching') {
       own.searching += 1
@@ -110,14 +128,24 @@ export function matchWork(sources: {
     }
   }
 
-  // Questions are counted as the Match read lists them, as the batch's heading counts them, so
-  // the two agree whichever snapshot the read's lots came from.
   for (const question of sources.questions) {
     const lot = lotById.get(question.lot_id)
     if (question.state === 'open' && lot) {
-      work[matchOwningStage(lot, sources.jobs)].questions += 1
+      work[matchOwningStage(lot, sources.researchRan)].questions += 1
     }
   }
 
   return work
+}
+
+/**
+ * Reads and counts a `/7` batch's Match work inside the caller's snapshot, from the Match read and
+ * the jobs and live lots taken in the same transaction.
+ */
+export async function readMatchWork(
+  client: PoolClient,
+  batchId: string,
+  sources: Omit<Parameters<typeof matchWork>[0], 'researchRan'>,
+) {
+  return matchWork({ ...sources, researchRan: await researchRanLots(client, batchId) })
 }
