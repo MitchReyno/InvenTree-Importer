@@ -9,6 +9,7 @@ import {
   validate,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
+  type SessionContinuationDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -33,6 +34,7 @@ import {
   reply,
   status,
 } from '#/test/session-history'
+import { ALL_HELD } from '#/test/continuation'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 const scope: ServerScope = {
@@ -304,17 +306,56 @@ test('a lot that left a still-running group can’t message it from its page, an
       held: false,
     },
   ]
+  // The server names the lot to send from instead (`decideContinuation`).
+  const continuation: SessionContinuationDto = {
+    action: 'message',
+    needs: [],
+    lot: { standing: 'departed', via: { job_id: other, lot_id: other } },
+  }
   const processing = client(
-    history([status(1, 5, 'Reading the other lot')], { attempts: [attemptHeader({ lots })] }),
+    history([status(1, 5, 'Reading the other lot')], {
+      attempts: [attemptHeader({ lots, session_state: 'finished', continuation })],
+    }),
   )
   mount(processing)
 
   const composer = await screen.findByRole('textbox', { name: /^Message/ })
   await userEvent.type(composer, 'Check again{Enter}')
   expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText('This session isn’t reading this lot’s messages.')).toBeVisible()
   expect(
-    screen.getByText('This lot has left this session. Send messages from a lot still in it.'),
+    screen.getByText(
+      /This lot has left the session, so the session doesn't read its messages\. Send the message from .*, a lot still in this session\./,
+    ),
   ).toBeVisible()
+})
+
+test('with every lot of its group held, a lot’s page says no lot can message it, and nothing else', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [H.job, other].map((id) => ({
+    job_id: id,
+    lot_id: id === H.job ? H.lot : other,
+    state: 'running' as const,
+    membership: 'active' as const,
+    held: true,
+  }))
+  const processing = client(
+    history([status(1, 5, 'Waiting')], {
+      attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
+    }),
+  )
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  await userEvent.type(composer, 'Check again{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText('This session isn’t reading this lot’s messages.')).toBeVisible()
+  expect(
+    screen.getByText(
+      "Match holds this lot, so the session doesn't read its messages. No lot in the session can take a message now; it goes on once Match clears one.",
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/send (the message )?from/i)).toBeNull()
 })
 
 test('a one-lot group’s page keeps its lot’s title and says when Match holds the lot', async () => {
@@ -1096,4 +1137,28 @@ test('after Start fresh, reopening the replaced session shows it as history with
   expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
   expect(screen.queryByText(/send a message to continue|send the session a message/i)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+})
+
+test('a history from a server before continuations shows no advice it can’t back, and lets the lot send', async () => {
+  // A new tab on a server from before read levels: the read has no `continuation` anywhere.
+  const read = history([status(1, 5, 'Stopped')], {
+    attempts: [attemptHeader({ state: 'interrupted', session_state: 'interrupted' })],
+  })
+  const old: SessionHistoryDto = {
+    ...read,
+    session: {
+      ...read.session,
+      attempts: read.session.attempts.map(({ continuation: _dropped, ...attempt }) => attempt),
+    },
+  }
+  expect(JSON.stringify(old)).not.toContain('"continuation"')
+  const processing = client(old)
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  // No next step: what continues the session is the server's to say, and this one doesn't.
+  expect(screen.queryByText(/send the session a message/i)).toBeNull()
+  expect(screen.queryByText('This session isn’t reading this lot’s messages.')).toBeNull()
+  await userEvent.type(composer, 'Check again{Enter}')
+  await waitFor(() => expect(processing.chat).toHaveBeenCalled())
 })

@@ -53,3 +53,29 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     expect(compared).toEqual(expect.arrayContaining(['identifying', 'images']))
   })
 })
+
+/**
+ * The advice every read gives the crashed Images session, written out from what the server
+ * projects for an interruption (`recoveryFor`): its continuation's advice, not the stored text.
+ */
+const CRASH_RECOVERY = {
+  '?images=interrupted': 'Send the session a message to continue it.',
+  '?images=vm-crash': "This session can't continue. Start a fresh session.",
+} as const
+
+describe.each(Object.entries(CRASH_RECOVERY))('the proof fixture%s', (search, recovery) => {
+  it('gives the projected recovery on the summary reads and the details read', async () => {
+    const proof = await proofUnder(search)
+    const list = proof.proofSessions(true)
+    const row = list.sessions.find((item) => item.stage === 'images' && item.failure)
+    expect(row?.failure?.recovery).toBe(recovery)
+    const snapshot = proof.proofSnapshot(true)
+    const images = snapshot.jobs.find((job) => job.id === row!.job_id)!
+    const page = await proof.proofHistory()(snapshot.batch_id, images.id)
+    const current = page.session.attempts.find(
+      (attempt) => attempt.id === page.session.current_attempt_id,
+    )
+    expect(current?.failure?.recovery).toBe(recovery)
+    expect(proof.proofFailure().recovery).toBe(recovery)
+  })
+})

@@ -1,6 +1,8 @@
 import {
+  START_FRESH_REFUSAL_TEXT,
   continuationAdvice,
   continuationStepWords,
+  continuationWaitWords,
   type SessionContinuationDto,
   type SessionStateDto,
 } from '@invimport/contracts'
@@ -28,6 +30,7 @@ export function continuationNeedsSaying(
   return (
     continuation.needs.length > 0 ||
     continuation.lot !== undefined ||
+    continuation.waits_for !== undefined ||
     STOPPED_ACTIONS.has(continuation.action) ||
     sessionState === 'interrupted'
   )
@@ -49,34 +52,43 @@ export function continuationEnded(continuation: SessionContinuationDto | undefin
 }
 
 /**
- * When the asking session reads an answer that is still waiting, by how it continues now. Without
- * a continuation (an older server), it says only that the session reads it when it resumes.
+ * When the asking session reads an answer that is still waiting, by how it continues now: every
+ * step and gate still in front of it, in order. Without a continuation (an older server) it says
+ * only that the answer hasn't been read yet.
  */
 export function deliveryNote(continuation: SessionContinuationDto | undefined, stage: string) {
   if (!continuation) {
-    return `${stage} will read it when it resumes`
+    return `${stage} hasn’t read it yet`
   }
   const { action, needs, lot } = continuation
-  if (lot) {
-    return lot.standing === 'held'
-      ? `${stage} reads it once Match clears this lot`
-      : `${stage} doesn’t read it while this lot is out of the session`
+  if (lot?.standing === 'departed') {
+    return `${stage} doesn’t read it while this lot is out of the session`
   }
   const steps = continuationStepWords(needs)
+  const gates = [
+    ...(steps ? [`you ${steps}`] : []),
+    // A held lot's own items wait for Match whichever lot the session reads now.
+    ...(lot?.standing === 'held' ? ['Match clears this lot'] : []),
+    ...(!lot && continuation.waits_for ? [continuationWaitWords(continuation.waits_for)] : []),
+  ]
+  const once = gates.length ? `${stage} reads it once ${gates.join(' and ')}` : undefined
   switch (action) {
     case 'running':
       return `waiting for ${stage} to read it`
     case 'message':
     case 'queued':
-      return steps ? `${stage} reads it once you ${steps}` : `${stage} will read it when it resumes`
-    case 'fresh':
+    case 'none':
+      return once ?? `${stage} will read it when it resumes`
+    case 'fresh': {
+      if (continuation.fresh_refusal) {
+        return `${stage} reads it in a fresh session, which can’t start yet: ${START_FRESH_REFUSAL_TEXT[continuation.fresh_refusal]}`
+      }
       return steps
         ? `${stage} reads it once you ${steps}, then start a fresh session`
         : `${stage} reads it once a fresh session starts`
+    }
     case 'replaced':
     case 'history':
       return `${stage} reads it in the lot’s next session`
-    case 'none':
-      return `${stage} will read it when it resumes`
   }
 }

@@ -61,6 +61,36 @@ describe('answeredLine', () => {
       'Examine reads it once Match clears this lot',
     ],
     [
+      // Clearing Match alone wouldn't wake the session while its batch is paused.
+      'held by Match in a paused batch',
+      {
+        action: 'message',
+        needs: ['resume_agents'],
+        lot: { standing: 'held', via: { job_id: 'j', lot_id: 'l' } },
+      },
+      "Examine reads it once you resume the batch's agents and Match clears this lot",
+    ],
+    [
+      'every lot held, in a paused batch',
+      {
+        action: 'none',
+        needs: ['resume_agents'],
+        lot: { standing: 'held', via: null },
+        waits_for: ['match'],
+      },
+      "Examine reads it once you resume the batch's agents and Match clears this lot",
+    ],
+    [
+      'taken while a broken identity parks the lot',
+      { action: 'message', needs: [], waits_for: ['identity'] },
+      "Examine reads it once the lot's identity is current again",
+    ],
+    [
+      'a fresh session Match still holds back',
+      { action: 'fresh', needs: [], stopped: 'failed', fresh_refusal: 'match_waiting' },
+      'Examine reads it in a fresh session, which can’t start yet: Match is still searching or waiting for your answer for this lot.',
+    ],
+    [
       'out of the session',
       { action: 'none', needs: [], lot: { standing: 'departed', via: null } },
       'Examine doesn’t read it while this lot is out of the session',
@@ -70,7 +100,8 @@ describe('answeredLine', () => {
       { action: 'history', needs: [] },
       'Examine reads it in the lot’s next session',
     ],
-    ['from an older server', undefined, 'Examine will read it when it resumes'],
+    // An older server sends no continuation, so the line says only what is known.
+    ['from an older server', undefined, 'Examine hasn’t read it yet'],
   ]
 
   it.each(UNREAD_STATUS)(

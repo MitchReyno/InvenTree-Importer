@@ -10,6 +10,7 @@ import type {
   SessionHistoryEntryDto,
   SessionStateDto,
 } from '@invimport/contracts'
+import { continuationAdvice } from '@invimport/contracts'
 import { useState } from 'react'
 import { createAnswerOutcomes, sentAnswerValues } from '#/processing/answer-outcomes'
 import { GlobalStyle } from '#/components/GlobalStyle'
@@ -424,23 +425,21 @@ function session(n: number, stage: string, subject: string | null, extra: object
 /**
  * `?images=interrupted`: the Images session's host CLI stopped, so it settled `interrupted`
  * (`session-runner.ts` settles an unwrapped `agent_process_failed` so);
- * `?images=vm-crash`: the same crash on a VM, which settles `failed`. `recovery` is what the
- * server's reads give each state (`recoveryFor` in `agents/failure-model.ts`); the stored
- * diagnostic keeps the writer's own text.
+ * `?images=vm-crash`: the same crash on a VM, which settles `failed`. Every read gives the
+ * advice for the session's continuation now (`shownFailure`); the stored diagnostic keeps the
+ * writer's own text.
  */
 const imagesVariant = new URLSearchParams(location.search).get('images')
 const imagesCrash =
   imagesVariant === 'interrupted'
     ? {
         state: 'interrupted' as const,
-        recovery: 'Send the session a message to continue it, or start a fresh session.',
         // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.ts` give these.
         host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
       }
     : imagesVariant === 'vm-crash'
       ? {
           state: 'failed' as const,
-          recovery: "This session can't continue. Start a fresh session.",
           host: undefined,
         }
       : null
@@ -497,17 +496,24 @@ const failure: SessionFailureDto = imagesCrash
         imagesCrash.state === 'interrupted'
           ? []
           : [{ code: 'agent_process_failed', summary: 'The Claude process stopped unexpectedly.' }],
-      // As `sessionFailure` stores a CLI crash; reads replace it with `imagesCrash.recovery`.
+      // As `sessionFailure` stores a CLI crash; reads replace it with the advice for now.
       recovery:
         'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.',
       provider_error: undefined,
     }
   : providerFailure
 
-/** The failure as the server's reads give it: the details read projects the advice too. */
-const shownFailure: SessionFailureDto = imagesCrash
-  ? { ...failure, recovery: imagesCrash.recovery }
-  : failure
+/**
+ * The failure as the server's reads give it now: an interruption's advice is its session's
+ * continuation's (`recoveryFor` in `agents/failure-model.ts`), so it follows the fixture's pause.
+ */
+function shownFailure(): SessionFailureDto {
+  if (failure.category !== 'interrupted') {
+    return failure
+  }
+  const continuation = continuationOf(imagesState, imagesState)
+  return { ...failure, recovery: continuationAdvice(continuation) ?? failure.recovery }
+}
 
 /** A failure as the list and history reads summarise it (`SessionFailureSummary`). */
 function failureSummary({ id, category, summary, recovery, details_available }: SessionFailureDto) {
@@ -615,7 +621,7 @@ const fixtureSessions = (supported: boolean) => {
             finished_at: failure.timestamp,
             state_since: failure.timestamp,
             failure: {
-              ...failureSummary(shownFailure),
+              ...failureSummary(shownFailure()),
               failed_at: failure.timestamp,
               cause: imagesCrash
                 ? { code: 'agent_process_failed', provider: 'claude' }
@@ -798,7 +804,7 @@ export function proofHistory() {
                 id: failure.id,
                 category: failure.category,
                 summary: failure.summary,
-                recovery: shownFailure.recovery,
+                recovery: shownFailure().recovery,
                 details_available: true,
                 cause: { code: 'agent_process_failed', provider: 'claude' },
               },
@@ -827,6 +833,9 @@ export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
 /** The Agents list read the proof serves. */
 export const proofSessions = (supported: boolean) => fixtureSessions(supported)
 
+/** The failure details read, as `failure` serves it. */
+export const proofFailure = () => shownFailure()
+
 export function ProcessingProof() {
   const view = useHashRoute('overview')
   const sessions = !view.endsWith('-fixture')
@@ -851,7 +860,7 @@ export function ProcessingProof() {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
       return proofSnapshot(sessions)
     },
-    failure: async () => shownFailure,
+    failure: async () => shownFailure(),
     start: async () => {
       throw new Error('fixture commands are disabled')
     },
@@ -919,7 +928,7 @@ export function ProcessingProof() {
                 key={view}
                 client={{
                   sessions: async () => fixtureSessions(sessions),
-                  failure: async () => shownFailure,
+                  failure: async () => shownFailure(),
                   settings: async () => savedSettings,
                   ...pauseClient,
                 }}
