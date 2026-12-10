@@ -78,16 +78,74 @@ const ATTACHMENT_READ = recorded('stock_attachment_read')
 const DOTTED_MODEL_TYPE = recorded('dotted_model_type_attachment')
 const OVER_UPLOAD_LIMIT = recorded('attachment_over_upload_limit')
 const LEGACY_ROUTE = recorded('legacy_stock_attachment_route')
-/** `attachment_over_upload_limit.json`: 10 MiB + 1 byte was refused; the limit is 10 MiB. */
+/**
+ * `attachment_over_upload_limit.json`: 10 MiB + 1 byte was refused. A file of exactly 10 MiB is
+ * unrecorded; the fake accepts it, as design D6's "over 10 MiB" assumes.
+ */
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 /** Attachment model types the `/4` sends name; other valid InvenTree types are not modelled. */
 const ATTACHMENT_MODELS = new Set(['part', 'stockitem'])
 
-/** The `stock_two_rows` fault's second row names an item no create made. */
-const SECOND_ROW_PK_OFFSET = 100_000
-
 /** A key taken by someone else (`key_taken` fault) is put on a new item of this existing Part. */
 const FOREIGN_ITEM_PART = '29'
+
+/** An attachment's file, under the name the app's multipart framing gives it. */
+const ATTACHMENT_FILE =
+  /^\/media\/attachments\/(part|stockitem)\/([1-9][0-9]*)\/(bench-[a-f0-9-]+\.(?:pdf|png|jpg))$/
+
+interface Route {
+  method: 'GET' | 'POST' | 'PATCH'
+  path: RegExp
+}
+
+/** The routes this behaviour answers itself, each from its recording. */
+const RECORDED_ROUTES: Route[] = [
+  { method: 'GET', path: /^\/api\/$/ },
+  { method: 'GET', path: /^\/api\/user\/me\/(roles\/)?$/ },
+  { method: 'POST', path: /^\/api\/stock\/$/ },
+  { method: 'GET', path: /^\/api\/stock\/[1-9][0-9]*\/$/ },
+  { method: 'POST', path: /^\/api\/barcode\/((un)?link\/)?$/ },
+  { method: 'POST', path: /^\/api\/stock\/attachment\/$/ },
+  { method: 'POST', path: /^\/api\/attachment\/$/ },
+  { method: 'GET', path: /^\/api\/attachment\/[1-9][0-9]*\/$/ },
+  // Unrecorded: the local stack serves no `/media/` (see `attachmentFile`).
+  { method: 'GET', path: ATTACHMENT_FILE },
+]
+
+/**
+ * The routes `/4` needs beyond those, carried over from the `/3` scope. Each keeps the owned
+ * fake's answer (Match, effects and record fakes) and is unrecorded unless its note says so.
+ */
+const OWNED_FAKE_ROUTES: Route[] = [
+  // Match's list reads and the connection probe (`/api/part/?limit=1`): owned-fake list shapes.
+  {
+    method: 'GET',
+    path: /^\/api\/(part|company\/part\/manufacturer|company\/part|stock|parameter|attachment|part\/category\/parameters)\/$/,
+  },
+  // Part, location and catalogue record reads: owned-fake shapes, a subset of InvenTree's fields.
+  {
+    method: 'GET',
+    path: /^\/api\/(part|part\/category|parameter\/template|part\/category\/parameters|company|stock\/location|parameter|company\/part\/manufacturer|company\/part)\/[1-9][0-9]*\/$/,
+  },
+  // Part image downloads: unrecorded, like attachment downloads.
+  { method: 'GET', path: /^\/media\/part_images\/[a-z0-9-]+\.png$/ },
+  // Part create stores tags as `sequence_part_tag_writes.json` records; the reply is a subset.
+  { method: 'POST', path: /^\/api\/part\/$/ },
+  // Parameter create: `parameter_create.json`'s dotted label; the reply is a subset of its fields.
+  { method: 'POST', path: /^\/api\/parameter\/$/ },
+  // Manufacturer and supplier Part, location and company creates: owned-fake replies.
+  {
+    method: 'POST',
+    path: /^\/api\/(company\/part\/manufacturer|company\/part|stock\/location|company)\/$/,
+  },
+  // Part image PATCH (`part_image_patch.json` returns the whole Part; the fake a subset) and
+  // parameter fill PATCH (`sequence_parameter_update.json` adds `data_numeric`, `updated_by`).
+  { method: 'PATCH', path: /^\/api\/(part|parameter)\/[1-9][0-9]*\/$/ },
+]
+
+function routed(routes: Route[], method: string | undefined, path: string) {
+  return routes.some((route) => route.method === method && route.path.test(path))
+}
 
 function without(value: Json, keys: string[]): Json {
   const copy = { ...value }
@@ -205,7 +263,7 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
 /**
  * Faults for the `/4` steps:
  * - `drop_response`: the create is stored and its reply lost;
- * - `stock_two_rows`: one item is stored but the reply lists two rows;
+ * - `stock_two_rows`: the create stores two items and lists both, as no `/4` create should;
  * - `scan_unreadable`: a scan answers 503;
  * - `key_taken`: before a scan or link of a free key, another item takes the key;
  * - `link_lost`: the link is stored and its reply lost;
@@ -222,6 +280,11 @@ export async function inventreeFakeRequest(
 ): Promise<boolean> {
   const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
   const path = url.pathname
+  const recordedRoute = routed(RECORDED_ROUTES, request.method, path)
+  if (!recordedRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
+    unmodelled(response, 'route')
+    return true
+  }
   const token = /^Token (\S+)$/.exec(String(request.headers.authorization ?? ''))?.[1]
   if (token === undefined) {
     unmodelled(response, 'no_token_header')
@@ -229,9 +292,14 @@ export async function inventreeFakeRequest(
   }
   const user = USERS.get(token)
   if (!user) {
-    // `sequence_invalid_token.json` records this on the root and identity reads; DRF's token
-    // authentication runs before any view, so every API path answers the same.
+    // `sequence_invalid_token.json` records this on the root and identity reads. Every modelled
+    // API route is a DRF view: `APIView.initial` runs `perform_authentication` before permissions
+    // and the handler (rest_framework/views.py). InvenTree's first authenticator,
+    // `ApiTokenAuthentication` (users/authentication.py, first in settings.py's
+    // DEFAULT_AUTHENTICATION_CLASSES), inherits TokenAuthentication's "Invalid token." and its
+    // `Token` authenticate header, which `handle_exception` needs to answer 401 rather than 403.
     if (path.startsWith('/api/')) {
+      response.setHeader('www-authenticate', 'Token')
       reply(response, 401, INVALID_TOKEN)
     } else {
       unmodelled(response, 'unknown_token_outside_api')
@@ -296,10 +364,7 @@ export async function inventreeFakeRequest(
     await attachmentRead(pool, response, attachment[1]!)
     return true
   }
-  const file =
-    /^\/media\/attachments\/(part|stockitem)\/([1-9][0-9]*)\/(bench-[a-f0-9-]+\.(?:pdf|png|jpg))$/.exec(
-      path,
-    )
+  const file = ATTACHMENT_FILE.exec(path)
   if (request.method === 'GET' && file) {
     await attachmentFile(pool, response, file[1]!, file[2]!, file[3]!)
     return true
@@ -311,6 +376,10 @@ export async function inventreeFakeRequest(
       unmodelled(response, 'parameter_model_type')
       return true
     }
+  }
+  if (recordedRoute) {
+    unmodelled(response, 'recorded_route_request')
+    return true
   }
   return false
 }
@@ -359,23 +428,34 @@ async function stockCreate(
     unmodelled(response, 'stock_create_values')
     return
   }
+  const row = await insertStock(pool, requestId, part, location, quantity)
+  if (fault === 'drop_response') {
+    response.destroy()
+    return
+  }
+  const rows = [{ ...STOCK_CREATE_ROW, ...stockFields(row), tags }]
+  if (fault === 'stock_two_rows') {
+    const second = await insertStock(pool, requestId, part, location, quantity)
+    rows.push({ ...STOCK_CREATE_ROW, ...stockFields(second), tags })
+  }
+  reply(response, 201, rows)
+}
+
+/** A created item: no barcode field is stored, and its key hash starts empty. */
+async function insertStock(
+  pool: Pool,
+  requestId: string,
+  part: string,
+  location: string | null,
+  quantity: string,
+) {
   const stored = await pool.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
      VALUES ($1, $2, $3, $4, '')
      RETURNING pk, part, location, quantity, barcode_hash`,
     [requestId, part, location, quantity],
   )
-  const row = stored.rows[0] as StockRow
-  if (fault === 'drop_response') {
-    response.destroy()
-    return
-  }
-  const created = { ...STOCK_CREATE_ROW, ...stockFields(row), tags }
-  const rows =
-    fault === 'stock_two_rows'
-      ? [created, { ...created, pk: (created.pk as number) + SECOND_ROW_PK_OFFSET }]
-      : [created]
-  reply(response, 201, rows)
+  return stored.rows[0] as StockRow
 }
 
 async function stockReadRequest(pool: Pool, response: ServerResponse, url: URL, pk: string) {
@@ -579,6 +659,7 @@ function attachmentMetadata(row: AttachmentRow): Json {
     attachment: `/media/attachments/${row.model_type}/${row.part}/${row.filename}`,
     filename: row.filename,
     comment: row.comment,
+    // Unrecorded beyond its format: the server's upload day. The fake uses today's UTC date.
     upload_date: new Date().toISOString().slice(0, 10),
     file_size: row.bytes.length,
     model_type: row.model_type,

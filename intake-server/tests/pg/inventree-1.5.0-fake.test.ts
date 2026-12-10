@@ -1,24 +1,17 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
 import { manualFixture } from '../support/manual.ts'
+import { caseNamed, sequenceNamed, type RecordedStep } from '../support/inventree-recordings.ts'
 
 // Replays the task 1 recordings (`tests/fixtures/inventree-1.5.0/`) against the owned fake in its
 // InvenTree 1.5.0 behaviour, so the fake cannot drift from what the real server answered. PKs
 // differ: each replay maps the recorded item to the one the fake created.
 
-interface RecordedStep {
-  request: { method: string; path: string; body?: unknown }
-  response: { status: number; body: unknown }
-}
-
 type Json = Record<string, unknown>
-
-const FIXTURES = new URL('../fixtures/inventree-1.5.0/', import.meta.url)
 
 /**
  * Keys the fake leaves out of stock replies: they describe the Part and location records, which
@@ -31,16 +24,12 @@ const OMITTED_STOCK_KEYS = [
   'supplier_part_detail',
 ]
 
-function recordedFile(name: string): Json {
-  return JSON.parse(readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8')) as Json
-}
-
 function recordedCase(name: string): RecordedStep {
-  return recordedFile(name) as unknown as RecordedStep
+  return caseNamed(name)
 }
 
 function recordedSteps(name: string): RecordedStep[] {
-  return recordedFile(name).steps as RecordedStep[]
+  return sequenceNamed(name).steps
 }
 
 function without(value: unknown, keys: string[]): Json {
@@ -178,6 +167,12 @@ test('an unknown token is refused before any write', async () => {
   const refused = await send('POST', '/api/stock/', ITEM_BODY, 'unknown-token')
   assert.deepEqual(refused, recordedSteps('sequence_invalid_token')[0]!.response)
   assert.equal((await fake.items()).length, before)
+  // DRF answers 401, not 403, only with the first authenticator's `Token` challenge.
+  const challenged = await fetch(`${fake.origin}/api/user/me/`, {
+    headers: { authorization: 'Token unknown-token' },
+  })
+  await challenged.body?.cancel()
+  assert.equal(challenged.headers.get('www-authenticate'), 'Token')
 })
 
 test('a stock create replies with a one-row list matching each recorded create', async () => {
@@ -305,7 +300,7 @@ test('a link to a keyed item replaces its key, as recorded', async () => {
   }
 })
 
-test('stock attachments use stockitem, refuse dotted names and files over 10 MiB', async () => {
+test('attachments take stockitem and part, refuse dotted names and files over 10 MiB', async () => {
   const item = await createItem()
   const file = Buffer.from('fake png bytes')
   const recordedUpload = recordedCase('stock_attachment_upload')
@@ -348,11 +343,21 @@ test('stock attachments use stockitem, refuse dotted names and files over 10 MiB
     ),
     limit.response,
   )
-  const accepted = await upload(
-    { model_type: 'stockitem', model_id: String(item), comment: 'at the limit' },
-    Buffer.alloc(10 * 1024 * 1024),
+
+  const recordedPart = recordedCase('part_attachment_upload_provenance')
+  const partUpload = await upload(
+    { model_type: 'part', model_id: '13', comment: 'Import provenance' },
+    file,
   )
-  assert.equal(accepted.status, 201)
+  assert.equal(partUpload.status, 201)
+  assert.deepEqual(
+    without(partUpload.body, variable),
+    without(recordedPart.response.body, variable),
+  )
+  assert.equal(
+    partUpload.body.attachment,
+    `/media/attachments/part/13/${String(partUpload.body.filename)}`,
+  )
 
   const legacy = recordedCase('legacy_stock_attachment_route')
   const { body, contentType } = multipart(
@@ -381,9 +386,14 @@ test('a parameter create replies with the dotted model label', async () => {
   }
 })
 
-test('requests the recordings do not cover are refused as unmodelled, never guessed', async () => {
+test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmodelled', async () => {
   const item = await createItem()
   for (const [method, path, body, token] of [
+    // Routes outside both lists: an unlisted read and unlisted writes, one of them recorded.
+    ['GET', '/api/build/', undefined, FAKE_WRITER_TOKEN],
+    ['POST', '/api/build/', { part: 5, quantity: 1 }, FAKE_WRITER_TOKEN],
+    ['PATCH', `/api/stock/${item}/`, { tags: ['NOS'] }, FAKE_WRITER_TOKEN],
+    ['GET', '/api/build/', undefined, 'unknown-token'],
     // InvenTree's own JSON barcode is recorded, but the `/4` steps only scan their own keys.
     ['POST', '/api/barcode/', { barcode: '{"stockitem":1}' }, FAKE_WRITER_TOKEN],
     ['POST', '/api/barcode/link/', { barcode: 'bi1:x:y', stockitem: 99999 }, FAKE_WRITER_TOKEN],
@@ -431,13 +441,50 @@ test('faults: a lost link commits, an unreadable scan, a taken key and a two-row
   assert.equal(link.status, 400)
   assert.equal(((link.body as Json).stockitem as Json).pk, String(owner))
 
-  const stored = (await fake.items()).length
+  const stored = await fake.items()
   await fake.fault('stock_two_rows')
   const twoRows = await send('POST', '/api/stock/', ITEM_BODY)
   await fake.fault('none')
   assert.equal(twoRows.status, 201)
-  assert.equal((twoRows.body as Json[]).length, 2)
-  assert.equal((await fake.items()).length, stored + 1)
+  const listed = (twoRows.body as Json[]).map((row) => String(row.pk))
+  const added = (await fake.items()).slice(stored.length).map((row) => String(row.pk))
+  assert.equal(listed.length, 2)
+  assert.deepEqual(listed, added)
+})
+
+test('faults: a lost create and a lost upload are stored, and reads can be unavailable', async () => {
+  const before = await fake.items()
+  await fake.fault('drop_response')
+  await assert.rejects(send('POST', '/api/stock/', ITEM_BODY))
+  await fake.fault('none')
+  const after = await fake.items()
+  assert.equal(after.length, before.length + 1)
+  const lost = after.at(-1)!
+
+  const attachments = async () =>
+    (await db.pool.query('SELECT count(*)::int AS n FROM fake_part_attachment')).rows[0].n as number
+  const uploads = await attachments()
+  await fake.fault('attachment_drop')
+  await assert.rejects(
+    upload({ model_type: 'stockitem', model_id: lost.pk, comment: 'lost' }, Buffer.from('x')),
+  )
+  await fake.fault('none')
+  assert.equal(await attachments(), uploads + 1)
+
+  await fake.fault('read_unavailable')
+  const unavailable = await send('GET', `/api/stock/${lost.pk}/`)
+  await fake.fault('none')
+  assert.equal(unavailable.status, 503)
+})
+
+test('a Part create stores its tags without the tags query, as recorded', async () => {
+  const [create, read] = recordedSteps('sequence_part_tag_writes')
+  const created = await send('POST', create!.request.path, create!.request.body)
+  assert.equal(created.status, 201)
+  const createdBody = created.body as Json
+  assert.deepEqual(createdBody.tags, (create!.response.body as Json).tags)
+  const readBack = (await send('GET', `/api/part/${createdBody.pk}/?tags=true`)).body as Json
+  assert.deepEqual(readBack.tags, (read!.response.body as Json).tags)
 })
 
 test('the earlier behaviour is unchanged: any token, API 300 and a bare stock reply', async () => {

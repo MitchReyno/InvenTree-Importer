@@ -130,7 +130,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - [x] 3.3.3 The runner's `GET /api/user/me/` check before the first mutation of a run.
 - [x] 3.4 Refactor and verify that no secret reaches logs, readiness or errors.
 - [x] 3.5 Update `intake-server/src/execution/ARCHITECTURE.md` (provisioning and designated targets) and `tooling/deployment/README.md` (designation procedure).
-- [ ] 3.6 PR-B: independent review of the exact head covering tasks 2 and 3, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 3.6 PR-B: independent review of the exact head covering tasks 2 and 3, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 4. The fake follows InvenTree 1.5.0 for `/4`
 
@@ -165,6 +165,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Preparation and review:** `review/effects-plan.ts` and `stage-plan.ts` choose `/4` by deployment, plus preview labels; `review/supported-effect-result.ts` maps the new outcomes.
   - **Contracts:** new codes and preview rows.
   - **Migration:** operation kinds and result codes.
+  - **Limits found by task 4 (the `/4` fake follows the recordings, so `/3` shortcuts fail there):**
+    - **Parameter model type.** `/3` sends a parameter create and a parameter fill destination with `model_type` "part.part" (`effects-body.ts`, the sent-body check in `effects-sent-body.ts`, `parameterDestination` in `stage-effects-apply.ts`). 1.5.0 was recorded accepting only "part" (`parameter_create.json`) and refuses a dotted attachment model type, and the `/4` fake answers "part.part" with 501. `/4` sends "part" and its sent-body checks expect "part"; the server's reply and reads keep the dotted label. `/3`'s sent bytes and checks stay as they are.
+    - **Reply subsets.** The fake's Part image `PATCH` and parameter create and fill replies keep the `/3` subset of fields; the recordings (`part_image_patch.json`, `parameter_create.json`, `sequence_parameter_update.json`) return more. A `/4` decoder that reads a field the fake doesn't return extends the fake from the recording first.
+    - **Runner configuration.** `review/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`); `/4` admits it.
+    - **Attachment faults.** Under the 1.5.0 behaviour the fake's own `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply. Task 5 adds `/4` faults for wrong downloaded bytes and a redirected download, and their tests, so `/4` keeps the `/3` coverage; `attachment_drop` already covers a lost upload.
 - Prerequisites: tasks 2–4.
 - Acceptance: the `apply-execution` scenarios listed in the task map, and "Barcode scan of a foreign value".
 - TDD approach:
@@ -185,7 +190,8 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - [ ] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
 - [ ] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
 - [ ] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
-  - [ ] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`.
+  - [ ] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
+  - [ ] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
   - [ ] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
   - [ ] 5.3.3 `/4` reply decoders shared by confirmation and verification.
   - [ ] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
@@ -227,7 +233,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Launcher:** `tooling/dev/settings.cjs`, `stack.cjs` and `tooling/dev.cjs`; `src/dev/state.ts` and `target.ts` (a local writable state carrying runner config); `tooling/inventree-dev` exports the writer token to the runner config only.
   - **Contracts:** `contracts/src/live.ts` readiness (`apply`, `apply_target`) and connection status (`target.writes`); `operations/readiness.ts`.
   - **Frontend:** the header server menu, the Settings › InvenTree row, the Ready to add button and footer, and the Added notes.
-  - **Media proxy:** `tooling/inventree-dev` gains a media proxy, following InvenTree's own deployment, that authenticates a request first and then serves `/media/`. Today gunicorn serves no `/media/`, so an attachment download gets 302 to `/web` (design "Risks and open decisions", "Attachment downloads on the local stack"). A recorded test shows that a token download returns the uploaded bytes.
+  - **Media proxy:** `tooling/inventree-dev` gains a media proxy, following InvenTree's own deployment, that authenticates a request first and then serves `/media/`. Today gunicorn serves no `/media/`, so an attachment download gets 302 to `/web` (design "Risks and open decisions", "Attachment downloads on the local stack"). A recorded test shows that a token download returns the uploaded bytes. The fake's unrecorded download (`attachmentFile` in `tests/fixtures/inventree-1.5.0-fake.ts`, and Part images) is then replaced by a replay of that recorded proxy download, and the fake serves files to the reader token only if the recording shows the proxy does.
 - Prerequisites: tasks 3, 5.
 - Acceptance: "Writable local development InvenTree", "Writes to a real server", "Owned fake target label", "Apply target follows the deployment", "Approvals write to a designated server", "Where approvals write", "Approval names a designated server", "Lost create on a designated server".
 - TDD approach: RED with launcher tests (`tooling/tests/dev-settings.test.cjs`, `dev-stack.test.cjs`), contract tests and frontend tests for each label. GREEN once implemented.
