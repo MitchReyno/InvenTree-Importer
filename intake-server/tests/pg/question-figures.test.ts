@@ -817,13 +817,12 @@ test('a preview whose checkout or state read is slower than its wait answers in 
     // The role's connections beyond the pool's own, held the same way.
     const outside: pg.Client[] = []
 
-    const releaseHeld = () => {
+    const releaseHeld = async () => {
       for (const connection of held.splice(0)) {
         connection.release()
       }
-      for (const connection of outside.splice(0)) {
-        void connection.end()
-      }
+      // Closed before the fixture drops its database.
+      await Promise.allSettled(outside.splice(0).map((connection) => connection.end()))
     }
 
     try {
@@ -968,7 +967,7 @@ test('a preview whose checkout or state read is slower than its wait answers in 
             [sleepingBackend],
           )
           assert.equal(sleeping.rowCount, 0, 'the blocked read is cancelled on the server')
-          releaseHeld()
+          await releaseHeld()
         }
         // The slow step ends on its own; nothing more is sent and every connection is returned.
         await new Promise((resolve) => setTimeout(resolve, 2_500))
@@ -983,8 +982,11 @@ test('a preview whose checkout or state read is slower than its wait answers in 
         }
       }
     } finally {
-      releaseHeld()
-      await stop()
+      try {
+        await releaseHeld()
+      } finally {
+        await stop()
+      }
     }
   })
 })
