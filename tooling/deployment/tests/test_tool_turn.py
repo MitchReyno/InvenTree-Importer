@@ -20,6 +20,8 @@ SUPERVISOR = "node --no-experimental-strip-types --enable-source-maps dist/guest
 EGRESS = "python3 /opt/guest-tools/guest-egress.py"
 # What the supervisor container writes to its standard output: the guest's side of the turn.
 GUEST_BYTES = "guest-bytes"
+# The ID the fake engine gives the tag; every container runs it.
+IMAGE_ID = "sha256:0123abcd"
 
 # Logs each call and binds the worker socket when the worker container starts. Its interpreter
 # comes from FAKE_PYTHON, an absolute path, so the launcher's own PATH can leave Python out.
@@ -27,6 +29,10 @@ FAKE_DOCKER = r'''#!/bin/sh
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 "$FAKE_PYTHON" -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$DOCKER_ARGS"
 case "$*" in
+  "image inspect "*)
+    # The tag's image ID and its handshake label, which FAKE_LABEL sets; unset is no label.
+    printf 'sha256:%s %s\n' "$FAKE_IMAGE_ID" "${FAKE_LABEL-}"
+    exit 0;;
   *" node --no-experimental-strip-types --enable-source-maps dist/guest/tool-worker.mjs")
     for arg in "$@"; do
       case "$arg" in *:/run/turn) rpc=${arg%%:/run/turn};; esac
@@ -69,7 +75,7 @@ def exposes(source, policy):
 
 
 class ToolTurnMounts(unittest.TestCase):
-    def run_turn(self, provider="claude", delivery=None, guest_name="guest-dir"):
+    def run_turn(self, provider="claude", delivery=None, guest_name="guest-dir", label=None):
         # One root per run, so a test can run a turn for each provider.
         root = Path(self.directory.name) / provider
         root.mkdir()
@@ -92,7 +98,9 @@ class ToolTurnMounts(unittest.TestCase):
         self.arguments = root / "docker-args.jsonl"
         env = {"PATH": f"{bin_dir}:{stock}", "DOCKER_LOG": str(log),
                "DOCKER_ARGS": str(self.arguments), "TMPDIR": str(root),
-               "FAKE_PYTHON": sys.executable}
+               "FAKE_PYTHON": sys.executable, "FAKE_IMAGE_ID": "0123abcd"}
+        if label is not None:
+            env["FAKE_LABEL"] = label
         args = ["sh", "-c", SCRIPT, "tool-turn", str(guest), "runner:test", provider, RUN_ID]
         if delivery is not None:
             args.append(delivery)
@@ -121,12 +129,37 @@ class ToolTurnMounts(unittest.TestCase):
         for provider in ("claude", "codex"):
             with self.subTest(provider=provider):
                 runs = self.run_turn(provider)
-                self.assertTrue(self.container(runs, "").endswith(" runner:test " + WORKER))
-                self.assertTrue(self.container(runs, "-peer").endswith(" runner:test " + SUPERVISOR))
-                self.assertTrue(self.container(runs, "-egress").endswith(" runner:test " + EGRESS))
+                self.assertTrue(self.container(runs, "").endswith(f" {IMAGE_ID} " + WORKER))
+                self.assertTrue(self.container(runs, "-peer").endswith(f" {IMAGE_ID} " + SUPERVISOR))
+                self.assertTrue(self.container(runs, "-egress").endswith(f" {IMAGE_ID} " + EGRESS))
                 for run in runs:
                     self.assertNotIn("tsx", run)
                     self.assertNotIn(".ts ", run + " ")
+
+    def endpoints(self):
+        """The worker's and the supervisor's argument lists, in launch order."""
+        runs = self.run_calls()
+        worker = next(a for a in runs if a[-1] == "dist/guest/tool-worker.mjs")
+        supervisor = next(a for a in runs if a[-1] == "dist/guest/guest-main.mjs")
+        return worker, supervisor
+
+    def test_every_container_runs_the_inspected_image_id(self):
+        self.run_turn(label="1")
+        runs = self.run_calls()
+        self.assertEqual(len(runs), 3)
+        for args in runs:
+            self.assertIn(IMAGE_ID, args)
+            self.assertNotIn("runner:test", args)
+
+    def test_the_handshake_follows_the_image_label(self):
+        for label, expected in (("1", "1"), ("0", "0"), (None, "0"), ("yes", "0")):
+            with self.subTest(label=label):
+                self.directory.cleanup()
+                self.directory = TemporaryDirectory(prefix="tt-", dir="/tmp")
+                self.addCleanup(self.directory.cleanup)
+                self.run_turn(label=label)
+                for args in self.endpoints():
+                    self.assertIn(f"INTAKE_VM_RAW_OUTPUT_HANDSHAKE={expected}", args)
 
     def test_each_container_start_is_recorded_on_stderr_with_its_exact_arguments(self):
         for provider in ("claude", "codex"):
@@ -142,7 +175,7 @@ class ToolTurnMounts(unittest.TestCase):
                 )
                 for record in records:
                     self.assertEqual(record["run_id"], RUN_ID)
-                    self.assertEqual(record["image"], "runner:test")
+                    self.assertEqual(record["image"], IMAGE_ID)
                 # Compared with what the engine was actually handed, captured apart from the log.
                 self.assertEqual([record["args"] for record in records], self.run_calls())
 

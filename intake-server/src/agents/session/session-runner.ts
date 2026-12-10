@@ -67,7 +67,7 @@ import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { agentBatchPauses, agentSessionInbox, agentSessions, agentSlots } from '#/agents/schema.ts'
-import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
+import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import { recordSentEffort, recordSessionProgress } from './sessions.ts'
 import {
   requireSupervisorFence,
@@ -86,6 +86,7 @@ import {
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
+import { nativeDriver } from './turn-runtime.ts'
 import {
   claimSessionSlot,
   SlotLockBusy,
@@ -97,8 +98,6 @@ import {
   type TurnChild,
 } from './slots.ts'
 import {
-  runClaudeSession,
-  runCodexSession,
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
   type SessionTurn,
@@ -1930,36 +1929,6 @@ function builtInDriver(
   return async (turn, context) => {
     await context.recordChild?.({ kind: 'host' })
     return native(turn, context)
-  }
-}
-
-export function nativeDriver(
-  host: NativeAgentHost,
-  selection: NonNullable<SessionInputDto['agent']>,
-): SessionDriver {
-  return async (turn, context) => {
-    const env = agentEnvironment(host, selection, context.cwd)
-    if (selection.provider === 'codex') {
-      await privateDirectory(env.CODEX_HOME!)
-      return runCodexSession(
-        host,
-        selection,
-        turn,
-        context.cwd,
-        env,
-        context.signal,
-        context.rawOutput,
-      )
-    }
-    return runClaudeSession(
-      host,
-      selection,
-      turn,
-      context.cwd,
-      env,
-      context.signal,
-      context.rawOutput,
-    )
   }
 }
 
