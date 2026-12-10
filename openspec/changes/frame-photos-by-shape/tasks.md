@@ -3,8 +3,8 @@
 ## Plan context
 
 - Proposal: [proposal.md](proposal.md); reuse recommendation: custom CSS on the existing stack, no new dependency.
-- Design: [design.md](design.md) (D1–D7).
-- Spec: [photo-framing](specs/photo-framing/spec.md), a new capability.
+- Design: [design.md](design.md) (D1–D8).
+- Specs: [photo-framing](specs/photo-framing/spec.md), a new capability; MODIFIED deltas for [capture-media](specs/capture-media/spec.md) and [processing-workspace](specs/processing-workspace/spec.md).
 - Change name: `frame-photos-by-shape`; item BI-044 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
@@ -20,7 +20,7 @@ Check a box only after its work is done and verified, and stage the `tasks.md` u
 | 3. Capture justified rows                            | Behaviour          | Task 1 (geometry only) | Spec: Capture shows evidence in justified rows                                                       |
 | 4. Evidence viewer by shape, with a rail             | Behaviour          | Task 1                 | Spec: the evidence viewer fits by the page's shape; Review places observations beside portrait pages |
 | 5. Processing › Images cards                         | Behaviour          | Tasks 1, 4             | Spec: stage scenarios for Processing › Images; image fails                                           |
-| 6. Bounded editor, file viewer and question pictures | Behaviour          | Task 1                 | Spec: region editor scenario; question pictures keep a bounded size                                  |
+| 6. Bounded editor, file viewer and question pictures | Behaviour          | Task 1                 | Spec: region editor scenario; question pictures keep a bounded size; `processing-workspace` delta                                  |
 | 7. Region chips beside readings                      | Behaviour          | Task 1                 | Spec: region chips take their width from the region; image arrives late                              |
 | 8. Sync specs and archive                            | Lifecycle          | Tasks 1–7 merged       | Change archived                                                                                      |
 
@@ -32,7 +32,7 @@ Check a box only after its work is done and verified, and stage the `tasks.md` u
 | PR-B   | Capture's evidence grid as justified rows                                                                           | Task 3                  | One component with its own drag, selection and upload behaviour; reviewed on its own             | PR-A merged (geometry module) | `main`; `feat/frame-photos-by-shape-capture`; `feat(frame-photos-by-shape): lay Capture out in justified rows`        | As PR-A, plus Capture browser captures at 1440 and 390 px                |
 | PR-C   | The evidence viewer fits by shape with the observation rail; Processing › Images as equal stage cards               | Tasks 4, 5              | Both change the viewer and its callers together                                                  | PR-A merged                   | `main`; `feat/frame-photos-by-shape-viewer`; `feat(frame-photos-by-shape): fit the evidence viewer by shape`          | As PR-A, plus Review › Lots and Processing › Images captures             |
 | PR-D   | Region editor, Capture file viewer and question pictures bounded; region chips beside readings; history crops sized | Tasks 6, 7              | The remaining surfaces, each a small box change on the shared primitives                         | PR-A merged                   | `main`; `feat/frame-photos-by-shape-surfaces`; `feat(frame-photos-by-shape): bound editors, figures and region chips` | As PR-A, plus Examine, Map and question captures                         |
-| PR-Z   | Sync the delta spec into the main specs and archive the change                                                      | Task 8                  | Closes the change after its work merges                                                          | PR-A to PR-D merged           | `main`; `docs/frame-photos-by-shape-archive`; `docs(frame-photos-by-shape): sync specs and archive`                   | Overlap check, strict validation, no unchecked box, review, CI green     |
+| PR-Z   | Sync the three delta specs into the main specs and archive the change                                                      | Task 8                  | Closes the change after its work merges                                                          | PR-A to PR-D merged           | `main`; `docs/frame-photos-by-shape-archive`; `docs(frame-photos-by-shape): sync specs and archive`                   | Overlap check, strict validation, no unchecked box, review, CI green     |
 
 The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-photos-by-shape): plan photo framing`).
 
@@ -94,13 +94,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Outcome: Capture's grids lay whole photos in rows of one height, with clamped, labelled extremes.
 
-- Scope and approach: paths under `frontend/src/components/`: `ui/EvidenceTile.tsx` (`EvidenceGrid`, `EvidenceTile`), `media/EvidenceDragHandle.tsx` (sets the ratio on the grid child), `media/EvidenceGroupPanel.tsx` (computes it), `media/EvidenceFileTile.tsx` (passes the clamp to the caption) and `media/UploadTile.tsx` (keeps 4:3) (D4).
+- Scope and approach: paths under `frontend/src/components/`: `ui/EvidenceTile.tsx` (`EvidenceGrid`, `EvidenceTile`), `media/EvidenceDragHandle.tsx` (sets the ratio on the grid child), `media/EvidenceGroupPanel.tsx` (computes it), `media/EvidenceFileTile.tsx` (passes the clamp to the caption) and `media/UploadTile.tsx` (keeps 4:3) (D4). The kind tag moves to the caption, and `EvidenceFileTile`'s `sizes` follows the tile width.
 
 - Prerequisites: Task 1's geometry.
 
 - Acceptance: spec "Capture shows evidence in justified rows" scenarios.
 
-- TDD approach: tests expect the drag card's ratio property, the "Page" and "Wide" captions, and 4:3 without a page; they fail before the change. Row layout is checked in a browser, since jsdom does not lay out.
+- TDD approach: tests expect the drag card's ratio property, the "Tall" and "Wide" captions, the kind tag in the caption, and 4:3 without a page; they fail before the change. Row layout is checked in a browser, since jsdom does not lay out.
 
 - Verification: Capture, drag, selection and removal tests; browser captures at 1440, 1024, 720 and 390 px.
 
@@ -112,7 +112,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 3.3 GREEN: implement the rows and the spacer; run Capture tests.
 
-- [ ] 3.4 Check rows in the browser at the four widths, light and dark, including that a phone tile's handle and checkbox do not overlap; attach captures.
+- [ ] 3.4 Check rows in the browser at the four widths, light and dark, including that the narrowest tile's handle and checkbox do not overlap and its actions button is whole; attach captures.
 
 ## 4. Evidence viewer by shape, with a rail
 
@@ -138,9 +138,9 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 4.3 GREEN: implement fit by shape and the rail slot; pass `LotObservations` from `LotEvidence`, keeping it on its own when media is missing; update existing viewer tests with height stubs and the rewritten density case; run the tests.
 
-- [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
-
 - [ ] 4.4 Check Review › Lots in the browser with portrait and landscape lots; attach captures.
+
+- [ ] 4.5 Update the evidence viewer's description in `frontend/ARCHITECTURE.md`.
 
 ## 5. Processing › Images cards
 
@@ -178,7 +178,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Prerequisites: Task 1.
 
-- Acceptance: spec region editor scenario; "Question pictures keep a bounded size".
+- Acceptance: spec region editor scenario; "Question pictures keep a bounded size"; the `processing-workspace` delta's "Tall picture alone".
 
 - TDD approach: tests expect the thumbnails' shared height and clamped widths and the editor's capped width style; they fail today. Overlay alignment is checked in the browser.
 
@@ -202,13 +202,13 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Outcome: Examine, Review observations, unassigned observations and session history show region chips with widths from the region, and history crops reserve their box.
 
-- Scope and approach: `processing/ExamineView.tsx`, `operator/LotObservations.tsx`, `operator/UnassignedObservations.tsx`, `processing/history-styles.ts` and its two callers, `processing/ObservationReading.tsx` (pixel region dimensions, plain fit for other regions) and `processing/PhotoViewDetails.tsx` (`view.delivered`) (D6, D7). Chips are 56 px in Examine and 64 px in Review.
+- Scope and approach: `processing/ExamineView.tsx`, `operator/LotObservations.tsx`, `operator/UnassignedObservations.tsx`, `processing/history-styles.ts` and its two callers, `processing/ObservationReading.tsx` and `processing/PhotoViewDetails.tsx`, plus `PhotoStage` accepting an image without dimensions (D6, D7). Chips are 56 px in Examine and 64 px in Review.
 
 - Prerequisites: Task 1.
 
 - Acceptance: spec "Region chips take their width from the region"; "Image arrives late" and "Crop of unknown shape"; `capture-media` narrow-region scenario.
 
-- TDD approach: tests expect a 96 px chip for a 3:2 region at 64 px and a fitted 192 px chip for a slip line, and history crops in a fixed box with or without dimensions; they fail today.
+- TDD approach: tests expect a 96 px chip for a 3:2 region at 64 px and a fitted 192 px chip for a slip line, and history crops in a constant 240 × 160 box on a blurred copy; they fail today.
 
 - Verification: touched component tests and browser captures.
 
@@ -232,7 +232,7 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - [ ] 8.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
 
-- [ ] 8.2 Run the overlap check, then sync the delta spec into `openspec/specs/photo-framing/spec.md`.
+- [ ] 8.2 Run the overlap check, then sync the three deltas: `photo-framing` (new), `capture-media` and `processing-workspace`.
 
 - [ ] 8.3 Record final open items in `notes.md`, archive the change and update the index link and BI-044's status.
 

@@ -20,7 +20,7 @@ Every evidence image surface SHALL take its box size from the layout and the pag
 
 - **GIVEN** a session history entry whose crop has no pixel dimensions on the client
 - **WHEN** it renders
-- **THEN** the crop fits whole in the same fixed box, without the blurred copy.
+- **THEN** the crop fits whole in the same fixed box, on its blurred copy.
 
 #### Scenario: Image fails
 
@@ -30,7 +30,13 @@ Every evidence image surface SHALL take its box size from the layout and the pag
 
 ### Requirement: The stage fits the whole photo over its own blurred copy
 
-A stage SHALL show the whole image, centred and as large as fits its box, and SHALL fill the area the image leaves with a blurred, dimmed copy of the same image rather than flat bars. The copy SHALL be decorative: hidden from assistive technology, never focusable, and loaded from the same image source. Stages SHALL be used by the evidence viewer, Processing › Images cards, the region editor, the Capture file viewer, question pictures and session history crops.
+A stage SHALL show the whole image, centred and as large as fits its box, and SHALL fill the area the image leaves with a blurred, dimmed copy of the same image rather than flat bars. The copy SHALL be decorative and load from the same source. Stages SHALL be used by the evidence viewer, Processing › Images cards, the region editor, the Capture file viewer, question pictures and session history crops.
+
+#### Scenario: Blurred copy stays decorative
+
+- **GIVEN** any stage showing a photo on its blurred copy
+- **WHEN** assistive technology or the keyboard moves through the page
+- **THEN** the copy is hidden from it and never takes focus, and the browser fetches one image for both layers.
 
 #### Scenario: Landscape photo in a Processing › Images card
 
@@ -100,7 +106,13 @@ An observation shown beside its reading (Examine regions at 56 px, Review observ
 
 ### Requirement: Capture shows evidence in justified rows of whole photos
 
-Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile always has room for its handle, checkbox and actions; a page beyond that SHALL fill its clamped preview with its top (a page) or centre (a strip) in view, and its caption SHALL say "Page" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
+Capture's evidence grids SHALL lay tiles in rows of one height, each tile's preview as wide as its page's ratio, so every full row ends flush with the grid's right edge. Ratios SHALL be clamped to between 0.75 and 2.4, so a tile always has room for its handle, checkbox and actions; a page beyond that SHALL fill its clamped preview with its top (a page) or centre (a strip) in view, and its caption SHALL say "Tall" or "Wide". Uploading, preparing and failed tiles SHALL take 4:3.
+
+#### Scenario: Controls on the narrowest tile
+
+- **GIVEN** a clamped PDF page tile, the narrowest tile a row can hold
+- **WHEN** it renders
+- **THEN** its corner holds only the drag handle and checkbox, and its caption names the kind, "Document".
 
 #### Scenario: Mixed orientations
 
@@ -112,13 +124,13 @@ Capture's evidence grids SHALL lay tiles in rows of one height, each tile's prev
 
 - **GIVEN** a one-page receipt PDF of 1240 × 3200 among photos
 - **WHEN** Capture renders it
-- **THEN** its preview is 0.75 wide for its height, shows the top of the page, its caption says "Page", and its row stays the same height as the others.
+- **THEN** its preview is 0.75 wide for its height, shows the top of the page, its caption says "Document · Tall", and its row stays the same height as the others.
 
 #### Scenario: Phone
 
 - **GIVEN** Capture at 390 px wide
 - **WHEN** the grid renders
-- **THEN** a row holds at least two portrait photos, and each tile's 44 px handle and checkbox sit apart without overlapping.
+- **THEN** a row holds at least two portrait photos; on the narrowest tile the 44 px handle and checkbox sit apart without overlapping, and the actions button stays whole in the caption, with the file name shortened.
 
 #### Scenario: Selection and dragging unchanged
 
@@ -152,13 +164,13 @@ The evidence viewer SHALL keep one stage height for portrait, landscape and docu
 
 - **GIVEN** a 3000 × 1000 strip in a 640 px wide stage
 - **WHEN** the viewer opens it at Fit
-- **THEN** the strip shows at 640 px wide and the stage shortens to about 213 px, never below 160 px.
+- **THEN** the strip shows at 640 px wide and the stage shortens to about 213 px, never below 160 px. A strip that would be taller than the normal stage at full width fits by height instead.
 
 #### Scenario: Document page
 
 - **GIVEN** a 1240 × 3200 slip page
 - **WHEN** the viewer opens it at Fit
-- **THEN** the page fills the stage's width with its top in view and the rest reachable by scrolling inside the stage.
+- **THEN** the page fills the stage's width with its top in view and the rest reachable by scrolling inside the stage. This is the one case where a stage does not show the whole page at Fit.
 
 #### Scenario: Zoom from fit
 
@@ -190,7 +202,7 @@ Review › Lots SHALL place the lot's observations beside the viewer's stage whe
 
 ### Requirement: Question pictures keep a bounded size
 
-A question picture shown in a card (the drawer, step page, session page and Answered line) SHALL fit within a height cap with its marks staying on the points they mark, and thumbnails in one strip SHALL share one height, their widths following each picture's ratio within the Capture limits. The larger dialog SHALL fit each picture in its stage.
+A question picture shown in a card (the drawer, step page, session page and Answered line) SHALL fit within a height cap with its marks staying on the points they mark, and thumbnails in one strip SHALL share one height, their widths following each picture's ratio between 0.6 and 2.4 times the height. The larger dialog SHALL fit each picture in its stage.
 
 #### Scenario: Portrait figure in the drawer
 

@@ -44,7 +44,7 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 
 #### Scenario: Fitted portrait page on a high-density screen
 
-- **GIVEN** the evidence viewer showing a 3024 × 4032 photo fitted at zoom 1 into a stage 460 px high, so it renders 345 px wide, at a device pixel ratio of 3
+- **GIVEN** the evidence viewer showing a 3024 × 4032 photo fitted at zoom 1 into a stage 460 px high, so it renders about 345 px wide, at a device pixel ratio of 3
 - **WHEN** it first renders
 - **THEN** it loads the `view` rendition or smaller, because 1035 pixels is within the `view` width, and the full-resolution page only once zoom takes it beyond.
 
@@ -57,7 +57,7 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 #### Scenario: Open on its own
 
 - **GIVEN** a page in the Processing images list
-- **WHEN** the operator opens it
+- **WHEN** the operator follows its "Open exact original preview" link
 - **THEN** the full-resolution page opens.
 
 #### Scenario: Missing rendition

@@ -26,7 +26,14 @@ None yet.
   - session history crops are a fixed box, not chips, with both callers' dimension sources named;
   - Processing › Images cards open the viewer in a dialog and keep their preview links.
   - Non-blocking points folded in: measuring the viewer root separately from the stage, the zoom scroller's composition, observations without media, the figure cap living in `FigureTile`, chip heights per surface, surfaces left unchanged, `frontend/ARCHITECTURE.md` updates, and reverting stray index blank lines.
-- **Pre-review impact check for round 2:** the fixes touch only planning text. Searched the change for every renamed rule (`fitsTile`, `chipWidth`, `0.6`, `BI-042`, `session history`, `full width`) and updated each match in the proposal, specs, design and tasks.
+- **2026-12-11T16:40+11:00, pre-review impact check for round 2:** the fixes touch only planning text. Searched the change for every renamed rule and updated each match: `fitsTile`/`chipWidth` (design D1 table, D7, verification; tasks 1.2, 2.3), `0.6` (spec Capture requirement and receipt scenario, design D1 and D4; thumbnails stay at 0.6), `BI-042` (proposal, tasks, index), `session history` (spec chip and stage requirements, design D6), `full width` (processing-workspace delta).
+- **2026-12-11T17:05+11:00, plan review round 2:** five blocking findings, all fixed:
+  - the narrowest Capture tile had no room for the "Document" tag and the actions button, so the tag moves to the caption, desktop rows grow to 160 px, and the clamp word is "Tall" or "Wide" by `pageShape`;
+  - thumbnail limits now read 0.6–2.4 in the requirement;
+  - the stage requirement excepts a document in the viewer, and history crops always use the blurred copy in a constant box;
+  - the archive task names all three deltas;
+  - every entry here carries a timestamp.
+  - Non-blocking points folded in: the strip stage height formula, the row spacer's exclusion, Capture `sizes`, Images placeholders and the "Open on its own" wording, the rail in empty states, the `processing-workspace` delta's owning task, a thumbnail touch minimum, BI-044 status Planned, and small text fixes.
 
 ## Open items
 

@@ -264,7 +264,7 @@ Settings › Agents saves each control as it changes and each credential as its 
 Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
 
 - Change: `frame-photos-by-shape`
-- Status: In progress
+- Status: Planned
 - Size: L — shared frame components and geometry applied across about fifteen image surfaces, in four PRs after the plan.
 - Prerequisites: None.
 - OpenSpec: [frame-photos-by-shape](../openspec/changes/frame-photos-by-shape/)
