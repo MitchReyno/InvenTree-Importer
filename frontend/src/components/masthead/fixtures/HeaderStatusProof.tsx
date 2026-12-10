@@ -141,6 +141,95 @@ function stagesWork(paused: boolean): HeaderWorkDto {
   }
 }
 
+const otherBatch = '10000000-0000-4000-8000-000000000009'
+const quietMatch = {
+  questions: 0,
+  waiting_questions: 0,
+  searching: 0,
+  unavailable: 0,
+  unsettled: 0,
+}
+
+/**
+ * A `/7` batch going through Match beside an earlier-pipeline batch at Inventory: Match asks about
+ * one lot and searches InvenTree for another while Research works on the two it has settled, and
+ * holds their Research and Images; the other batch's Inventory job runs.
+ */
+function matchWork(): HeaderWorkDto {
+  const job = (n: number, batch: string, stage: string, state: 'running') =>
+    ({
+      kind: 'processing' as const,
+      id: `3000000${n}-0000-4000-8000-00000000000${n}`,
+      batch_id: batch,
+      attempt_id: `3000000${n}-0000-4000-8000-00000000000${n}`,
+      stage,
+      state,
+      input_current: true,
+      occupies_lane: true,
+      blocked_code: null,
+      steps: [{ stage, state }],
+      steps_complete: false,
+    }) as HeaderWorkDto['work'][number]
+
+  return {
+    ...identity,
+    observed_at: new Date().toISOString(),
+    work: [job(1, batchId, 'research', 'running'), job(2, otherBatch, 'inventory', 'running')],
+    active_sessions: [
+      {
+        attempt_id: '30000001-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        job_id: '30000001-0000-4000-8000-000000000001',
+        stage: 'research',
+        state: 'running',
+        selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+        actual_model: 'claude-sonnet-5-5',
+        progress: 'responding',
+        occupies_lane: true,
+        session_state: 'running',
+        latest_status: { text: 'Checking the reel label against the datasheet', at: minutesAgo(1) },
+        current: true,
+      },
+    ],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 4,
+        steps: {
+          examine: { ...noWork, jobs: 1, ready: 1 },
+          research: { ...noWork, jobs: 2, ready: 1, running: 1, ready_lots: 1 },
+          images: { ...noWork, jobs: 1, ready: 1, ready_lots: 1 },
+          inventory: noWork,
+        },
+        match_work: {
+          examine: { ...quietMatch, questions: 1, searching: 1, unsettled: 2 },
+          research: quietMatch,
+          open_questions: 1,
+          held: { research: { choice: 1, other: 1 }, images: { choice: 1, other: 1 } },
+        },
+      },
+      {
+        batch_id: otherBatch,
+        paused: false,
+        lots: 3,
+        steps: {
+          examine: { ...noWork, jobs: 1, ready: 1 },
+          research: { ...noWork, jobs: 3, ready: 3, ready_lots: 3 },
+          images: { ...noWork, jobs: 3, ready: 3, ready_lots: 3 },
+          inventory: { ...noWork, jobs: 3, ready: 2, running: 1, ready_lots: 2 },
+        },
+      },
+    ],
+    match_batches: [batchId],
+    paused_batches: [],
+    paused_truncated: false,
+    work_truncated: false,
+    sessions_truncated: false,
+    lane_occupied: true,
+  }
+}
+
 type Scenario =
   | 'connected'
   | 'unavailable'
@@ -153,6 +242,7 @@ type Scenario =
   | 'transport-stale'
   | 'stages'
   | 'attention'
+  | 'match'
 
 const keepBootstrap = () => undefined
 
@@ -203,6 +293,30 @@ export function HeaderStatusProof() {
     work: async () => {
       if (scenario.current === 'offline') {
         throw new Error('owned_fixture_offline')
+      }
+      if (scenario.current === 'match') {
+        const matched = matchWork()
+        // The batch screen's attention read gives the same counts as the header's.
+        const counted = matched.batch_steps![0]
+        const attentionKey = serverQueryKey(scope, 'attention', batchId, '4')
+        const counts: BatchAttentionDto = {
+          ...attention,
+          processing: {
+            questions: 1,
+            failed: 0,
+            running: 1,
+            lots: counted.lots,
+            paused: counted.paused,
+            steps: counted.steps,
+            match_work: counted.match_work,
+          },
+        }
+        void cache.fetchQuery({
+          queryKey: attentionKey,
+          queryFn: freshReads(cache).track(attentionKey, async () => counts),
+          staleTime: 0,
+        })
+        return matched
       }
       if (scenario.current === 'stages') {
         const staged = stagesWork(paused.current)
@@ -370,6 +484,7 @@ export function HeaderStatusProof() {
                 'transport-stale',
                 'stages',
                 'attention',
+                'match',
               ] satisfies Scenario[]
             ).map((state) => (
               <button

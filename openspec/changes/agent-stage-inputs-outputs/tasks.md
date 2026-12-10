@@ -429,7 +429,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 
 - [x] 15.1 RED: write the read and popover tests.
 - [x] 15.2 GREEN: implement Match within Examine and Research.
-- [ ] 15.3 Run the checks, and record the demo video.
+- [x] 15.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up
 
