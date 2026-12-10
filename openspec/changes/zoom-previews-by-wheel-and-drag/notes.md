@@ -217,6 +217,17 @@ The design (D1, D2, D4, D7 and the state table) was amended to match each of the
   - **Live region:** both surfaces use `useSettledZoom`; searched `aria-live` in both files.
   - **Seed search:** twenty seeds were rerun after the fixes.
 
+- **2026-12-11T08:19+11:00, PR-A review round 2 (e7c1f1a1):** one blocking finding, fixed.
+  - **F1, still events after a gesture:** still events after a gesture ended were still applied by the old owner, which re-bound the non-passive window listener. This is the same class as round 1's B2. The shared rule: a still event touches no gesture state except to end an expired gesture's ownership. My round 2 impact check listed the timing state but missed `owner`. Now a still event 200 ms or more after the last moving event clears the owner, and a still event never holds the window listener. There is a regression test, and the seeded generator now sends still events at varied gaps; twenty seeds pass.
+  - **F2, non-blocking, fixed:** a Safari pinch stops once the preview is disabled, with a test. It is the same sibling search miss as F1: the `disabled` search must cover every handler.
+  - **F3, non-blocking, accepted:** the gesture gap is measured on two clocks. It is recorded under the design's risks.
+  - **F4, non-blocking, fixed:** the cursor attribute is written only when it changes.
+- **2026-12-11T08:19+11:00, pre-review impact check for round 3.**
+  - **`owner`:** searched `owner` and `ownsGesture`. It is set by `claimGesture`, cleared by a new moving gesture or an expired still event, and read by `handleWheel` and `handleWindowWheel`. Both now see no owner after an expired still event.
+  - **Every handler for `disabled`:** searched `options.current.disabled` and `disabled` in `usePanZoom.ts`. It is checked by `handleWheel`, `applyWheel` (so also the window listener), `handleGestureStart`, `handleGestureChange`, `handlePointerDown`, `handlePointerMove` and the cursor. `handleGestureEnd` only clears.
+  - **`holdGesture`:** reached only from `applyWheel`, now only for moving events.
+  - **`showPanCursor` callers:** bind, the zoom effect, moves and `endDrag`. All get the write-on-change behaviour.
+
 ## Open items
 
 - Touch pinch, touch pan and pen drag are out of scope (design D4 and risks).

@@ -179,10 +179,17 @@ function inDragArea(element: HTMLElement, x: number, y: number) {
 
 /** The hand over the scroller: closed while panning, open while the content can be dragged. */
 function showPanCursor(element: HTMLElement, dragging: boolean, disabled: boolean) {
+  let pan: string | undefined
   if (dragging) {
-    element.dataset.pan = 'dragging'
+    pan = 'dragging'
   } else if (!disabled && overflows(element)) {
-    element.dataset.pan = 'ready'
+    pan = 'ready'
+  }
+  if (element.dataset.pan === pan) {
+    return
+  }
+  if (pan) {
+    element.dataset.pan = pan
   } else {
     delete element.dataset.pan
   }
@@ -295,6 +302,9 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
     if (event.cancelable) {
       event.preventDefault()
     }
+    if (event.deltaX === 0 && event.deltaY === 0) {
+      return
+    }
     holdGesture()
     const deltaY = pixels(event.deltaY, event.deltaMode)
     const next = wheelZoom(session.target.current, deltaY, options.range)
@@ -362,6 +372,10 @@ function bindWheel(element: HTMLElement, session: Session): () => void {
 
   function handleGestureChange(event: Event) {
     if (!safariPinch) {
+      return
+    }
+    if (session.options.current.disabled) {
+      safariPinch = null
       return
     }
     event.preventDefault()

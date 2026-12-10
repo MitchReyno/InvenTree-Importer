@@ -24,12 +24,16 @@ export function startsGesture(event: WheelEvent): boolean {
   if (known !== undefined) {
     return known
   }
-  // A still event, such as a trackpad's phase marker, neither starts nor extends a gesture.
+  const gap = event.timeStamp - lastTime
+  // A still event, such as a trackpad's phase marker, neither starts nor extends a gesture, but
+  // one after the gesture has ended leaves it with no owner.
   if (event.deltaX === 0 && event.deltaY === 0) {
+    if (gap < 0 || gap >= GESTURE_GAP_MS) {
+      owner = null
+    }
     starts.set(event, false)
     return false
   }
-  const gap = event.timeStamp - lastTime
   const isNew = gap < 0 || gap >= GESTURE_GAP_MS || event.ctrlKey !== lastCtrl
   lastTime = event.timeStamp
   lastCtrl = event.ctrlKey

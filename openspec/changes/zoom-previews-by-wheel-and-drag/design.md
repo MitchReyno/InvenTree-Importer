@@ -162,7 +162,7 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
 | Ref | Meaning | Set | Cleared | Read |
 | --- | --- | --- | --- | --- |
 | Window wheel time and ctrl | When the last moving wheel event anywhere was seen, and its ctrl key (module state in `wheel-gesture.ts`) | The first listener to see a moving wheel event | Superseded by the next moving event | Gesture start (D2), cached per event |
-| Gesture owner | The owner decided on a gesture's first event | First event of a gesture | 200 ms after the gesture's last event, or a change in `ctrlKey` | Every event of the gesture |
+| Gesture owner | The owner decided on a gesture's first event | First event of a gesture | The next moving or still wheel event 200 ms or more after the gesture's last event, or a change in `ctrlKey` | Every event of the gesture |
 | Target zoom | The zoom the latest wheel event asked for | Each zooming wheel event | When the rendered zoom matches, or on any other zoom change | The next wheel event |
 | Pending anchor | Image fraction and pointer offset, with target zoom and element | A zooming wheel event | The layout effect that applies it; any other zoom change or a Whole photo switch; element replaced | The layout effect |
 | Drag | Pointer id, start point, start scroll, whether it has moved 4 px (and so captured) | `pointerdown` inside the stage, off its scrollbars | `pointerup`, `pointercancel`, `lostpointercapture`, a move with no button held, `contextmenu`, window `blur`, the next press, element replaced, a move while `disabled` | Move |
@@ -235,6 +235,7 @@ Frontend-only behaviour with no stored state. Rolling back is reverting the PR.
 ## Risks and open decisions
 
 - **Risk: wheel ownership surprises.** D2's table is the one rule, and each row has a test and a browser check. A slow mouse wheel, with notches more than 200 ms apart, scrolling the page up past the viewer at Fit starts a new gesture over the stage and zooms in (row 7); the next backward notch then zooms back out. Accepted for now: a longer gap (Firefox groups wheel input over about 1.5 s) would hold the page after a real pause instead.
+- **Risk: two clocks for one gap.** Gestures are timed by event timestamps, but the owner's window listener is removed by a 200 ms timer. If a long task delays input past the timer, a queued event that still belongs to the gesture reaches only the scroller's listener: over the stage it still zooms; beyond it the page scrolls. Accepted: it needs a stall of over 200 ms in the middle of a gesture whose pointer has left the stage.
 - **Deferred limit: touch pinch and pan, and pen drag.** Out of scope (proposal and D4). Touch keeps native scrolling. Not filed until someone asks for them.
 - **Related:** BI-046 (opening a document at the cited observation) will also set the viewer's scroll position. D3's anchor is discarded on any zoom change, so the two don't fight.
 - **Raised with Mitch, not blocking:** the slow-wheel trade-off above. The plan keeps 200 ms; a longer gap is a one-constant change if he prefers it.

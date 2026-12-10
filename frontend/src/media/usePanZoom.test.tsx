@@ -552,6 +552,50 @@ describe('wheel', () => {
     expect(event?.defaultPrevented).toBe(false)
   })
 
+  test('a still wheel event after an owned gesture ends is left to the page', () => {
+    const added = vi.spyOn(window, 'addEventListener')
+    try {
+      render(<Harness initial={2} />)
+      act(() => {
+        wheel(picture(), { deltaY: -100 })
+      })
+      added.mockClear()
+      let still: WheelEvent | undefined
+      let elsewhere: WheelEvent | undefined
+      act(() => {
+        still = wheel(picture(), { gap: 1000 })
+        elsewhere = wheel(document.body, { gap: 50 })
+      })
+      expect(still?.defaultPrevented).toBe(false)
+      expect(elsewhere?.defaultPrevented).toBe(false)
+      expect(added.mock.calls.some(([type]) => type === 'wheel')).toBe(false)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  test('a Safari pinch stops zooming once the preview is disabled', () => {
+    const { rerender } = render(<Harness initial={1.5} />)
+
+    function gesture(type: string, scale: number) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { scale, clientX: 250, clientY: 200 })
+      picture().dispatchEvent(event)
+      return event
+    }
+
+    act(() => {
+      gesture('gesturestart', 1)
+    })
+    rerender(<Harness initial={1.5} disabled />)
+    let change: Event | undefined
+    act(() => {
+      change = gesture('gesturechange', 1.5)
+    })
+    expect(change?.defaultPrevented).toBe(false)
+    expect(shownZoom()).toBeCloseTo(1.5, 5)
+  })
+
   test('Safari pinch gestures zoom by scale, and their ctrl-wheel twins do not zoom again', () => {
     render(<Harness />)
 
@@ -959,6 +1003,20 @@ test('seeded random sequence keeps zoom, drag, anchor and click invariants', () 
       if (zoom !== wheelTarget) {
         const max = Math.max(0, PICTURE.width * zoom - STAGE.width)
         expect(scroller().scrollLeft).toBe(Math.min(before, max))
+      }
+    },
+    () => {
+      const gap = [16, 100, 300, 1000][nextInt(4)]
+      log.push(`still wheel after ${gap} ms`)
+      const zoom = shownZoom()
+      let still: WheelEvent | undefined
+      act(() => {
+        still = wheel(nextInt(2) === 0 ? picture() : document.body, { gap })
+      })
+      expect(shownZoom()).toBe(zoom)
+      // Past the gap no gesture is held, so nothing claims a still event.
+      if (gap >= 200) {
+        expect(still?.defaultPrevented).toBe(false)
       }
     },
     () => {
