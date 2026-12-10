@@ -34,8 +34,10 @@ async function accountOf(auth: string | undefined) {
 }
 
 test('the fake reports a ChatGPT account only for an auth file holding its tokens', async () => {
-  const jwt = (payload: string) =>
-    ['{"alg":"none"}', payload, ''].map((part) => Buffer.from(part).toString('base64url')).join('.')
+  const jwt = (payload: string, signature = 'inert') =>
+    ['{"alg":"none"}', payload, signature]
+      .map((part) => Buffer.from(part).toString('base64url'))
+      .join('.')
   const tokens = {
     access_token: 'a',
     refresh_token: 'r',
@@ -53,6 +55,7 @@ test('the fake reports a ChatGPT account only for an auth file holding its token
   for (const [name, idToken] of [
     ['no ID token', undefined],
     ['an ID token that is not a JWT', 'inert'],
+    ['a JWT with an empty signature', jwt('{"sub":"fixture"}', '')],
     ['a JWT whose payload is not JSON', jwt('not json')],
     ['a JWT whose payload is not an object', jwt('[1]')],
   ] as const) {

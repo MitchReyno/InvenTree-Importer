@@ -120,8 +120,8 @@ const canarySecrets = () => {
 }
 /**
  * Whether `CODEX_HOME/auth.json` loads as the pinned CLI loads it (codex-rs/login `storage.rs`
- * and `token_data.rs`, rust-v0.166.0): ChatGPT tokens whose `id_token` is a JWT with a JSON
- * object payload, and string access and refresh tokens.
+ * and `token_data.rs`, rust-v0.166.0): ChatGPT tokens whose `id_token` is a JWT of three
+ * nonempty segments with a JSON object payload, and string access and refresh tokens.
  */
 const codexSignedIn = () => {
   try {
@@ -130,7 +130,9 @@ const codexSignedIn = () => {
     )
     const parts = typeof tokens?.id_token === 'string' ? tokens.id_token.split('.') : []
     const claims =
-      parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null
+      parts.length === 3 && parts.every(Boolean)
+        ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+        : null
     return (
       claims !== null &&
       typeof claims === 'object' &&
