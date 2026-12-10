@@ -358,9 +358,9 @@ The intake server SHALL be the only component that asks a guest to check, hold, 
 
 #### Scenario: Older guest image
 
-- **GIVEN** a paired guest image without held credentials
-- **WHEN** the server asks it to check a token
-- **THEN** the check is refused, the stored token is unchanged, and the dialog can say the agent VM needs an update
+- **GIVEN** a paired guest image that doesn't advertise held credentials
+- **WHEN** the operator checks a token or saves a credential change
+- **THEN** the server sends it no command, the stored token is unchanged, and the dialog or Save bar says the agent VM needs an update
 
 #### Scenario: Not the paired worker
 

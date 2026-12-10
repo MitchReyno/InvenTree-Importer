@@ -80,6 +80,12 @@ Save SHALL check the page as it would be after the save, counting held credentia
 - **WHEN** the operator writes new-batch instructions and chooses Save changes
 - **THEN** Save is refused because no provider is on. Once they turn Claude on, sign in and save again, the instructions, the provider and the sign-in all save together.
 
+#### Scenario: Host profile key from the worker environment
+
+- **GIVEN** the host profile, Claude on with an API key set in the worker environment, and no hold
+- **WHEN** the operator changes new-batch instructions and chooses Save changes
+- **THEN** the save succeeds, because the key's presence counts without the key leaving the worker. With no key set there, Save is refused for Claude's missing key.
+
 ### Requirement: Credential changes held until the page saves
 
 Each provider card SHALL offer the dialog for its selected sign-in method, on or off. A dialog SHALL have the agent VM check a new credential and hold it unsaved, and Use SHALL add it to the draft, releasing any hold it replaces there. Removal and sign-out SHALL be draft changes, after which the card offers Add or Sign in again. The pill SHALL describe what is in place until Save. The browser SHALL keep only a hold reference. A hold SHALL expire an hour after its check.
@@ -584,6 +590,34 @@ When the provider lists no models for its sign-in, as the pinned Claude CLI does
 - **GIVEN** Claude's subscription signed in in the agent VM with a setup token, and Anthropic's models endpoint answering it
 - **WHEN** a Claude picker opens or the Claude card shows
 - **THEN** the picker lists Claude's models by exact ID with the effort levels each accepts, the card says how many and that they were read from Anthropic’s models API in the agent VM, and no setup-token notice shows.
+
+### Requirement: Sign-in failures shown apart from the status
+
+When a provider's most recently queued session, in either sign-in mode, used its subscription and its retained provider error shows the provider refused sign-in (Claude `authentication_failed`, Codex `unauthorized`, or HTTP 401), its card's credential row SHALL show a warning mark whose help button says "Last session couldn't sign in" with its time, without changing the status pill or adding a line. Missing credentials or an unreachable guest SHALL NOT show it, and a newer session that didn't fail sign-in hides it.
+
+#### Scenario: A session that couldn't sign in
+
+- **GIVEN** a saved Claude token, and the latest Claude subscription session failed with a sign-in failure
+- **WHEN** the card renders
+- **THEN** the pill still says "Token saved", the card keeps its four rows, and the credential row's warning help says "Last session couldn't sign in" with its time.
+
+#### Scenario: Missing token or unreachable guest
+
+- **GIVEN** the latest Claude session failed because no token was stored, or the guest couldn't be reached
+- **WHEN** the card renders
+- **THEN** no "Last session couldn't sign in" warning shows.
+
+#### Scenario: A newer API-key session
+
+- **GIVEN** a Claude subscription session refused sign-in, followed by a Claude API-key session that succeeded
+- **WHEN** the card renders
+- **THEN** no "Last session couldn't sign in" warning shows.
+
+#### Scenario: Two sessions queued together
+
+- **GIVEN** a Claude subscription session that was refused sign-in and a Claude API-key session queued at the same time
+- **WHEN** the card renders
+- **THEN** no "Last session couldn't sign in" warning shows.
 
 ## REMOVED Requirements
 

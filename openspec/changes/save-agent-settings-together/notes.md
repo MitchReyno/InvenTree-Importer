@@ -160,3 +160,29 @@ GPT-6.2 Sol found 1 critical and 9 important issues, all fixed.
 - **Readers of the target identity:** catalogue publication, readiness and phase 2 all read it from the decision row.
 - **`codex-holds` references:** all replaced; the search found tasks 2 and design decision 7.
 - **Launchers:** both are named in decisions 6 and 7, the state table and task 3.
+
+## 2026-12-10T17:20+11:00 — Plan review round 4 (def14600)
+
+GPT-6.2 Sol found 1 critical and 9 important issues. I checked each against the code (`relay.mjs:323-330`, `coordinator.ts:391-401`, `shared-vm/credential-command.ts:71-80`, `environment.ts:84-90`, main app-settings "Sign-in failures shown apart from the status"), and all are fixed.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Critical.** Holds inside `codex-state` were visible to turns from an older relay, which mounts it whole. | Codex holds move to `codex-holds`, mounted by name only into Codex management. Apply copies the held home into `codex-state` and renames it there, because the two are separate mounts. |
+| 2 | An older guest closes the connection on an unknown action, so abort could never be acknowledged. | The guest advertises `heldCredentials: 1` in its subscription greeting. No step is sent without it, each step is marked sent before dispatch, and abort fences sent steps only. |
+| 3 | A crash between recording a step's outcome and its cleanup. | One store transaction for Claude; for Codex, the outcome is written with cleanup pending, which every later command finishes, and `forget` is refused until then. |
+| 4 | Forget-pending abort outcomes had no recovery selector. | Recovery selects them, and rollback requires none left. |
+| 5 | The catalogue greeting change broke older workers. | Catalogue greetings stay unchanged; version 2 is advertised in the subscription greeting, which older workers tolerate. |
+| 6 | The catalogue mark could wait forever for a superseded generation. | Keep it marked until apply is confirmed, then clear it for the target or any later generation. |
+| 7 | Readiness used status facts about the old identity during apply. | Every status fact carries its identity, and a decided save's target state is used while applying. |
+| 8 | Host API-key saves had no presence source. | Validation reads a per-profile presence: a worker-environment boolean on the host profile. Unknown never blocks. New scenario and task 5.2.9. |
+| 9 | Lane offers across versions. | Subscription lanes keep `/1`; API-key lanes offer `/2` from their own relays, started by the managed launcher. |
+| 10 | The main spec's separate failure line contradicted the fixed-height card. | "Sign-in failures shown apart from the status" is modified so the failure sits behind the credential row's help button. |
+
+**The loop is not converging on one class.** Findings 2–4 are more cross-system recovery cases, the third round running. I wrote down the rule they share, as four invariants in design decision 4: atomic or replayable writes, a recovery selector for every pending record, forgetting only after settlement and cleanup, and fencing exactly the steps that may have been delivered. Tasks 2.2.8 and 5.2.8 make the guest crash tests and the sequence test check these after every step, rather than patching one case at a time. I'm telling Mitch this at the round 5 report.
+
+**Impact check of these fixes:**
+
+- **Readers of the Codex hold location:** decisions 3 and 7, the state table, and tasks 2 scope, 2.2.4 and 2.2.8. A search for `codex-state/holds` now returns nothing.
+- **`sent` step state:** read by abort, recovery and the sequence test; written only by phase 1.
+- **The greeting flags:** both new flags go in the subscription greeting, which `coordinator.ts:302-312` already reads optionally; catalogue and command greetings are unchanged.
+- **Presence per profile:** the validator in decision 2 and tasks 5 and 5.2.9. Readiness still uses the guest status only on VM profiles; it already handles the host profile through the provider status.

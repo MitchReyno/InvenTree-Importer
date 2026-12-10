@@ -145,6 +145,7 @@ None. The behaviour extends existing capabilities.
   - Turning a provider off no longer resets choices.
   - The default-provider warning and the app-wide agent readiness strip are added.
   - The setup-token built-in list becomes the fallback for when Anthropic's models endpoint refuses subscription tokens.
+  - A refused sign-in shows behind a help button in the credential row, so the card keeps its fixed height.
 - `shared-vm-execution`:
   - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check, hold, prepare and apply.
   - API keys may be kept in the guest for API-key turns.
