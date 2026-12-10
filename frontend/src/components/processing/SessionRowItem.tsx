@@ -17,6 +17,8 @@ import {
   type FailureLoader,
 } from '#/components/agents/SessionFailureDetails'
 import { NEEDS_RECOVERY } from '#/agents/session-list'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { workPill } from '#/header/workSegments'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { STEP_LABEL } from './ProcessingParts'
@@ -29,6 +31,7 @@ export type RowRecovery = {
   /** The lot in Review, for a live lot's session. */
   lotHref?: string
   loadFailure?: FailureLoader
+  rawOutput?: RawOutputReader
 }
 
 /** Opens a job's session; a row also names its attempt and its page, for when it has no drawer. */
@@ -121,6 +124,13 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
             >
               Failure details
             </Button>
+          )}
+          {session.attemptId && recovery.rawOutput && (
+            <RawOutputButton
+              attemptId={session.attemptId}
+              reader={recovery.rawOutput}
+              subject={title}
+            />
           )}
           {recovery.lotHref && (
             <Link

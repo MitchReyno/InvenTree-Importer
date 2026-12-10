@@ -34,7 +34,7 @@ export interface ProcessingFixtureAllocation {
   readonly origin: string | null
 }
 
-interface ProcessingFixtureOptions {
+export interface ProcessingFixtureOptions {
   profileId?: import('#/processing/model.ts').SelectedProcessingProfile
   autoStart?: boolean
   onAllocation?: (allocation: ProcessingFixtureAllocation) => void
