@@ -93,6 +93,8 @@ const SENT: {
   synthetic: Record<string, unknown>
   /** The probe answer, when it isn't the final frame's fields under `terminalOutcome`. */
   answer?: Record<string, unknown>
+  /** Produced only on the tool route, so the plain and synthetic guests' rows are injected. */
+  toolRouteOnly?: true
 }[] = [
   {
     name: 'an unavailable resume',
@@ -156,7 +158,9 @@ const SENT: {
   },
   {
     name: 'a memory kill',
-    source: 'produced: child-lifecycle.ts:531',
+    // Only a tool worker reads the cgroup count (native-turn.ts:72–74).
+    source: 'produced: child-lifecycle.ts:531, on the tool route',
+    toolRouteOnly: true,
     error: nse('agent_memory_exhausted'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     final: { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
@@ -191,7 +195,8 @@ const SENT: {
   },
   {
     name: 'an untyped error',
-    source: 'produced: worker-turn.ts, invalid_tool_worker_route',
+    source: 'produced: worker-turn.ts, invalid_tool_worker_route, on the tool route',
+    toolRouteOnly: true,
     error: new Error('secret detail'),
     worker: { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
     final: { failure: 'agent_turn_failed', cause: 'agent_unknown' },
@@ -353,17 +358,18 @@ const RECEIVED: {
   },
   {
     name: 'a registered cause',
-    source: "produced: the senders' frame for child-lifecycle.ts:531",
-    fields: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+    source:
+      "produced: the senders' frame for a line over the frame limit (child-lifecycle.ts:573), on either route",
+    fields: { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
     worker: {
       type: 'NativeSessionError',
       code: 'agent_turn_failed',
-      cause: 'agent_memory_exhausted',
+      cause: 'agent_frame_capacity',
     },
     final: {
       type: 'NativeSessionError',
       code: 'agent_turn_failed',
-      cause: 'agent_memory_exhausted',
+      cause: 'agent_frame_capacity',
     },
   },
   {
@@ -863,6 +869,62 @@ test('a Codex rate limit crosses the real worker sender and the isolated guest w
   assert.deepEqual(worker.events, ['frame ' + JSON.stringify(failed), 'socket end', 'proxy closed'])
 })
 
+test('a memory kill crosses the real worker and the isolated guest, and its probe answer keeps it', async (t) => {
+  // Produced: a tool worker's memory kill (child-lifecycle.ts:531), which only the tool route
+  // reads (native-turn.ts:72–74).
+  const memoryKill = () => nse('agent_memory_exhausted')
+  const worker = await toolWorkerListening(
+    t,
+    () => async () => {
+      throw memoryKill()
+    },
+    'claude',
+  )
+  const root = await guestRoot(t)
+  const isolated = {
+    ...guestOptions(root),
+    provider: 'claude' as const,
+    isolated: true,
+  }
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(turn.socket, {
+    ...isolated,
+    runNative: isolatedToolTurnAt(worker.socketPath),
+  })
+  assert.equal((await turn.coordinator.frame()).ready, protocol)
+  // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
+  const command = {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/3'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+    protected_hosts: [],
+    evidenceRelease: 1,
+  }
+  turn.coordinator.send(command)
+  assert.deepEqual(await turn.coordinator.frame(), {
+    failure: 'agent_turn_failed',
+    cause: 'agent_memory_exhausted',
+  })
+  await serving
+  await worker.running
+
+  // The isolated guest's journal probe reads the same end back from its detail record.
+  const probe = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(probe.socket, isolated)
+  assert.equal((await probe.coordinator.frame()).ready, protocol)
+  probe.coordinator.send({ inspectTerminal: command })
+  assert.deepEqual(await probe.coordinator.frame(), {
+    terminalOutcome: 'agent_turn_failed',
+    cause: 'agent_memory_exhausted',
+  })
+  await probing
+})
+
 test("the supervisor's reading of each worker frame", async (t) => {
   assert.deepEqual(decoded(await supervisorReads(t, { outcome: 'done' })), { settled: 'done' })
   for (const received of RECEIVED) {
@@ -989,16 +1051,21 @@ test("the guest's final frame and probe answer for each error, as sent", async (
     const { failure, done: _done, ...fields } = final
     return { terminalOutcome: failure ?? 'done', ...fields }
   }
+  // Each row's error is thrown from the plain guest's provider runner and from its synthetic
+  // runner. A row produced only on the tool route is injected here; the guest's encoder doesn't
+  // depend on the route, and the isolated-guest tests below give the produced memory kill. The
+  // synthetic runner produces none of these itself, so its column is injected throughout.
   for (const sent of SENT) {
+    const injected = sent.toolRouteOnly ? ' (injected on the plain guest)' : ''
     assert.deepEqual(
       await guestEnds(t, root, 'shared-vm-agent/1', sent.error),
       { final: sent.final, answer: sent.answer ?? answerFor(sent.final) },
-      sent.name,
+      sent.name + injected,
     )
     assert.deepEqual(
       await guestEnds(t, root, 'synthetic-session/1', sent.error),
       { final: sent.synthetic, answer: sent.answer ?? answerFor(sent.synthetic) },
-      sent.name + ' (synthetic)',
+      sent.name + ' (synthetic, injected)',
     )
   }
 })
@@ -1020,25 +1087,35 @@ async function journalledCommand(root: string) {
   return { command, path: join(directory, command.attemptId + '-1') }
 }
 
-test('a probe waits for an entry its original guest is still completing, then answers with its detail', async (t) => {
+test('a probe waits for an entry its original guest is still completing, then answers it', async (t) => {
   const root = await guestRoot(t)
   const { command, path } = await journalledCommand(root)
   const digest = commandDigest(command)
-  // The original guest has synced its digest and is still publishing its detail record.
+  // The original guest has synced its digest and passed its abort check.
   await writeFile(path, digest + '\n')
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, guestOptions(root))
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command })
   await new Promise((resolve) => setTimeout(resolve, 300))
-  // It then completes the entry as journal.ts does: the detail record, then the outcome line.
-  await writeFile(path + '.detail', digest + '\n{"cause":"agent_memory_exhausted"}\n')
+  // It then appends its outcome line (journal.ts, journalEntry), completing the entry, and
+  // publishes its record only after that, so this probe answers with the outcome alone.
   await appendFile(path, 'agent_turn_failed\n')
-  assert.deepEqual(await probe.coordinator.frame(), {
-    terminalOutcome: 'agent_turn_failed',
-    cause: 'agent_memory_exhausted',
-  })
+  assert.deepEqual(await probe.coordinator.frame(), { terminalOutcome: 'agent_turn_failed' })
   await probing
+
+  // A later probe reads the record once it is published. Produced on the plain route: a line
+  // over the frame limit (child-lifecycle.ts:573).
+  await writeFile(path + '.detail', digest + '\n{"cause":"agent_frame_capacity"}\n')
+  const again = await pairedGuestSocket(t, root)
+  const probingAgain = serveGuestTurn(again.socket, guestOptions(root))
+  assert.equal((await again.coordinator.frame()).ready, protocol)
+  again.coordinator.send({ inspectTerminal: command })
+  assert.deepEqual(await again.coordinator.frame(), {
+    terminalOutcome: 'agent_turn_failed',
+    cause: 'agent_frame_capacity',
+  })
+  await probingAgain
 })
 
 test("a probe of an abandoned entry ends with the coordinator's connection, without an answer", async (t) => {
@@ -1212,10 +1289,10 @@ test("the coordinator's reading of each probe answer", async (t) => {
       { terminalOutcome: 'agent_policy_refused' },
       { type: 'NativeSessionError', code: 'agent_policy_refused' },
     ],
-    // Produced: a tool worker's memory kill (child-lifecycle.ts:531).
+    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:573).
     [
-      { terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
-      { type: 'NativeSessionError', code: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+      { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
+      { type: 'NativeSessionError', code: 'agent_turn_failed', cause: 'agent_frame_capacity' },
     ],
     // Produced: Claude's failed result (session-adapters.ts:317–323).
     [
@@ -1277,16 +1354,16 @@ test("the coordinator's reading of each probe answer", async (t) => {
 test("a resent command gets the first report's outcome, cause and provider error, without running again", async (t) => {
   const root = await guestRoot(t)
   const cases: [string, unknown][] = [
-    // Produced: a memory kill (child-lifecycle.ts:531) and Claude's failed result
-    // (session-adapters.ts:316–323).
-    ['a memory kill', nse('agent_turn_failed', { cause: nse('agent_memory_exhausted') })],
+    // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:573) and Claude's
+    // failed result (session-adapters.ts:316–323).
+    ['a frame over the limit', nse('agent_turn_failed', { cause: nse('agent_frame_capacity') })],
     ['a failed result', nse('agent_turn_failed', { providerError: listed })],
     // Produced: an admission timeout (claude-session-admission.ts:110).
     ['an admission timeout', nse('agent_admission_timeout')],
     // Injected: both fields, so a replay that drops either is caught.
     [
       'both fields',
-      nse('agent_turn_failed', { providerError: listed, cause: nse('agent_memory_exhausted') }),
+      nse('agent_turn_failed', { providerError: listed, cause: nse('agent_frame_capacity') }),
     ],
     // Produced: an untyped error, sent with the cause agent_unknown.
     ['an untyped failure', new Error('untyped')],
@@ -1447,8 +1524,8 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     ),
     [dropped('worker', 'cause', 'not_accepted')],
   )
-  // Produced: a memory kill's frame (child-lifecycle.ts:531) and Claude's failed result's
-  // (session-adapters.ts:317–323).
+  // Produced on the tool route, which this supervisor serves: a memory kill's frame
+  // (child-lifecycle.ts:531) and Claude's failed result's (session-adapters.ts:317–323).
   for (const frame of [
     { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     { outcome: 'agent_turn_failed', provider_error: listed },
@@ -1467,9 +1544,10 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     ),
     [dropped('final', 'cause', 'unregistered')],
   )
-  // Produced: the guest's final frames for the same two failures.
+  // Produced: the plain guest's final frames for a line over the frame limit (child-lifecycle.ts:573) and
+  // Claude's failed result.
   for (const frame of [
-    { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+    { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' },
     { failure: 'agent_turn_failed', provider_error: listed },
   ]) {
     assert.deepEqual(
@@ -1493,7 +1571,7 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
   // (guest-turn.ts, probeAnswer).
   for (const answer of [
     { terminalOutcome: 'agent_turn_failed' },
-    { terminalOutcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+    { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
   ]) {
     assert.deepEqual(
       await dropEvents(() => coordinatorReadsProbe(fixture, answer)),

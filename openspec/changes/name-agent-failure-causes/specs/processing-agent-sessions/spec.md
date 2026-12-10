@@ -168,7 +168,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry when the probe or a re-sent command reads it, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is usable for that entry when the probe or a re-sent command reads it, the turn SHALL keep each field of the record the reader accepts, and SHALL settle as it would have from the final report. Otherwise it SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
 #### Scenario: Final report lost after a failure with a cause
 
@@ -212,17 +212,29 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the coordinator probes it
 - **THEN** the older guest answers with the recorded outcome, as it does for its own entries
 
-#### Scenario: No detail recorded
+#### Scenario: No record
 
-- **GIVEN** a complete journal entry with no recorded cause beside it, such as one a guest from before this change wrote
+- **GIVEN** a complete journal entry with no record at its final name, such as one a guest from before this change wrote, one whose record wasn't published, or one read before its guest published the record
 - **WHEN** the journal probe answers or a command is replayed
 - **THEN** the turn settles from its outcome alone, and nothing is logged
 
-#### Scenario: Detail that can't be read
+#### Scenario: A record that can't be used
 
-- **GIVEN** a complete journal entry whose recorded cause is present but malformed, oversized, for a different command or not a registered code
+- **GIVEN** a complete journal entry whose record is malformed, oversized, for a different command, or can't be read or closed
 - **WHEN** the journal probe answers or a command is replayed
-- **THEN** the turn settles from its outcome alone, the dropped detail is logged with a fixed event and reason, and no detail text is logged
+- **THEN** the turn settles from its outcome alone, the dropped record is logged with a fixed event and reason, and no record text is logged
+
+#### Scenario: A field the reader rejects beside one it accepts
+
+- **GIVEN** a complete journal entry whose record holds a valid provider error and a cause that isn't a registered code
+- **WHEN** the journal probe answers or a command is replayed
+- **THEN** the turn keeps the provider error and settles as it would from a final report with that provider error alone, and the dropped cause is logged with a fixed event and reason, without its value
+
+#### Scenario: A record with only a provider error
+
+- **GIVEN** a complete journal entry whose record holds a valid provider error and no cause
+- **WHEN** the journal probe answers or a command is replayed
+- **THEN** the turn keeps the provider error, and nothing is logged
 
 #### Scenario: The cause can't be recorded
 
@@ -236,11 +248,27 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
 - **THEN** both use only what is at the final name when they read: a valid record there, because the removal failed or a crash undid a removal whose directory sync failed, gives the outcome with that cause, since its contents were confirmed; no record there, because the removal took effect or a crash lost the name, gives the outcome alone, as before
 
-#### Scenario: Interrupted while recording
+### Requirement: The journal keeps a turn's outcome first
 
-- **GIVEN** a guest that stops after recording a turn's cause but before its outcome
-- **WHEN** the journal probe reads the entry
-- **THEN** the entry is incomplete and the turn awaits reconciliation, as before
+The guest SHALL complete a turn's journal entry with its outcome before it writes the turn's record, so losing the guest while it writes the record loses only the record. A probe that finds the entry still being completed for the same command SHALL wait for it, within the probe's existing time budget, without running the turn.
+
+#### Scenario: Interrupted before the outcome
+
+- **GIVEN** a guest that stops after the turn ends but before its outcome line is written
+- **WHEN** the journal probe reads the entry and it stays incomplete until the probe's wait ends
+- **THEN** the turn awaits reconciliation, as before
+
+#### Scenario: Torn down while recording the cause
+
+- **GIVEN** a guest that has written a failed turn's outcome line and is removed while it writes the record, as a relay removes a tool supervisor whose connection closed
+- **WHEN** the journal probe or a re-sent command reads the entry
+- **THEN** the turn settles from its outcome alone, with its slot freed, rather than awaiting reconciliation
+
+#### Scenario: A probe while the guest completes the entry
+
+- **GIVEN** a guest still completing a turn's entry for the probed command when the probe arrives
+- **WHEN** the guest completes the entry within the probe's wait
+- **THEN** the probe answers with the completed entry, and an entry for a different command is refused at once
 
 ## MODIFIED Requirements
 
@@ -259,8 +287,8 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 
 - **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
 - **WHEN** the turn's failure is retained
-- **THEN** when the guest's record of the cause is present and valid as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
-- **AND** with a guest or coordinator that doesn't journal or read the cause, or without a valid record when the probe reads the entry, it is stored as a generic failed turn without the memory cause.
+- **THEN** when the guest's record of the cause is present and usable as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
+- **AND** with a guest or coordinator that doesn't journal or read the cause, or without a usable record when the probe reads the entry (including when the relay removed the guest while it wrote the record), it is stored as a generic failed turn without the memory cause.
 
 #### Scenario: A write to the dying CLI fails first
 

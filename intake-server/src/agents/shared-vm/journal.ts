@@ -131,8 +131,8 @@ async function recordedOutcome(
 /**
  * A complete entry's turn end: its outcome and, for a failure, the detail record beside it when
  * that is this entry's valid record. A missing record gives the outcome alone, silently, since
- * older guests and failed detail writes leave none. The record is read only once the entry is
- * complete.
+ * older guests, failed detail writes and a guest still publishing it after the outcome leave none.
+ * The record is read only once the entry is complete.
  */
 export async function recordedEnd(
   path: string,
@@ -283,9 +283,9 @@ async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
 
 /**
  * Runs a turn at most once for its exact command. The entry's digest is synced before any
- * provider effect; the turn's outcome line completes it, after the turn's detail record when it
- * has one. A partial entry requires reconciliation. A command that finds its entry gets the
- * recorded end without running again.
+ * provider effect, and the turn's outcome line completes it. A failed turn's detail record is
+ * published after that, best effort. A partial entry requires reconciliation. A command that
+ * finds its entry gets the recorded end without running again.
  */
 export async function journalTurnEnd(
   path: string,
@@ -293,7 +293,14 @@ export async function journalTurnEnd(
   execute: () => Promise<TurnEnd>,
   options: JournalOptions = {},
 ): Promise<TurnEnd> {
-  return journalEntry(path, command, execute, options, () => recordedEnd(path, command, options))
+  return journalEntry(
+    path,
+    command,
+    execute,
+    (end) => end,
+    options,
+    () => recordedEnd(path, command, options),
+  )
 }
 
 /**
@@ -307,24 +314,31 @@ export async function journalTurn(
   signal?: AbortSignal,
 ): Promise<TurnOutcome> {
   const files = fileSystem
-
-  const runOutcome = async (): Promise<TurnEnd> => ({ outcome: await execute() })
-
-  const recorded = async (): Promise<TurnEnd> => ({
-    outcome: await recordedOutcome(path, command, files),
-  })
-
-  const end = await journalEntry(path, command, runOutcome, { signal, files }, recorded)
-  return end.outcome
+  return journalEntry(
+    path,
+    command,
+    execute,
+    (outcome) => ({ outcome }),
+    { signal, files },
+    () => recordedOutcome(path, command, files),
+  )
 }
 
-async function journalEntry(
+/**
+ * The journal's one write path. `execute`'s result is awaited directly and the abort checked
+ * straight after, then the outcome line is submitted at once: a guest torn down after the check
+ * (a relay removes a tool supervisor as soon as its connection closes, `relay.mjs`
+ * `stopGuest`) has already started the write that completes the entry. Only then is the detail
+ * record published, so losing the guest during it loses the detail, never the outcome.
+ */
+async function journalEntry<Result>(
   path: string,
   command: Record<string, unknown>,
-  execute: () => Promise<TurnEnd>,
+  execute: () => Promise<Result>,
+  endOf: (result: Result) => TurnEnd,
   options: JournalOptions,
-  recorded: () => Promise<TurnEnd>,
-): Promise<TurnEnd> {
+  recorded: () => Promise<Result>,
+): Promise<Result> {
   const files = options.files ?? fileSystem
   const digest = commandDigest(command)
   const file = await files.open(path, 'wx', 0o600).catch((error) => {
@@ -340,16 +354,17 @@ async function journalEntry(
     await file.writeFile(digest + '\n')
     await file.sync()
     await syncDirectory(files, dirname(path))
-    const end = await execute()
+    const result = await execute()
     options.signal?.throwIfAborted()
-    // The detail takes no signal, so a cancellation during it still completes the entry.
+    const end = endOf(result)
+    await file.writeFile(end.outcome + '\n')
+    await file.sync()
+    // The detail takes no signal, and a failure in it doesn't fail the completed entry.
     const detail = options.envelope?.detail(end)
     if (detail) {
       await publishDetail(files, path, digest + '\n' + JSON.stringify(detail) + '\n')
     }
-    await file.writeFile(end.outcome + '\n')
-    await file.sync()
-    return end
+    return result
   } finally {
     await file.close()
   }
@@ -358,7 +373,8 @@ async function journalEntry(
 /**
  * Publishes a detail record under its final name only once its bytes are synced: a temporary
  * file, written and synced, then renamed, then the directory synced. Any failed step logs
- * `journal_detail_unavailable` and leaves the entry to recover its outcome alone.
+ * `journal_detail_unavailable`; the entry is already complete, and recovers its outcome alone
+ * unless a record survives at the final name.
  */
 async function publishDetail(files: JournalFiles, path: string, record: string) {
   if (Buffer.byteLength(record) > MAX_JOURNAL_DETAIL_BYTES) {

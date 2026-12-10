@@ -762,3 +762,167 @@ The probe's read changed, so the smoke and `journal-recovery.sh` ran again on `b
 - `smoke.sh` default mode: exit 0, with no `turn_end_field_dropped` or `journal_detail_unavailable` event. The output goes on the PR.
 - `journal-recovery.sh`, unchanged, against the candidate and the previous image (`codec-controlled-fd99270a`): both pass.
 - The personal `bench-*` services kept their start times. A personal tool worker that had started 12 s before the run ended during it, as a turn's worker does; the run started none of them. Both test images were removed from the VM.
+
+## 2026-12-10T15:10+11:00 — PR-D review round 2 (at 7133eacd)
+
+The round found four blocking findings. Findings 1 and 3 repeat round-1 classes (event ordering around the journal commit, and fixtures a route can't produce), so this round names the rule for each and sweeps for it rather than fixing the reported case alone.
+
+### Finding 1: the relay's teardown killed the journal writer mid-commit (High)
+
+**What happens.** On the tool route the supervisor is the journal writer (`tool-turn.sh`: "Only the paired supervisor owns the journal"). When the relay's connection closes, `stopGuest` (`relay.mjs:533–546`) force-removes the supervisor container at once (`docker rm -f bench-tool-<run>-peer`), and the VM-side launcher's `cleanup` then removes the rest. The round-1 order put the record's write, file sync, rename and directory sync between the abort check and the outcome line. A disconnect in that window killed the writer, left a digest-only entry, and the coordinator fell through to a pending reap. Round 1's probe wait couldn't help, since no writer was left to finish.
+
+**The rule.** Once a turn's outcome is decided and its commit has started, either the commit reaches its outcome line or a later reader can still recover the outcome, whatever the transport does.
+
+**Decision: the outcome line comes first.** The outcome line is submitted straight after the abort check, as before this change, and the record is published only after the line is synced. The design records the reasoning under "The outcome line comes first", with the alternatives:
+
+- **One append carrying both:** impossible without changing the journal's bytes.
+- **A relay grace period:** delays every removal, and already-deployed relays would still remove at once.
+
+The journal's bytes, the outcome-only path and the record format are unchanged, so this didn't need the coordinator's sign-off under the round's instruction.
+
+**Cost.** A reader can find a complete entry before its record is published, and answers with the outcome alone. A teardown during publication loses the record, not the outcome. The window in which a teardown leaves a digest-only entry is back to what it was before PR-D: between the abort check and the submitted write. The spec gains a requirement for the order, "The journal keeps a turn's outcome first", with three scenarios:
+
+- interrupted before the outcome;
+- torn down while recording the cause;
+- a probe while the guest completes the entry.
+
+The state table, the design's publication, fallback, crash-point and read bullets, the compatibility table, `agents/ARCHITECTURE.md` and the deployment README follow the new order.
+
+**Test with real teardown semantics.** `tests/fixtures/journal-writer.ts` runs a guest's commit in its own process, stops at a named step and announces it. The test then kills it with `SIGKILL`, as `docker rm -f` stops the supervisor; the fixture cites `relay.mjs` `stopGuest`.
+
+- Killed while it publishes the record: the entry is complete, and the probe and a replay both recover the outcome alone.
+- Killed before the outcome line: reconciliation, as before PR-D.
+
+The real relay needs `limactl` and a VM, so the process tier can't run it; this fixture reproduces the effect the relay has on the writer.
+
+### Finding 2: the outcome-only wrapper moved the abort check
+
+`journalTurn` wrapped `execute` in an async function, which added a continuation between the turn's result and the abort check.
+
+**Fix.** `journalEntry` now takes the caller's own `execute` and awaits it directly, checks the abort straight after, and only then adapts the result through an `endOf` function. `journalTurn` passes `(outcome) => ({ outcome })`.
+
+**Regression.** An abort lands two microtasks after `execute` resolves: after the check that directly follows `await execute()`, and before any extra continuation.
+
+- `main`'s `journalTurn` (`fc48c0fa`) completes the entry.
+- Round 1's (`7133eacd`) leaves an `AbortError` and a digest-only entry. This was checked by importing both versions in a standalone script.
+- The new code completes the entry.
+
+### Finding 3: fixtures on a route that can't produce them
+
+**The rule.** A memory kill is produced only on the tool route (`native-turn.ts:72–74`). Any row standing for it on the plain or synthetic guest, or the plain-route coordinator, is either moved to the tool route, replaced by a cause the plain route produces (`agent_frame_capacity`, `child-lifecycle.ts:573`), or labelled injected.
+
+**Sweep.** `git grep -n -E "memory|frame_capacity|produced|injected"` over every test file this PR touched: `shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `process/shared-vm-terminal` and `pg/startup-timeouts`. Per match:
+
+- **`shared-vm-turn-end`, `SENT`.** The memory-kill and untyped-error rows are marked `toolRouteOnly`. The plain guest's loop labels them injected there. The synthetic column is labelled injected throughout, since the synthetic runner produces none of them.
+- **`shared-vm-turn-end`, new isolated-guest test.** A memory kill crosses the real tool worker, the real isolated supervisor (`isolatedToolTurnAt`), the guest's final frame and its journal, and that isolated guest's probe answer keeps the cause. This is the produced coverage.
+- **`shared-vm-turn-end`, plain-route rows switched to `agent_frame_capacity`:**
+  - `RECEIVED` "a registered cause", which both the supervisor and the plain coordinator read;
+  - the coordinator probe-table cause row;
+  - the replay rows, with "both fields" still injected;
+  - the drop-event test's final-frame and probe rows;
+  - the guest-level probe race test.
+- **`shared-vm-turn-end`, supervisor drop-event rows:** kept, and labelled as the tool route.
+- **`shared-vm-journal`.** The memory kill is labelled a tool supervisor's entry. The incomplete entry with a published record is labelled injected, since the guest no longer writes a record before the outcome. The new rejected-field record is labelled injected beside a produced provider error.
+- **`shared-vm-turn-end-codec`.** The memory row is labelled the tool route.
+- **`process/shared-vm-terminal` and `pg/startup-timeouts`.** Already on their producing routes since round 1. The combined row stays injected.
+
+### Finding 4: the spec and design
+
+**Spec splits.** "No detail recorded" is split into separate scenarios:
+
+- **No record:** an older guest's entry, an unpublished record, or a read before publication.
+- **A record that can't be used:** malformed, oversized, another command's, or can't be read or closed.
+- **A field the reader rejects beside one it accepts:** the provider error is kept and the cause dropped.
+- **A record with only a provider error:** kept, nothing logged.
+
+`shared-vm-execution` also gains "A journalled provider error beside a dropped cause", and its requirement now keeps a provider error even when the cause is dropped. A new journal test covers the rejected-field case.
+
+**Shorter requirement.** The requirement text was shortened under `openspec validate --strict`'s length check, and the order and probe-wait rules moved into their own requirement.
+
+**Design.**
+
+- The fallback summary now says a failure in step 1 or 2 leaves no record, and that after step 3 recovery uses what is at the final name.
+- Every task-6 design claim and spec scenario was re-read against the code:
+  - publication order;
+  - each failure step;
+  - the read's bound and per-field rule;
+  - crash points;
+  - the probe's wait and budget;
+  - the replay;
+  - an older coordinator's probe versus its replay;
+  - the compatibility table.
+- The test-plan paragraph and tasks 6 and 6.2.1 follow the new order.
+
+### Pre-review impact check
+
+**Readers of the changed state and code.** Search: `git grep -n -E "recordedEnd|recordedOutcome|awaitRecordedEnd|journalTurnEnd|journalTurn\b|journalEntry|publishDetail" -- intake-server/src tooling intake-server/tests/support intake-server/tests/fixtures`.
+
+- The guest's probe and turn (`guest-turn.ts:164,263`).
+- `journalTurn` and `journalTurnEnd` (both through `journalEntry`).
+- `guest-restart.sh`'s candidate step, which awaits `journalTurnEnd` before reading back, so it still reads the cause.
+
+`journal-recovery.sh` calls `journalTurn`, whose bytes and check order are now those of `main`.
+
+**Siblings of the teardown.** Search: `git grep -n "stopGuest\|docker', 'rm', '-f'\|rm -f.*peer" -- tooling`.
+
+- `relay.mjs:487` (`abandonGuest`, after the 30 s overdue bound) and `relay.mjs:540` (`stopGuest`) remove the supervisor.
+- `tool-turn.sh:25` removes all three containers in the launcher's `cleanup`.
+- `vm-provision.cjs:1052` removes a retired container, which doesn't apply.
+
+All of the applicable removals now hit a complete entry once the outcome write has been submitted.
+
+**What moved.** The record now runs after the outcome line. It still takes no abort signal, and a failure in it no longer runs before the entry completes. The abort check is again the first thing after `execute`.
+
+**Set and clear.** The record is now set after the entry completes. It is cleared only inside publication (after a failed directory sync), which runs while the entry is already complete, so a reader can see a record appear after the entry but never disappear, apart from that removal and a crash undoing it. The design's state table now says so.
+
+### Adversarial pass, extended
+
+The guest's journal calls, in order:
+
+1. create the entry (`wx`);
+2. write and sync the digest, and sync the directory;
+3. run the turn;
+4. check the abort;
+5. submit and sync the outcome line;
+6. create, write, sync and close the temporary record;
+7. rename it;
+8. sync the directory, and on failure remove the record and sync again.
+
+The reads are the probe (`awaitRecordedEnd`) and a replay (`recordedEnd`), each opening the record only once the entry is complete.
+
+"Teardown" is the relay's removal of the supervisor (`stopGuest`, or `abandonGuest` after its bound). "Supervisor removal" is the launcher's `cleanup` after its supervisor goes.
+
+| Gap | Disconnect (abort fires) | Relay teardown or supervisor removal | Restart | Second peer | Test |
+| --- | --- | --- | --- | --- | --- |
+| After the create, during the digest | the turn hasn't started; the entry stays a prefix | the same | the same | a probe waits, then requires reconciliation | abandoned: empty and part of the digest |
+| While the turn runs | the turn is aborted; digest-only | digest-only; the worker is removed and the receipt confirms it | the same | a probe waits; a turn that finishes within the wait is read | the turn completes within the wait |
+| Between `execute` resolving and the abort check | an abort before the check leaves digest-only, as on `main`; one after it completes the entry | digest-only | the same | waits, then reconciliation | the microtask-order regression |
+| After the check, before the outcome write is submitted | already past the check | digest-only, as on `main` (the residual window) | the same | waits, then reconciliation | killed before the outcome line |
+| During the outcome write and sync | the write completes | the line may be partial or complete | the same; an unsynced line can survive (#422) | waits for a complete line; a partial one ends in reconciliation | probe before the outcome line; partial outcome; unsynced outcome |
+| After the outcome, during publication (steps 6–8) | publication continues (no signal) | complete entry; the record is lost or a temporary file is left | the same | answers the outcome alone until the record is published | killed while publishing the record; read while publishing |
+| After publication | — | complete, with its record | a crash can undo a failed removal | both read the record | directory-sync cases |
+| During the probe's own wait | the coordinator closes; the guest stops | the probe guest is removed; the coordinator gets no answer | the same | — | the abandoned probe through the real guest; the signal test |
+
+**Result.** No gap needs a further code change. The residual digest-only window after the abort check is the one `main` has, and the design records it.
+
+### Mutations
+
+Each mutation was applied to a backup-copied source, the named tests run with a per-test timeout, the source restored from the backup and confirmed with `cmp`.
+
+| Mutation | Fails |
+| --- | --- |
+| The record before the outcome line (round 1's order) | journal tests, 7 failed or timed out, including the kill while publishing, the probe before the outcome line and the read while publishing |
+| A continuation between `execute` and the abort check | journal tests: the microtask-order regression |
+| The guest's probe gives up at once | `shared-vm-turn-end`: the probe that waits |
+| The guest's probe reads without the codec's envelope | `shared-vm-turn-end`: the isolated memory kill's probe and the second probe in the race test |
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`) | 58 of 58 |
+| `pnpm test:intake` | 292, 114 and 1275, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
+| The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900` | 64 of 64 |

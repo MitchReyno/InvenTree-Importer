@@ -175,7 +175,7 @@ test('the worker, final, probe and journal envelopes send the same fields under 
       { outcome: 'agent_turn_failed', provider_error: codexRateLimit },
       { failure: 'agent_turn_failed', provider_error: codexRateLimit },
     ],
-    // produced: child-lifecycle.ts:531
+    // produced on the tool route, whose supervisor journals and reports it: child-lifecycle.ts:531
     [
       'a failed turn with a cause',
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
