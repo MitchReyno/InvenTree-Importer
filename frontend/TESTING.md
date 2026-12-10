@@ -29,7 +29,7 @@ Run from the repository root:
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, and puts each file's time on the job summary.
+CI runs `unit`, `unit-dom` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and skips a project declared empty, such as `policy` today. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact.
 
 ## Helpers
 
@@ -43,5 +43,5 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 - Exercise visible behaviour through roles, labels and realistic interactions. Mock external boundaries, such as the API client or the live socket, without replacing the feature. Include cancellation and error cases.
 - Await `act` and every other promise: `pnpm lint:frontend` runs the shared type-aware rules on `src`, which flag a floating promise.
 - Use `vi.useFakeTimers()` for time. A real wait slows the run and shows in the speed report.
-- Mocks, stubbed globals and stubbed environment variables are restored after every test (`restoreMocks`, `unstubGlobals` and `unstubEnvs` in `vite.config.ts`). Do not rely on a stub set in another test.
+- Mocks, stubbed globals and stubbed environment variables are restored after every test, the last one included, by `src/test/restore-stubs.ts`; `restoreMocks`, `unstubGlobals` and `unstubEnvs` in `vite.config.ts` also restore them before each test. Do not rely on a stub set in another test.
 - Browser and visual checks stay separate from jsdom evidence: a jsdom test is not proof of layout.

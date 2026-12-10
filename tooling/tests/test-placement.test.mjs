@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -273,7 +281,37 @@ test('reads files and writes to standard output', async () => {
 `,
 })
 
+Object.assign(GUARD_CONTROLS, {
+  'tests/unit/local/handle-metadata.test.ts': `
+import test from 'node:test'
+import { open } from 'node:fs/promises'
+
+test('changes metadata through a read-only handle', async () => {
+  const handle = await open(${TARGET}, 'r')
+  try {
+    await handle.chmod(0o600).catch(() => undefined)
+  } finally {
+    await handle.close()
+  }
+})
+`,
+  'tests/unit/local/truncating-open.test.ts': `
+import test from 'node:test'
+import { constants, openSync } from 'node:fs'
+
+test('opens read-only with truncation', () => {
+  try {
+    openSync(${TARGET}, constants.O_RDONLY | constants.O_TRUNC)
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+})
+
 const MUST_FAIL = {
+  'tests/unit/local/handle-metadata.test.ts': 'fs-write',
+  'tests/unit/local/truncating-open.test.ts': 'fs-write',
   'tests/unit/local/read-with-write-flag.test.ts': 'fs-write',
   'tests/unit/local/descriptor-write.test.ts': 'fs-write',
   'tests/unit/local/write-stream-class.test.ts': 'fs-write',
@@ -347,12 +385,16 @@ for (const file of MUST_PASS) {
 }
 
 test('blocked writes left their target unchanged', () => {
+  const mode = statSync(WRITE_TARGET).mode
   for (const file of [
     'tests/unit/local/read-with-write-flag.test.ts',
     'tests/unit/local/write-stream-class.test.ts',
+    'tests/unit/local/handle-metadata.test.ts',
+    'tests/unit/local/truncating-open.test.ts',
   ]) {
     runControl(file)
     assert.equal(readFileSync(WRITE_TARGET, 'utf8'), 'original', file)
+    assert.equal(statSync(WRITE_TARGET).mode, mode, file)
   }
 })
 
@@ -530,9 +572,49 @@ test('frontend unit files: aliased support and JSX are checked', () => {
   }
 })
 
-test('a .spec file in a package is reported, since no runner collects it', () => {
-  const result = checkFixture({ 'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n' })
-  assert.deepEqual(rules(result), ['unknown-test-name tests/unit/local/renamed.spec.ts'])
+test('a package test file no test script collects is reported', () => {
+  const result = checkFixture({
+    'pkg/package.json': JSON.stringify({
+      scripts: {
+        test: 'tsx --test tests/unit/local/*.test.ts',
+        'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
+      },
+    }),
+    'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
+    'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
+    'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
+    'pkg/tests/unit/local/nested/deeper.test.ts': 'export {}\n',
+    'pkg/tests/integration/pg/nested/kept.test.ts':
+      "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
+  })
+  assert.deepEqual(rules(result).sort(), [
+    'uncollected-test tests/unit/local/nested/deeper.test.ts',
+    'uncollected-test tests/unit/local/renamed.spec.ts',
+    'uncollected-test tests/unit/local/renamed.test.mts',
+  ])
+})
+
+test('a worker-scoped fixture in a guarded frontend file is reported', () => {
+  const directory = fixture({
+    'frontend/package.json': '{}',
+    'frontend/src/test/worker-fixture.ts':
+      "import { test } from 'vitest'\nexport const it = test.extend({ shared: [async ({}, use) => use(1), { scope: 'worker' }] })\n",
+    'frontend/src/direct.test.ts':
+      "import { test } from 'vitest'\nexport const it = test.extend({ shared: [async ({}, use) => use(1), { scope: 'worker' }] })\n",
+    'frontend/src/through-support.test.ts':
+      "import { it } from '#/test/worker-fixture.ts'\nexport default it\n",
+    'frontend/src/file-scope.test.ts':
+      "import { test } from 'vitest'\nexport const it = test.extend({ shared: [async ({}, use) => use(1), { scope: 'file' }] })\n",
+  })
+  try {
+    const result = checkPackages([], { frontend: join(directory, 'frontend') })
+    assert.deepEqual(result.findings.map((finding) => `${finding.rule} ${finding.file}`).sort(), [
+      'worker-fixture-in-guarded-file src/direct.test.ts',
+      'worker-fixture-in-guarded-file src/through-support.test.ts',
+    ])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 test('the collection inventory counts .spec files, so an uncollected one fails', () => {
@@ -824,6 +906,36 @@ test('passes', () => {})
 `)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: a violation at collection fails a file whose tests are all skipped', () => {
+  const { status, output } = runVitestProbe(`
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+${SWALLOWED_WRITE.replace(/^  /gm, '')}
+
+test.skip('skipped', () => {})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest: a stub set in the last test is gone before the file ends', () => {
+  const { status, output } = runVitestProbe(`
+import { afterAll, test, vi } from 'vitest'
+
+test('stubs a global', () => {
+  vi.stubGlobal('placementProbeValue', 1)
+})
+
+afterAll(() => {
+  if ('placementProbeValue' in globalThis) {
+    throw new Error('the stub outlived its test')
+  }
+})
+`)
+  assert.equal(status, 0, output)
 })
 
 test('Vitest unit files that only compute pass', () => {

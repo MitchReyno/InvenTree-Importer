@@ -47,6 +47,7 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
     - leave a claimed issue fix that the plan does not deliver.
 
     Wording and minor consistency findings are fixed when cheap and do not block. The bar is set for test and CI tooling, which needs less than a deployed path.
+- **2026-12-11, PR-A guard bar narrowed by Mitch after round 3.** A runtime guard escape blocks only when an ordinary unit test could reach it by accident: through a public module export, a documented Vitest hook or a common library. Deliberate evasions and rarer routes, such as internal bindings, catching the guard's error at import and then skipping every test, or exotic handle tricks, are recorded as Low known issues after merge. `TESTING.md` says the guard is not a sandbox.
 
 ## Review rounds
 
@@ -389,4 +390,26 @@ Impact check of these fixes:
 - **The header parser.** It still has the same two readers, the guard and `check.cjs`.
 - **The `.spec` rule.** Its readers are the frontend name check, the package walk and the collection inventory. No `.spec` file exists in the repository.
 - **The rollup checkout change.** The shards still test the measured commit and record its SHA, which the verifier checks.
+
+### PR-A round 3 (2026-12-11, GPT-6.2 Sol, reviewed `6946fa98`)
+
+Same scope and bar. Six blocking findings, all fixed:
+
+1. **The coverage test would fail on Ubuntu.** `fs.lchmod` exists only where the platform has `O_SYMLINK`, which Linux lacks. Fixed: `platformOnly` names may be absent, and the coverage test also runs with `lchmod` removed to model Linux. With the `platformOnly` lists removed, that run fails.
+2. **A read-only `FileHandle` could change metadata**, and numeric flags with `O_TRUNC` were treated as read-only. Fixed: the `FileHandle` prototype is in the coverage table and patched on the first open, and `O_TRUNC` counts as a write.
+3. **The Vitest verdict missed collection and worker teardown.** A file that records a violation while it is collected and then registers only skipped tests runs no suite hooks, and a worker-scoped fixture tears down after the runner's last hook (`onAfterRunFiles`). Probes showed both. Fixed: the runner also fails the file in `onCollected`, and the static check rejects worker-scoped fixtures in guarded files and in the support code they import.
+4. **A `.test.mts` rename went uncollected**, the same class as round 2's `.spec`. Fixed by testing the rule: the static check expands each package's `test*` script globs and reports any test-like file under `tests/` that none of them collects (`uncollected-test`), whatever its extension, name or depth.
+5. **Stubs outlived the last test of a file.** The config's restore options act before the next test. Fixed once for all 26 files that stub: `src/test/restore-stubs.ts` restores globals, environment variables and spies after every test, in every frontend project but `scripts`.
+6. **The guides overstated the summary.** `frontend/TESTING.md`, the root guide and the design now say what the summary shows, what the artifact keeps and that an empty project is skipped.
+
+Every new check was run against the round 2 code (guard, runner, static check, an empty restore file) and failed there.
+
+**The guard is still not converging.** Findings 2 and 3 are a third round of guard escapes and lifecycle gaps, after two design changes. They are also further from normal use: metadata changes through a read-only handle, a file that catches the guard's error at import and skips every test, and worker-scoped fixtures, which no frontend test uses. A runtime patch cannot be shown complete. Mitch narrowed the bar from round 4 (see the decision above). A guard escape blocks only when an ordinary unit test could reach it by accident, through a public export, a documented hook or a common library. Deliberate evasions and rarer routes become Low known issues after merge.
+
+Impact check of these fixes:
+
+- **The `FileHandle` patch.** It runs inside the guarded `fs/promises.open`, which every handle comes from. Other callers of `open` are the toolchain, which passes through, and tests. The patch happens once per process.
+- **`onCollected`.** It reads the same file-level record as `onAfterRunSuite`. A file that fails in both reports twice.
+- **The `uncollected-test` rule.** It reads each package's `package.json` scripts. The repository passes it, so every current test file is collected, and fixture packages without a manifest skip it.
+- **The stub cleanup.** It runs in the `unit`, `unit-dom`, `component`, `feature` and `policy` projects; the full frontend run is the check.
 

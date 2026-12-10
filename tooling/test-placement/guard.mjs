@@ -33,6 +33,8 @@ const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
 // - descriptorWrite: blocked unless it writes to standard output or standard error.
 // - viaPrototype: reaches its effect only through a guarded prototype method, named here.
 // - readOnly: reviewed as unable to start a process, open a socket or change a file.
+// - platformOnly: listed above but exported only on some platforms (`lchmod` needs O_SYMLINK,
+//   which Linux lacks); when absent there is nothing to guard.
 //
 // Node's internal bindings (`process.binding`) and code that captured a function before the guard
 // loaded are out of reach: the guard places ordinary tests; it is not a sandbox.
@@ -105,6 +107,7 @@ export const COVERAGE = {
   },
   'node:fs': {
     capability: 'fs-write',
+    platformOnly: ['lchmod', 'lchmodSync'],
     blocked: [
       'appendFile',
       'appendFileSync',
@@ -211,6 +214,7 @@ export const COVERAGE = {
   },
   'node:fs/promises': {
     capability: 'fs-write',
+    platformOnly: ['lchmod'],
     blocked: [
       'appendFile',
       'chmod',
@@ -246,6 +250,33 @@ export const COVERAGE = {
       'stat',
       'statfs',
       'watch',
+    ],
+  },
+  // The prototype of the handles `fs/promises.open` returns; patched on the first open.
+  FileHandle: {
+    capability: 'fs-write',
+    blocked: [
+      'appendFile',
+      'chmod',
+      'chown',
+      'createWriteStream',
+      'truncate',
+      'utimes',
+      'write',
+      'writeFile',
+      'writev',
+    ],
+    readOnly: [
+      'createReadStream',
+      'datasync',
+      'getAsyncId',
+      'read',
+      'readFile',
+      'readLines',
+      'readableWebStream',
+      'readv',
+      'stat',
+      'sync',
     ],
   },
 }
@@ -289,7 +320,8 @@ function opensForWrite(flags) {
     return false
   }
   if (typeof flags === 'number') {
-    return (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT)) !== 0
+    const writes = fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT
+    return (flags & (writes | fs.constants.O_TRUNC)) !== 0
   }
   return !READ_ONLY_FLAGS.has(String(flags))
 }
@@ -302,6 +334,7 @@ function createState() {
     allowed: new Map(),
     violations: [],
     fileViolations: [],
+    fileHandlePrototype: null,
     originalReadFileSync: fs.readFileSync,
   }
 }
@@ -426,6 +459,9 @@ function openFlagsOf(where, args) {
 function installPatches() {
   for (const [specifier, coverage] of Object.entries(COVERAGE)) {
     const target = MODULES[specifier]
+    if (!target) {
+      continue
+    }
     const capability = coverage.capability
     const label = (name) => `${specifier.slice(5)}.${name}`
     for (const name of coverage.blocked ?? []) {
@@ -444,6 +480,16 @@ function installPatches() {
     }
   }
 
+  // FileHandle is not exported; its prototype is reached through the first handle opened.
+  const guardedOpen = fs.promises.open
+  const openPatchingHandles = async function (...args) {
+    const handle = await Reflect.apply(guardedOpen, this, args)
+    patchFileHandle(Object.getPrototypeOf(handle))
+    return handle
+  }
+  openPatchingHandles[GUARDED] = true
+  replace(fs.promises, 'open', openPatchingHandles)
+
   wrap(childProcess.ChildProcess.prototype, 'spawn', 'process', 'ChildProcess.spawn')
   wrap(net.Socket.prototype, 'connect', 'network', 'net.Socket.connect')
   wrap(net.Server.prototype, 'listen', 'network', 'net.Server.listen')
@@ -454,14 +500,25 @@ function installPatches() {
   syncBuiltinESMExports()
 }
 
-/** Whether a watched export is wrapped; for the coverage test. */
-export function isGuardedExport(specifier, name) {
-  return MODULES[specifier][name]?.[GUARDED] === true
+function patchFileHandle(prototype) {
+  const state = guardState()
+  if (state.fileHandlePrototype) {
+    return
+  }
+  state.fileHandlePrototype = prototype
+  for (const name of COVERAGE.FileHandle.blocked) {
+    wrap(prototype, name, 'fs-write', `FileHandle.${name}`)
+  }
 }
 
-/** The watched modules, for the coverage test. */
+/** A watched module, or the FileHandle prototype once a handle has been opened; for the coverage test. */
 export function watchedModule(specifier) {
-  return MODULES[specifier]
+  return specifier === 'FileHandle' ? guardState().fileHandlePrototype : MODULES[specifier]
+}
+
+/** Whether a watched export is wrapped; for the coverage test. */
+export function isGuardedExport(specifier, name) {
+  return watchedModule(specifier)?.[name]?.[GUARDED] === true
 }
 
 /**

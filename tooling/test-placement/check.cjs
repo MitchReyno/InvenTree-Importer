@@ -199,6 +199,15 @@ function scanModule(file) {
       ts.isJsxFragment(node)
     ) {
       hasJsx = true
+    } else if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'scope' &&
+      ts.isStringLiteral(node.initializer) &&
+      node.initializer.text === 'worker'
+    ) {
+      // A worker-scoped Vitest fixture tears down after the guard's last verdict.
+      capabilities.add('worker-fixture')
     }
     ts.forEachChild(node, visit)
   }
@@ -313,13 +322,60 @@ function isNodeTestFile(file) {
   return /\.test\.(?:ts|mts|mjs|cjs)$/.test(file)
 }
 
-// No runner collects `.spec` files, so one is a test that silently stopped running.
-const SPEC_FILE = /\.spec\.[cm]?[jt]sx?$/
+// A file named like a test, whatever its runner.
+const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+
+/** A package script's file glob as a regular expression over package-relative paths. */
+function globPattern(glob) {
+  let pattern = ''
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index]
+    if (glob.startsWith('**/', index)) {
+      pattern += '(?:.*/)?'
+      index += 2
+    } else if (char === '*') {
+      pattern += '[^/]*'
+    } else {
+      pattern += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  return new RegExp(`^${pattern}$`)
+}
+
+/** The test files a package's `test*` scripts select, as patterns over package-relative paths. */
+function collectedPatterns(directory) {
+  const manifest = join(directory, 'package.json')
+  if (!existsSync(manifest)) {
+    return null
+  }
+  const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
+  const patterns = []
+  for (const [name, script] of Object.entries(scripts)) {
+    if (!name.startsWith('test')) {
+      continue
+    }
+    for (const token of script.split(/\s+/)) {
+      const path = token.replace(/^['"]|['"]$/g, '')
+      if (path.startsWith('tests/') && TEST_LIKE.test(path)) {
+        patterns.push(globPattern(path))
+      }
+    }
+  }
+  return patterns
+}
 
 function checkPackage(pkg, capabilitiesOf, report) {
   const testsDirectory = join(pkg.directory, 'tests')
-  for (const spec of walk(testsDirectory, (file) => SPEC_FILE.test(file))) {
-    report.add('unknown-test-name', relative(pkg.directory, spec).split(sep).join('/'))
+  // Every file named like a test must be one some test script runs; any other silently stops.
+  const patterns = collectedPatterns(pkg.directory)
+  for (const candidate of walk(testsDirectory, (file) => TEST_LIKE.test(file))) {
+    if (isSupportModule(candidate)) {
+      continue
+    }
+    const path = relative(pkg.directory, candidate).split(sep).join('/')
+    if (patterns && !patterns.some((pattern) => pattern.test(path))) {
+      report.add('uncollected-test', path)
+    }
   }
   const files = walk(testsDirectory, isNodeTestFile).filter((file) => !isSupportModule(file))
   for (const file of files) {
@@ -385,6 +441,9 @@ function checkFrontend(capabilitiesOf, report, frontend) {
       )
       if (effectful) {
         report.add('unit-imports-effectful-support', relativeFile)
+      }
+      if (capabilitiesOf(file).capabilities.has('worker-fixture')) {
+        report.add('worker-fixture-in-guarded-file', relativeFile)
       }
     }
   }

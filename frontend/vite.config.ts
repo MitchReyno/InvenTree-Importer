@@ -154,6 +154,7 @@ function buildIdentity() {
 }
 
 const DOM_SETUP = './src/test-setup.ts'
+const RESTORE_STUBS = './src/test/restore-stubs.ts'
 const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
 const PLACEMENT_RUNNER = '../tooling/test-placement/vitest-runner.mjs'
 
@@ -224,7 +225,7 @@ export default defineConfig({
             ...DOM_UNIT_FILES,
           ],
           environment: 'node',
-          setupFiles: [PLACEMENT_GUARD],
+          setupFiles: [RESTORE_STUBS, PLACEMENT_GUARD],
           runner: PLACEMENT_RUNNER,
         },
       },
@@ -234,7 +235,7 @@ export default defineConfig({
           name: 'unit-dom',
           include: ['src/**/*.dom.test.ts', ...DOM_UNIT_FILES],
           environment: 'jsdom',
-          setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
+          setupFiles: [RESTORE_STUBS, DOM_SETUP, PLACEMENT_GUARD],
           runner: PLACEMENT_RUNNER,
         },
       },
@@ -245,7 +246,7 @@ export default defineConfig({
           include: ['src/**/*.test.tsx'],
           exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx', ...FEATURE_FILES],
           environment: 'jsdom',
-          setupFiles: [DOM_SETUP],
+          setupFiles: [RESTORE_STUBS, DOM_SETUP],
         },
       },
       {
@@ -254,7 +255,7 @@ export default defineConfig({
           name: 'feature',
           include: ['src/**/*.feature.test.tsx', ...FEATURE_FILES],
           environment: 'jsdom',
-          setupFiles: [DOM_SETUP],
+          setupFiles: [RESTORE_STUBS, DOM_SETUP],
         },
       },
       {
@@ -263,7 +264,7 @@ export default defineConfig({
           name: 'policy',
           include: ['src/**/*.policy.test.ts'],
           environment: 'node',
-          setupFiles: [PLACEMENT_GUARD],
+          setupFiles: [RESTORE_STUBS, PLACEMENT_GUARD],
           runner: PLACEMENT_RUNNER,
         },
       },
