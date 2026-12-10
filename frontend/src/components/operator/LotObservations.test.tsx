@@ -191,3 +191,23 @@ it('says why a reading’s sources disagree in its source chip', async () => {
   expect(details).toHaveTextContent('Reading · LED 0603 red')
   expect(details).toHaveTextContent('The sources Examine read give different values.')
 })
+
+it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {
+  const shaped = (id: string, width: number, height: number) => ({
+    ...observation(id, id, 'l1'),
+    region: { ...region, width, height },
+  })
+
+  const regions = {
+    ...batch,
+    evidence_observations: [shaped('label', 1500, 1000), shaped('slip', 2720, 300)],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={regions} lot={lot} edit={vi.fn()} disabled={false} />)
+  const chips = [...document.querySelectorAll<HTMLElement>('[data-region-chip]')]
+  expect(chips.map((chip) => chip.style.width)).toEqual(['96px', '192px'])
+  expect(chips[1].querySelector('[data-photo-stage]')).toHaveAttribute(
+    'data-photo-stage',
+    'contain',
+  )
+  expect(screen.getByRole('img', { name: 'Region: slip' })).toHaveAttribute('sizes', '192px')
+})

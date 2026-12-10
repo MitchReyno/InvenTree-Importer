@@ -186,15 +186,15 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: marks and outlines must keep their coordinates.
 
-- [ ] 6.1 Baseline: screenshot baseline; existing tests pass.
+- [x] 6.1 Baseline: screenshot baseline; existing tests pass.
 
-- [ ] 6.2 RED: add the thumbnail and cap regressions; see them fail.
+- [x] 6.2 RED: add the thumbnail and cap regressions; see them fail.
 
-- [ ] 6.3 GREEN: implement the caps and stages; run the tests.
+- [x] 6.3 GREEN: implement the caps and stages; run the tests.
 
-- [ ] 6.4 Check outlines and marks in the browser on portrait and landscape photos; attach captures.
+- [x] 6.4 Check outlines and marks in the browser on portrait and landscape photos; attach captures.
 
-- [ ] 6.5 Update the question pictures' description ("One picture fills the card") in `frontend/ARCHITECTURE.md`.
+- [x] 6.5 Update the question pictures' description ("One picture fills the card") in `frontend/ARCHITECTURE.md`.
 
 ## 7. Region chips beside readings
 
@@ -214,11 +214,11 @@ The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-ph
 
 - Risks and decisions: chip text must wrap below in narrow columns.
 
-- [ ] 7.1 RED: add the chip width and history size regressions; see them fail.
+- [x] 7.1 RED: add the chip width and history size regressions; see them fail.
 
-- [ ] 7.2 GREEN: render chips and sized history crops; run the tests.
+- [x] 7.2 GREEN: render chips and sized history crops; run the tests.
 
-- [ ] 7.3 Check Examine and Review in the browser; attach captures.
+- [x] 7.3 Check Examine and Review in the browser; attach captures.
 
 ## 8. Sync specs and archive
 

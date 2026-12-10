@@ -886,9 +886,8 @@ const FrameBox = styled.div`
 `
 
 const TileBox = styled.div`
-  /* literal-allowed: the lot queue's 48px tile */
-  width: 48px;
-  height: 48px;
+  width: ${ITEM_ROW_THUMB.width}px;
+  height: ${ITEM_ROW_THUMB.height}px;
 `
 
 const Grid = styled.div`

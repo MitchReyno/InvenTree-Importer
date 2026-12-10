@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { media, Small, Button, DebugDetails, PhotoBackdrop } from '#/components/ui'
-import { photoFocusRing } from '#/components/ui/photo-focus'
+import { media, Small, Button, DebugDetails, PhotoBackdrop, photoFocusRing } from '#/components/ui'
 import { ChoicePicker, Label, Select } from '#/forms'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import type { MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'

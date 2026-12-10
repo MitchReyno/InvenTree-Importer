@@ -91,3 +91,20 @@ it('lists an observation left on a retired lot as unassigned', () => {
   expect(screen.getByText('Left behind')).toBeInTheDocument()
   expect(screen.getByLabelText('Move Left behind to')).toBeInTheDocument()
 })
+
+it('shows a pixel region as a chip as wide as the region', () => {
+  const pixels = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...batch.evidence_observations![0],
+        region: { kind: 'pixels', x: 0, y: 0, width: 1500, height: 1000 },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<UnassignedObservations batch={pixels} edit={vi.fn()} disabled={false} />)
+  expect(document.querySelector('[data-region-chip]')).toHaveStyle({
+    width: '96px',
+    height: '64px',
+  })
+})
