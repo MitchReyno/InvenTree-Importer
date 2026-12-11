@@ -9,7 +9,7 @@ Status: in place. The hook runs wherever the commit hooks are installed (`pnpm h
 1. **Stage the final content.** Stage everything the commit should contain, already formatted. A formatting hook that rewrites a file after you acknowledge it voids that file's acknowledgement, and you repeat steps 2 to 4 for it.
 2. **Run `pnpm impact report`.** For each staged file that needs analysis it lists:
    - the files that import it, directly and up to two steps away;
-   - every use elsewhere of the names the change touches, and the exports it removes;
+   - uses elsewhere of the names the change touches, and the exports it removes. These are candidates found by whole-word search, not a complete list: names shorter than three characters and a few very common names are skipped, and the default view shows the first few sites of each (`--full` shows all);
    - code, scripts, configuration and docs that name the file's path;
    - the tests that reach it;
    - the owning guidelines and checks, and path rules such as mirrored skills or immutable migrations.
@@ -29,7 +29,7 @@ The acknowledgement is local and is never committed. For an OpenSpec change, the
 
 ## Changes that need no analysis
 
-A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means the file's path, or a distinctive file name, appears in another tracked file; Markdown files and OpenSpec plans never count.
+A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means another tracked file contains the file's path, its path relative to that file, a path built from quoted pieces (`ROOT / "backend" / "README.md"`) or a distinctive file name. A shared name such as `README.md` counts bare only from a file in the same directory or below it. Markdown files and OpenSpec plans never count.
 
 | Exempt change                                                                   | Unless                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -74,9 +74,9 @@ Both records are JSON files in the worktree's own Git directory (`git rev-parse 
 
 The tools find candidates; they do not decide what breaks.
 
-- Imports are read with patterns, not a compiler. Relative paths, `#/` package imports, workspace packages by name and Python modules resolve. Computed specifiers, globs and runtime registration do not, so `refs` and the path mentions are there to cover them.
+- TypeScript and JavaScript imports are read and resolved by the TypeScript compiler against the staged files, with bundler resolution and the `paths` of each folder's nearest `tsconfig.json`. Workspace packages by name resolve through their `package.json`, because the compiler would find them only in untracked `node_modules`. Python imports are read with patterns and resolved under their package roots. Computed specifiers, globs and runtime registration are missed, so `refs` and the path mentions are there to cover them.
 - Names are matched as whole words. A common name such as `HELP` also matches unrelated code. Unexported top-level names and function locals are not searched, because no other file can use them.
-- Generated files (`**/generated/**`) and OpenSpec plans are not searched. Regenerate generated output from its source instead.
+- The report's searches skip generated files (`**/generated/**`) and OpenSpec plans; `pnpm impact refs` skips only generated files. Regenerate generated output from its source instead.
 - The whitespace rule removes whitespace between tokens and comments, and keeps string literals exactly. A quote inside a regular expression literal can make it misread a line; a literal that does not close cleanly then makes the change need analysis.
 - A merge that Git commits by itself, with no conflict, does not run the commit hook, even where both branches changed the same file. To check such a merge, run `git merge --no-commit`, then report, acknowledge and commit; only files whose result matches neither branch need the pass.
 - `git commit --amend` checks only what the amend adds to the previous commit, which its own commit already checked. Rebases, cherry-picks and reverts do not run the commit hook.

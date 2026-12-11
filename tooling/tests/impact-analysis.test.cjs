@@ -106,7 +106,7 @@ test('a file is named by its path, its path from the reader, or a distinctive ba
   const script = '"test": "node --test tests/unit/a.test.ts tests/event-kinds.test.ts"'
   assert.ok(namesFile('intake-server/tests/event-kinds.test.ts', script, manifest))
   assert.ok(
-    namesFile('intake-server/README.md', 'see README.md', 'intake-server/scripts/x.cjs') === false,
+    namesFile('intake-server/README.md', 'see README.md', 'frontend/scripts/x.cjs') === false,
   )
   assert.ok(
     namesFile(
@@ -176,6 +176,10 @@ test('a record entry names the content before and after the change', () => {
   assert.deepEqual(uncoveredEntries({ entries: first }, second), [
     { path: 'a.ts', why: 'changed since' },
   ])
+  const odd = entriesOf([{ ...change, path: '__proto__', oldBlob: 'aaa', newBlob: 'ccc' }])
+  assert.deepEqual(Object.keys(odd), ['__proto__'])
+  const empty = JSON.parse('{"entries":{}}')
+  assert.deepEqual(uncoveredEntries(empty, odd), [{ path: '__proto__', why: 'not covered' }])
 })
 
 test('the gate passes with nothing staged and with only exempt changes', (t) => {

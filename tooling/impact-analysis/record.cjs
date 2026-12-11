@@ -14,14 +14,15 @@ const STATE_DIRECTORY = 'impact-analysis'
 
 /** One entry per change: the path, mapped to the whole change, its old and its new content. */
 function entriesOf(changes) {
-  const entries = {}
-  for (const change of changes) {
-    const from = change.oldPath ?? 'nothing'
-    const before = `${change.oldBlob ?? 'absent'} ${change.oldMode}`
-    const after = `${change.newBlob ?? 'deleted'} ${change.newMode}`
-    entries[change.path] = `${change.status} from ${from} ${before} to ${after}`
-  }
-  return entries
+  // fromEntries defines own properties, so a path such as `__proto__` is kept like any other.
+  return Object.fromEntries(
+    changes.map((change) => {
+      const from = change.oldPath ?? 'nothing'
+      const before = `${change.oldBlob ?? 'absent'} ${change.oldMode}`
+      const after = `${change.newBlob ?? 'deleted'} ${change.newMode}`
+      return [change.path, `${change.status} from ${from} ${before} to ${after}`]
+    }),
+  )
 }
 
 /**
@@ -32,7 +33,7 @@ function uncoveredEntries(record, entries) {
   const covered = record ? record.entries : {}
   const uncovered = []
   for (const [path, entry] of Object.entries(entries)) {
-    if (!(path in covered)) {
+    if (!Object.hasOwn(covered, path)) {
       uncovered.push({ path, why: 'not covered' })
     } else if (covered[path] !== entry) {
       uncovered.push({ path, why: 'changed since' })

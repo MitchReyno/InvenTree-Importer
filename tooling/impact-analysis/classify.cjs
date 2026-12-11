@@ -93,13 +93,30 @@ function namesFile(path, text, readerPath) {
   if (boundedMention(relative, text, { slashBefore: false })) {
     return true
   }
+  if (joinedPieces(text).some((joined) => joined === path || joined === relative)) {
+    return true
+  }
   if (isRootFile) {
     return boundedMention(basename, text, { slashBefore: false })
   }
   if (SHARED_BASENAMES.has(basename)) {
-    return false
+    // A bare shared name means this file only to a reader in its directory or below it.
+    const insideDirectory = readerPath.startsWith(`${posix.dirname(path)}/`)
+    return insideDirectory && boundedMention(basename, text, { slashBefore: false })
   }
   return boundedMention(basename, text, { slashBefore: true })
+}
+
+/** Paths built from quoted pieces on one line, such as `ROOT / "backend" / "README.md"`. */
+function joinedPieces(text) {
+  const pieces = [...text.matchAll(/(['"`])([^'"`\s]+)\1/g)].map((match) => match[2])
+  const joined = []
+  for (let start = 0; start < pieces.length; start += 1) {
+    for (let end = start + 2; end <= pieces.length; end += 1) {
+      joined.push(posix.join(...pieces.slice(start, end)))
+    }
+  }
+  return joined
 }
 
 function collapseCode(code) {
