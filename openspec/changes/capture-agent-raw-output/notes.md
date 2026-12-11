@@ -883,6 +883,6 @@ Suites: unit 355; PG and process 108.
 PR-E code review round 25 (at `bb97b92fd`): one finding and one cleanup.
 
 1. **P2, accepted as a limit, not changed:** `pg_stat_database.numbackends` counts parallel workers, which don't use login slots, so a parallel query at startup can make the check find no room when one is free. Telling them apart needs `backend_type` or `leader_pid` on other roles' rows. The runner role sees both as NULL there; checked on the PostgreSQL 17 test container with an unprivileged role. Seeing them would need `pg_monitor`, a provisioning change. The error only ever refuses: raw output stays off until restart, and logs why. `design.md` lists it under the accepted limits.
-2. **P3:** the stale `TODO(#533)` at `child-lifecycle.ts`'s `recordAccepted` effect is replaced by a comment saying the recorder only copies and counts there. #533 is closed by this PR (`Fixes #533`).
+2. **P3:** the stale #533 TODO marker at `child-lifecycle.ts`'s `recordAccepted` effect is replaced by a comment saying the recorder only copies and counts there. #533 is closed by this PR (`Fixes #533`).
 
 PR-E review loop: 26 code rounds; round 26 found nothing at `93f415ddd`. Plan change (Mitch, 2026-12-11): PR-E ships tasks 7.1–7.5 with retention still off, and a new PR-F switches retention on and syncs the specs (7.6–7.7) once #532 and #534 merge.
