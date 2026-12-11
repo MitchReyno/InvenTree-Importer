@@ -955,3 +955,13 @@ Impact check: the four moves keep their depth. The placement check passes. None 
 3. **Low, under round 8's bar: six `integration/local/agents/` files meet the functional rule.** They start the server's own listeners and send them requests. They are filed together as #656 (Low, Testing), which proposes one audit.
 
 No other finding. All 374 base files map to the same tiers.
+
+### PR-B round 10 (2026-12-11, GPT-6.2 Sol, reviewed `53c38e15`)
+
+1. **Media decoder unit tests read the package's shipped assets** (raised as blocking): the logo index, the reference images and the bundled font.
+   - The guard allows reads, and reading fixed bundled data tests no real seam, any more than reading a fixture does.
+   - The unit definition in the root `TESTING.md` and in the design now says a unit test may read the package's own shipped data. No file moves.
+   - One case in `logo-match.test.ts` audits those assets byte for byte, which is a policy check. Moving it splits a test, so it is filed as #658 (Low, Testing) with `TODO(#658)` on the case. Nothing that ran it stops: `test` and `test:unit` still run it, and an asset change takes CI's code path.
+2. **The contracts guide and README said the deep test compares `validationIssues` for every contract** (blocking). It compares `validate` for every contract and `validationIssues` for the `ISSUE_CONTRACTS` list. Both docs now say so.
+
+The reviewer found no new integration/functional case beyond #656.

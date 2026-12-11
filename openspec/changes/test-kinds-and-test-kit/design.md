@@ -44,7 +44,7 @@ A test's **kind** says how much of the system it makes real. Its **environment**
 
 | Kind | What is real | What may be faked | Typical size | Example before the move |
 | --- | --- | --- | --- | --- |
-| Unit | One module or function, in memory; may read fixture files | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
+| Unit | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
 | Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.test.tsx` |

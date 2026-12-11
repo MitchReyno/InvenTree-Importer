@@ -11,7 +11,10 @@ import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo
 import type { LogoMatchInput } from '../../../src/decoder-protocol.ts'
 import { fixtureBytes, parityFixtures, sha } from '../../support/parity.ts'
 
-const SKILL_DATA = new URL('../../../../.claude/skills/chip-logo-identification/data/', import.meta.url)
+const SKILL_DATA = new URL(
+  '../../../../.claude/skills/chip-logo-identification/data/',
+  import.meta.url,
+)
 
 async function logoInput(
   bytes: Buffer,
@@ -135,6 +138,7 @@ function correlation(left: Float64Array, right: Float64Array) {
   return left.reduce((sum, value, index) => sum + value * right[index], 0)
 }
 
+// TODO(#658): this audit of the shipped assets belongs in a policy file.
 test('the bundled logo set is the skill reference set, byte for byte', async () => {
   const bundledIndex = await readFile(new URL('index.json', LOGO_SET_DIRECTORY))
   assert.ok(bundledIndex.equals(await readFile(new URL('index.json', SKILL_DATA))))
