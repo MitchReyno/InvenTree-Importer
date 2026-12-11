@@ -2671,7 +2671,7 @@ Its unit test (`tests/unit/local/support/test-scope.test.ts`) checks the order, 
    - a release before the callback arrives runs it as soon as it arrives;
    - a release after runs it at once;
    - either way the callback runs once.
-2. **Rejection observers were missing in sibling tests.** Every operation this PR's tests start is passed to `scope.start` at creation:
+2. **Rejection observers were missing in sibling tests.** Every operation these tests start in their own bodies and helpers is passed to `scope.start` at creation. Round 23 found this left out what the shared fixtures start, open and hold. Those were owned by the fixtures' own `t.after` hooks, or not at all, until round 23 made each fixture take the scope:
    - every `serveGuestTurn`;
    - every `bridge.driver` call;
    - the direct journal reads;
@@ -2683,7 +2683,7 @@ Its unit test (`tests/unit/local/support/test-scope.test.ts`) checks the order, 
    - the dispatch test's `recorded` and `gateOpen`;
    - the journal tests' outcome, record and turn gates.
 
-   Probes' signals are registered with `scope.onAbort`, and every paired socket and fake peer with `scope.socket`. The round-21 helpers (`inFlight`, `released`, the journal `gate`) are gone.
+   Probes' signals are registered with `scope.onAbort`. The returned client socket of each paired guest and fake peer is registered with `scope.socket` once the fixture returns it; the fixtures registered nothing with the scope. The round-21 helpers (`inFlight`, `released`, the journal `gate`) are gone.
 3. **Docs.**
    - The kind audit now says which wire cases use a test TLS endpoint and which go through the real coordinator.
    - Task 6 (6.2.3 and the verification line) and the design now say the admission-timeout PG check drives the shared decoder from an injected driver into the runner's settlement, not through the coordinator's live probe branch. That branch is covered with other answers, by `coordinatorReadsProbe` and `shared-vm-lost-report`, not with this cause. No new live-coordinator coverage was added.
@@ -2696,8 +2696,8 @@ These are the tests in this PR's files that start or hold anything. The search c
 | --- | --- | --- |
 | `shared-vm-detail-budget` | all 32 | every guest and coordinator call, socket, publication and read gate, file operation, the final-write callback and the dispatch barriers |
 | `shared-vm-journal` | the four gated tests, the abandoned-entry test and the signal-ends test | the writers, the probes, their gates and their signals |
-| `shared-vm-raw-output` | the probe and replay of a capturing turn | the guests and their sockets |
-| `shared-vm-turn-end` | the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, the microtask test (through `guestTurnAbortedAfter`), and the three tests that use `coordinatorReadsProbe` | the guests, the coordinator turns and their peers |
+| `shared-vm-raw-output` | the probe and replay of a capturing turn | the guests and their client sockets; not the no-deadline record's publication, which outlived the guest (round 23) |
+| `shared-vm-turn-end` | the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, the microtask test (through `guestTurnAbortedAfter`), and the three tests that use `coordinatorReadsProbe` | the guests, the coordinator turns and their client sockets; not the memory kill's tool worker, its accept or its accepted socket (round 23) |
 | `shared-vm-lost-report` | all four | the runner (its signal aborted, then joined), the peers and the bridge, then PostgreSQL and the directory |
 
 **Not covered:**
@@ -2738,3 +2738,107 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 108 of 108 |
 | `pnpm test:intake` | left to CI, which passed at `9af83b8a` |
+
+## 2026-12-11 — PR-D review round 23 (at 6e92cf1c)
+
+Round 23 found two more tests holding work outside `testScope`. This is the third round in the failure-path ownership class. The shared cause: each test registered what it started itself, while the shared fixtures opened sockets, started workers and ran journal I/O with their own `t.after` hooks, or with nothing. Mitch chose to close the class by construction: every shared fixture the PR's tests use now requires the `TestScope` and registers what it creates when it creates it. A test that bypasses the scope no longer compiles.
+
+### Findings and fixes
+
+1. **The memory-kill test started the real tool worker outside the scope.** `toolWorkerListening` now takes the scope.
+   - Its run goes through `scope.start` at creation, so a rejection is observed even while the test waits for a frame.
+   - The worker's wait for its one connection is cancellable. On release, if nothing has connected, the fixture emits an error on the listener, which is the only thing that ends `runToolWorker`'s `once(server, 'connection')`.
+   - The accepted socket is registered with `scope.socket` in the listener's `connection` handler, before the worker sees it.
+2. **The no-deadline raw-output test didn't own the record's publication.**
+   - `publicationBarrier(scope)` starts every journal file operation through the scope: opens, writes, syncs, reads, closes, renames and removals, including the directory's sync and close. This uses the new `scopedFiles(scope)`.
+   - `published(ms)` fails with `detail_record_not_published` after 5 s by default, instead of waiting for the 60 s test timeout.
+   - `guestOptions(scope, root)` now gives every real guest the scope's journal files. A record still publishing after a turn reports is therefore joined before its directory goes, in every test, not only behind a barrier.
+3. **The fixtures now take the scope.** The audit is narrowed (round 22's finding 2 and its table), and `shared-vm-terminal`'s inherited lifecycle is filed as [#711](https://github.com/MitchReyno/InvenTree-Importer/issues/711) (Low), with `TODO(#711)` at its runner.
+
+| Fixture | What it registers, at creation |
+| --- | --- |
+| `toolWorkerListening` and `toolWorker` (`vm-hops.ts`) | the run (`start`), the accept's cancellation (`onRelease`), the accepted socket, the upstream's accepted sockets, the supervisor socket, the listener, upstream and proxy, and the directory |
+| `pairedGuestSocket` | the client socket as it is created, and the accepted socket in `secureConnection`. The server and its accept wait (now bounded at 5 s, not an unbounded 10 ms poll) are registered too |
+| `bridgeFixture` | the bridge, the directory, and each `guest` and `connectGuest` socket as it is created |
+| `guestRoot` | its directory |
+| `viaProxy` | its socket. A connection closed without a reply fails the request, rather than waiting |
+| `guestOptions` | the guest's journal I/O (`scopedFiles`) |
+| `publicationBarrier`, `scopedFiles` (`detail-clock.ts`) | every file operation |
+| `detailClock` (`held-clock.ts`), `pollClock` | a release that runs every held timer or poll, after which new ones keep real time |
+
+The touched tests' own helpers that open servers now take the scope too: `supervisorReads`, `guestEnds` and `guestTurnAbortedAfter` in `shared-vm-turn-end`, and the direct supervisor connections in two `shared-vm-raw-output` tests. No unscoped variant remains, and no untouched file needed an adapter: `shared-vm-turn-capacity`'s `bridgeFixture` is its own, and the process tests use `support/guest-turn.ts`, which none of these files use.
+
+### Pre-review impact check
+
+- **Readers of the changed fixtures.** I searched `tests/` for `guestRoot(`, `pairedGuestSocket(`, `bridgeFixture(`, `toolWorkerListening(`, `toolWorker(`, `viaProxy(`, `guestOptions(`, `publicationBarrier(`, `detailClock(` and `pollClock(`. They are used only in:
+  - `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end`;
+  - `unit/local/agents/shared-vm-detail-deadline`;
+  - the new support test.
+
+  `shared-vm-lost-report` imports only `guestGreeting`. All of them now pass a scope, and the type checker confirms none is missed.
+- **Siblings.** I searched the support modules these files import for `createConnection`, `connect(`, `createServer`, `listen(`, `spawn(`, `execFile`, `mkdtemp` and `t.after`. The results:
+
+  | Match | Status |
+  | --- | --- |
+  | `vm-hops.ts` | every site is now scoped |
+  | `free-port.ts` | opens and closes its own server before returning |
+  | `vm-pairing.ts` | runs `openssl` synchronously |
+  | `processing.ts` | its fixture is registered by `shared-vm-lost-report`'s scope |
+  | `frame-limit.ts` | awaited at once, and closes its child in `finally` |
+  | `detail-clock.ts`'s `t.after` | restores the poll mock |
+
+  The tests' own unscoped sockets and directories are left as they were:
+  - `shared-vm-raw-output`'s trailer helper (line 121) and `shared-vm-turn-end`'s refused second connection (line 586), both from `main`;
+  - `shared-vm-journal`'s `mkdtemp` directories, whose journal calls are awaited at once.
+- **What moved.**
+  - Fixture cleanup used to run in the fixtures' own `t.after` hooks, after the scope's teardown. It now runs as scope resources, after the sockets close and the joins, newest first. The bridge and paired servers now close after their connections, not before.
+  - Journal I/O now goes through the scoped wrappers. `open` gains one `.then`, but every operation before the runner's return is unchanged in order. The microtask-boundary test still sees its boundary at 1 and 2 ticks.
+- **Set and cleared.**
+  - The worker's `accepted` flag is set by its first connection, or by the cancellation, and nothing clears it.
+  - The clocks' `released` flags are set only in teardown's first step.
+
+### Adversarial pass
+
+I made this pass myself on the working tree before the checks. I tried to break each change:
+
+- **A worker that connects and fails, or never connects.** The run is observed either way, and cancellation is skipped once the worker has accepted.
+- **An error event with no other listener on the worker's server.** It is only emitted while `once` holds its own error listener.
+- **The paired accept arriving before or after the client's `secureConnect`.** The accept is awaited after the connect, with a 5 s bound and an observed rejection.
+- **`viaProxy` against a closed proxy.** It still rejects with `ECONNREFUSED`, and the main test asserts that.
+- **A barrier wait after the record already appeared.** It resolves at once.
+- **Teardown flushing a detail timer whose test already advanced past it.** Timers already run are removed, so none runs twice.
+
+The pass found no new defect. It led to `guestOptions` owning journal I/O in every guest, rather than only behind the barrier.
+
+### Injected failures and the mutation
+
+Each injection and mutation was applied to a copy-backed file, the named test run, then the file restored from the backup and checked with `cmp`.
+
+| Injection | Result |
+| --- | --- |
+| The memory-kill test fails at its greeting, before the command is sent | only the injected assertion fails, in 2.3 s; no unhandled rejection; the worker is cancelled |
+| The same, with the fixture's accept cancellation removed | still fails, but teardown waits out both joins (12.5 s) with the worker left waiting |
+| The no-deadline raw-output test fails just after the final frame, while its record may be publishing | only the injected assertion fails, in 0.8 s |
+| Production mutation: `guest-turn.ts` publishes no record when the host sent no deadline | the raw-output test fails in 5.7 s at `detail_record_not_published: no record at its final name in 5000 ms`, not at the 60 s timeout |
+
+A new permanent test, `tests/integration/local/support/scoped-fixtures.test.ts`, covers two cases:
+
+- A tool worker that is never connected: teardown cancels it, and its directory is removed after it ends. With the cancellation removed, this test fails.
+- A record that never appears: its wait fails with its own error. A control case shows a renamed record ends the wait.
+
+### Open items
+
+- [#711](https://github.com/MitchReyno/InvenTree-Importer/issues/711) (Low, Testing): `shared-vm-terminal`'s lost-ACK case starts its runner and opens its peers outside any owner. This predates the PR and is in the process tier (see #674). The issue is related to #674 and #425, and `TODO(#711)` marks the runner.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output`, `shared-vm-turn-end`, the new `scoped-fixtures` test and the `shared-vm-detail-deadline` and `test-scope` unit tests | 117 of 117 each time (32, 31, 29, 17, 2, 3 and 3) |
+| `intake-server`'s `test:unit` (with the placement guard) | 619 of 619 |
+| `integration/pg/agents/shared-vm-lost-report` under `timeout 900` (it imports `vm-hops.ts`) | 5 of 5 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| The other PG and process files from round 22 | not rerun: none imports a changed module |
+| `pnpm test:intake` | left to CI |

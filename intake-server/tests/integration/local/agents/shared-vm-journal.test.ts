@@ -27,8 +27,10 @@ import { testScope } from '../../../support/test-scope.ts'
 // test aborts it, so no answer depends on a live timer.
 let polls: ReturnType<typeof pollClock>
 beforeEach((t) => {
-  detailClock(t as TestContext)
-  polls = pollClock(t as TestContext)
+  const context = t as TestContext
+  const clocks = testScope(context)
+  detailClock(context, clocks)
+  polls = pollClock(context, clocks)
 })
 
 test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {

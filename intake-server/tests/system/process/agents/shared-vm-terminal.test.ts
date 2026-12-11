@@ -37,6 +37,7 @@ test(
         settingsRevision: '1',
       },
     })
+    // TODO(#711): the runner and its peers are unowned, so an early failure leaves them running.
     const session = runSessionTurn(
       {
         pool: fixture.runner.pool,

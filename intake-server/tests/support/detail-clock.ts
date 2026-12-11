@@ -3,25 +3,75 @@ import timersPromises from 'node:timers/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import type { TestContext } from 'node:test'
 import type { JournalFiles } from '#/agents/shared-vm/journal.ts'
+import type { TestScope } from './test-scope.ts'
 
 export { detailClock, ioSettled } from './held-clock.ts'
 
+// Taken when this module loads, before any test mocks the timers.
+const realSetTimeout = globalThis.setTimeout
+const realClearTimeout = globalThis.clearTimeout
+
+/** How long a test waits for a detail record its turn didn't wait for. */
+export const PUBLICATION_WAIT_MS = 5_000
+
+type FileHandle = Awaited<ReturnType<typeof fs.open>>
+
 /**
- * The guest's journal file operations, with `published` resolving once a detail record has been
- * renamed to its final name, where a probe or replay can read it: a barrier for a test whose
- * turn didn't wait for its record, as one from an older coordinator doesn't.
+ * `base`'s journal file operations, each started through `scope`: every open, write, sync, read,
+ * close, rename and removal, the directory's sync and close included, is joined in teardown, so
+ * no file operation outlives the test or its directory.
  */
-export function publicationBarrier() {
+export function scopedFiles(scope: TestScope, base: JournalFiles = fs): JournalFiles {
+  const handle = (opened: FileHandle): FileHandle =>
+    Object.assign(Object.create(opened) as FileHandle, {
+      writeFile: (...args: Parameters<FileHandle['writeFile']>) =>
+        scope.start(opened.writeFile(...args)),
+      sync: () => scope.start(opened.sync()),
+      close: () => scope.start(opened.close()),
+      readFile: (...args: Parameters<FileHandle['readFile']>) =>
+        scope.start(opened.readFile(...args)),
+      read: (...args: Parameters<FileHandle['read']>) => scope.start(opened.read(...args)),
+    })
+  return {
+    open: (file, flags, mode) => scope.start(base.open(file, flags, mode)).then(handle),
+    rename: (from, to) => scope.start(base.rename(from, to)),
+    unlink: (path) => scope.start(base.unlink(path)),
+  }
+}
+
+/**
+ * The guest's journal file operations, owned by `scope`, with `published(ms)` resolving once a
+ * detail record has been renamed to its final name, where a probe or replay can read it: a
+ * barrier for a test whose turn didn't wait for its record, as one from an older coordinator
+ * doesn't. A record that never appears fails the wait with `detail_record_not_published`.
+ */
+export function publicationBarrier(scope: TestScope) {
   let resolve = () => {}
-  const published = new Promise<void>((settle) => (resolve = settle))
+  const renamed = new Promise<void>((settle) => (resolve = settle))
+  const scoped = scopedFiles(scope)
   const files: JournalFiles = {
-    ...fs,
+    ...scoped,
     rename: async (from, to) => {
-      await fs.rename(from, to)
+      await scoped.rename(from, to)
       if (String(to).endsWith('.detail')) {
         resolve()
       }
     },
+  }
+  const published = async (ms = PUBLICATION_WAIT_MS) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const missing = new Promise<never>((_, reject) => {
+      timer = realSetTimeout(
+        () =>
+          reject(new Error(`detail_record_not_published: no record at its final name in ${ms} ms`)),
+        ms,
+      )
+    })
+    try {
+      await Promise.race([renamed, missing])
+    } finally {
+      realClearTimeout(timer)
+    }
   }
   return { files, published }
 }
@@ -62,10 +112,12 @@ export function watchingEntry(path: string, files: JournalFiles = fs) {
  * Holds the journal probe's poll (`awaitRecordedEnd`'s wait between reads of an incomplete
  * entry) to the test: each poll registers here and resolves only when `fire` runs, or rejects
  * when its signal ends, so a test gates on the poll actually being armed, not on event-loop turns.
- * Every other `timers/promises` wait keeps real time.
+ * Every other `timers/promises` wait keeps real time, and so does every poll once `scope` is
+ * released.
  */
-export function pollClock(t: TestContext) {
+export function pollClock(t: TestContext, scope: Pick<TestScope, 'onRelease'>) {
   const original = timersPromises.setTimeout
+  let released = false
   const pending = new Set<() => void>()
   const waiters: { count: number; resolve: () => void }[] = []
   const polls = {
@@ -95,7 +147,7 @@ export function pollClock(t: TestContext) {
     value?: unknown,
     options?: { signal?: AbortSignal },
   ) => {
-    if (!new Error().stack?.includes('awaitRecordedEnd')) {
+    if (released || !new Error().stack?.includes('awaitRecordedEnd')) {
       return original(ms, value, options)
     }
     return new Promise<unknown>((resolve, reject) => {
@@ -122,6 +174,11 @@ export function pollClock(t: TestContext) {
     })
   }) as typeof timersPromises.setTimeout)
   syncBuiltinESMExports()
+  // Teardown's first step lets every held poll go, and later ones keep real time.
+  scope.onRelease(() => {
+    released = true
+    polls.fire()
+  })
   t.after(() => {
     timersPromises.setTimeout = original
     syncBuiltinESMExports()

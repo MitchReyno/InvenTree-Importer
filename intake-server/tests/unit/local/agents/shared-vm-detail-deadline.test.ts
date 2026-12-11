@@ -9,6 +9,7 @@ import {
   settledBy,
 } from '#/agents/shared-vm/journal.ts'
 import { detailClock, ioSettled } from '../../../support/held-clock.ts'
+import { testScope } from '../../../support/test-scope.ts'
 
 test('a detail deadline is the cap after its start, never past any limit', () => {
   const start = 10_000
@@ -20,7 +21,7 @@ test('a detail deadline is the cap after its start, never past any limit', () =>
 })
 
 test('a bounded wait ends at its deadline, keeps only a result that beat it, and arms no timer without time', async (t) => {
-  const clock = detailClock(t)
+  const clock = detailClock(t, testScope(t))
   const never = new Promise<void>(() => {})
   let result: unknown
   const waiting = settledBy(never, clock.now + DETAIL_WRITE_BUDGET_MS)
@@ -46,7 +47,7 @@ test('a bounded wait ends at its deadline, keeps only a result that beat it, and
 })
 
 test('a pause between sampling the clock and arming the timer never carries the wait past its deadline', async (t) => {
-  const clock = detailClock(t)
+  const clock = detailClock(t, testScope(t))
   const never = new Promise<void>(() => {})
   // Past the deadline by the time the timer is armed: settled at once, the timer cleared.
   // The clock is never advanced here, so a wait that settles did so without its timer.

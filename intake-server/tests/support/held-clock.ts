@@ -1,4 +1,5 @@
 import type { TestContext } from 'node:test'
+import type { TestScope } from './test-scope.ts'
 
 interface DetailTimer {
   at: number
@@ -12,9 +13,13 @@ interface DetailTimer {
  * and the timers `settledBy` arms run only when `advance` reaches them. Every other timer, the
  * bridge's and the file system's included, keeps real time, and file bytes and framing stay real,
  * so a detail wait or read ends by its I/O unless the test advances the clock past its deadline.
+ *
+ * `scope` releases the clock in teardown's first step: every held timer runs, and any armed
+ * after that keeps real time, so a wait the test never advanced cannot outlive it.
  */
 export function detailClock(
   t: TestContext,
+  scope: Pick<TestScope, 'onRelease'>,
   {
     start = 1_000_000,
     trailerTimers = false,
@@ -34,6 +39,7 @@ export function detailClock(
   const delays: number[] = []
   const waiters: { count: number; resolve: () => void }[] = []
   let step = 0
+  let released = false
 
   const clock = {
     now: start,
@@ -74,6 +80,15 @@ export function detailClock(
     },
   }
 
+  scope.onRelease(() => {
+    released = true
+    for (const timer of [...timers]) {
+      timer.done = true
+      timers.delete(timer)
+      timer.run()
+    }
+  })
+
   t.mock.method(performance, 'now', () => {
     const value = clock.now
     clock.now += step
@@ -85,6 +100,9 @@ export function detailClock(
     ms?: number,
     ...rest: unknown[]
   ) => {
+    if (released) {
+      return realSetTimeout(callback, ms, ...rest)
+    }
     const stack = new Error().stack ?? ''
     const trailer =
       trailerTimers &&

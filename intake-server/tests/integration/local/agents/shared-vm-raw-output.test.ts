@@ -320,6 +320,7 @@ function leaves(
 }
 
 test('the tool worker sends its trailer after the terminal frame, only under the handshake', async (t) => {
+  const scope = testScope(t)
   for (const [name, env, offered, trailer] of [
     ['negotiated', '1', true, true],
     ['offered to a worker without the handshake', undefined, true, false],
@@ -327,12 +328,11 @@ test('the tool worker sends its trailer after the terminal frame, only under the
   ] as const) {
     handshake(t, env)
     const worker = await toolWorkerListening(
-      t,
+      scope,
       () => leaves(capture(), new NativeSessionError('agent_turn_failed')),
       'claude',
     )
-    const supervisor = createConnection(worker.socketPath)
-    t.after(() => supervisor.destroy())
+    const supervisor = scope.socket(createConnection(worker.socketPath))
     await once(supervisor, 'connect')
     const peer = wire(supervisor)
     peer.send({
@@ -351,6 +351,7 @@ test('the tool worker sends its trailer after the terminal frame, only under the
 })
 
 test("the guest's tool client takes the worker's trailer, and goes on without one", async (t) => {
+  const scope = testScope(t)
   for (const [name, workerSends, record] of [
     ['negotiated', true, capture()],
     ['an older worker sends none', false, undefined],
@@ -358,7 +359,7 @@ test("the guest's tool client takes the worker's trailer, and goes on without on
     handshake(t, '1')
     // An image without the label launches its worker without the handshake.
     const worker = await toolWorkerListening(
-      t,
+      scope,
       () => leaves(capture(), new NativeSessionError('agent_turn_failed'), 100),
       'claude',
       workerSends,
@@ -402,14 +403,15 @@ function directCommand(rawOutput?: Record<string, unknown>) {
 }
 
 test('the guest offers the trailer and sends it after the final frame when asked', async (t) => {
+  const scope = testScope(t)
   for (const [name, asked] of [
     ['asked', true],
     ['not asked', false],
   ] as const) {
-    const root = await guestRoot(t)
-    const turn = await pairedGuestSocket(t, root)
+    const root = await guestRoot(scope)
+    const turn = await pairedGuestSocket(scope, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root),
+      ...guestOptions(scope, root),
       runNative: leaves(capture(), new NativeSessionError('agent_turn_failed')),
     })
     const greeting = await turn.coordinator.frame()
@@ -426,20 +428,19 @@ test('the guest offers the trailer and sends it after the final frame when asked
 
 test('a probe of a turn asked for its trailer matches the journaled command, and sends none', async (t) => {
   const scope = testScope(t)
-  const clock = detailClock(t, { trailerTimers: true })
-  const root = await guestRoot(t)
+  const clock = detailClock(t, scope, { trailerTimers: true })
+  const root = await guestRoot(scope)
   const command = directCommand()
   // The turn models a coordinator that sends no time left, so its guest doesn't wait for the
   // record: the probe starts only once the record is at its final name.
-  const barrier = publicationBarrier()
+  const barrier = publicationBarrier(scope)
   // Produced together: a line over the frame limit, through the real child and recorder
   // (tests/support/frame-limit.ts), and the record they keep for it.
   const { cause, record } = await frameLimitFailure()
   const failed = new NativeSessionError('agent_turn_failed', { cause })
-  const first = await pairedGuestSocket(t, root)
-  scope.socket(first.socket)
+  const first = await pairedGuestSocket(scope, root)
   const serving = serveGuestTurn(first.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     runNative: leaves(record, failed),
     journalFiles: barrier.files,
   })
@@ -450,11 +451,11 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   assert.deepEqual(await first.coordinator.frame(), final)
   assert.deepEqual(await first.coordinator.frame(), { raw_output: record })
   await serving
-  await barrier.published
+  // The guest didn't wait for its record, so the test does, failing if it never appears.
+  await barrier.published()
   // The coordinator's recovery probe resends the command it recorded, with no cutoff.
-  const second = await pairedGuestSocket(t, root)
-  scope.socket(second.socket)
-  const probing = serveGuestTurn(second.socket, guestOptions(root))
+  const second = await pairedGuestSocket(scope, root)
+  const probing = serveGuestTurn(second.socket, guestOptions(scope, root))
   scope.start(probing)
   await second.coordinator.frame()
   second.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
@@ -475,17 +476,16 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   const scope = testScope(t)
   // The first delivery's guest waits for its record, as its timer can't run; the replay's read
   // ends by its own I/O.
-  const clock = detailClock(t, { trailerTimers: true })
-  const root = await guestRoot(t)
+  const clock = detailClock(t, scope, { trailerTimers: true })
+  const root = await guestRoot(scope)
   const command = { ...directCommand(), raw_output: HOST_CAPTURE }
   // Produced together: a line over the frame limit, through the real child and recorder
   // (tests/support/frame-limit.ts), and the record they keep for it.
   const { cause, record } = await frameLimitFailure()
   const failed = new NativeSessionError('agent_turn_failed', { cause })
-  const first = await pairedGuestSocket(t, root)
-  scope.socket(first.socket)
+  const first = await pairedGuestSocket(scope, root)
   const serving = serveGuestTurn(first.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     runNative: leaves(record, failed),
   })
   scope.start(serving)
@@ -500,10 +500,9 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   // turns a provider's error into an ordinary failure, so the count, kept outside the provider,
   // is what shows it never ran; were it run, it would leave a record to take.
   let invocations = 0
-  const again = await pairedGuestSocket(t, root)
-  scope.socket(again.socket)
+  const again = await pairedGuestSocket(scope, root)
   const replaying = serveGuestTurn(again.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     runNative: async (...args) => {
       invocations += 1
       return leaves(record, failed)(...args)
@@ -524,7 +523,8 @@ test('a command replayed to its completed entry runs no turn and sends no traile
 })
 
 test('the coordinator asks a guest that offers it, settles at once and keeps the trailer', async (t) => {
-  const fixture = await bridgeFixture(t)
+  const scope = testScope(t)
+  const fixture = await bridgeFixture(scope)
   for (const [name, offers, sends] of [
     ['offered and sent', true, true],
     ['offered, never sent', true, false],
@@ -558,7 +558,8 @@ test('the coordinator asks a guest that offers it, settles at once and keeps the
 })
 
 test("the runner's routine abort after the result leaves the trailer to arrive", async (t) => {
-  const fixture = await bridgeFixture(t)
+  const scope = testScope(t)
+  const fixture = await bridgeFixture(scope)
   const peer = await fixture.guest(false, 'claude', { raw_output: true })
   const sink = new RawOutputSink(performance.now() + 10_000)
   const control = new AbortController()
@@ -577,7 +578,8 @@ test("the runner's routine abort after the result leaves the trailer to arrive",
 })
 
 test('the cutoff is the time left when the command is sent, after the child is recorded', async (t) => {
-  const fixture = await bridgeFixture(t)
+  const scope = testScope(t)
+  const fixture = await bridgeFixture(scope)
   const peer = await fixture.guest(false, 'claude', { raw_output: true })
   const sink = new RawOutputSink(performance.now() + 10_000)
   const running = fixture.bridge
@@ -596,7 +598,8 @@ test('the cutoff is the time left when the command is sent, after the child is r
 })
 
 test('a turn settled from the journal has no record', async (t) => {
-  const fixture = await bridgeFixture(t)
+  const scope = testScope(t)
+  const fixture = await bridgeFixture(scope)
   const peer = await fixture.guest(true, 'claude', { raw_output: true })
   const sink = new RawOutputSink(performance.now() + 10_000)
   const running = fixture.bridge
@@ -618,9 +621,10 @@ test('a turn settled from the journal has no record', async (t) => {
 })
 
 test('text from a Codex subscription turn is dropped at both receivers, the outcome unchanged', async (t) => {
+  const scope = testScope(t)
   handshake(t, '1')
   const worker = await toolWorkerListening(
-    t,
+    scope,
     () => leaves(capture(), new NativeSessionError('agent_turn_failed'), 100),
     'codex',
     true,
@@ -650,7 +654,7 @@ test('text from a Codex subscription turn is dropped at both receivers, the outc
     [{ hop: 'worker', reason: 'withheld_route' }],
   )
 
-  const fixture = await bridgeFixture(t)
+  const fixture = await bridgeFixture(scope)
   const peer = await fixture.guest(false, 'codex', { raw_output: true })
   const atCoordinator = new RawOutputSink(performance.now() + 10_000)
   const coordinatorEvents = await dropEvents(async () => {
@@ -671,10 +675,11 @@ test('text from a Codex subscription turn is dropped at both receivers, the outc
 })
 
 test('the guest sends its final frame before finalizing, and a coordinator that shuts down drops the record', async (t) => {
-  const root = await guestRoot(t)
-  const turn = await pairedGuestSocket(t, root)
+  const scope = testScope(t)
+  const root = await guestRoot(scope)
+  const turn = await pairedGuestSocket(scope, root)
   const serving = serveGuestTurn(turn.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     // Finalization takes longer than the whole test may.
     runNative: leaves(capture(), new NativeSessionError('agent_turn_failed'), 30_000),
   })
@@ -689,7 +694,8 @@ test('the guest sends its final frame before finalizing, and a coordinator that 
 })
 
 test("a worker shutting down during the coordinator's wait keeps the failure and drops the record", async (t) => {
-  const fixture = await bridgeFixture(t)
+  const scope = testScope(t)
+  const fixture = await bridgeFixture(scope)
   const peer = await fixture.guest(false, 'claude', { raw_output: true })
   const sink = new RawOutputSink(performance.now() + 10_000)
   const shutdown = new AbortController()
@@ -719,9 +725,10 @@ test("a worker shutting down during the coordinator's wait keeps the failure and
 })
 
 test('a turn whose resume is unavailable keeps its outcome and its record across both hops', async (t) => {
+  const scope = testScope(t)
   handshake(t, '1')
   const worker = await toolWorkerListening(
-    t,
+    scope,
     () => leaves(capture(), new SessionResumeUnavailable(), 100),
     'claude',
     true,
@@ -745,10 +752,10 @@ test('a turn whose resume is unavailable keeps its outcome and its record across
   assert.deepEqual(await atGuest.take(), capture())
   await worker.running
 
-  const root = await guestRoot(t)
-  const turn = await pairedGuestSocket(t, root)
+  const root = await guestRoot(scope)
+  const turn = await pairedGuestSocket(scope, root)
   const serving = serveGuestTurn(turn.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     runNative: leaves(capture(), new SessionResumeUnavailable()),
   })
   await turn.coordinator.frame()
@@ -759,15 +766,16 @@ test('a turn whose resume is unavailable keeps its outcome and its record across
 })
 
 test("a delayed command counts against each hop's cutoff", async (t) => {
+  const scope = testScope(t)
   // The record is ready 200 ms into the turn; the command arrives 300 ms into a 400 ms budget.
   handshake(t, '1')
   const worker = await toolWorkerListening(
-    t,
+    scope,
     () => leaves(capture(), undefined, 200),
     'claude',
     true,
   )
-  const socket = createConnection(worker.socketPath)
+  const socket = scope.socket(createConnection(worker.socketPath))
   await once(socket, 'connect')
   const frames = new Frames(socket)
   await new Promise((resolve) => setTimeout(resolve, 300))
@@ -781,10 +789,10 @@ test("a delayed command counts against each hop's cutoff", async (t) => {
   await assert.rejects(frames.read(), 'the worker sends no trailer past its cutoff')
   await worker.running
 
-  const root = await guestRoot(t)
-  const turn = await pairedGuestSocket(t, root)
+  const root = await guestRoot(scope)
+  const turn = await pairedGuestSocket(scope, root)
   const serving = serveGuestTurn(turn.socket, {
-    ...guestOptions(root),
+    ...guestOptions(scope, root),
     runNative: leaves(capture(), undefined, 200),
   })
   await turn.coordinator.frame()
