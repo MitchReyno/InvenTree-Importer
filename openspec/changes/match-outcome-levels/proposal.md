@@ -41,7 +41,7 @@ Paths are under `intake-server/src` unless noted.
 In scope:
 
 1. Match beyond the Part: a decision on a Part the question showed names the manufacturer Part and the supplier Part, pass 3 checks them, and Review shows them, with a level to be created shown as a gap this import doesn't create yet. Candidates show the Part's stock without a batch code.
-2. Planning the level effects: a planning task plans apply creating a missing level under the existing Part, against the merged BI-042 and BI-043 code. PM-9 decides where: for a new version after `/5`, once BI-043 has archived, its design addendum, spec deltas and delivery tasks belong to this change; for a fold into `/5`, before BI-043's cutover, they go into BI-043's plan and this change records the dependency. This change archives only after the level effects merge.
+2. Planning the level effects: a planning task plans apply creating a missing level under the existing Part, against the merged BI-042 and BI-043 code. The level effects get a new effects plan version after `/5` (PM-9), so once BI-043 has archived, its design addendum, spec deltas and delivery tasks belong to this change. This change archives only after the level effects merge.
 
 Non-goals:
 
@@ -74,16 +74,16 @@ None.
 ### Modified capabilities
 
 - `processing-match`: levels, uncoded stock, their validation and display. It exists only as BI-022's delta until BI-022 archives.
-- For a new version, the planning task adds the apply capabilities it modifies (such as `apply-execution`, `inventory-target-protection` and `approval-preparation`) when it writes its deltas against the then-current main specs. For a fold into `/5`, BI-043 owns those deltas and this change adds none.
+- The planning task adds the apply capabilities it modifies (such as `apply-execution`, `inventory-target-protection` and `approval-preparation`) when it writes its deltas against the then-current main specs.
 
 ## Impact and dependencies
 
 - `contracts`: outcome levels, candidate stock without a code, refusal codes and the preparation tree's display-only `not_created` node state.
 - `intake-server`: Match search and outcomes (`processing/match/*`), the reader's row-scope check (`inventory/match-reads.ts`), preparation, validation and the preparation tree (`review/*`). Apply effects (`execution/effects/*`) only through the planning task's later delivery PRs.
 - `frontend`: Processing › Match, the question's level rows and uncoded stock, and the preparation tree and records with a level shown as not created yet.
-- Dependencies: the Match part (PR-A) waits only on BI-022 PR-G2c. The planning task waits on BI-043's archive, which follows BI-042's, for a new version, or runs between BI-043's PR-E and its cutover for a fold into `/5` (PM-9). This change's sync waits on BI-022's archive and on the planned level effects merging. Independent of `match-with-examine`.
+- Dependencies: the Match part (PR-A) waits only on BI-022 PR-G2c. The planning task waits on BI-043's archive, which follows BI-042's (PM-9). This change's sync waits on BI-022's archive and on the planned level effects merging. Independent of `match-with-examine`.
 - Dependents: `match-provisional-answers` reads the level and uncoded stock facts in its provisional check.
 
 ## Open decisions and assumptions
 
-PM-3 and PM-8 await Mitch before PR-A; PM-9 is decided when the planning task starts. PM-3 and PM-8 have recommendations, and the plan is written to them. They are listed in the design's [Risks and open decisions](design.md#risks-and-open-decisions).
+PM-3 and PM-8 await Mitch before PR-A; Mitch decided PM-9 on 2026-12-11 (a new effects plan version after `/5`). PM-3 and PM-8 have recommendations, and the plan is written to them. They are listed in the design's [Risks and open decisions](design.md#risks-and-open-decisions).

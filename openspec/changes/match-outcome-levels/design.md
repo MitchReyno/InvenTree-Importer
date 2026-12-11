@@ -98,7 +98,7 @@ Outcomes without levels keep today's pass 3 and get no level reads or level find
 
 ### Apply is planned after BI-043 merges
 
-Two plan reviews found the same class of problem in this section: an effects contract designed against BI-042's and BI-043's plans, which are still being built, conflicted with their pending requirements in a new way each round. So the apply side is not designed here. Task 3, "Plan the level effects after BI-043 merges", designs it against the merged BI-042 and BI-043 code. Its output depends on PM-9 (below): for a new version, once BI-043 has archived, a design addendum in this change, spec deltas against the main specs BI-043 leaves and new delivery tasks with their PR map; for a fold into `/5`, before BI-043's cutover, the same content in BI-043's plan, with only the dependency recorded here. Either is reviewed as a plan PR before any of it is built.
+Two plan reviews found the same class of problem in this section: an effects contract designed against BI-042's and BI-043's plans, which are still being built, conflicted with their pending requirements in a new way each round. So the apply side is not designed here. Task 3, "Plan the level effects after BI-043 merges", designs it against the merged BI-042 and BI-043 code. PM-9 (below) puts the level effects in a new effects plan version after `/5`, so once BI-043 has archived, task 3 writes a design addendum in this change, spec deltas against the main specs BI-043 leaves and new delivery tasks with their PR map. It is reviewed as a plan PR before any of it is built.
 
 **What the addendum must cover.** These carry over from the earlier plan as inputs, not decisions:
 
@@ -116,11 +116,9 @@ Two plan reviews found the same class of problem in this section: an effects con
 - **C5 — Follow BI-042's cutover.** BI-042's cutover drains write-capable runs before the switch, retires unattributable runs, and allows only read-only verification of earlier runs afterwards. The level effects' cutover does the same: an earlier plan keeps its bytes and behaviour during the drain, and no scenario expects an older writer to run after the switch. Tests cover verify-only access after activation and the refusal of any earlier-version write dispatch.
 - **C6 — One key rule.** The precondition and any attribution use `mpnKey`, the outcome's pinned company pk and code, and complete `everyRow` walks whose every row is checked to be the requested Part's (and supplier's), as Match and pass 3 do. Tests include a complete response holding another Part's or another supplier's row, read as unknown.
 
-**PM-9** (which version carries the level effects) is decided when task 3 starts; see "Risks and open decisions". It also decides who owns the effect deltas:
+**A new version after `/5` (PM-9, decided).** The level effects get a new effects plan version after BI-043's `/5`. BI-049 owns the effect deltas, written in its PR-P against the main specs BI-043's archive leaves, and its own delivery and cutover tasks. Task 3 waits for BI-043's archive.
 
-- **A new version after `/5`.** BI-049 owns the effect deltas, written in its PR-P against the main specs BI-043's archive leaves, and its own delivery and cutover tasks. Task 3 waits for BI-043's archive.
-- **Folded into `/5`.** BI-043 owns the effect deltas, their delivery and its cutover gates: the addendum's content goes into BI-043's design, deltas and tasks, in BI-043's plan, before its cutover (PR-H) merges. BI-049's PR-P then writes no apply-capability delta and adds no delivery task. It records the dependency (the BI-043 tasks and PRs that deliver the level effects) in this design, `tasks.md` and the index, and task 4 waits for them to merge. So no two active changes hold pending operations on the same requirement.
-
+- **Rejected: folding the level effects into BI-043's `/5`.** It would reorder BI-043, which is in delivery, and make its cutover wait on the level effects (PM-9).
 - **Rejected: designing the `/6` contract now.** Rounds 1 and 2 each found it disagreeing with a pending BI-042 or BI-043 requirement in a new way. Patching each case wasn't converging, because the requirements it builds on can still change before they merge.
 - **Rejected: dropping the level effects.** Mitch asked to keep all four Match features, so the effects stay in this change as planned work.
 
@@ -182,10 +180,8 @@ Two plan reviews found the same class of problem in this section: an effects con
   - **Recommended:** defer. Only a decision on a candidate the question showed settles levels. A Part the operator chose by pk, and a clear verdict on an earlier run's Part, plan as today, with no creates under the existing Part.
   - **Alternative:** add level reads to the chosen-Part path and preparation-time level reads for a clear verdict's resolved Part, and amend BI-022's "Choosing an existing Part" requirement, whose pass 3 does no list reads today.
 
-- **PM-9 — Which effects plan version carries the level effects.** Open; decided when task 3 starts.
-  - **Option:** a new version after BI-043's `/5`, under constraints C1–C6.
-  - **Option:** fold the level effects into BI-043's `/5`, so one version and one cutover carry both. This changes BI-043's plan and makes its cutover wait on the level effects. It is open only while BI-043's cutover (its PR-H) hasn't merged: if Mitch chooses it, task 3 starts before BI-043's archive, against BI-043's merged PR-E code, and BI-043 owns the effect deltas and gates, as "Apply is planned after BI-043 merges" says.
-  - Claiming `/5` for levels and moving BI-043 to `/6` is no longer offered: BI-043 is in delivery.
+- **PM-9 — Which effects plan version carries the level effects.** Decided by Mitch on 2026-12-11: a new effects plan version after BI-043's `/5`, under constraints C1–C6, planned by task 3 after BI-043 archives. Why: it doesn't reorder BI-043, which is in delivery.
+  - Rejected: folding the level effects into BI-043's `/5`, and claiming `/5` for levels while moving BI-043 to `/6`. Both reorder BI-043.
 
 **Deferred limits.**
 
@@ -196,5 +192,5 @@ Two plan reviews found the same class of problem in this section: an effects con
 **Risks.**
 
 - Unverified until implementation: whether strict outcome decoding accepts an optional `levels` (task 1). Whether InvenTree's supplier SKU uniqueness conflicts with shared creates is for task 3.
-- The level effects wait on BI-043: on its archive, which waits on BI-042's, for a new version, or on its PR-E and its cutover for a fold into `/5`. Until then, lots with a missing level are imported without it, and the operator adds it in InvenTree or later.
+- The level effects wait on BI-043's archive, which waits on BI-042's. Until then, lots with a missing level are imported without it, and the operator adds it in InvenTree or later.
 - This change archives only after the level effects merge. BI-050, which reads only the level and uncoded stock facts, therefore doesn't wait for this change's archive before its own sync (see `notes.md`, Round 2).

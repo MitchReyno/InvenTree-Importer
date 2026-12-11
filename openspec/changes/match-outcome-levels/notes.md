@@ -44,6 +44,7 @@ None yet.
 
 ## Decisions made during planning
 
+- **PM-9 decided (2026-12-11).** Mitch decided that the level effects get a new effects plan version after BI-043's `/5`; they don't fold into `/5`, so BI-043, which is in delivery, isn't reordered. Task 3 waits for BI-043's archive, and BI-049 then owns the effect deltas, delivery and cutover. The fold-path conditions in the design, tasks, proposal and index are removed, including the pairwise BI-049/BI-043 ownership check that only the fold needed (round 4, finding 5); the full overlap check stays at PR-P and at sync. The entries below are kept as history.
 - **Effects plan version (PM-9).** Superseded on 2026-12-11 by the planning task above: PM-9 is open again, reworded, and decided when task 3 starts. The original decision, kept as history: Claude, 2026-12-11, to avoid reordering BI-042; Mitch may revisit. BI-042 (`write-to-real-inventree`) owns `bench-effects-plan/4`, so this change takes the next free version and makes BI-042 PR-D, which introduces `/4`, a prerequisite of its effects PR. The decision as given named `/5`, but BI-043 (`import-parity-with-cli`, D1) already owns `bench-effects-plan/5`, build `bench-effects/5` and `inventree-effects/2`. Applying the same rule (the next free version, reordering neither change), this change takes `bench-effects-plan/6`, build `bench-effects/6`, capabilities `owned-fake-effects/6` and `inventree-effects/3`, and adds BI-043 PR-E (builds `/5`) before PR-A and BI-043 PR-H (its cutover) before the new cutover PR-B. BI-043 D5 already plans a new manufacturer or supplier Part on an existing Part, so `/6` reuses that create. The alternatives (fold the levels into `/5`, or swap versions with BI-043) are listed under PM-9 for Mitch.
 
 ## Plan review
@@ -148,6 +149,6 @@ These fixes were not reviewed again: the plan reached its five-round limit with 
 
 ## Open items
 
-- PM-3 and PM-8 await Mitch before PR-A; PM-9 is decided when task 3 starts ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
-- Task 3 owns the level effects and constraints C1–C6, in whichever change PM-9 makes their owner. Until they ship, apply creates no missing level and links no stock to a supplier Part; Review says so on each affected lot.
+- PM-3 and PM-8 await Mitch before PR-A ([design, Risks and open decisions](design.md#risks-and-open-decisions)). PM-9 is decided: a new effects plan version after `/5`.
+- Task 3 owns the level effects and constraints C1–C6, here, after BI-043 archives. Until they ship, apply creates no missing level and links no stock to a supplier Part; Review says so on each affected lot.
 - Task 1 decides whether to add an authoritative company-resolution read before deciding absence (round 4, finding 2). If it doesn't, task 3 owns the limit that a maker or supplier known only by name, with no row of the candidate Part to confirm it, leaves its level `unresolved` (design, Deferred limits).
