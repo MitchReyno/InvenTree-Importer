@@ -1441,6 +1441,11 @@ The API refused startup (`web_startup_refused`, caused by `permission denied for
 - #754 (Low, Testing): round 7's three drain-test gaps.
 - **For task 11 or 18:** a mixed launch (a `/4` API beside a `/3` worker, or a drain API started while a switched worker is past its check) can create `/3` work after admission. `pnpm dev` starts both children with one profile, so a normal launch can't reach it.
 
+### Review round 8 (Codex, on `3a80a1d0a`)
+
+- Important, fixed: an in-place deployment upgrade refreshes only the API login's grants, so a separately provisioned coordinator role could refuse to start on the fence read. `tooling/deployment/README.md` now gives `0075` the same "refresh the coordinator and API roles' grants" step as `0049` and `0068`. Same class as the Capture failure (a start-path read with no grant on one supported role); the search above found no other role.
+- Minor, fixed: the agents architecture said every start reads the fence; it now says a database-backed start of a build without the drain does. The caller inventory above also covers `tooling/dev/capture-setup.cjs` and `dev-services.cjs`, which grant after migrating.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.
