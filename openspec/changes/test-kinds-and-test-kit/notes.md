@@ -1538,3 +1538,20 @@ All five pass on the builders. In the Map -> Records test the payload is now `ba
 - `tests/functional/pg/capture/builder-parity.test.ts` alone against the test PostgreSQL: passed.
 - `tsc --noEmit` in contracts, frontend and intake-server: clean.
 - `lint:readability`, `lint:tests` (placement ok), `lint:unused`, `lint:frontend` and `lint:markdown`: clean.
+
+### PR-E adversarial pass before round 1 (on `6c7b53d56`)
+
+What the change does: contract-checked builders and step builders in `@invimport/contracts/testing`; continuation vectors checked against `decideContinuation`; a contract-checked fake transport; the frontend's `serverContinuation` copy replaced by the vectors; the #522/#523 fixtures rebuilt on the step builders; a PostgreSQL parity test for the Capture step model.
+
+What I tried, and what I found:
+
+- **Step builders.** I tried a raise of 0, a removed lot that the step raised, a lot the change re-adds under an existing ID, and several edits under one event. They behave as intended: 0 is refused, a removed lot is not checked, a re-added lot must keep its stepped revision, and `batch: 3, events: 1` is allowed. That last one matches `applyInOrder`, which raises the revision once per edit and publishes once.
+- **Lot raises in the rebuilt fixtures.** `BatchReload`'s `answered` step raises the lot by 1. The repository's `lot` edit case raises `captureSubjects.revision` by 1 and the batch revision by 1 under one event, so the fixture is a state the server produces.
+- **Route matching.** I compared every pair of the 78 client templates: no literal path matches another route's parameter template, so `templateOf`'s first match is never the wrong route. All 78 operations have a response schema, and `intake-server/src` sends no 204, so checking every 2xx reply cannot refuse an empty body the server sends.
+- **URL form.** The app's clients are built with `location.origin`, so `fetch` gets absolute URLs, which `new URL` accepts. A raw relative-path caller would throw in the fake; task 7 owns any such caller.
+- **Request bodies.** A missing body on a route whose request schema needs one is not recorded. The generated client types make that a compile error, so it is not an ordinary path. Not a finding.
+- **Thrown handler.** A handler that throws rejects the request and is not recorded. It is the test's own code, so the test sees its own error.
+- **Vector lookup.** `paused` and `archived` default to false. The views `ProcessingProof` passes when it pauses are listed, because its DOM test passed. Its only consumer is that test.
+- **Production reach.** `@invimport/contracts/testing` is absent from the frontend bundle; grep of `dist` for its error strings finds nothing.
+
+Nothing found needed a change.
