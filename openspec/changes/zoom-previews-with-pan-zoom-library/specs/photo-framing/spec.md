@@ -1,0 +1,150 @@
+# Capability delta
+
+## RENAMED Requirements
+
+- FROM: `### Requirement: Zoomable previews zoom with the wheel`
+- TO: `### Requirement: Zoomable previews zoom with a pinch, ctrl+scroll or a double-click`
+
+## MODIFIED Requirements
+
+### Requirement: Zoomable previews zoom with a pinch, ctrl+scroll or a double-click
+
+The evidence viewer and the question picture dialog SHALL zoom with a trackpad pinch, ctrl+scroll, a touch pinch or a double-click over their stage (the area the picture is shown in, including any margin around it, but not controls laid over it), within each preview's existing zoom range. Each zoom SHALL keep the point under the pointer or pinch in place where the picture allows. A pinch or ctrl+scroll SHALL follow the gesture in proportion to its movement, and a double-click SHALL ease to its new size rather than jump. A pinch or ctrl+scroll that starts over the stage SHALL zoom the picture and never the browser page, even straight after a page scroll. A plain scroll SHALL NOT zoom.
+
+#### Scenario: Zoom in on a marking
+
+- **GIVEN** Review › Lots showing a 3024 × 4032 photo at Fit, with a part marking near its lower right
+- **WHEN** the operator pinches out on a trackpad, or scrolls forward holding ctrl, over the marking
+- **THEN** the photo enlarges up to 300 % and the zoom reads the rounded percentage. Once the photo is larger than the stage in a direction, the marking stays under the pointer in that direction; until then the photo stays centred in it.
+
+#### Scenario: Pinch on a trackpad
+
+- **GIVEN** the question picture dialog at Fit
+- **WHEN** the operator pinches out on a trackpad over the picture, and later pinches in past Fit
+- **THEN** the picture zooms around the pinch up to 400 % and back to Fit, and the browser never zooms the page.
+
+#### Scenario: A pinch straight after a page scroll
+
+- **GIVEN** Review › Lots, with the operator flicking the page so the viewer comes under the pointer
+- **WHEN** the operator pinches out over the photo while the page is still settling
+- **THEN** the photo zooms, and the browser does not zoom the page.
+
+#### Scenario: Double-click to zoom and back
+
+- **GIVEN** the evidence viewer at Fit on a landscape photo
+- **WHEN** the operator double-clicks a point on the photo, and then double-clicks again
+- **THEN** the photo eases to 200 % around that point, and the second double-click eases it back to Fit.
+
+#### Scenario: Touch pinch
+
+- **GIVEN** the question picture dialog at Fit on a touch screen
+- **WHEN** the operator pinches out with two fingers over the picture
+- **THEN** the picture zooms around the pinch, and the page doesn't zoom.
+
+#### Scenario: Zoom eases
+
+- **GIVEN** the evidence viewer at Fit
+- **WHEN** the operator double-clicks the photo, or presses +
+- **THEN** the photo passes through intermediate sizes and reaches its new zoom within 300 ms, rather than changing size in a single frame. A slow trackpad pinch changes the size a little with each movement rather than in fixed steps.
+
+### Requirement: A wheel gesture keeps one owner
+
+Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+scroll gesture that starts over a preview's stage SHALL belong to the preview. A plain gesture, vertical or sideways, that starts over the stage SHALL pan the picture if it can move that way, and otherwise SHALL scroll the page. A plain gesture that pans SHALL stop at the picture's edge without running on into the page, even if the pointer leaves the stage. A plain gesture that started elsewhere SHALL keep scrolling as it began.
+
+#### Scenario: Wheel at Fit scrolls the page
+
+- **GIVEN** a portrait photo at Fit in Review › Lots, shown whole in the stage
+- **WHEN** the operator turns the wheel forward or backward over it
+- **THEN** the page scrolls as it would anywhere else, and the photo stays at Fit.
+
+#### Scenario: Reading a tall document with the wheel
+
+- **GIVEN** a 1240 × 3200 slip page at Fit, which is taller than the stage
+- **WHEN** the operator turns the wheel backward and then forward over it
+- **THEN** the page moves up and back down inside the stage, showing its lower part and then its top. A new backward gesture with its lower edge already showing scrolls the page.
+
+#### Scenario: Zooming out does not run on into the page
+
+- **GIVEN** the viewer at 200 %
+- **WHEN** the operator scrolls backward holding ctrl in one continuous gesture past Fit
+- **THEN** the photo returns to Fit and the page neither scrolls nor zooms until a new wheel gesture starts.
+
+#### Scenario: Panning does not run on into the page
+
+- **GIVEN** the viewer at 200 %, panned near the bottom of the photo
+- **WHEN** the operator scrolls backward in one continuous gesture past the photo's lower edge
+- **THEN** the photo stops at its edge and the page does not scroll until a new wheel gesture starts.
+
+#### Scenario: A sideways swipe over a zoomed photo
+
+- **GIVEN** the viewer at 200 % on a landscape photo, now wider than the stage
+- **WHEN** the operator swipes sideways on a trackpad over the photo
+- **THEN** the photo moves sideways within the stage, and the zoom stays at 200 %.
+
+#### Scenario: Scrolling the page past a preview
+
+- **GIVEN** Review › Lots scrolled to the bottom, with the viewer at 200 %
+- **WHEN** the operator scrolls the page up with the wheel and the viewer passes under the pointer mid-gesture
+- **THEN** the page keeps scrolling, and the photo neither moves nor zooms.
+
+### Requirement: Zoomable previews pan by dragging
+
+Dragging a zoomable preview's picture with the mouse, or with one finger on a touch screen, SHALL pan it whenever it is larger than its stage, with a grabbing hand while a mouse drags. A released drag SHALL carry on with momentum and ease to a stop within the picture's edges. A drag SHALL NOT start the browser's own image drag, select text or click what it was released over. A press that doesn't move SHALL act as an ordinary press. When the picture fits the stage, a touch drag over it SHALL scroll the page.
+
+#### Scenario: Drag to pan
+
+- **GIVEN** the evidence viewer at 200 %
+- **WHEN** the operator presses on the photo and drags it left
+- **THEN** the photo moves with the pointer, revealing its right side, with no ghost image of the photo following the pointer.
+
+#### Scenario: A released drag carries on
+
+- **GIVEN** the evidence viewer at 300 %
+- **WHEN** the operator drags the photo quickly to the left and releases while still moving
+- **THEN** the photo keeps moving left, slows to a stop, and comes to rest with no space showing past its right edge.
+
+#### Scenario: A tall document at Fit
+
+- **GIVEN** a 1240 × 3200 slip page at Fit, which is taller than the stage
+- **WHEN** the operator drags the page upward
+- **THEN** the page moves up to show its lower part.
+
+#### Scenario: A still press focuses the picture
+
+- **GIVEN** the question picture dialog at 200 %
+- **WHEN** the operator presses and releases on the picture without moving, then presses the right arrow key
+- **THEN** nothing pans on the press, the picture takes focus, and the arrow key pans the picture rather than showing the next one.
+
+#### Scenario: Touch at Fit
+
+- **GIVEN** Review › Lots on a touch screen, with a landscape photo at Fit
+- **WHEN** the operator drags one finger up over the photo
+- **THEN** the page scrolls, and the photo neither moves nor zooms.
+
+#### Scenario: Pages change mid-drag
+
+- **GIVEN** Review › Lots, reached by a link naming one page of a lot's evidence, with the viewer at 200 % and the operator dragging the photo
+- **WHEN** the browser's back button returns to an address naming another page of the evidence
+- **THEN** the drag ends, the other page opens at Fit, and pinch, scroll and drag work on it.
+
+### Requirement: Zoom buttons step from any zoom
+
+A zoomable preview's − and + buttons SHALL step to the next fixed level from any zoom, Fit SHALL return to the fitted size, and a zoom within half a percentage point of either end SHALL settle on that end. Each button SHALL ease the picture to its new zoom around the stage's centre. Arrow keys SHALL move a focused, zoomed picture.
+
+#### Scenario: Buttons after a wheel zoom
+
+- **GIVEN** the viewer at 172 % after a ctrl+scroll zoom
+- **WHEN** the operator presses +
+- **THEN** the zoom moves to 200 %, and − from 172 % moves to 150 %.
+
+#### Scenario: Arrow keys after a wheel zoom
+
+- **GIVEN** the question picture dialog zoomed to 172 % by ctrl+scroll, with the picture focused
+- **WHEN** the operator presses the left arrow key
+- **THEN** the picture pans left. After Fit, the left arrow key shows the previous picture.
+
+#### Scenario: Arrow keys in the viewer
+
+- **GIVEN** the evidence viewer at 200 % with its stage focused
+- **WHEN** the operator presses the down arrow key
+- **THEN** the photo moves to show more of its lower part.
