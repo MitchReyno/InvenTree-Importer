@@ -409,7 +409,7 @@ Rejected: granting the matrix to shared NOLOGIN group roles (one per kind) and m
 
 ### Test fixtures use production kinds
 
-Fixtures (`tests/support/processing.ts`, `manual.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`) create their logins and provision them with production kinds in one call per fixture. The roughly 30 hand-written `grantMedia`/`grantManual` patches go away. Tests that rely on a role lacking a grant (for example `tests/integration/pg/processing/stage-briefs.test.ts:1353` revokes settings reads to prove a refusal) keep doing so after provisioning, or request sets.
+Fixtures (`tests/support/processing.ts`, `manual.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`) create their logins and provision them with production kinds in one call per fixture. The roughly 30 hand-written `grantMedia`/`grantManual` patches go away. Tests that rely on a role lacking a grant (for example `tests/functional/pg/processing/stage-briefs.test.ts:1353` revokes settings reads to prove a refusal) keep doing so after provisioning, or request sets.
 
 Accepted trade-off: the processing fixture's API login gains the `manual-api` and `media-api` sets it lacks today. That matches production, but a test that passed only because the API lacked a grant will fail. PR-4 runs the full tiers to find any.
 

@@ -743,7 +743,7 @@ Every other match is about pausing batches, archived batches, uploads or executo
 ### Tests
 
 - `intake-server/tests/policy/local/agents/session-failures.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
-- `intake-server/tests/integration/pg/agents/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
+- `intake-server/tests/functional/pg/agents/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
 - `SessionChatPanel.test.tsx`, `ProcessingJobCard.test.tsx`: every session state's line against hand-written copy, and the same rule.
 
 The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; in both, the Images session has an answered question it hadn't read. The default page is unchanged.
@@ -838,7 +838,7 @@ Missed pairs found by the pass and fixed: the page header for a replaced attempt
 
 ### Tests and RED
 
-New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/tests/policy/local/agents/session-failures.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/integration/pg/agents/session-failures.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
+New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/tests/policy/local/agents/session-failures.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/functional/pg/agents/session-failures.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
 
 On origin/main fc48c0fa they fail: frontend 47 of 146, intake unit 4 advice tests (`recoveryFor` absent), PG 8 of 12, all on advice assertions, and the contracts test can't load the module. On 9d1eef32, the surfaces test fails the `resume_unavailable` pair in the lot table, counts and group pills.
 
@@ -866,7 +866,7 @@ Round 2 found five more cases of round 1's class: advice worked out from part of
 
 ### The generator's fact space
 
-`intake-server/tests/integration/pg/agents/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
+`intake-server/tests/functional/pg/agents/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
 
 - **One-lot cases** (`CONTINUATION_CASES`, default 40): the session state (every `SessionState` except `waiting_for_capacity`, which no session path writes); the attempt's standing: current, replaced through the Start fresh route or a later attempt, back in the queue (hand-set as `queueLotWork` writes it, cited), or cancelled through the cancellation route before the sweep; the batch paused (`setBatchPause`) and archived (the batch edits route). After arranging, a case reads the Processing read, the Agents list row and its lots, and the history read's attempt and lots, and checks they agree; then it checks the gates: a `message` session wakes on a send once each step in `needs` is cleared in order, a `queued` one is enqueued by the wake sweep, a `fresh` one's Start fresh eligibility matches `fresh_refusal`, a `replaced` or `history` one refuses sends with `session_not_reading`, and any other wakes on no send.
 - **Group cases** (`CONTINUATION_GROUP_CASES`, default 16) on one formed batch of three research lots after its first turn: the session state (`waiting_input`, `finished`, `interrupted`, `failed`), Match holds on a random subset of lots through the `/match/checks` route, the viewing lot, pause and archive; halfway, a lot leaves through the cancellation route, and three quarters in, Match requeues one (hand-set as `lot-groups.test.ts` does). Read cursors are acknowledged directly before each case, as the session's `read_inbox` does, so each wake is decided by the case's own send.
@@ -928,7 +928,7 @@ Each extraction moved code without changing it; the runner calls the extracted f
 
 ### The generator
 
-`tests/integration/pg/agents/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
+`tests/functional/pg/agents/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
 
 - whether the inbox takes a send from each lot (`submitSessionInbox` through the route);
 - whether the wake sweep queues the session (`wakePendingSessions` with a recording scheduler);
@@ -986,7 +986,7 @@ The three pre-existing findings are filed as known issues [#542](https://github.
   - **`none`, `replaced` and `history`:** Start fresh is refused;
   - **`none`:** no lot's send starts a turn.
 
-  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/integration/pg/agents/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
+  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/functional/pg/agents/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
   - "a peer's turn after Resume leaves an answer unread on a lot a Capture edit took out of delivery", which records the runner behaviour behind known issue 1;
   - the details test above.
 
@@ -1008,7 +1008,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 ### Open items
 
-- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/integration/pg/agents/session-continuation-groups.test.ts`.
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/functional/pg/agents/session-continuation-groups.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
 - [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
 

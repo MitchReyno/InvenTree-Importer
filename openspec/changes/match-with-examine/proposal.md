@@ -40,7 +40,7 @@ Paths are under `intake-server/src` unless noted.
   - `fetch_evidence` serves only manifest media and `evidence` notices (`agents/tools/handlers.ts`). Candidates carry an image-present flag and stock summaries, not photos (`contracts/src/match.ts`).
   - The Examine brief carries each lot's `MatchLot` but not a question's options (`processing/brief.ts`). `tellOutcome` tells only Research and Images (`processing/match/settle.ts`).
   - BI-022's design rejected "asking through an agent" for Match. This change keeps the app asking and searching, and adds an agent's advice on top.
-- **Waking agents.** A finished Examine lead can already be woken by an inbox item: the wake sweep resumes `finished` sessions with unread items (`agents/session/session-execution.ts`, `session-runner.ts`), and `tests/integration/pg/processing/stage-outputs.test.ts` covers it.
+- **Waking agents.** A finished Examine lead can already be woken by an inbox item: the wake sweep resumes `finished` sessions with unread items (`agents/session/session-execution.ts`, `session-runner.ts`), and `tests/functional/pg/processing/stage-outputs.test.ts` covers it.
 
 ## Scope and non-goals
 

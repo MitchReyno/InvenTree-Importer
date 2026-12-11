@@ -61,7 +61,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 1.4.5 A changed constraint on a `properties.title` or `properties.description` field, which annotation stripping must not hide.
   - [ ] 1.4.6 An added field in a write's success response schema.
   - [ ] 1.4.7 A changed `ErrorDto` schema.
-  - [ ] 1.4.8 A changed inbox request or receipt response against its frozen copy; and a cross-level test sending a committed send's frozen old request through the current HTTP route and decoding the replayed receipt with the frozen response validator, by extending the existing PG replay case in `intake-server/tests/integration/pg/agents/session-tools.test.ts:516` with the frozen request and response validators.
+  - [ ] 1.4.8 A changed inbox request or receipt response against its frozen copy; and a cross-level test sending a committed send's frozen old request through the current HTTP route and decoding the replayed receipt with the frozen response validator, by extending the existing PG replay case in `intake-server/tests/functional/pg/agents/session-tools.test.ts:516` with the frozen request and response validators.
 - [ ] 1.5 The history script, its tests and the CI step.
 - [ ] 1.6 Run the checks above and record results.
 
@@ -84,7 +84,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-B.
 - Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead after a lost acknowledgement answered `tool_failed` resends the observation in a later turn; given `outcome_uncertain` and reusing its checkpoint, it does not resend a `record_observation` or `propose_lot` in later turns or a replacement attempt, and does republish a lot `propose` from a replacement attempt.
-- Scope and approach: `intake-server/tests/integration/pg/` with `tests/fixtures/commit-ack-proxy.ts`, as `integration/pg/agents/session-photo-views.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
+- Scope and approach: `intake-server/tests/integration/pg/` with `tests/fixtures/commit-ack-proxy.ts`, as `functional/pg/agents/session-photo-views.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
 - Prerequisites: None.
 - Acceptance: pins the "before" for "Write tools report what is known about their outcome".
 - TDD approach: characterization; task 7 changes the expectations.

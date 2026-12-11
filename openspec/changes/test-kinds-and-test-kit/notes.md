@@ -828,3 +828,21 @@ Impact check:
 - Readers of the nine moved files: the table, `run-media-pg.cjs` (two suites), `intake-server/TESTING.md` and two other changes' docs. All were rewritten; a search for the old paths finds none. None of the nine is in `allow.json`.
 - The rename-only rebuild changes no tree, so the earlier checks still apply.
 - Checks run: placement check, `run-media-pg --list`, intake typecheck, the script-collection tests, and the three moved fast files with `event-kinds` (51 pass).
+
+### PR-B round 2 (2026-12-11, GPT-6.2 Sol, reviewed `7d643ec0`)
+
+1. **Tests that drive the app through a support fixture were still integration** (blocking, the round 1 class).
+2. **Four active references in this change's own design and proposal named old files** (blocking, the round 1 class).
+
+Two rounds in a row found more cases of the same two classes, so the loop was not converging case by case. Each class now has a rule, checked across the whole tree by a script rather than by reading:
+
+- **Rule A, a functional test.** A test is functional when it sends its own requests to the HTTP app: through the processing fixture's `http`, `requestProcessingFixtureJson`, or `fetch` on the app origin, or when it starts `src/main.ts` through `captureProcess`. The script follows each test's support imports to the four modules that start the app (`processing.ts`, `capture-process.ts`, `manual.ts`, `manual-process.ts`).
+  - 68 integration tests reach one of them. 49 send requests and are now `functional/pg/`. 19 use the fixture only for its database and runner, and stay integration.
+  - A sweep for `/api/v1`, `.inject(` and the request helper found two more files. Neither is a case: `synthetic-lead`'s `inject` belongs to its own fake, and `processing-http.test.ts` tests the helper itself.
+  - The moves keep each file's depth, so no relative path changes. The table records each correction; `move.cjs` cannot regenerate, because its sources are gone.
+- **Rule B, an active reference.** Every `tests/…test.ts` path in a tracked non-archive file must exist, unless it is an example or a file a plan will add.
+  - The script found 37 paths that do not exist. The four stale ones in this change's design and proposal are fixed.
+  - Planned `match-*` tests extend `match.test.ts`, now functional, so their plans name `functional/pg/processing/`.
+  - The rest are examples, planned files (`client-level`, `access-*`), history in notes, and the reference to a file that never existed.
+
+Impact check: the PG suite still lists 122 files and the process suite 40. No moved file is in `allow.json` or named by a workflow. `run-media-pg.cjs` and 18 docs were rewritten for the new paths. Placement check, intake typecheck, script-collection tests, `lint:tests` and `lint:markdown`: passed.

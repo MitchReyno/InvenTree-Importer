@@ -668,7 +668,7 @@
   },
   {
     "from": "intake-server/tests/pg/agent-effort.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -680,13 +680,13 @@
   },
   {
     "from": "intake-server/tests/pg/agent-session-rows.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/agent-settings-receipts.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -704,7 +704,7 @@
   },
   {
     "from": "intake-server/tests/pg/answered-questions.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -716,7 +716,7 @@
   },
   {
     "from": "intake-server/tests/pg/batch-activity.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -758,7 +758,7 @@
   },
   {
     "from": "intake-server/tests/pg/capture-process.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "capture"
   },
@@ -848,7 +848,7 @@
   },
   {
     "from": "intake-server/tests/pg/drizzle-processing-bigint.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -860,19 +860,19 @@
   },
   {
     "from": "intake-server/tests/pg/evidence-observations.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/examine-lead.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/examine-trigger.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -884,7 +884,7 @@
   },
   {
     "from": "intake-server/tests/pg/fill-confirmations.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "inventory"
   },
@@ -902,7 +902,7 @@
   },
   {
     "from": "intake-server/tests/pg/header-stage-counts.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "header"
   },
@@ -932,7 +932,7 @@
   },
   {
     "from": "intake-server/tests/pg/identify.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -950,7 +950,7 @@
   },
   {
     "from": "intake-server/tests/pg/inventory-credential-process.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "inventory"
   },
@@ -968,7 +968,7 @@
   },
   {
     "from": "intake-server/tests/pg/live-bounds-process.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "live"
   },
@@ -980,7 +980,7 @@
   },
   {
     "from": "intake-server/tests/pg/lot-groups.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -992,7 +992,7 @@
   },
   {
     "from": "intake-server/tests/pg/match-validation-identity.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "inventory"
   },
@@ -1004,7 +1004,7 @@
   },
   {
     "from": "intake-server/tests/pg/match.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -1046,7 +1046,7 @@
   },
   {
     "from": "intake-server/tests/pg/media-removal-processing.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "media"
   },
@@ -1082,7 +1082,7 @@
   },
   {
     "from": "intake-server/tests/pg/model-catalog.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1100,7 +1100,7 @@
   },
   {
     "from": "intake-server/tests/pg/operator-retirement.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "operator-review"
   },
@@ -1118,49 +1118,49 @@
   },
   {
     "from": "intake-server/tests/pg/processing-compatibility.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/processing-dependencies.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/processing-fixture-lifetime.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/processing-media.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/processing-suggestions.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/processing.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/provider-status.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/question-figures.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1172,7 +1172,7 @@
   },
   {
     "from": "intake-server/tests/pg/raw-output-reads.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1208,13 +1208,13 @@
   },
   {
     "from": "intake-server/tests/pg/research.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "research"
   },
   {
     "from": "intake-server/tests/pg/selective-rework.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1226,19 +1226,19 @@
   },
   {
     "from": "intake-server/tests/pg/server-read-optimizations.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
   {
     "from": "intake-server/tests/pg/session-continuation-groups.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-continuation.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1250,43 +1250,43 @@
   },
   {
     "from": "intake-server/tests/pg/session-evidence-citations.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-failures.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-history-brief.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-history.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-photo-view-crops.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-photo-views.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-questions.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1304,13 +1304,13 @@
   },
   {
     "from": "intake-server/tests/pg/session-schema.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/session-slots.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1322,19 +1322,19 @@
   },
   {
     "from": "intake-server/tests/pg/session-tools.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/stable-identity.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
   {
     "from": "intake-server/tests/pg/stage-briefs.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -1346,7 +1346,7 @@
   },
   {
     "from": "intake-server/tests/pg/stage-outputs.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },
@@ -1358,7 +1358,7 @@
   },
   {
     "from": "intake-server/tests/pg/stage-profile.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "processing"
   },

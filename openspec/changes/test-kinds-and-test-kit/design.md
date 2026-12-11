@@ -101,7 +101,7 @@ Only the kind is decided anew. For example:
 A file whose tier itself looks wrong is recorded in the classification's notes and moved between tiers only in a later, reviewed change, not in the move PR.
 
 - **Areas** are the top-level `src` directories: `agents`, `capture`, `processing`, `media`, `live`, `inventory`, `review`, `operations`, `db`, `http` and so on.
-  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/agents/session/continuation.test.ts`, so its tests can be found from the source path.
+  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/local/agents/session/continuation.test.ts`, so its tests can be found from the source path.
   - Integration, functional and system tests are named after the seam or feature, under the owning area.
 - **Scripts.** Node 24's test runner expands the globs itself. The globs are quoted, so the shell does not expand them, and end in `*.test.ts`: a pattern ending in `/**` also matches directories on Node 24.22.2. A tooling test runs each script's exact arguments against a fixture tier holding a directly nested test, a deeper test and a non-test file, and asserts the collected file list. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
 
@@ -272,7 +272,7 @@ Rejected:
   - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout. Each loaded run sets `TEST_PROFILE=ci` and clears every seed override, so it runs the full corpus rather than the `quick` default. Each run's executed tuples are compared with the baseline.
-- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
+- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (first in `contracts/tests/validation-schemas.test.ts`), moves to its own file, `contracts/tests/contract/local/validation-equivalence.deep.test.ts`. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
   - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.
@@ -359,9 +359,9 @@ A rename-only commit lets Git's rename detection carry edits from other branches
 
 Tasks 6 and 7 split five files by behaviour onto the kit:
 
-- `synthetic-lead.test.ts`
+- `intake-server/tests/integration/local/agents/synthetic-lead.test.ts`
 - `App.test.tsx`
-- `pg/stage-outputs.test.ts`
+- `intake-server/tests/functional/pg/processing/stage-outputs.test.ts`
 - `ProcessingWorkspace.test.tsx`
 - `RecordsStage.test.tsx`
 

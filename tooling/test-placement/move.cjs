@@ -149,6 +149,7 @@ const OVERRIDES = new Map([
   // Tests the test-support helper itself, which no `src` area owns.
   ['intake-server/tests/owned-resources.test.ts', { area: 'support' }],
   // Each builds the HTTP app with its real routes, or starts `src/main.ts`: a public entry point.
+  // Review round 2 reclassified 49 PG tests in classification.json directly, by the rule in notes.md.
   ['intake-server/tests/startup.test.ts', { kind: 'functional' }],
   ['intake-server/tests/inventory-credential.test.ts', { kind: 'functional' }],
   ['intake-server/tests/media-startup.test.ts', { kind: 'functional' }],

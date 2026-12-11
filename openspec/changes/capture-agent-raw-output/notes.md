@@ -215,7 +215,7 @@ Adversarial pass, the calls after settlement: `take` (up to 500 ms), connect, `B
 Checks run on `1e4731c2` (code identical to the tested tree; the last edits were a `@planned` tag and task ticks):
 
 - `tests/integration/pg/agents/raw-output-storage.test.ts` and `tests/integration/pg/agents/raw-output-runner.test.ts`: 29 passed.
-- `tests/integration/pg/agents/supervisor-fence.test.ts`, `tests/integration/pg/agents/startup-timeouts.test.ts`, `tests/integration/pg/agents/session-schema.test.ts`: 30 passed.
+- `tests/integration/pg/agents/supervisor-fence.test.ts`, `tests/integration/pg/agents/startup-timeouts.test.ts`, `tests/functional/pg/agents/session-schema.test.ts`: 30 passed.
 - `tests/integration/local/operations/operations-tools.test.ts`, `tests/unit/local/operations/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
 - `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
 - Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
@@ -361,7 +361,7 @@ Round 11 (narrow, on `42b48f12`): no findings. Review loop clean.
 
 Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) and #537 (Low, no process test of retention off). The four retention-on limits stay with task 6.4.1 (design.md "Risks and open decisions").
 
-CI on PR-B (`1080118e`): `tests/integration/pg/agents/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
+CI on PR-B (`1080118e`): `tests/functional/pg/agents/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
 Round 12 (narrow, on `396e7693`): the direct connections were closed without waiting, so the fixture could drop its database while one was still open. They are now awaited before `stop()`, which runs even if closing fails.
 
 ## PR-C (task 4), from 2026-12-10

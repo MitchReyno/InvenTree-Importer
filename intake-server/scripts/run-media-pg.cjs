@@ -37,7 +37,7 @@ const SUITES = {
   renditions: 'tests/functional/pg/media/media-renditions.test.ts',
   backfill: 'tests/integration/pg/media/media-backfill.test.ts',
   inputs: 'tests/integration/pg/media/media-input-scopes.test.ts',
-  research: 'tests/integration/pg/research/research.test.ts',
+  research: 'tests/functional/pg/research/research.test.ts',
   'research-processing': 'tests/system/process/research/research-processing.test.ts',
   executor: 'tests/functional/pg/media/media-executor.test.ts',
   browser: 'tests/fixtures/media-browser.ts',
