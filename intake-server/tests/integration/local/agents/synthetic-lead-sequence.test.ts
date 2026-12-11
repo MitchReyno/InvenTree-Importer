@@ -69,8 +69,6 @@ interface WorldProposal {
   stale: boolean
   // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (#393).
   raced?: string
-  // Readings of its own lot it cites that were edited after the lead's last read, which `/6` accepts.
-  unseenEdits: string[]
 }
 
 /**
@@ -320,7 +318,6 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       kind,
       cited,
       notes: notes.map((note) => String(note.note_id)),
-      unseenEdits: cited.filter((id) => lots.get(lot)?.includes(id) && unseenEdit(id)),
       value,
       stale: false,
     })
@@ -401,7 +398,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
     members.some((id) => reverted.has(readings.get(id)!.versionId)) ||
     (!members.some((id) => photos.get(readings.get(id)!.versionId)!.sealed !== undefined) &&
       reverted.size > 0)
-  const settledViolations = ({ skipUnseenEdit = false } = {}) => {
+  const settledViolations = () => {
     const found: string[] = []
     for (const [lot, members] of lots) {
       const citableMembers = members.filter(citable)
@@ -423,11 +420,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       if (quiet.has(lot)) {
         continue
       }
-      // TODO(#721): a later read shows the edit, but the lead does not drop the citation.
-      const stated = identity.cited.filter(
-        (id) => !(skipUnseenEdit && identity.unseenEdits.includes(id)),
-      )
-      if ([...stated].sort().join() !== [...citableMembers].sort().join()) {
+      if ([...identity.cited].sort().join() !== [...citableMembers].sort().join()) {
         found.push(
           `an identity cites ${identity.cited.map(photoOf).join(',')}, not ${citableMembers.map(photoOf).join(',')}`,
         )
@@ -527,15 +520,9 @@ const SEQUENCE_STEPS = Number(process.env.SEQUENCE_STEPS ?? 8)
  */
 function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = false) {
   // The midway draws have their own generator, so the main sequence of each seed is unchanged.
-  return runWorld(
-    seeded(seed),
-    seeded(seed + 1_000_003),
-    `seed ${seed}`,
-    steps,
-    mode,
-    labelOnly,
-    {},
-  )
+  return runWorld(seeded(seed), seeded(seed + 1_000_003), `seed ${seed}`, steps, mode, labelOnly, {
+    midwayReadingEdits: true,
+  })
 }
 
 /** One sequence drawn from `rng`, with mid-turn Review events drawn from `midwayRng`. */
@@ -546,7 +533,7 @@ function runWorld(
   steps: number,
   mode: 6 | 7,
   labelOnly: boolean,
-  settled: { skipUnseenEdit?: boolean },
+  generator: { midwayReadingEdits: boolean },
 ) {
   return withCwd(async (cwd) => {
     const log: string[] = []
@@ -658,7 +645,10 @@ function runWorld(
       }
       if (mode === 6 && midwayRng.next() < 0.25) {
         world.arm(() => {
-          const options = reviewEvents()
+          // TODO(#721): a reading edited mid-turn can leave its lot citing it for good.
+          const options = reviewEvents().filter(
+            (event) => generator.midwayReadingEdits || event !== 'operator',
+          )
           if (options.length) {
             apply(midwayRng.pick(options), midwayRng, '    midway: ')
           }
@@ -690,7 +680,7 @@ function runWorld(
     if ((await saved(cwd)).pending.length) {
       world.violations.push('a lot is still pending once everything is restored')
     }
-    world.violations.push(...world.settledViolations(settled))
+    world.violations.push(...world.settledViolations())
     assert.deepEqual(world.violations, [], `${label}:\n${log.join('\n')}`)
   })
 }
@@ -737,7 +727,7 @@ for (const variant of SEQUENCE_VARIANTS) {
       [TAPE, TAPE, fc.integer({ min: 1, max: TAPE_STEPS })],
       async (main, midway, steps) => {
         await runWorld(taped(main), taped(midway), 'tape', steps, variant.mode, variant.labelOnly, {
-          skipUnseenEdit: true,
+          midwayReadingEdits: false,
         })
       },
     )
@@ -1072,42 +1062,5 @@ test("a /6 removal seen by a retry's opening read makes an unsettled identity st
     assert.equal(identities(), 2, log.join('\n'))
     assert.deepEqual(estimates(), ['9'])
     assert.deepEqual([...world.violations, ...world.settledViolations()], [])
-  })
-})
-
-test('the fast-check skip for an unseen edit forgives only a reading of the same lot', async () => {
-  await withCwd(async (cwd) => {
-    const led = pinned('1', 'LED 0603 red ×5')
-    const crystal = pinned('a', '')
-    const { world, turn } = drivenWorld(cwd, [led])
-    await turn([])
-    const readingOf = (photo: Photo) =>
-      [...world.readings].find(([, reading]) => reading.versionId === photo.versionId)![0]
-    // Review edits the LED reading after the lead's last read, and the crystal identity cites it.
-    const crossLot: typeof world.call = async (tool, args) => {
-      if (tool === 'propose' && world.readings.size > 1) {
-        const proposal = args.proposal as { relies_on: { sources: Record<string, unknown>[] } }
-        proposal.relies_on.sources.push({
-          kind: 'evidence_observation',
-          evidence_observation_id: readingOf(led),
-        })
-        if (!world.readings.get(readingOf(led))!.edited) {
-          world.editReading(readingOf(led))
-        }
-      }
-      return world.call(tool, args)
-    }
-    world.photos.set(crystal.versionId, {
-      evidenceId: crystal.evidenceId,
-      text: 'Photo a: Crystal 16 MHz',
-      label: true,
-      removed: false,
-    })
-    await turn([deliveredNotice(crystal)], crossLot)
-
-    assert.match(
-      world.settledViolations({ skipUnseenEdit: true }).join('\n'),
-      /an identity cites a,1, not a/,
-    )
   })
 })

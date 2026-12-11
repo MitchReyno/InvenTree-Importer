@@ -2832,3 +2832,39 @@ The first attempt hung waiting on stdin until it timed out. The rerun closed std
   - **A reading removed after the write:** the removal stales the identity, so "left without a current identity" fires before the comparison.
   - **A reading edited before the lead's last read:** not recorded, because `revision > readAt` fails. The per-write check reports it.
 - **Checks run.** The replay passes, and the sequence file passes 33 of 33 under `ci` with unchanged legacy tuples.
+
+### PR-F review round 4 (GPT-6.2 Sol, on `c5530875b`) and the design change
+
+1. **Blocking: the exemption forgave every revision of an edited reading**, including a revision the lead never read.
+2. **Blocking: the cross-lot regression gave the world a source with no `revision`**, which the real `/6` handler rejects. This is a fixture-fidelity finding.
+
+**Not converging, so I changed the design.** This is the fourth round in a row to find a case where the oracle exemption reached too far. Rounds 1 to 3 all narrowed one rule, and each narrowing left another case. So the fast-check test no longer exempts anything in the oracle.
+
+- **What the fast-check test does instead.** Its generator leaves out mid-turn reading edits (`midwayReadingEdits: false`, marked `TODO(#721)` where it filters). That is the only event that lands an edit between the lead's last read and a write in the same turn. With it gone, #721's event order cannot occur, and the width class with it.
+- **What the oracle checks.** The fast-check test now uses the legacy oracle unchanged, so every settled check applies. `unseenEdits`, the `settledViolations` option and the cross-lot test are removed, which resolves both round-4 findings.
+- **What is still covered:**
+  - Reading edits between turns are still generated.
+  - Mid-turn note edits, removals and Undo are still generated.
+  - The legacy corpus still generates mid-turn reading edits, so `deep` still reproduces #721 at seed 197.
+  - When #721 is fixed, the filter is removed.
+- **Checks run:**
+  - the sequence file passes 32 of 32 under `ci`;
+  - the three legacy tuples equal the baseline;
+  - two `deep` fast-check runs pass;
+  - under `m9`, both `/6` fast-check variants still fail;
+  - tsc is clean.
+- **The sequence file now differs from the first PR-F commit (`5088b25a2`) in only three ways:**
+  - the generator option, `true` for legacy;
+  - the filter on midway events;
+  - the fixed `TAPE_STEPS`.
+
+### PR-F adversarial pass before round 5
+
+- **Can an edit still land between the lead's last read and a write in the fast-check test?**
+  - Events between turns come before the turn's first read.
+  - Midway events are now only removals, Undo and note edits.
+  - The `race` injection removes a photo and refuses the write.
+  - So no.
+- **Can the filter change the legacy run?** No. With `midwayReadingEdits: true` the filter keeps every event, so the draws and the tuples are the same.
+- **Can the filter empty the options?** Only when no other event is possible, and the existing `options.length` guard already skips that case.
+- **Can mid-turn note edits hit the same class?** I ran four `deep` runs (1,500 cases per variant each) under both designs. None failed.
