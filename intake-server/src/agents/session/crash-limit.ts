@@ -65,12 +65,22 @@ export async function crashLimited(client: PoolClient, attemptId: string) {
 /**
  * Whether this connection's role may write the crash streak. A coordinator role granted before
  * the streak was added can't, and every settlement and worker-loss recovery it made (all but
- * the early requeues) would be refused, so the session worker checks before it recovers or claims
- * anything.
+ * the early requeues) would be refused.
  */
 export async function crashStreakWritable(client: Pool | PoolClient) {
   const granted = await client.query<{ writable: boolean }>(
     `SELECT has_column_privilege('public.agent_session','crash_streak','UPDATE') AS writable`,
   )
   return granted.rows[0]?.writable === true
+}
+
+/**
+ * Refuses a worker's start, naming why (`session_role_grants_stale`), when its role can't write the
+ * crash streak. Both worker entrypoints call it before they recover held capacity or claim
+ * anything, since that recovery interrupts sessions and writes the streak.
+ */
+export async function requireSessionRoleGrants(client: Pool | PoolClient) {
+  if (!(await crashStreakWritable(client))) {
+    throw new Error('session_role_grants_stale')
+  }
 }

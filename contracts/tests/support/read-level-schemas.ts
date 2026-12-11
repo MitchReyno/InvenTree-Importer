@@ -1,6 +1,6 @@
 /**
  * A schema as builds below read level 3 had it: today's, without `crashed` among the stopped
- * causes and without a continuation's `lot_group`, the two things level 3 added.
+ * causes, a continuation's `lot_group` or a lot's `departure`, the things level 3 added.
  */
 export function beforeCrashVocabulary(schema: unknown): unknown {
   if (Array.isArray(schema)) {
@@ -17,7 +17,11 @@ export function beforeCrashVocabulary(schema: unknown): unknown {
   return Object.fromEntries(
     Object.entries(schema).flatMap(([key, value]) => {
       if (key === 'properties') {
-        const { lot_group: _added, ...kept } = value as Record<string, unknown>
+        const {
+          lot_group: _group,
+          departure: _departure,
+          ...kept
+        } = value as Record<string, unknown>
         return [[key, beforeCrashVocabulary(kept)]]
       }
       return [[key, beforeCrashVocabulary(value)]]

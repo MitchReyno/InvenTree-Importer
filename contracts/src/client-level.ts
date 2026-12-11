@@ -11,7 +11,8 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * each response against schemas that reject unknown fields, so a read adds a field only for a
  * level that knows it, and a request without this header gets the shape it had before. Level 1
  * reads session continuations; level 2 reads Match work and parked jobs; level 3 reads `crashed`
- * as what stopped a session, and a continuation's `lot_group`.
+ * as what stopped a session, a continuation's `lot_group`, and how a lot that left its session
+ * left (`departure`).
  */
 export const READ_LEVEL = 3
 export const READ_LEVEL_HEADER = 'x-intake-read-level'

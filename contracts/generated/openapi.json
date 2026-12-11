@@ -143697,6 +143697,26 @@
                       }
                     ]
                   },
+                  "departure": {
+                    "anyOf": [
+                      {
+                        "const": "released",
+                        "type": "string"
+                      },
+                      {
+                        "const": "finished",
+                        "type": "string"
+                      },
+                      {
+                        "const": "cancelled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "failed",
+                        "type": "string"
+                      }
+                    ]
+                  },
                   "via": {
                     "anyOf": [
                       {
@@ -154035,6 +154055,26 @@
                             },
                             {
                               "const": "departed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "departure": {
+                          "anyOf": [
+                            {
+                              "const": "released",
+                              "type": "string"
+                            },
+                            {
+                              "const": "finished",
+                              "type": "string"
+                            },
+                            {
+                              "const": "cancelled",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
                               "type": "string"
                             }
                           ]
@@ -172624,6 +172664,26 @@
                             }
                           ]
                         },
+                        "departure": {
+                          "anyOf": [
+                            {
+                              "const": "released",
+                              "type": "string"
+                            },
+                            {
+                              "const": "finished",
+                              "type": "string"
+                            },
+                            {
+                              "const": "cancelled",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
+                              "type": "string"
+                            }
+                          ]
+                        },
                         "via": {
                           "anyOf": [
                             {
@@ -173787,6 +173847,26 @@
                                   },
                                   {
                                     "const": "departed",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "departure": {
+                                "anyOf": [
+                                  {
+                                    "const": "released",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "finished",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "cancelled",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "failed",
                                     "type": "string"
                                   }
                                 ]
@@ -198154,6 +198234,26 @@
                                 }
                               ]
                             },
+                            "departure": {
+                              "anyOf": [
+                                {
+                                  "const": "released",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "finished",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "cancelled",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "failed",
+                                  "type": "string"
+                                }
+                              ]
+                            },
                             "via": {
                               "anyOf": [
                                 {
@@ -198492,6 +198592,26 @@
                                       },
                                       {
                                         "const": "departed",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "departure": {
+                                    "anyOf": [
+                                      {
+                                        "const": "released",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "finished",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "cancelled",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "failed",
                                         "type": "string"
                                       }
                                     ]

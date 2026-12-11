@@ -12,6 +12,7 @@ import { freePort } from '../../../support/free-port.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
+import { nativeProfileId } from '#/agents/policy.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { lotSession } from '../../../support/sessions.ts'
@@ -515,19 +516,79 @@ test(
     const worker = startWorker(own, fixture, root, await freePort())
     const [code] = await worker.exited
     assert.equal(code, 1, worker.output())
-    const stopped = worker
-      .output()
-      .split('\n')
-      .flatMap((line) => {
-        try {
-          return [JSON.parse(line) as { event?: string; code?: string }]
-        } catch {
-          return []
-        }
-      })
-      .filter((line) => line.event === 'session_agent_stopped')
-    assert.deepEqual(stopped, [
+    assert.deepEqual(stoppedEvents(worker.output(), 'session_agent_stopped'), [
       { event: 'session_agent_stopped', code: 'session_role_grants_stale' },
     ])
   },
 )
+
+test(
+  'a `/1` native worker whose role was granted before the crash streak refuses to start, naming why',
+  { timeout: 120_000 },
+  async (t) => {
+    const root = await mkdtemp('/tmp/stale-grants-native-')
+    t.after(() => rm(root, { recursive: true, force: true }))
+    await mkdir(join(root, 'state'), { mode: 0o700 })
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: nativeProfileId })
+    own(() => fixture.dispose())
+    await fixture.db.pool.query(
+      `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
+    )
+    const worker = startNativeWorker(own, fixture, root)
+    // A worker that passed the check would recover held capacity and stay up.
+    const exited = await Promise.race([worker.exited, delay(60_000).then(() => null)])
+    assert.ok(exited, `the worker kept running: ${worker.output()}`)
+    assert.equal(exited[0], 1, worker.output())
+    assert.deepEqual(stoppedEvents(worker.output(), 'native_agent_stopped'), [
+      { event: 'native_agent_stopped', code: 'session_role_grants_stale' },
+    ])
+  },
+)
+
+/** The `event` lines a worker wrote, parsed. */
+function stoppedEvents(output: string, event: string) {
+  return output
+    .split('\n')
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as { event?: string; code?: string }]
+      } catch {
+        return []
+      }
+    })
+    .filter((line) => line.event === event)
+}
+
+/** The `/1` native agent worker (`agents/worker-main.ts`), with no provider it may run. */
+function startNativeWorker(own: Own, fixture: Fixture, root: string) {
+  const worker = spawn(process.execPath, ['--import', 'tsx', 'src/agents/worker-main.ts'], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: root,
+      USER: process.env.USER,
+      INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
+      INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
+      INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
+      INTAKE_ACTOR_ID: fixture.config.actorId,
+      INTAKE_TARGET_ID: fixture.config.targetId,
+      INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
+      INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret!,
+      INTAKE_PROCESSING_PROFILE: nativeProfileId,
+      INTAKE_CLAUDE_EXECUTABLE: '/host-provider-must-never-run',
+      INTAKE_CODEX_EXECUTABLE: '/host-provider-must-never-run',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let output = ''
+  worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+  worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+  const exited = once(worker, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
+  own(async () => {
+    if (worker.exitCode === null && worker.signalCode === null) {
+      worker.kill('SIGKILL')
+      await exited
+    }
+  })
+  return { worker, exited, output: () => output }
+}

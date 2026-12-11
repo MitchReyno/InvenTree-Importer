@@ -14,6 +14,7 @@ import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
 import { nativeAgentRunner } from './runner.ts'
 import { lockAgentSupervisor } from './worker.ts'
 import { heldCapacityChecked, requireFreeCapacity } from './held-capacity.ts'
+import { requireSessionRoleGrants } from './session/crash-limit.ts'
 
 function localDatabaseUrl(value: string | undefined) {
   if (!value) {
@@ -47,6 +48,8 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
+    // Recovering held capacity interrupts sessions, which writes their crash streak.
+    await requireSessionRoleGrants(db.pool)
     const lock = await lockAgentSupervisor(db.pool, config)
     owner = lock.owner
     owner.on('error', () => {
@@ -138,6 +141,7 @@ main().catch((error: unknown) => {
     'agent_database_required',
     'local_agent_database_required',
     'database_version_quarantined',
+    'session_role_grants_stale',
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
   ]

@@ -8,7 +8,7 @@ import {
   type SessionGroupLotDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { jobRevision } from '../../../support/continuation.ts'
+import { jobRevision, setArchived } from '../../../support/continuation.ts'
 import {
   arrangeGroup,
   captureReads,
@@ -17,6 +17,8 @@ import {
   type GroupOutcome,
 } from '../../../support/group-sessions.ts'
 import { checkSessionFixture } from '../../../support/session-fixture-check.ts'
+import { clientLevel } from '../../../support/client-level.ts'
+import { beforeCrashIssues } from '../../../support/read-level-schemas.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { processingSummary } from '#/processing/read.ts'
 
@@ -26,7 +28,9 @@ import { processingSummary } from '#/processing/read.ts'
  * lot (the Processing read the snapshot's session list is built from, the Agents list and the
  * history) gives the same standing, so the frontend's pills agree (`CapturedSessionSurfaces`
  * renders them from the fixtures written here); and no session's standing lands on a job that
- * isn't interrupted itself.
+ * isn't interrupted itself. Each outcome is read in a live batch and again once the batch is
+ * archived, where Processing reads every job as superseded but a lot that left still left the way
+ * its membership records.
  */
 const OUTCOMES = {
   'crash-limited': 'interrupted',
@@ -42,15 +46,17 @@ const VIEWERS = [
   { position: 2, standing: 'held', membership: 'active', held: true },
 ] as const
 
-const fixtureName = (outcome: keyof typeof OUTCOMES) =>
-  `group-standing-${outcome.replace(', resumable', '').replace('-', '_')}`
+const fixtureName = (outcome: keyof typeof OUTCOMES, archived: boolean) =>
+  `group-standing-${outcome.replace(', resumable', '').replace('-', '_')}${archived ? '-archived' : ''}`
 
-for (const [outcome, ending] of Object.entries(OUTCOMES) as [
-  keyof typeof OUTCOMES,
-  GroupOutcome,
-][]) {
+const CASES = (Object.entries(OUTCOMES) as [keyof typeof OUTCOMES, GroupOutcome][]).flatMap(
+  ([outcome, ending]) => [false, true].map((archived) => ({ outcome, ending, archived })),
+)
+
+for (const { outcome: named, ending, archived } of CASES) {
+  const outcome = `${named}${archived ? ', archived batch' : ''}`
   test(`a group lot reads one standing from every view when its session is ${outcome}`, async (t) => {
-    const crashes = outcome === 'crash-limited'
+    const crashes = named === 'crash-limited'
     const { batch, runner, members, attemptId } = await arrangeGroup(
       t,
       {
@@ -75,6 +81,10 @@ for (const [outcome, ending] of Object.entries(OUTCOMES) as [
         { expected_revision: await jobRevision(fixture, leaving), attempt_id: attemptId },
       )
       assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    }
+    // Archived last, once the group has its outcome: an archived batch runs no turn.
+    if (archived) {
+      await setArchived(fixture, batchId, true)
     }
 
     const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
@@ -117,10 +127,44 @@ for (const [outcome, ending] of Object.entries(OUTCOMES) as [
       assert.deepEqual(listed.continuation, job.continuation, `${label}: Agents list`)
       assert.deepEqual(inHistory.continuation, job.continuation, `${label}: history's lot`)
       assert.deepEqual(shown?.continuation, job.continuation, `${label}: history`)
-      // A lot that left reads how it left in every view: from its job in the Processing read,
-      // from its membership in the others.
+      // A lot that left reads how it left in every view, from its membership, whatever its job
+      // reads now: the Processing read shows an archived batch's jobs as superseded.
+      assert.equal(
+        job.continuation.lot?.departure,
+        viewer.standing === 'departed' ? viewer.membership : undefined,
+        `${label}: how it left`,
+      )
       if (viewer.standing === 'departed') {
-        assert.equal(job.state, 'cancelled', label)
+        assert.equal(job.state, archived ? 'superseded' : 'cancelled', label)
+      }
+    }
+
+    // Tabs at read levels 1 and 2 (as shipped on main) read the departed lot without how it left,
+    // which they don't know, and their schemas take each read.
+    const departedJob = members[1].job_id
+    const olderReads = [
+      ['AgentSessionList', `/agent-sessions?batch_id=${batchId}`],
+      ['ProcessingSnapshot', `/batches/${batchId}/processing`],
+      [
+        'SessionHistory',
+        `/batches/${batchId}/processing/${departedJob}/history?attempt_id=${attemptId}`,
+      ],
+    ] as const
+    for (const [name, path] of olderReads) {
+      for (const level of ['1', '2']) {
+        const older = await fixture.http(path, undefined, undefined, {
+          ...clientLevel,
+          [READ_LEVEL_HEADER]: level,
+        })
+        assert.equal(older.status, 200, `${outcome}: ${name} at level ${level}`)
+        assert.deepEqual(
+          beforeCrashIssues(name, older.value),
+          [],
+          `${outcome}: ${name} at ${level}`,
+        )
+        const text = JSON.stringify(older.value)
+        assert.ok(text.includes('"standing":"departed"'), `${outcome}: ${name} at level ${level}`)
+        assert.ok(!text.includes('"departure"'), `${outcome}: ${name} at level ${level}`)
       }
     }
 
@@ -146,7 +190,7 @@ for (const [outcome, ending] of Object.entries(OUTCOMES) as [
         assert.equal(job.continuation, undefined, `${label} (${job.state}): continuation`)
       }
     }
-    assert.equal(states.get(members[1].job_id), 'cancelled', outcome)
+    assert.equal(states.get(members[1].job_id), archived ? 'superseded' : 'cancelled', outcome)
     for (const level of [0, 1, 2, 3]) {
       const response = await app.inject({
         method: 'GET',
@@ -170,7 +214,7 @@ for (const [outcome, ending] of Object.entries(OUTCOMES) as [
     }
 
     await checkSessionFixture(
-      fixtureName(outcome),
+      fixtureName(named, archived),
       await captureReads(fixture, batchId, attemptId, members[0].job_id, {
         cancelled: members[1].job_id,
         held: members[2].job_id,

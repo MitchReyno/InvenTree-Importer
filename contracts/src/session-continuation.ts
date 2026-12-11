@@ -56,6 +56,13 @@ export const SESSION_STOPPED_CAUSES = [
 ] as const
 
 /**
+ * How a lot left its group's session, as its retained membership records it: released (its
+ * identity changed, or Start fresh moved it to another session), finished (Match skips its stage),
+ * cancelled or failed.
+ */
+export const SESSION_LOT_DEPARTURES = ['released', 'finished', 'cancelled', 'failed'] as const
+
+/**
  * How a session continues, worked out by the intake server from the facts its gates use. Clients
  * render it; they don't work it out again.
  */
@@ -100,6 +107,11 @@ export const SessionContinuation = object({
   lot: Type.Optional(
     object({
       standing: choice(['held', 'departed']),
+      /**
+       * Present exactly when `standing` is `departed`: how the lot left, from its retained
+       * membership, so every view names it the same way. Read level 3's; older reads omit it.
+       */
+      departure: Type.Optional(choice(SESSION_LOT_DEPARTURES)),
       via: Type.Union([object({ job_id: Id, lot_id: Id }), Type.Null()]),
     }),
   ),
@@ -107,6 +119,7 @@ export const SessionContinuation = object({
 export type SessionContinuationDto = Static<typeof SessionContinuation>
 export type SessionContinuationStep = (typeof SESSION_CONTINUATION_STEPS)[number]
 export type SessionContinuationWait = (typeof SESSION_CONTINUATION_WAITS)[number]
+export type SessionLotDeparture = (typeof SESSION_LOT_DEPARTURES)[number]
 
 const STEP_WORDS: Record<SessionContinuationStep, string> = {
   resume_agents: "resume the batch's agents",

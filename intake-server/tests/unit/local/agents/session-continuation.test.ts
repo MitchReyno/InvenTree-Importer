@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import {
+  SESSION_LOT_DEPARTURES,
+  type SessionContinuationDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import {
   decideContinuation,
   type ContinuationFacts,
@@ -229,7 +233,7 @@ test('a group lot that Match holds or that left is sent through a peer, or waits
     {
       action: 'message',
       needs: ['resume_agents'],
-      lot: { standing: 'departed', via: { job_id: 'a', lot_id: 'lot-a' } },
+      lot: { standing: 'departed', departure: 'cancelled', via: { job_id: 'a', lot_id: 'lot-a' } },
     },
   )
   assert.deepEqual(decideContinuation(facts('interrupted', group('b', [held, departed]))), {
@@ -260,13 +264,26 @@ test('a group lot that Match holds or that left is sent through a peer, or waits
 })
 
 test("a group lot's standing is the same on every outcome that keeps it in the group", () => {
-  const standings = {
-    held: member('v', { held: true }),
-    departed: member('v', { membership: 'cancelled', state: 'cancelled' }),
-    reading: member('v'),
-  }
+  // A departed lot's job state is deliberately not its membership: how it left comes from the
+  // membership whatever the job reads now (a later session's state, or superseded once archived).
+  type StandingCase = [string, GroupMember, NonNullable<SessionContinuationDto['lot']> | undefined]
+  const departures = SESSION_LOT_DEPARTURES.map((departure): StandingCase => [
+    `departed (${departure})`,
+    member('v', { membership: departure, state: 'superseded' }),
+    { standing: 'departed', departure, via: null },
+  ])
+  const standings: StandingCase[] = [
+    ['held', member('v', { held: true }), { standing: 'held', via: null }],
+    ['reading', member('v'), undefined],
+    ...departures,
+    [
+      'departed (cancelled, job since queued)',
+      member('v', { membership: 'cancelled', state: 'queued' }),
+      { standing: 'departed', departure: 'cancelled', via: null },
+    ],
+  ]
   const peer = member('p')
-  for (const [standing, viewer] of Object.entries(standings)) {
+  for (const [standing, viewer, expected] of standings) {
     const members = [viewer, peer]
     // The inbox takes an active, unheld lot's send (`readsLot`).
     const gates: ContinuationGates = {
@@ -279,21 +296,27 @@ test("a group lot's standing is the same on every outcome that keeps it in the g
     }
     for (const state of STATES) {
       for (const crashLimited of [false, true]) {
-        const label = `${standing} viewer, ${state}${crashLimited ? ', crash-limited' : ''}`
-        const continuation = decideContinuation(
-          facts(state, { crashLimited, gates, group: { viewerJobId: 'v', members } }),
-        )
-        if (standing === 'reading') {
-          assert.equal(continuation.lot, undefined, label)
-          continue
+        for (const archived of [false, true]) {
+          const label = `${standing} viewer, ${state}${crashLimited ? ', crash-limited' : ''}${archived ? ', archived' : ''}`
+          const continuation = decideContinuation(
+            facts(state, {
+              crashLimited,
+              archived,
+              gates,
+              group: { viewerJobId: 'v', members },
+            }),
+          )
+          if (!expected) {
+            assert.equal(continuation.lot, undefined, label)
+            continue
+          }
+          const routed = continuation.action === 'message' || continuation.action === 'queued'
+          assert.deepEqual(
+            continuation.lot,
+            { ...expected, via: routed ? { job_id: 'p', lot_id: 'lot-p' } : null },
+            label,
+          )
         }
-        assert.equal(continuation.lot?.standing, standing, label)
-        const routed = continuation.action === 'message' || continuation.action === 'queued'
-        assert.deepEqual(
-          continuation.lot?.via,
-          routed ? { job_id: 'p', lot_id: 'lot-p' } : null,
-          label,
-        )
       }
     }
     // A session the lot's job no longer holds, or one every lot left, is not the lot's to stand in.

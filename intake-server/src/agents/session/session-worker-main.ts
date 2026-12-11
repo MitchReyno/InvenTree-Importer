@@ -52,7 +52,7 @@ import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 import { drivingTurns } from './driving-turns.ts'
-import { crashStreakWritable } from './crash-limit.ts'
+import { requireSessionRoleGrants } from './crash-limit.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -208,9 +208,7 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
-    if (!(await crashStreakWritable(db.pool))) {
-      throw new Error('session_role_grants_stale')
-    }
+    await requireSessionRoleGrants(db.pool)
     const lock = await lockAgentSupervisor(db.pool, config)
     owner = lock.owner
     owner.on('error', () => {

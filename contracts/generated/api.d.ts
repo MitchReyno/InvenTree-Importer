@@ -32215,6 +32215,7 @@ export interface components {
                 fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 lot?: {
                     standing: "held" | "departed";
+                    departure?: "released" | "finished" | "cancelled" | "failed";
                     via: {
                         job_id: string;
                         lot_id: string;
@@ -33949,6 +33950,7 @@ export interface components {
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
                         standing: "held" | "departed";
+                        departure?: "released" | "finished" | "cancelled" | "failed";
                         via: {
                             job_id: string;
                             lot_id: string;
@@ -37027,6 +37029,7 @@ export interface components {
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
                         standing: "held" | "departed";
+                        departure?: "released" | "finished" | "cancelled" | "failed";
                         via: {
                             job_id: string;
                             lot_id: string;
@@ -37109,6 +37112,7 @@ export interface components {
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
+                            departure?: "released" | "finished" | "cancelled" | "failed";
                             via: {
                                 job_id: string;
                                 lot_id: string;
@@ -41137,6 +41141,7 @@ export interface components {
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
+                            departure?: "released" | "finished" | "cancelled" | "failed";
                             via: {
                                 job_id: string;
                                 lot_id: string;
@@ -41160,6 +41165,7 @@ export interface components {
                             fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                             lot?: {
                                 standing: "held" | "departed";
+                                departure?: "released" | "finished" | "cancelled" | "failed";
                                 via: {
                                     job_id: string;
                                     lot_id: string;

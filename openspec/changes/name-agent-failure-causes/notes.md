@@ -2090,3 +2090,84 @@ Each was restored from a backup and confirmed with `cmp`.
 ### Open items
 
 - Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 28 (at a1eed2f6)
+
+Round 28 found two blockers, both introduced. The first is the round-27 class again: round 27 made `viewerStanding` the one place that decides held or departed, but how a departed lot left was still worked out twice.
+
+### Findings and decisions
+
+1. **A cancelled lot read Left this session in Processing once its batch was archived.** The Agents list and the history name a departed lot by its retained membership. Processing's snapshot list named it from its job's state through `LEFT_BY_JOB`, and the Processing read gives every job of an archived batch as `superseded`, which that table doesn't list, so the lot fell back to `released`. The same gap shows wherever a departed lot's job has moved on since it left.
+   - **Rule:** how a lot left is part of its standing, decided once, from the retained membership. `viewerStanding` now returns `{ standing: 'departed', departure: <membership> }`, and the continuation's `lot` carries `departure`. The snapshot list reads it (`snapshotLotStatus`); `LEFT_BY_JOB` is gone. The list and the history already read the same membership, and the PG table requires their continuation to equal the Processing read's.
+   - **Contract:** `lot.departure` (`SESSION_LOT_DEPARTURES`: released, finished, cancelled, failed), present exactly when `standing` is `departed`. It is read level 3's (`FIELD_LEVEL`), since a level-1 or level-2 tab's schema refuses an unknown field; level 3 is this branch's and hasn't shipped. The contracts' `beforeCrashVocabulary` drops it with `lot_group`, so the recorded level-1 and level-2 schemas still equal today's reduced ones.
+   - **Older server:** a tab from this build on a server that sends no `departure` reads a departed lot as Left this session, rather than guessing from the job's state. That window is a rollback only.
+   - **Already on main:** a resumable group's cancelled lot in an archived batch read the same way. That is fixed here too, and needs no known issue.
+2. **The `/1` native worker recovered held capacity without the grant check.** `requireFreeCapacity` releases a slot with `interruptSessionState`, which writes `crash_streak`. Under a role granted before `0075`, the write was refused, the release rolled back, and the worker stopped with the generic `agent_database_permission_denied`. With nothing to release, the same stale role started.
+   - **Fix:** one helper, `requireSessionRoleGrants` (`session/crash-limit.ts`), throws `session_role_grants_stale`. Both entrypoints call it right after the schema check and before the supervisor lock and recovery. `worker-main.ts` adds the code to its startup allowlist. The rollout README, `agents/ARCHITECTURE.md` and design.md's rollout paragraph now name both workers.
+   - **Test:** `stale-slots.test.ts` starts the real `/1` worker under a role without `UPDATE(crash_streak)`. It must exit 1 with `{event: native_agent_stopped, code: session_role_grants_stale}`, beside the session worker's existing case. It has no releasable slot. The check runs before recovery, so a slot doesn't change the path, and without the check the worker starts, which the test catches.
+
+### Tests
+
+- **Unit table** (`session-continuation.test.ts`): the departed viewer now runs once per departure. Each one's job state is deliberately unlike its membership: `superseded`, and `queued` for a cancelled lot. Every state, crash-limited or not and archived or not, must give exactly `{ standing, departure, via }`.
+- **PG table** (`session-lot-standing.test.ts`): every outcome also runs once its batch is archived, after the group has its outcome. That makes eight cases.
+  - The Processing read's `departure` must be the membership's, and the departed job reads `superseded` there.
+  - Each of the three reads at levels 1 and 2 must pass the recorded schemas (`beforeCrashIssues`) and carry `standing` without `departure`.
+  - The summary and header checks expect `superseded` in an archived batch.
+- **Pills** (`CapturedSessionSurfaces.test.tsx`): there are four new fixtures (`group-standing-*-archived.json`). In an archived batch only the held and cancelled lots are compared across the three views, and the out-of-scope finding below says why.
+
+### Mutations (each on a copy, restored from backup and checked with `cmp`)
+
+- **`viewerStanding` without `departure`:** the PG table fails for both crash-limited cases at "departed lot: how it left".
+- **`snapshotLotStatus` inferring from the job's state again:** all four archived frontend cases fail, showing "Left this session" where they expect "Cancelled". The live cases pass, as on main.
+- **`departure` left out of `FIELD_LEVEL`:** the PG table fails at "AgentSessionList at 1", since the recorded level-1 schema refuses the field.
+- **No grant check in `worker-main.ts`:** the `/1` test fails because the worker reaches "supervisor ready" and keeps running. The session worker's test still passes.
+
+### Adversarial pass (mine, before review)
+
+- **What changed:** `viewerStanding`'s result now includes `departure`, and every `lot` spreads it. `FIELD_LEVEL` gains `departure`. The frontend's snapshot fallback reads it. The grant check is one helper that both workers call.
+- **Membership values:** `departure` is the membership narrowed past `active`, so it is always one of the four the contract lists. The type checks this, and the unit table runs each value.
+- **A departed lot whose job moved on:**
+  - In another session, or ready, its departure is still this group's membership, as the list says. Before, the snapshot read Finished for a released lot whose job was ready, where the list read Left this session, which is the same class, now closed.
+  - A job a newer attempt holds gives `replaced` and no `lot`.
+- **Name collision:** `forReadLevel` strips by key anywhere in a response. A search of `contracts/src` for a `departure` property found none other; `left` was taken (media and sessions counts), which is why the field isn't called that.
+- **Mixed versions:**
+  - A level-1 or level-2 tab on this server gets no `departure`, which the PG table checks against the recorded schemas.
+  - This build on a main server gets none either, and reads Left this session.
+  - This build on this server always gets it with `departed`.
+- **Grant check order:** it runs after `compatibleSchema`, so a schema before `0075` (no column, where `has_column_privilege` would raise) still stops as `database_version_quarantined`.
+  - It runs before the supervisor lock, so a refused start takes no lock and releases nothing.
+  - A missing grant raises no SQL error (the check returns false), so the 42501 mapping doesn't relabel it.
+- **Ordering:** `departure` is read with `held` and `membership` in `groupMembers`, in the same transaction as the standing, so no gap is added. Between two separate requests a lot can leave, and the next read converges, as with the standing.
+
+### Pre-review impact check
+
+- **Readers of the changed continuation output:**
+  - Frontend: `snapshotLotStatus` (now reads `departure`), `deliveryNote` and `continuationAdvice` (standing only, unchanged), and `LotStatusPill` (maps `how`, unchanged).
+  - Server: `forReadLevel` (strips `departure` below level 3), and the three reads that carry the continuation unchanged.
+- **Sibling derivations of how a lot left, by search:**
+  - `grep -rn "LEFT_BY_JOB\|kind: 'left'\|'departed'\|how: '\|'released'"` over `frontend/src`, `intake-server/src` and `contracts/src`.
+  - `grep -rn "Left this session\|has left\|LEFT\["` over the same folders.
+  - Matches:
+    - `source.ts` `snapshotLotStatus` (fixed) and `lotStatus` (retained membership, unchanged).
+    - `LotStatusPill` `LEFT` (renders `how`).
+    - `continuation.ts` `viewerStanding` (now the one source).
+    - `workSegments.ts` `jobState`, which reads a header item's own job state and names no departure.
+    - The membership writers `lot-groups.ts`, `lot-work.ts`, `supersede.ts` and `group-turn.ts` (`leaveGroup`), which record how a lot left, the fact the projection reads.
+    - The `lot_left` control notice (its own `why`).
+  - No other code works out how a lot left from its job's state.
+- **Sibling recovery call sites, by search:**
+  - `grep -rn "requireFreeCapacity\|recheckSettledCapacity\|interruptSessionState\|recordCrashStreak("` over `intake-server/src`, and `grep -rln lockAgentSupervisor intake-server/src`.
+  - `worker-main.ts` and `session-worker-main.ts` now check first. `recheckSettledCapacity` runs only in the session worker, after its check.
+  - `worker.ts` `acquireAgentSupervisor` (lock plus recovery) has no production caller, only PG tests whose roles have the grant, so it is unchanged.
+  - Settlement's `recordCrashStreak` runs only in workers that checked at start.
+- **What moved:** the grant check in `session-worker-main.ts` is the same check, behind the shared helper, in the same place.
+- **Set and cleared:** `departure` is derived on each read and never stored. The grant check stores nothing.
+
+### Found outside #527 (reported, not fixed or filed)
+
+- **An archived group's reading lot shows a different pill in Processing's snapshot list than in the Agents list and the history.** The snapshot shows its job as the Processing read gives it, `superseded` ("Queued"). The other two show the job's stored state: Failed, Interrupted or Waiting for you. This is the job's own state, not its standing, and main does the same: its `snapshotLotStatus` and `lotStatus` read `member.state` and `lot.state` as they do here. Suggested priority: Medium. The archived pill comparison leaves that lot out until it is fixed.
+
+### Open items
+
+- Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+- The archived reading-lot pill mismatch above, for the coordinator to file.

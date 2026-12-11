@@ -9,6 +9,7 @@ import {
   type SessionFailureSummaryDto,
   type SessionGroupLotDto,
   type SessionHistoryAttemptDto,
+  type SessionLotDeparture,
   type SessionStateDto,
 } from '@invimport/contracts'
 import { sessionAwareState } from '#/header/workSegments'
@@ -104,7 +105,7 @@ export type SessionLotStatus =
       continuation?: ContinuationStop | null
     }
   | { kind: 'held' }
-  | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
+  | { kind: 'left'; how: SessionLotDeparture }
 
 /**
  * The jobs' questions asked in the given sessions, each job keeping only those. A session view
@@ -382,15 +383,6 @@ export function groupLots(
   }))
 }
 
-/** How a lot that has left its session reads, from its own job's state now. */
-const LEFT_BY_JOB: Partial<
-  Record<Job['state'], Extract<SessionLotStatus, { kind: 'left' }>['how']>
-> = {
-  cancelled: 'cancelled',
-  failed: 'failed',
-  ready: 'finished',
-}
-
 /**
  * A group lot's pill, in the one order every view uses: a lot that left reads how it left, a lot
  * Match holds reads Waiting on Match (even when only Start fresh continues the session), and any
@@ -422,10 +414,12 @@ function snapshotLotStatus(
   member: Job,
   sessionState: SessionStateDto | undefined,
 ): SessionLotStatus {
-  const standing = member.continuation?.lot?.standing
+  const lot = member.continuation?.lot
   return groupLotStatus({
-    left: standing === 'departed' ? (LEFT_BY_JOB[member.state] ?? 'released') : null,
-    held: standing === 'held',
+    // How it left is the server's, from its retained membership; a server from before read
+    // level 3 names none, so the lot reads only as having left.
+    left: lot?.standing === 'departed' ? (lot.departure ?? 'released') : null,
+    held: lot?.standing === 'held',
     state: member.state,
     sessionState,
     continuation: member.continuation,

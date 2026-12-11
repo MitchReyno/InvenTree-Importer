@@ -110,9 +110,9 @@ The server alone SHALL work out how a session continues, from the runner's gates
 
 #### Scenario: A group lot's standing on every outcome
 
-- **GIVEN** a lot group's session that has crashed to its limit, can't resume, was interrupted, or is waiting for a message, with one lot Match holds and one cancelled out of it
+- **GIVEN** a lot group's session that has crashed to its limit, can't resume, was interrupted, or is waiting for a message, with one lot Match holds and one cancelled out of it, in a live or an archived batch
 - **WHEN** either lot is read in the Processing read, the Agents list or its history
-- **THEN** each read gives it the same standing, held or departed, so its pill reads Waiting on Match or Cancelled in every view, and a job that isn't interrupted itself carries no session's standing
+- **THEN** each read gives it the same standing, held or departed, and a departed lot how it left from its membership, so its pill reads Waiting on Match or Cancelled in every view whatever its job reads now, and a job that isn't interrupted itself carries no session's standing
 
 #### Scenario: A message the inbox takes but no turn reads yet
 

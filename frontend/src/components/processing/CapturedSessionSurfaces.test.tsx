@@ -21,6 +21,10 @@ import standingCrashLimited from '#/test/fixtures/sessions/group-standing-crash_
 import standingResumeUnavailable from '#/test/fixtures/sessions/group-standing-resume_unavailable.json'
 import standingInterrupted from '#/test/fixtures/sessions/group-standing-interrupted.json'
 import standingActive from '#/test/fixtures/sessions/group-standing-active.json'
+import standingCrashLimitedArchived from '#/test/fixtures/sessions/group-standing-crash_limited-archived.json'
+import standingResumeUnavailableArchived from '#/test/fixtures/sessions/group-standing-resume_unavailable-archived.json'
+import standingInterruptedArchived from '#/test/fixtures/sessions/group-standing-interrupted-archived.json'
+import standingActiveArchived from '#/test/fixtures/sessions/group-standing-active-archived.json'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionDrawerHeader } from './SessionDrawerHeader'
@@ -199,48 +203,66 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match in every v
 })
 
 // Captured by `session-lot-standing.test.ts`: a group with a lot it reads, one cancelled out of it
-// and one Match holds, for each outcome its session can have while those lots stay in it.
+// and one Match holds, for each outcome its session can have while those lots stay in it, in a live
+// batch and in an archived one (whose jobs the Processing read shows as superseded).
 describe.each([
-  ['crash-limited', standingCrashLimited],
-  ['resume_unavailable', standingResumeUnavailable],
-  ['interrupted', standingInterrupted],
-  ['active', standingActive],
-] as const)('a group whose session is %s, with a cancelled lot and a held one', (_, fixture) => {
-  it("reads each lot's pill the same from the Processing read, the list and the history", () => {
-    const captured = fixture as Captured
-    const read = reads(captured)
+  ['crash-limited', standingCrashLimited, false],
+  ['resume_unavailable', standingResumeUnavailable, false],
+  ['interrupted', standingInterrupted, false],
+  ['active', standingActive, false],
+  ['crash-limited, in an archived batch', standingCrashLimitedArchived, true],
+  ['resume_unavailable, in an archived batch', standingResumeUnavailableArchived, true],
+  ['interrupted, in an archived batch', standingInterruptedArchived, true],
+  ['active, in an archived batch', standingActiveArchived, true],
+] as const)(
+  'a group whose session is %s, with a cancelled lot and a held one',
+  (_, fixture, archived) => {
+    it("reads each lot's pill the same from the Processing read, the list and the history", () => {
+      const captured = fixture as Captured
+      const read = reads(captured)
 
-    const lotOf = (jobId: string) =>
-      read.processing.jobs.find((job) => job.id === jobId)!.subject_id!
+      const lotOf = (jobId: string) =>
+        read.processing.jobs.find((job) => job.id === jobId)!.subject_id!
 
-    const cancelledLot = lotOf(captured.ids.cancelled!)
-    const heldLot = lotOf(captured.ids.held!)
-    const views = {
-      snapshot: retainedJobsSource(read.processing, read.subjects, read.live).sessions.find(
-        (session) => session.attemptId === captured.ids.attempt,
-      )!.lots!,
-      list: listedSessions([read.row], read.subjects, read.live)[0].lots!,
-      history: groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!,
-    }
-    const pills = Object.fromEntries(
-      Object.entries(views).map(([view, lots]) => {
-        // Exactly the group's lots, each once, before any pill.
-        expect(lots.map((lot) => lot.lotId).sort(), view).toEqual(groupLotIds(read))
-        const words = lots.map((lot) => {
-          const pill = render(<LotStatusPill status={lot.status} paused={false} />)
-          const text = pill.container.textContent
-          pill.unmount()
-          return [lot.lotId, text] as const
-        })
-        return [view, Object.fromEntries(words)]
-      }),
-    )
-    expect(pills.list, 'the list against the Processing read').toEqual(pills.snapshot)
-    expect(pills.history, 'the history against the Processing read').toEqual(pills.snapshot)
-    expect(pills.snapshot[cancelledLot]).toContain('Cancelled')
-    expect(pills.snapshot[heldLot]).toContain('Waiting on Match')
-  })
-})
+      const cancelledLot = lotOf(captured.ids.cancelled!)
+      const heldLot = lotOf(captured.ids.held!)
+      const views = {
+        snapshot: retainedJobsSource(read.processing, read.subjects, read.live).sessions.find(
+          (session) => session.attemptId === captured.ids.attempt,
+        )!.lots!,
+        list: listedSessions([read.row], read.subjects, read.live)[0].lots!,
+        history: groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!,
+      }
+      const pills = Object.fromEntries(
+        Object.entries(views).map(([view, lots]) => {
+          // Exactly the group's lots, each once, before any pill.
+          expect(lots.map((lot) => lot.lotId).sort(), view).toEqual(groupLotIds(read))
+          const words = lots.map((lot) => {
+            const pill = render(<LotStatusPill status={lot.status} paused={false} />)
+            const text = pill.container.textContent
+            pill.unmount()
+            return [lot.lotId, text] as const
+          })
+          return [view, Object.fromEntries(words)]
+        }),
+      )
+
+      // In an archived batch only the lots with a standing are compared: the lot the session reads
+      // shows its own job's state, which the Processing read gives as superseded there.
+      const compared = (view: Record<string, string | null>) =>
+        archived ? { [cancelledLot]: view[cancelledLot], [heldLot]: view[heldLot] } : view
+
+      expect(compared(pills.list), 'the list against the Processing read').toEqual(
+        compared(pills.snapshot),
+      )
+      expect(compared(pills.history), 'the history against the Processing read').toEqual(
+        compared(pills.snapshot),
+      )
+      expect(pills.snapshot[cancelledLot]).toContain('Cancelled')
+      expect(pills.snapshot[heldLot]).toContain('Waiting on Match')
+    })
+  },
+)
 
 describe.each([
   ['interrupted', leadInterrupted, 'waiting_for_you'],
