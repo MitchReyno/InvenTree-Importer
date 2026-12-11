@@ -2731,3 +2731,33 @@ Those sites are covered by other files, not these.
   - a shared note paid for again: fails the unit test.
 - **The wiring test stays.** "a lot too large for one identity cites its readings within the envelope limit" is the one test showing that a published identity takes the limits.
 - **No other push-downs.** The other rules the split files check depend on the scripted server or PostgreSQL, so no unit test can observe them.
+
+### PR-F scope and bar
+
+- **Scope.** Task 6: the two splits, the stage tables, the fast-check sequence test and its harness, the `withinLimits` push-down, the doc path updates and the 5.8 and 6.1–6.3 ticks.
+- **Non-goals.** Changing the sequence oracle (#398–#401). Removing the legacy corpus. Production behaviour (the one source change is an export and a comment).
+- **Bar.** This is test code over a fixture agent, so a finding blocks only when it means one of these:
+  - a test case was lost or weakened;
+  - a split file passes under a mutation its rule should catch;
+  - the legacy executed tuples changed;
+  - a fixture produces a state the real system cannot;
+  - a check fails in CI.
+  Anything else becomes a Low known issue or a deferred note.
+
+### PR-F adversarial pass before round 1 (on `5088b25a2`)
+
+- **What the change does.** It moves tests between files without changing their bodies, except the six table cases. It lifts the sequence generator into a parameter, adds the fast-check test and its harness count, and exports `withinLimits`.
+- **Shared state across the split.** The world's only module state is `noteIds`, which keeps a sealed note's ID stable within a process. Each split file now has its own map, where the original file shared one across all 133 tests. Every test uses its own checkpoint directory, and the name multiset and `ci` tuples matched, so no test relied on sharing it.
+- **Fast-check runs.** `withCwd` makes a fresh temporary directory per run and never changes the process directory, so shrink attempts that overlap at the time limit cannot collide. `SEQUENCE_SEED` still replays one legacy seed in every variant. The fast-check test ignores it and keeps its profile count, which costs a few seconds. A `SEQUENCE_REPLAY` for one harness is ignored by the other.
+- **Table cases kept their order of events.** For each case I compared the order with the original:
+  - the Research job is created before the change;
+  - media grants and revision reads come just before the edit;
+  - the group note is set up before Examine;
+  - the relink happens after Research is claimed.
+  The only addition is the "current before the change" read, a read-only currentness query. Every table case passed on PostgreSQL with it.
+- **The generator lift.** The legacy wrapper passes `seeded(seed)` and `seeded(seed + 1_000_003)`. The midway generator was created before the first turn and still is, so every draw happens in the same order. The three `intake/synthetic-lead` tuples matched under `ci` after the lift.
+- **Nothing found to fix.**
+
+### PR-F impact check before round 1
+
+Recorded with `pnpm impact ack` on `5088b25a2`. Readers: `synthetic-lead.ts`'s 12 importers are unaffected by the export, and the support modules are imported only by their split files. Siblings: `image-tools.test.ts` keeps its own `stageJob`, a separate copy that predates this change. Docs: `test-kit/README.md:23`'s rule for a new harness is followed. `tech-debt.md` and the `match-with-examine` design now name the split files.
