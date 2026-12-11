@@ -18,7 +18,7 @@ import {
   publishExclusive,
   requireGateRoot,
 } from '#/execution/ownership.ts'
-import { requiredPrivileges } from '#/db/grant-plan.ts'
+import { RUNTIME_ROLE, requiredPrivileges } from '#/db/grant-plan.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import { manualGrantPlan } from '#/review/grants.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
@@ -243,13 +243,18 @@ async function targetActivationLock(pool: Pool, targetId: string) {
  * and a restore of the same data elsewhere is told apart.
  */
 async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
+  const identities: Partial<Record<'runner' | 'apply' | 'scheduler', string>> = {}
   for (const [url, purpose] of [
     [earlier.runnerDatabaseUrl, 'runner'],
     [earlier.applyDatabaseUrl, 'apply'],
     [earlier.schedulerDatabaseUrl, 'scheduler'],
   ] as const) {
     const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
-    const refusals = ['effects_runner_database_mismatch', 'effects_runner_role_mismatch']
+    const refusals = [
+      'effects_runner_database_mismatch',
+      'effects_runner_role_refused',
+      'effects_runner_role_mismatch',
+    ]
     try {
       await client.connect()
       const probe = await client.query<{ free: boolean }>(
@@ -259,6 +264,7 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
       if (probe.rows[0].free) {
         throw new Error('effects_runner_database_mismatch')
       }
+      identities[purpose] = await runtimeIdentity(client)
       if (!(await holdsRuntimeGrants(client, purpose))) {
         throw new Error('effects_runner_role_mismatch')
       }
@@ -272,6 +278,33 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
       await client.end().catch(() => undefined)
     }
   }
+  // Apply's journal and the runner's dispatch are kept apart by being different roles.
+  if (identities.runner === identities.apply) {
+    throw new Error('effects_runner_role_refused')
+  }
+}
+
+/**
+ * The login a runtime field authenticates as: a role provisioning names (`intake_…`), with no
+ * authority beyond its grants. A superuser, a role that can create roles or databases, or one
+ * holding the database's or the public schema's owner (or any public relation's) is a
+ * maintenance login, whatever it was granted, and is refused.
+ */
+async function runtimeIdentity(client: Client) {
+  const identity = await client.query<{ role: string; elevated: boolean }>(
+    `SELECT current_user AS role,
+       r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls
+       OR pg_has_role(current_user,(SELECT datdba FROM pg_database WHERE datname=current_database()),'MEMBER')
+       OR pg_has_role(current_user,(SELECT nspowner FROM pg_namespace WHERE nspname='public'),'MEMBER')
+       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace='public'::regnamespace
+                  AND pg_has_role(current_user,c.relowner,'MEMBER')) AS elevated
+     FROM pg_roles r WHERE r.rolname=current_user`,
+  )
+  const row = identity.rows[0]
+  if (!row || row.elevated || !RUNTIME_ROLE.test(row.role)) {
+    throw new Error('effects_runner_role_refused')
+  }
+  return row.role
 }
 
 /**
@@ -285,14 +318,29 @@ export const RUNTIME_PRIVILEGES = {
 
 /**
  * Whether the login holds its purpose's runtime grants. The scheduler's DBOS system schema is
- * created by its first start (which needs CREATE on the database) and used by it afterwards.
+ * created by its first start, which needs CREATE on the database. Once it exists, every start
+ * reads and updates its tables (`workflow_status` among them), so the login needs what DBOS's own
+ * `getDbosSchemaPermissionsSql` grants a non-owner: USAGE on the schema, read and write on every
+ * table, its sequences and its functions.
  */
 async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 'scheduler') {
   if (purpose === 'scheduler') {
     const scheduler = await client.query<{ ok: boolean }>(
       `SELECT CASE WHEN to_regnamespace('dbos') IS NULL
          THEN has_database_privilege(current_database(),'CREATE')
-         ELSE has_schema_privilege('dbos','USAGE') AND has_schema_privilege('dbos','CREATE') END AS ok`,
+         ELSE has_schema_privilege('dbos','USAGE')
+           AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=to_regnamespace('dbos')
+             AND c.relkind IN ('r','p') AND NOT (has_table_privilege(c.oid,'SELECT')
+               AND has_table_privilege(c.oid,'INSERT') AND has_table_privilege(c.oid,'UPDATE')
+               AND has_table_privilege(c.oid,'DELETE')))
+           AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=to_regnamespace('dbos')
+             AND c.relkind IN ('v','m') AND NOT has_table_privilege(c.oid,'SELECT'))
+           AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=to_regnamespace('dbos')
+             AND c.relkind='S'
+             -- AND doesn't order its operands; only a sequence may reach this check.
+             AND NOT CASE WHEN c.relkind='S' THEN has_sequence_privilege(c.oid,'USAGE') ELSE true END)
+           AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace=to_regnamespace('dbos')
+             AND NOT has_function_privilege(p.oid,'EXECUTE')) END AS ok`,
     )
     return scheduler.rows[0].ok
   }

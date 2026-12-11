@@ -793,6 +793,44 @@ Two blocking findings, both fixed.
 
 Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) and the grant callers' pg tests (designation, header-work, header-stage-counts, evidence-observations, media, media-renditions, media-busy-decoder, media-backfill and media-image-selection) passed 152 of 177 with none failing. The other 25 are media tests skipped without the decoder image; their grant calls go through `grantProjection`, which the parity check covered.
 
+### Review round 9 (`63210908`, 2026-12-11)
+
+Two blocking findings and one non-blocking finding, all fixed.
+
+1. **A rotated scheduler login with schema grants but no table grants passed.** Once the `dbos` schema exists, the scheduler login now needs what the pinned DBOS (5.4.0) grants a non-owner role in `getDbosSchemaPermissionsSql`: USAGE on the schema; SELECT, INSERT, UPDATE and DELETE on every table; SELECT on every view; USAGE on every sequence; and EXECUTE on every function. Every start updates `workflow_status`.
+   - CREATE on the schema is no longer required. A non-owner given DBOS's own grants doesn't hold it, so the earlier check would have refused a correctly rotated role.
+   - Before the first start, CREATE on the database is still required, as a separate case.
+   - Regression: a scheduler login with USAGE and CREATE on `dbos` but no table grants is refused with `effects_runner_role_mismatch`, with no fence and no configuration written.
+2. **A maintenance login in a runtime field passed.** `runtimeIdentity` now reads each runtime login's `current_user` on its probe session and refuses it with `effects_runner_role_refused` when any of these holds:
+   - it isn't named as provisioning names runtime roles (`RUNTIME_ROLE`, exported from `db/grant-plan.ts`, the pattern `applyGrantPlan` enforces);
+   - it is a superuser, can create roles or databases, or bypasses row security;
+   - it is a member of the owner of the database, the public schema or any public relation.
+   - The runner and apply logins must also differ.
+   - Nothing records which role is provisioned for which field. The role grants themselves identify the field, together with the name pattern, the absence of elevated authority and distinct identities.
+   - Regression: the fixture's owner URL in each of the three runtime fields is refused, with no fence and no configuration written.
+3. **The documented command wasn't reachable from the workspace root.** Root `package.json` now delegates `apply:activate-effects`, as it does `apply:designate`. The disabled regression now runs the public command (`pnpm --silent apply:activate-effects` from the workspace root) and checks its one JSON refusal line.
+
+**Found while fixing.**
+
+- The scheduler query first named the schema as a `'dbos'::regnamespace` literal. Postgres resolves that when it plans the query, so the query failed on a database where the schema doesn't exist yet, even though that branch never runs. Every fixture without a real scheduler start was then refused as unreachable. It uses `to_regnamespace('dbos')` now.
+- `AND` doesn't order its operands, so `has_sequence_privilege` ran on tables. A `CASE` now limits it to sequences.
+- Both were checked by running the query against a scratch `dbos` schema holding a table, a view, a sequence and a function: true for its owner, false for a login with only schema USAGE.
+- The root delegate first ran the inner `pnpm --filter` without `--silent`, so pnpm echoed the command line, arguments included, and the disabled test's "no path in the output" assertion failed. The delegate passes `--silent` now.
+
+**RED.**
+- The disabled test failed with no JSON line, because there was no root delegate.
+- The maintenance-login and scheduler tests failed with "the activation was not refused".
+
+**Impact check.**
+
+- **What changed.** Only `operations/effects-activation.ts`, the exported `RUNTIME_ROLE` constant in `db/grant-plan.ts` (no behaviour change) and the root `package.json` changed. No shared runtime code changed.
+- **Readers of the scheduler check.** Searched with `grep -rn "holdsRuntimeGrants\|runtimeIdentity\|RUNTIME_ROLE" src`: `RUNTIME_ROLE` is used in `applyGrantPlan` and the activation; the other two only in the activation.
+- **Siblings.** Every fixture and dev role is created `intake_<uuid>` with `NOSUPERUSER NOCREATEDB NOCREATEROLE` (`tests/support/manual.ts`, `dev/setup.ts`), so none is refused.
+- **Ordering.** Identity runs on each probe session after the database probe and before the grant check. The runner and apply comparison follows all three probes. All of it precedes every read that plans the activation, and therefore the configurations and the fence.
+- **Set and cleared.** No new state.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 92 of 92. The fast suite wasn't rerun: the only shared-code change exports an existing constant.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

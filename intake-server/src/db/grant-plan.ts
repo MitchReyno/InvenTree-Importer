@@ -23,7 +23,8 @@ export interface RequiredPrivilege {
   ifRelation: string | null
 }
 
-const RUNTIME_ROLE = /^intake_[a-z0-9_]{1,55}$/
+/** How provisioning names a runtime role; it grants no other. */
+export const RUNTIME_ROLE = /^intake_[a-z0-9_]{1,55}$/
 
 function statementSql(statement: GrantStatement, role: string) {
   const privileges = statement.privileges.join(', ')

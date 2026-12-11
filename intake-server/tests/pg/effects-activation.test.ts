@@ -15,6 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError } from '#/execution/cutover.ts'
@@ -144,23 +145,26 @@ test(
     try {
       await settledRun(fixture)
       const before = await activationState(fixture)
+      // The public command, as an operator runs it from the workspace root.
       const command = await promisify(execFile)(
-        process.execPath,
+        'pnpm',
         [
-          '--import',
-          'tsx',
-          'src/operations/effects-activation-main.ts',
+          '--silent',
+          'apply:activate-effects',
           `--runner-config=${fixture.runnerConfigPath}`,
           `--actor=${fixture.identity.actor}`,
         ],
-        { env: { ...process.env, INTAKE_OP_DATABASE_URL: fixture.db.url } },
+        {
+          cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+          env: { ...process.env, INTAKE_OP_DATABASE_URL: fixture.db.url },
+        },
       ).then(
         () => assert.fail('the shipped command activated'),
         (error: { stdout: string; stderr: string }) => `${error.stdout}${error.stderr}`,
       )
-      assert.equal(
-        command.trim(),
-        '{"event":"effects_activation_refused","code":"effects_activation_disabled"}',
+      assert.deepEqual(
+        command.split('\n').filter((line) => line.startsWith('{')),
+        ['{"event":"effects_activation_refused","code":"effects_activation_disabled"}'],
       )
       assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
       assert.equal(
@@ -1227,6 +1231,81 @@ test(
       assert.deepEqual(await activationState(fixture), before)
       await noFence(fixture)
     } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a maintenance login in a runtime field is refused before anything is written',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const before = await activationState(fixture)
+      for (const field of ['runnerDatabaseUrl', 'applyDatabaseUrl', 'schedulerDatabaseUrl']) {
+        const config = join(fixture.root, 'runner-maintenance.json')
+        await writeFile(
+          config,
+          JSON.stringify({ ...fixture.runnerConfig, [field]: fixture.db.url }),
+          {
+            mode: 0o600,
+          },
+        )
+        assert.equal(
+          await refusalCode(activate(fixture, { runnerConfigPath: config })),
+          'effects_runner_role_refused',
+          field,
+        )
+        await unlink(config)
+        assert.deepEqual(await activationState(fixture), before, field)
+      }
+      await noFence(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a scheduler login with the DBOS schema but none of its tables is refused before anything is written',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const name = `intake_${randomUUID().replaceAll('-', '')}`
+    try {
+      await settledRun(fixture)
+      const pool = fixture.db.pool
+      // The schema a scheduler's first start creates, with the table its every start updates.
+      if (!(await pool.query("SELECT to_regnamespace('dbos') AS n")).rows[0].n) {
+        await pool.query('CREATE SCHEMA dbos; CREATE TABLE dbos.workflow_status(id text)')
+      }
+      const password = randomUUID()
+      await pool.query(
+        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+         GRANT USAGE, CREATE ON SCHEMA dbos TO ${name}`,
+      )
+      const url = new URL(fixture.db.url)
+      url.username = name
+      url.password = password
+      const config = join(fixture.root, 'runner-rotated-scheduler.json')
+      await writeFile(
+        config,
+        JSON.stringify({ ...fixture.runnerConfig, schedulerDatabaseUrl: url.toString() }),
+        { mode: 0o600 },
+      )
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: config })),
+        'effects_runner_role_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      await noFence(fixture)
+    } finally {
+      await fixture.db.pool
+        .query(`DROP OWNED BY ${name}; DROP ROLE IF EXISTS ${name}`)
+        .catch(() => undefined)
       await fixture.dispose()
     }
   },
