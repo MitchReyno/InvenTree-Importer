@@ -1057,6 +1057,7 @@ async function publishIdentities(
           seenRemoved.add(turn.versionOf(observation) ?? '')
         }
       }
+      // TODO(#762): no test catches this line's loss; only a removed photo with no reading needs it.
       removedNow.forEach((versionId) => seenRemoved.add(versionId))
       const hidden = new Set(
         Object.values(turn.state.observations)

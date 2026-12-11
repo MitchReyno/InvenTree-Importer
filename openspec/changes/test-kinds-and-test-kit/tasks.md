@@ -371,7 +371,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 5.7 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 5.8 CI green; merge.
+- [x] 5.8 CI green; merge.
 
 ## 6. Split the intake-server outliers
 
@@ -402,13 +402,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: none beyond keeping every case. Changing the sequence oracle is out of scope (#398–#401).
 
-- [ ] 6.1 Split `synthetic-lead.test.ts`, and record its name-multiset diff and mutations in the PR body.
+- [x] 6.1 Split `synthetic-lead.test.ts`, and record its name-multiset diff and mutations in the PR body.
 
-- [ ] 6.2 Split the stage-outputs test, and record the same evidence.
+- [x] 6.2 Split the stage-outputs test, and record the same evidence.
 
-- [ ] 6.3 Push down the rule checks found while splitting, each with its paired mutation evidence.
+- [x] 6.3 Push down the rule checks found while splitting, each with its paired mutation evidence.
 
-- [ ] 6.4 Independent exact-head review; fix and re-review until clean.
+- [x] 6.4 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 6.5 CI green; merge.
 

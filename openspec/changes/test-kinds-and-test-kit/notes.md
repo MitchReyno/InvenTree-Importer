@@ -2621,3 +2621,375 @@ Task 5.7 is done. Review was clean at `dcad665af`; the commit after it adds only
 The first CI run, on `747914463`, failed only the intake job's speed report. All 637 intake unit tests passed. `contracts/tests/unit/local/testing-builders.test.ts` took 3.9 s, over the enforced 2.6 s unit file budget. Almost all of it is the first builder calls compiling the contract schemas: 2.9 s and 0.8 s in the first two cases, against 1.5 s and 0.45 s locally.
 
 Moving that compile into module setup would only hide it from the report, so the file is listed in `tooling/test-budgets/allow.json` under #643, the open issue for unit files over the budget, and #643 now names it. Replayed against the run's JUnit files, the report passes with the entry, and `tooling/tests/test-budgets.test.mjs` passes.
+
+### PR-E merged
+
+CI was green on `f33fe914e` after the failed jobs were rerun: a Docker Hub 504 pulling `postgres:17` for one PostgreSQL shard, and the frontend media timeout #715. #761 merged as `74bbefe6f`, which closed #522 and #523. Task 5.8 is done.
+
+## PR-F: split the intake-server outliers (task 6)
+
+### The synthetic lead split (6.1)
+
+`synthetic-lead.test.ts` (5,638 lines, 133 tests) is now nine files in `tests/integration/local/agents/`. Their shared world is `tests/support/synthetic-lead-world.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `synthetic-lead-retries` | 21 | failed reads and turns, and what a later turn picks up |
+| `synthetic-lead-checkpoints` | 6 | checkpoint loading and saving |
+| `synthetic-lead-stale` | 17 | stale replies and re-reads |
+| `synthetic-lead-counts` | 17 | counts and their ownership |
+| `synthetic-lead-notes` | 17 | sealed and fallback notes |
+| `synthetic-lead-removal` | 24 | removal and Undo |
+| `synthetic-lead-limits` | 9 | the envelope and citation limits |
+| `synthetic-lead-estimates` | 12 | `/6` estimates around a removed photo |
+| `synthetic-lead-sequence` | 32 under `ci`, three of them fast-check | the seeded corpus, the recorded sequences, the hand-driven regressions and the fast-check test |
+
+- **Names.** Under `TEST_PROFILE=ci`, the original file and the split files ran 152 tests each, before the fast-check test was added. Their JUnit test-name multisets are equal.
+- **Executed tuples.** The three `intake/synthetic-lead` lines (`mode6`, `mode6-label-only`, `mode7-label-only`, 150 seeds of 8 steps each) are identical before and after the split, and again after the fast-check test was added.
+- **Departure: the batch helpers are not reused.** `support/synthetic-lead-batch.ts` exports `Call` and `Reply`, which the world imports. Its `Photo`, `leadInput` and `photo` pin the batch ID and give each photo a name and a sealed note ID. The split world draws random IDs and seals notes per attempt. Switching would change every test's data, so the world keeps its own.
+- **Helpers live at their narrowest owner.** `notesOf` moved to the limits file and `identified` to the removal file, the only files that use them.
+
+### Mutations on the synthetic lead split
+
+Each mutation is applied from a backup and restored with `cp`, then checked with `cmp`.
+
+| File | Mutation | Failed |
+| --- | --- | --- |
+| retries | `BATCH_READ_TRIES` 3 → 2 | 2 tests |
+| checkpoints | an unreadable checkpoint treated as missing | 1 |
+| stale | a stale `propose_lot` extends a retired lot | 1 |
+| notes | sealed note text compared untrimmed | 1 |
+| counts | `ownsCount` ignores the operator's edit | 3 |
+| removal | `listed` ignores photos refused as removed | 2 |
+| limits | `CITATION_BUDGET_BYTES` doubled | 2, plus 1 new unit test |
+| estimates | the estimate never withdrawn by a removal | 2 |
+| sequence | the same, under `ci` | 15, including three corpus chunks, plus 2 fast-check variants |
+
+Four mutations survived every synthetic-lead file under `ci` (202 tests):
+
+- **`MAX_CITED` 99 → 990.** No test reached the 99-reading cap. It is now a unit test (see 6.3).
+- **The `/[1-9]/` guard on an identity's estimate, and the `COUNT` check in `counts`.** These mutations cannot change behaviour. The `Quantity` pattern requires a non-zero digit, and every count reaches the lead through `scriptedItems` or the checkpoint decoder, both of which drop what the pattern refuses. Both guards are left in place.
+- **`removedNow` copied into `seenRemoved` in `forgetIfHidden`.** This matters only for a sealed photo found removed this turn that has no reading. No test builds that case. It is filed as #762 (Low, Testing), with `TODO(#762)` at the line.
+
+### The fast-check sequence test
+
+Task 4 adopted fast-check. `runSequence(seed, …)` now wraps `runWorld(rng, midwayRng, label, …)`. The legacy corpus passes `seeded(seed)` and `seeded(seed + 1_000_003)` exactly as before, so its tuples are unchanged. The new test, "fast-check: sequences of Review events keep the lead within its invariants", runs once per variant:
+
+- It draws every choice from two fast-check tapes of 32-bit values, as `raw-output-property` does, and a step count of 1–8. The world and its invariants are the legacy ones; the oracle is unchanged (#398–#401).
+- Its harness is `intake/synthetic-lead-fc`, at 150 cases per variant under `ci` (15 under `quick`), the legacy corpus's depth. That costs about 2.7 s a variant under `ci`.
+- With the estimate never withdrawn, both `/6` variants fail within three cases. The failure shrinks and prints a `SEQUENCE_REPLAY` line. `mode7-label-only` passes, as it should: under `/7` the estimate is the identity's.
+- `fc.commands` and `fc.scheduler` wrappers were not needed. The lead's events are already the world's own commands, and mid-turn events are injected by the world's `arm`.
+
+### The stage-outputs split (6.2)
+
+`pg/processing/stage-outputs.test.ts` (3,527 lines, 44 tests) is now seven files in `tests/functional/pg/processing/`. Their shared helpers are `tests/support/stage-outputs.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `stage-outputs-publication` | 9 | what a stage may publish and the typed outputs it stores |
+| `stage-outputs-revisions` | 8 | revision notices and how they name changes |
+| `stage-outputs-asks` | 3 | repeat questions, replacements and earlier sessions' asks |
+| `stage-outputs-stale-edits` | 7 | Capture and Review edits to observations |
+| `stage-outputs-stale-photos` | 8 | photo removals and note changes |
+| `stage-outputs-stale-identities` | 5 | identity, lot and Part changes |
+| `stage-outputs-successors` | 4 | successors queued on an identity that has changed |
+
+- **Names.** The 44 test names are preserved; the multiset is equal.
+- **Tables.** The "X stales what relied on it" tests have one shape: arrange an identity Research relies on, make one change, then check the stale reason and that the Research turn is cancelled. Those tests are now one table per stage file, sharing `changeStales` in support. Test names are kept.
+  - `stage-outputs-stale-photos`, `NOTE_CHANGES`, four cases: a photo's note replaced, a group note replaced, a group note's photos ungrouped, and a note cited only in sources replaced. Each expects `source_superseded`.
+  - `stage-outputs-stale-identities`, `PART_CHANGES`, two cases: another choice for a lot's draft Part (`operator_correction`) and Examine linking another Part (`source_superseded`).
+- **Strengthened by the tables.** Every case now checks that the identity is current before the change. Three cases that checked only "not null" now pin `source_superseded`.
+- **Left out of the tables.** The other stale tests assert more than that shape: notices, refusals, Review reads, other lots left current, successors. Folding them in would hide those assertions, so they stay separate tests.
+- **PostgreSQL run.** All 44 tests passed when the seven files ran individually through the local test database.
+
+### Mutations on the stage-outputs split
+
+Each file ran alone against the local test database, with each mutation applied from a backup and restored with `cp`, then checked with `cmp`.
+
+| File | Mutation | Failed |
+| --- | --- | --- |
+| publication | `proposalCitations` lets an undelivered cited source through (`handlers.ts`) | "a /7 citation needs a released view…" |
+| revisions | an answer's revision change named `answer_received`, not `answer_in_brief` (`currentness.ts`) | 2 tests |
+| asks | a `/7` ask never checked for an earlier question (`handlers.ts`) | 1 |
+| stale-edits | every revision's stale reason `operator_correction` (`currentness.ts`) | 1 |
+| stale-photos | a broken identity no longer read as stale (`read.ts`) | 5, including all 4 table cases |
+| stale-identities | another Part choice stales with `source_superseded` (`capture/repository.ts`) | 1, the table case |
+| successors | the same `read.ts` mutation | 3 |
+
+Four first choices failed nothing in their target file, so they were replaced with the mutations above:
+- the `fieldsSuperseded` reason swaps, against stale-identities, successors and stale-photos;
+- removing the delivered-evidence check in `fetchEvidenceImage`, against publication;
+- skipping the target's revision bump when marking the same item, against stale-edits.
+
+Those sites are covered by other files, not these.
+
+### Push-downs (6.3)
+
+- **`withinLimits`, the identity's citation limits.** `synthetic-lead.ts` now exports it, and `tests/unit/local/agents/synthetic-lead-citations.test.ts` checks three rules: the 99-reading cap with the first readings kept, the byte budget stopping long markings before the cap, and a shared note paid for once. The test failed before the export existed and passed after. Paired mutations:
+  - the cap, which nothing caught before: fails the unit test;
+  - the budget: fails the unit test and both wiring tests in `synthetic-lead-limits`;
+  - a shared note paid for again: fails the unit test.
+- **The wiring test stays.** "a lot too large for one identity cites its readings within the envelope limit" is the one test showing that a published identity takes the limits.
+- **No other push-downs.** The other rules the split files check depend on the scripted server or PostgreSQL, so no unit test can observe them.
+
+### PR-F scope and bar
+
+- **Scope.** Task 6: the two splits, the stage tables, the fast-check sequence test and its harness, the `withinLimits` push-down, the doc path updates and the 5.8 and 6.1–6.3 ticks.
+- **Non-goals.** Changing the sequence oracle (#398–#401). Removing the legacy corpus. Production behaviour (the one source change is an export and a comment).
+- **Bar.** This is test code over a fixture agent, so a finding blocks only when it means one of these:
+  - a test case was lost or weakened;
+  - a split file passes under a mutation its rule should catch;
+  - the legacy executed tuples changed;
+  - a fixture produces a state the real system cannot;
+  - a check fails in CI.
+  Anything else becomes a Low known issue or a deferred note.
+
+### PR-F adversarial pass before round 1 (on `5088b25a2`)
+
+- **What the change does.** It moves tests between files without changing their bodies, except the six table cases. It lifts the sequence generator into a parameter, adds the fast-check test and its harness count, and exports `withinLimits`.
+- **Shared state across the split.** The world's only module state is `noteIds`, which keeps a sealed note's ID stable within a process. Each split file now has its own map, where the original file shared one across all 133 tests. Every test uses its own checkpoint directory, and the name multiset and `ci` tuples matched, so no test relied on sharing it.
+- **Fast-check runs.** `withCwd` makes a fresh temporary directory per run and never changes the process directory, so shrink attempts that overlap at the time limit cannot collide. `SEQUENCE_SEED` still replays one legacy seed in every variant. The fast-check test ignores it and keeps its profile count, which costs a few seconds. A `SEQUENCE_REPLAY` for one harness is ignored by the other.
+- **Table cases kept their order of events.** For each case I compared the order with the original:
+  - the Research job is created before the change;
+  - media grants and revision reads come just before the edit;
+  - the group note is set up before Examine;
+  - the relink happens after Research is claimed.
+  The only addition is the "current before the change" read, a read-only currentness query. Every table case passed on PostgreSQL with it.
+- **The generator lift.** The legacy wrapper passes `seeded(seed)` and `seeded(seed + 1_000_003)`. The midway generator was created before the first turn and still is, so every draw happens in the same order. The three `intake/synthetic-lead` tuples matched under `ci` after the lift.
+- **Nothing found to fix.**
+
+### PR-F impact check before round 1
+
+Recorded with `pnpm impact ack` on `5088b25a2`. Readers: `synthetic-lead.ts`'s 12 importers are unaffected by the export, and the support modules are imported only by their split files. Siblings: `image-tools.test.ts` keeps its own `stageJob`, a separate copy that predates this change. Docs: `test-kit/README.md:23`'s rule for a new harness is followed. `tech-debt.md` and the `match-with-examine` design now name the split files.
+
+### PR-F review round 1 (GPT-6.2 Sol, on `d28db846c`)
+
+The first attempt hung waiting on stdin until it timed out. The rerun closed stdin, and it found three things.
+
+1. **Blocking: the fast-check test can fail CI on #721's event order.** Replay `{"harness":"intake/synthetic-lead-fc","variant":"mode6-label-only","seed":953623119,"path":"104"}` gives `an identity cites a,b, not a`. Measured over three `deep` and eight `ci` runs (5,700 cases per variant), it never failed. So the rate is about one in 7,000 `/6` cases, which still flakes about one `ci` run in 25, because `check` draws a fresh seed each run. It has the same shape as seed 197. An operator edits a reading after the lead's read; the lead's write still cites it, and `/6` accepts that. The lead's later reads list the edit, but it never restates the lot.
+   - **Decision:** the defect is #721's, which is out of scope. The fast-check test skips the settled check for an identity whose write cited a reading edited after the lead's last read (`skipUnseenEdit`, with `TODO(#721)` where it applies).
+   - The legacy corpus keeps the full check, so `deep` still reproduces #721 at seed 197. The new replay was added to #721.
+   - **Departure:** this narrows the new test's oracle in that one case, although changing the oracle is a non-goal. Not exempting it would leave the required suite flaky.
+2. **Minor: the replay line omits the step bound.** The steps arbitrary now uses a fixed `TAPE_STEPS = 8`, not `SEQUENCE_STEPS`, so a replay names the whole case. This keeps the same bound as before when `SEQUENCE_STEPS` is unset.
+3. **Minor: the Match plans pointed at the deleted file.** Four references in `match-with-examine` and `match-something-else-follow-ups` now name `stage-outputs-revisions.test.ts`, where the wake case lives.
+
+### PR-F impact check and adversarial pass before round 2
+
+- **Readers of the change.** `settledViolations` gains an optional `{ skipUnseenEdit }`, false by default. Its five hand-driven callers and the legacy `runSequence` pass nothing, so their checks are unchanged. `runWorld` takes the option explicitly, and only the fast-check test sets it.
+- **The flag's lifecycle.** `unseenEdit` is set on a proposal at write time from `readAt` and the reading's revision, using the same predicate that already lets the write through. It is never cleared. A later restatement is a new proposal, and the settled check reads only the last identity per lot, so a lot the lead does restate is checked in full.
+- **How far the skip reaches.** It skips the citation and count checks for that lot only, and only when its current identity cited an unseen edit. The other lots, the per-write checks, the idle-turn check and the pending check all still run.
+- **Checks run on the fix:**
+  - the reviewer's replay passes;
+  - the full sequence file passes 32 of 32 under `ci`;
+  - the three legacy tuples equal the baseline (`1-150@8` each);
+  - under `m9`, both `/6` fast-check variants still fail;
+  - `SEQUENCE_SEED=197` still fails with `an identity cites d,a,b, not a,d`;
+  - tsc is clean.
+- **Siblings.** I searched for `settledViolations(` and found the six call sites above, which are all of them. `SEQUENCE_STEPS` is now read only by the legacy loop.
+
+### PR-F review round 2 (GPT-6.2 Sol, on `e3f31facb`)
+
+1. **Blocking: the #721 skip was wider than the mechanism.** It skipped the lot's whole citation comparison and the `/6` estimate check, so a write that left out a valid citation passed. This is the same class as round 1's finding: how wide a test-only exemption should be.
+   - **Fixed.** Each proposal now records `unseenEdits`, the exact readings it cites that were edited after the lead's last read. The fast-check comparison removes only those IDs from the stated citations. The estimate check runs as before.
+   - **Probe.** A fault that records only the unseen-edited citation on the replay's write now fails with `an identity cites b, not a`, and the unmodified replay passes.
+2. **Low: `explicit-agent-turn-state` task 1's verification command named the deleted file.** It now names `synthetic-lead-*.test.ts`. That glob already includes the resume file, so its separate path was dropped.
+
+### PR-F adversarial pass before round 3
+
+- **The rule.** In the fast-check test only, an identity may cite readings it cited after an unseen edit, on top of exactly the citable members. Nothing else is exempt.
+- **What I tried, and what happened:**
+  - dropping a valid citation fails, as the probe above shows;
+  - citing a non-member is still refused at write time by the per-write check;
+  - the estimate check now runs on these lots too, and two `deep` fast-check runs (1,500 cases per variant each) pass;
+  - an edited reading never becomes citable again (`edited` is never cleared), so exempting it cannot hide a citation that should be there.
+- **Readers.** `unseenEdits` is set only when a proposal is created and read only by `settledViolations`. Under `/7` it is always empty, because `unseenEdit` requires `/6`.
+- **Checks run on the fix:**
+  - the full sequence file passes 32 of 32 under `ci`;
+  - the three legacy tuples equal the baseline;
+  - tsc is clean.
+
+### PR-F review round 3 (GPT-6.2 Sol, on `6babc393f`)
+
+1. **Blocking: the skip forgave a reading from another lot.** The write-time predicate never checked lot membership, so a crystal identity citing an LED reading edited after the lead's last read went unreported.
+   - **Not converging.** This is the third finding in a row about how far the one exemption reaches. So the rule is now written down and tested directly, not patched case by case. **The rule:** the skip forgives only a citation the lead could legitimately have made from its last read. That is a reading of the identity's own lot, edited after that read.
+   - **Fix.** `unseenEdits` now requires membership in the proposal's lot.
+   - **New test:** "the fast-check skip for an unseen edit forgives only a reading of the same lot". It drives the lead by hand. Just before the crystal identity's write, Review edits the LED reading and the write cites it, and the test asserts the fast-check oracle still reports `an identity cites a,1, not a`.
+     - RED before the fix. Its first draft passed only because the edit landed before the lead's second batch read, so it was not yet the gap. It was moved to just before the write.
+     - GREEN after the fix.
+   - The name multiset gains this one test.
+2. **Low: the verification command's glob was unquoted, so zsh expanded it.** It is now quoted, so the package directory resolves it.
+
+### PR-F adversarial pass before round 4
+
+- **What the skip can now forgive.** Only a reading that meets all four conditions:
+  - the identity cites it;
+  - it is a member of the identity's own lot;
+  - it was live and otherwise citable at write time;
+  - it was edited after the lead's last read.
+- **How I tried to break it:**
+  - **Another lot's reading:** reported (the new test).
+  - **A valid citation left out:** reported (the round-2 probe; the oracle is only stricter since).
+  - **A reading removed after the write:** the removal stales the identity, so "left without a current identity" fires before the comparison.
+  - **A reading edited before the lead's last read:** not recorded, because `revision > readAt` fails. The per-write check reports it.
+- **Checks run.** The replay passes, and the sequence file passes 33 of 33 under `ci` with unchanged legacy tuples.
+
+### PR-F review round 4 (GPT-6.2 Sol, on `c5530875b`) and the design change
+
+1. **Blocking: the exemption forgave every revision of an edited reading**, including a revision the lead never read.
+2. **Blocking: the cross-lot regression gave the world a source with no `revision`**, which the real `/6` handler rejects. This is a fixture-fidelity finding.
+
+**Not converging, so I changed the design.** This is the fourth round in a row to find a case where the oracle exemption reached too far. Rounds 1 to 3 all narrowed one rule, and each narrowing left another case. So the fast-check test no longer exempts anything in the oracle.
+
+- **What the fast-check test does instead.** Its generator leaves out mid-turn reading edits (`midwayReadingEdits: false`, marked `TODO(#721)` where it filters). That is the only event that lands an edit between the lead's last read and a write in the same turn. With it gone, #721's event order cannot occur, and the width class with it.
+- **What the oracle checks.** The fast-check test now uses the legacy oracle unchanged, so every settled check applies. `unseenEdits`, the `settledViolations` option and the cross-lot test are removed, which resolves both round-4 findings.
+- **What is still covered:**
+  - Reading edits between turns are still generated.
+  - Mid-turn note edits, removals and Undo are still generated.
+  - The legacy corpus still generates mid-turn reading edits, so `deep` still reproduces #721 at seed 197.
+  - When #721 is fixed, the filter is removed.
+- **Checks run:**
+  - the sequence file passes 32 of 32 under `ci`;
+  - the three legacy tuples equal the baseline;
+  - two `deep` fast-check runs pass;
+  - under `m9`, both `/6` fast-check variants still fail;
+  - tsc is clean.
+- **The sequence file now differs from the first PR-F commit (`5088b25a2`) in only three ways:**
+  - the generator option, `true` for legacy;
+  - the filter on midway events;
+  - the fixed `TAPE_STEPS`.
+
+### PR-F adversarial pass before round 5
+
+- **Can an edit still land between the lead's last read and a write in the fast-check test?**
+  - Events between turns come before the turn's first read.
+  - Midway events are now only removals, Undo and note edits.
+  - The `race` injection removes a photo and refuses the write.
+  - So no.
+- **Can the filter change the legacy run?** No. With `midwayReadingEdits: true` the filter keeps every event, so the draws and the tuples are the same.
+- **Can the filter empty the options?** Only when no other event is possible, and the existing `options.length` guard already skips that case.
+- **Can mid-turn note edits hit the same class?** I ran four `deep` runs (1,500 cases per variant each) under both designs. None failed.
+
+### PR-F review round 5 (GPT-6.2 Sol, on `b18d8a6ee`)
+
+Round 5 confirmed the generator change resolves rounds 1 to 4.
+
+1. **`deep` on this PR still reaches #721 through the legacy corpus at seed 197.**
+   - **Decision: the same exception as task 4.8.** Deep is not a required check, and on `main` it already fails on the known issues (#721, #722, #664, #735).
+   - **The bar is restated:** a failing *required* check blocks. Deep blocks only on a failure that is not a known issue. PR-F's Deep run must fail only on those issues, and the PR body lists them.
+2. **Fixed: the `/7` world sent a revision notice the server cannot.** This predates PR-F, but the new property uses it.
+   - **Notice fields:**
+     - `makeStale` now takes the server's reason: `evidence_removed` for a removal (`processing/currentness.ts`, `evidenceRemoved`) and `operator_correction` for an operator's reading correction (`observationCorrected`).
+     - The notice now carries an operator `source` and `brief_revision`.
+     - Each notice is built through `checked('SessionRevisionV2', …)`.
+   - **Why the lead's behaviour cannot change:** it reads only `kind`, `evidence_id`, `removed`, `proposal_id` and `state` from a notice's changes (`synthetic-lead.ts`, the notice loop). So its behaviour and the legacy draws are unchanged.
+   - **Checks:**
+     - The sequence file passes 32 of 32 under `ci`, and the three legacy tuples equal the baseline.
+     - Negative control: putting back `evidence_changed` makes `checked` refuse the notice in the `/7` tests.
+3. **Low, fixed: two plan references named the deleted file.** They were in `explicit-agent-turn-state` task 2's acceptance and in this design's run-profile paragraph. The design's other mentions of the old file describe the pre-split state the plan addresses, and stay.
+
+### PR-F adversarial pass before round 6
+
+- **Readers of `makeStale`:** the two call sites, removal and the `/7` reading edit. Under `/6`, the edit path calls `markQuiet` and never `makeStale`, as before. A `/7` note edit stales nothing and sends no notice, as the server does (`media/edit.ts`).
+- **The notice:** `brief_revision` is the world's revision when the notice is sent, which is at least 4 and so a valid `Revision`. The source is the operator, as for both server paths.
+- **Hand-driven `/7` tests:** they use the same `notices()`, so every `/7` notice now passes through `checked`, and the file passes.
+
+### PR-F review round 6 (GPT-6.2 Sol, on `2b32b5e4c`)
+
+Round 6 confirmed round 5's fixes. It found three more ways the sequence world differs from the server. Each predates PR-F and each is a tracked known issue that the plan lists as a non-goal ("changing the sequence oracle is out of scope (#398–#401)"). So none blocks PR-F. Each now has a `TODO` at its code site.
+
+1. **A `/7` reading correction is not itself announced**, with `fields: ['markings', 'identity']` and the reading's before and after values. This is #399 ("a `/7` operator edit that stales no modelled proposal"). It is marked at `editReading`.
+2. **Removing a photo the identity does not cite misses an identity that relies on the lot's observation set.** This is #398 ("removes a lot member the identity did not cite"). It is marked at `onPhoto`.
+3. **Undo sends no evidence notice for the restored photo.** This is #399 ("the server sends restored originals to the lead as evidence notices"). It is marked at `restore`.
+
+**Why round 5's notice fix was made but these were not:** round 5 corrected the shape of a notice the world already sends, which changes no behaviour. These three each need the world to send notices it does not send, or to stale what it does not, which is the work #398 and #399 own.
+
+**After merge:** each of #398–#401 names `tests/synthetic-lead.test.ts` in its Area. Point them at `tests/integration/local/agents/synthetic-lead-sequence.test.ts`. Do the same for #721.
+
+### PR-F review round 7 (GPT-6.2 Sol, on `7443d9e66`)
+
+Both findings are in the new citation unit test, and both are fixed.
+
+1. **Blocking: the byte-budget test used 400-character markings**, but `EvidenceReadings` caps a marking at 256. The test now uses 256, which still exhausts the 24 KiB budget before the 99-reading cap.
+2. **Blocking: the shared-note test gave one note ID to different photos**, but each photo owns its one note (`media_context`). Readings now share a note only by sharing a photo. The comparison case puts each reading on its own photo with its own note. All evidence and note IDs are now UUIDs.
+
+**Checks on the fix.** The three tests pass. Each paired mutation fails exactly its test again:
+
+- `m7`, the cap, fails "an identity cites at most 99 readings…";
+- `m7b`, the budget, fails "long markings stop the citations…";
+- `m10`, a note paid again, fails "a note shared by several readings…".
+
+tsc and eslint are clean.
+
+### PR-F adversarial pass before round 8
+
+I checked the rest of the code this PR adds for fixtures beyond the contracts:
+
+- **`synthetic-lead-world.ts` and `stage-outputs.ts`:** these hold moved code, so the PR adds no new values to them.
+- **The fast-check tape:** it draws only choices among existing generator events.
+- **The citation test:** this was the only new hand-built data, and it is now within `EvidenceReadings` and the note-ownership rule.
+
+### PR-F review round 8 (GPT-6.2 Sol, on `aa6a60fa0`)
+
+1. **Blocking: the citation tests passed 150 readings, but a lot holds at most 100 observations.** The shared-note case also put 150 markings of 120 characters on one photo, more than a note's 8,192 characters can hold.
+   - **Fix.** The cap and budget tests use 100 readings. The shared-note comparison uses 60 on both sides.
+   - **Checks.** The three tests pass. `m7`, `m7b` and `m10` each fail exactly their test again.
+
+**Same class as round 7.** This is fixture fidelity in the same unit test. So before round 9 I checked every input it builds against its source:
+
+- marking length, at most 256 (`EvidenceReadings`);
+- readings per lot, at most 100 (`capture/evidence-observations.ts`);
+- one note per photo (`media_context`), at most 8,192 characters (`contracts/src/media.ts`);
+- UUID IDs;
+- the revision `'1'`, a valid `Revision`.
+
+`withinLimits` takes nothing else.
+
+### PR-F review round 9 (GPT-6.2 Sol, on `b6fd333ae`)
+
+1. **Blocking: every reading in the citation test had revision `'1'`.** In fact each `record_observation` commits the next batch revision. Readings now take consecutive revisions from 2.
+
+**Not converging.** Rounds 7, 8 and 9 each found one more fixture-fidelity case in this one unit test. So I stopped fixing one field at a time and checked the rule directly: every value the test passes to `withinLimits` must be one a real lead can hold at the call in `synthetic-lead.ts` (`selected`).
+
+- `id`: a UUID.
+- `marking`: non-empty, at most 256 characters, and now distinct per reading, as identical markings in a lot would be clustered as one item.
+- `revision`: distinct and increasing per write. The call orders readings counted, then new, kept and earlier, so revision order is free.
+- `evidenceId`: a UUID.
+- A lot holds at most 100 readings.
+- `noteOf` maps each photo to its one note, a UUID, and a note holds at most 8,192 characters (60 × 120 + separators = 7,259).
+
+`withinLimits` reads nothing else.
+
+**Checks.** The three tests pass. `m7`, `m7b` and `m10` each fail exactly their test. tsc and eslint are clean.
+
+### PR-F review round 10 (GPT-6.2 Sol, on `9e3c020ac`)
+
+1. **Blocking: readings with different marking keys can never share a lot**, because `formLots` groups by normalised marking.
+2. **Blocking: an empty note map never reaches `withinLimits`**, because `publishIdentities` returns first when no note is sealed.
+
+**Design change: departure from 6.3's push-down.** This was the fourth round in a row to find a fixture-fidelity case in the hand-built citation unit test. Each value was valid, but their relationships at the call site were not. The design now removes the class instead of patching it again:
+
+- the unit test and the `withinLimits` export are gone;
+- the rules the split found uncaught are checked on the real lead path, through the sequence world, which builds lots and sealed notes the way the lead does.
+
+The new wiring test, in `synthetic-lead-limits`, is "a lot of a hundred short readings from one note cites 99, paying for the note once". Its paired mutations:
+
+| Mutation | Tests failed |
+| --- | --- |
+| `m7` (the cap) | the new test |
+| `m10` (the note charged per reading) | the new test |
+| `m7b` (the budget) | the two existing wiring tests |
+
+So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are reachable, not as a unit test. That is a departure from the plan's push-down wording.
+
+**Checks.** The limits file passes 10 of 10. tsc, Prettier, `lint:tests` and `lint:unused` are clean.
+
+### PR-F review round 11 (GPT-6.2 Sol, on `bf986169a`)
+
+1. **The new wiring test reaches a `scripted()` world that returns revision `2` for every write, and `LOT_PAGE` reports observation-set version `1`.** The real proposal handler would refuse those citations as stale, but the scripted `propose` accepts them.
+   - **Disposition: not blocking.** The stub and `LOT_PAGE` came over unchanged from main, and main's envelope test reaches them the same way.
+   - **What the new test checks does not depend on them.** Real revisions add at most 2 bytes per reading: 99 short readings cost about 19.9 KB against the 24 KiB budget, and about 47 KB under `m10`.
+   - **Tracked.** Filed as #768 (Testing, Low), with `TODO(#768)` at the stub.
+
+### PR-F review round 12 (GPT-6.2 Sol, on `5d39d01b7`)
+
+No new blocking findings, so the review is clean. The commit that ticks 6.4 changes only `tasks.md` and `notes.md`.
