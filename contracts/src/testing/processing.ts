@@ -203,7 +203,8 @@ export function nextProcessing(
       jobs[job.id] ? { ...job, revision: raised(job.revision, jobs[job.id]) } : job,
     ),
   }
-  const after = change(structuredClone(stepped))
+  // The contract first, so a malformed field is named before the rules below read it.
+  const after = checked('ProcessingSnapshot', change(structuredClone(stepped)))
   const steppedJobs = new Map(stepped.jobs.map((job) => [job.id, job.revision]))
   const owned =
     after.batch_id === stepped.batch_id &&
@@ -230,7 +231,7 @@ export function nextProcessing(
   if (replaced) {
     throw new Error(`processing_step_attempt_unraised: job ${replaced.id} changed attempt`)
   }
-  const read = checked('ProcessingSnapshot', after)
+  const read = after
   const shape = jobsProblem(read.jobs)
   if (shape) {
     throw new Error(`ProcessingSnapshot refuses the built value: ${shape}`)

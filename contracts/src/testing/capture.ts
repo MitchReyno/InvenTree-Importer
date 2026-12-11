@@ -128,6 +128,10 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
  * event, its note, and both defaults unset (`snapshot` in `capture/repository.ts`).
  */
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
+  // The creation note takes the batch's time, so a bad time is named as the batch's own.
+  if (overrides.updated_at !== undefined && !isoTime(overrides.updated_at)) {
+    throw new Error(`CaptureSnapshot refuses the built value: /updated_at ${overrides.updated_at}`)
+  }
   return checkedCapture({
     id: TEST_IDS.batch,
     source_id: TEST_IDS.source,

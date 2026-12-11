@@ -2129,3 +2129,34 @@ Removing each fix failed a test.
 ### PR-E impact check before round 19
 
 - **`capture.ts`.** Its readers are unchanged from round 17.
+
+### PR-E round 19 (2026-12-12, GPT-6.2 Sol, reviewed `641522d9c`)
+
+Round 18 fixed field ordering in `captureSnapshot` only. Round 19 found the same class in the other builders: they read a value before reporting which field is malformed.
+
+The shared rule is that every builder checks the contract before any rule of its own reads the value. Searching `contracts/src/testing` for `checked(` and for reads that come before it gave the matches below.
+
+**Fixed:**
+- `nextProcessing` checks the callback's result first.
+- `bootstrapReply` checks the contract before its database rules.
+- `captureSnapshot` names a bad `updated_at` itself, rather than through the creation note built from it.
+- `nextCapture` and `checkedCapture` were already fixed in round 18.
+
+**Not changed:**
+- The part builders already check first, through `checkedPart`.
+- `processingSnapshot` runs `checkedCapture` first.
+
+**Low (counters) finding, folded in.** A raise past the int64 maximum is refused in the shared `raised` helper. That one place covers every revision and cursor in both steps.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 20
+
+- **Processing callbacks that set a revision to a non-string.** These are now refused by the contract before `processing_step_owns_revisions` runs. Either way the callback is refused, and the existing owns-revisions tests use valid strings.
+- **`bootstrapReply` with a valid shape but a wrong database pairing.** This still reaches the database rule, and the existing tests pass.
+- **A `raised` input already at the maximum with `by` 0.** That input cannot occur: `checkRaise` refuses 0, and `events` 0 leaves the cursor unchanged. 0 + 0 does not overflow anyway.
+
+### PR-E impact check before round 20
+
+- **Readers.** `steps.ts`'s `raised` is read by `capture.ts` and `processing.ts`. Both suites pass.
+- **Changed files.** `server.ts` and `processing.ts` have the same readers as in round 18.

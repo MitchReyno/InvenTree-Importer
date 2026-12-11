@@ -41,13 +41,15 @@ export function bootstrapReply(
     ...(database ? { history_id: TEST_IDS.history } : {}),
     ...overrides,
   }
+  // The contract first, so a malformed field is named before the rules below read it.
+  checked('Bootstrap', reply)
   const problem =
     (!database && reply.history_id !== undefined ? 'history_id with no database' : undefined) ??
     bootstrapProblem(reply)
   if (problem) {
     throw new Error(`Bootstrap refuses the built value: ${problem}`)
   }
-  return checked('Bootstrap', reply)
+  return reply
 }
 
 export function healthReply() {

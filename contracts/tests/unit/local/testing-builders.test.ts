@@ -156,6 +156,35 @@ test('a part builder names a missing field', () => {
   assert.throws(() => captureLot({ label: undefined }), /refuses the built value: \/label/)
 })
 
+test('Processing and bootstrap builders name a malformed field before reading it', () => {
+  const read = processingSnapshot(twoLots())
+  assert.throws(
+    () => nextProcessing(read, { events: 0 }, (each) => ({ ...each, jobs: undefined as never })),
+    /ProcessingSnapshot refuses the built value: \/jobs/,
+  )
+  assert.throws(
+    () => bootstrapReply({ status: 'setup_required', csrf_token: undefined }),
+    /Bootstrap refuses the built value: \/csrf_token/,
+  )
+  assert.throws(
+    () => captureSnapshot({ updated_at: '2026-11-02T00:00:00Z' }),
+    /CaptureSnapshot refuses the built value: \/updated_at/,
+  )
+})
+
+test('a step stops at the int64 maximum, as the server counters do', () => {
+  const max = '9223372036854775807'
+  const at = (sequence: string) =>
+    captureSnapshot({ cursor: { stream_id: TEST_IDS.stream, sequence } })
+  assert.doesNotThrow(() =>
+    nextCapture(at('9223372036854775806'), { events: 1, batch: 1 }, (read) => read),
+  )
+  assert.throws(
+    () => nextCapture(at(max), { events: 1, batch: 1 }, (read) => read),
+    /step_counter_overflow/,
+  )
+})
+
 test('a snapshot names a field left undefined before reading it', () => {
   for (const field of ['notes', 'lots', 'parts'] as const) {
     assert.throws(
@@ -206,7 +235,7 @@ test('a part builder counts string length in code points, as the contracts do', 
 
 test('a note or snapshot built directly refuses a time the repository would not write', () => {
   assert.throws(() => captureNote({ created_at: 'not-a-date' }), /created_at not-a-date/)
-  assert.throws(() => captureSnapshot({ updated_at: '2026-11-02' }), /created_at 2026-11-02/)
+  assert.throws(() => captureSnapshot({ updated_at: '2026-11-02' }), /updated_at 2026-11-02/)
   // Notes given as an override never pass through captureNote.
   assert.throws(
     () => captureSnapshot({ notes: [{ ...captureNote(), created_at: '2026-11-02T00:00:00Z' }] }),
