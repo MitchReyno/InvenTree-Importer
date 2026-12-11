@@ -1840,3 +1840,16 @@ Three Medium findings, from this change or its interaction with current `origin/
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 22 (at 1e459a31)
+
+Two Medium findings introduced by this change; no runtime change.
+
+### Findings and decisions
+
+1. **The stored order was checked against itself.** A capture no longer stores an ordered member list. It records each group's sort keys from the database (`groups`: the anchor job, and each member's job ID and join time), and `sameGroupOrder` works the server's order out from those keys by the rule `group-members.ts` applies (anchor first, then join time, then ascending job ID; `serverMemberOrder`) and checks every view against it, on the fresh capture and the stored file. Peers a claim took together tie on join time, so they must come in ascending job ID after the anchor; stable IDs and times keep the raw IDs' and times' order, so the rule holds on the stored file. Negative tests: a stored capture whose views swap the two peers after the anchor fails, and so does one whose views and recorded group both swap them. The group fixtures were regenerated (the `groups` keys replace `memberOrder`) and two runs passed the check.
+2. **The all-held scenario.** Its precondition now reads: a session a message would continue once Match clears a lot. That keeps the all-held state, where no lot can take a message, and excludes stopped sessions.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

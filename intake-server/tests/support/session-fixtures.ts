@@ -22,7 +22,8 @@ const UNORDERED = new Set([
   'proposals',
   'questions',
   'batch_steps',
-  'memberOrder',
+  'groups',
+  'members',
 ])
 
 type Captured = {
@@ -119,10 +120,6 @@ export function fixtureShape(captured: unknown) {
   const sorted = (value: unknown, key = ''): unknown => {
     if (Array.isArray(value)) {
       const items = value.map((item) => sorted(item, key))
-      // A recorded member order: the anchor first, the tied peers after it as a set.
-      if (key === 'jobs' && items.length > 1 && items.every((item) => typeof item === 'string')) {
-        return [items[0], ...items.slice(1).sort(byJson)]
-      }
       if (key === 'lots' && items.length > 1 && isGroupLot(items[0])) {
         // A group's lots: its anchor first, as the server lists them (and the test pins it), then
         // the rest in the order they joined. Lots a claim took together joined at one time and
@@ -204,24 +201,49 @@ export function stableFixture(value: unknown): unknown {
   return rewrite(value)
 }
 
+type GroupKeys = {
+  attempt: string
+  anchor: string
+  members: { job_id: string; joined_at: string }[]
+}
+
 /**
- * Fails unless every view of a group lists its lots in the order the server sorts its members by
- * (`group-members.ts`: the anchor, then join time, then job ID), as the capture recorded it from
- * the database (`memberOrder`).
+ * A group's members in the server's order, worked out from their sort keys (`group-members.ts`):
+ * the anchor first, then by join time, then by job ID. Never read from an ordered list the capture
+ * stores, so a fixture whose lists drift together still can't pass.
+ */
+export function serverMemberOrder(group: GroupKeys) {
+  return [...group.members]
+    .sort(
+      (left, right) =>
+        Number(right.job_id === group.anchor) - Number(left.job_id === group.anchor) ||
+        Date.parse(left.joined_at) - Date.parse(right.joined_at) ||
+        (left.job_id < right.job_id ? -1 : left.job_id > right.job_id ? 1 : 0),
+    )
+    .map((member) => member.job_id)
+}
+
+/**
+ * Fails unless every view of a group lists its lots in the server's order, as worked out from the
+ * group's recorded sort keys (`groups`: anchor, join times, job IDs).
  */
 export function sameGroupOrder(captured: unknown, name: string) {
-  const recorded = (captured as { memberOrder?: { attempt: string; jobs: string[] }[] }).memberOrder
-  if (!recorded) {
+  const groups = (captured as { groups?: GroupKeys[] }).groups
+  if (!groups) {
     return
   }
   for (const order of groupLotOrders(captured)) {
-    const group: { attempt: string; jobs: string[] } | undefined = recorded.find(
-      (entry) => [...entry.jobs].sort().join(',') === [...order].sort().join(','),
+    const group: GroupKeys | undefined = groups.find(
+      (entry) =>
+        entry.members
+          .map((member) => member.job_id)
+          .sort()
+          .join(',') === [...order].sort().join(','),
     )
     assert.ok(group, `${name}.json: a view lists lots no group has`)
     assert.deepEqual(
       order,
-      group.jobs,
+      serverMemberOrder(group),
       `${name}.json: a view lists the group's lots in another order`,
     )
   }

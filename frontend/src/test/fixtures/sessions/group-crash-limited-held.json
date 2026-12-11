@@ -1,61 +1,85 @@
 {
   "ids": {
-    "batch": "00000000-0000-4000-8000-00000000001b",
-    "attempt": "00000000-0000-4000-8000-000000000002",
-    "view": "00000000-0000-4000-8000-00000000000a",
-    "held": "00000000-0000-4000-8000-00000000000a"
+    "batch": "00000000-0000-4000-8000-000000000007",
+    "attempt": "00000000-0000-4000-8000-00000000000a",
+    "view": "00000000-0000-4000-8000-000000000017",
+    "held": "00000000-0000-4000-8000-000000000017"
   },
-  "memberOrder": [
+  "groups": [
     {
-      "attempt": "00000000-0000-4000-8000-000000000002",
-      "jobs": [
-        "00000000-0000-4000-8000-000000000012",
-        "00000000-0000-4000-8000-00000000000a",
-        "00000000-0000-4000-8000-00000000000b"
+      "attempt": "00000000-0000-4000-8000-000000000003",
+      "anchor": "00000000-0000-4000-8000-00000000000d",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-00000000000d",
+          "joined_at": "2026-12-01T09:00:00.000Z"
+        }
       ]
     },
     {
-      "attempt": "00000000-0000-4000-8000-000000000009",
-      "jobs": [
-        "00000000-0000-4000-8000-00000000001c"
+      "attempt": "00000000-0000-4000-8000-00000000000a",
+      "anchor": "00000000-0000-4000-8000-000000000006",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-000000000006",
+          "joined_at": "2026-12-01T09:00:08.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-000000000010",
+          "joined_at": "2026-12-01T09:00:08.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-000000000017",
+          "joined_at": "2026-12-01T09:00:08.000Z"
+        }
       ]
     },
     {
-      "attempt": "00000000-0000-4000-8000-00000000000d",
-      "jobs": [
-        "00000000-0000-4000-8000-00000000000f",
-        "00000000-0000-4000-8000-000000000007",
-        "00000000-0000-4000-8000-00000000001d"
+      "attempt": "00000000-0000-4000-8000-00000000001a",
+      "anchor": "00000000-0000-4000-8000-00000000000f",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-00000000000f",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-000000000015",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-00000000001b",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        }
       ]
     }
   ],
   "batch": {
-    "id": "00000000-0000-4000-8000-00000000001b",
+    "id": "00000000-0000-4000-8000-000000000007",
     "archived": false,
     "lots": [
       {
-        "id": "00000000-0000-4000-8000-000000000003",
-        "label": "led 0603 red",
-        "part_subject_id": null
-      },
-      {
-        "id": "00000000-0000-4000-8000-000000000006",
-        "label": "16 mhz crystal",
-        "part_subject_id": null
-      },
-      {
-        "id": "00000000-0000-4000-8000-000000000013",
-        "label": "1n4148 diode reel",
-        "part_subject_id": null
-      },
-      {
-        "id": "00000000-0000-4000-8000-000000000019",
+        "id": "00000000-0000-4000-8000-000000000004",
         "label": "Packet B",
         "part_subject_id": null
       },
       {
-        "id": "00000000-0000-4000-8000-00000000001a",
+        "id": "00000000-0000-4000-8000-000000000012",
+        "label": "1n4148 diode reel",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000016",
         "label": "Packet A",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000018",
+        "label": "led 0603 red",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000001d",
+        "label": "16 mhz crystal",
         "part_subject_id": null
       }
     ],
@@ -63,17 +87,65 @@
   },
   "processing": {
     "runner_status": "fixture_only",
-    "batch_id": "00000000-0000-4000-8000-00000000001b",
+    "batch_id": "00000000-0000-4000-8000-000000000007",
     "capture_revision": "11",
     "jobs": [
       {
-        "id": "00000000-0000-4000-8000-00000000001d",
-        "subject_id": "00000000-0000-4000-8000-000000000003",
+        "id": "00000000-0000-4000-8000-000000000015",
+        "subject_id": "00000000-0000-4000-8000-000000000012",
         "stage": "images",
         "revision": "2",
         "state": "queued",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
         "input_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "queued",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [],
+        "questions": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "subject_id": "00000000-0000-4000-8000-000000000012",
+        "stage": "research",
+        "revision": "10",
+        "state": "interrupted",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "interrupted",
+        "continuation": {
+          "action": "fresh",
+          "needs": [],
+          "stopped": "crashed",
+          "lot_group": true
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [],
+        "questions": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000001b",
+        "subject_id": "00000000-0000-4000-8000-000000000018",
+        "stage": "images",
+        "revision": "2",
+        "state": "queued",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000003",
         "attempt_number": "1",
         "qualification": "fixture_only",
         "can_cancel": true,
@@ -85,7 +157,7 @@
             "standing": "held",
             "via": {
               "job_id": "00000000-0000-4000-8000-00000000000f",
-              "lot_id": "00000000-0000-4000-8000-000000000006"
+              "lot_id": "00000000-0000-4000-8000-00000000001d"
             }
           }
         },
@@ -98,13 +170,13 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-00000000000a",
-        "subject_id": "00000000-0000-4000-8000-000000000003",
+        "id": "00000000-0000-4000-8000-000000000017",
+        "subject_id": "00000000-0000-4000-8000-000000000018",
         "stage": "research",
         "revision": "10",
         "state": "interrupted",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000004",
         "attempt_number": "1",
         "qualification": "fixture_only",
         "can_cancel": true,
@@ -130,59 +202,11 @@
       },
       {
         "id": "00000000-0000-4000-8000-00000000000f",
-        "subject_id": "00000000-0000-4000-8000-000000000006",
+        "subject_id": "00000000-0000-4000-8000-00000000001d",
         "stage": "images",
         "revision": "2",
         "state": "queued",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
-        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000003",
-        "attempt_number": "1",
-        "qualification": "fixture_only",
-        "can_cancel": true,
-        "session_state": "queued",
-        "continuation": {
-          "action": "queued",
-          "needs": []
-        },
-        "earlier_sessions": 0,
-        "start_fresh": {
-          "allowed": true
-        },
-        "proposals": [],
-        "questions": []
-      },
-      {
-        "id": "00000000-0000-4000-8000-000000000012",
-        "subject_id": "00000000-0000-4000-8000-000000000006",
-        "stage": "research",
-        "revision": "10",
-        "state": "interrupted",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000004",
-        "attempt_number": "1",
-        "qualification": "fixture_only",
-        "can_cancel": true,
-        "session_state": "interrupted",
-        "continuation": {
-          "action": "fresh",
-          "needs": [],
-          "stopped": "crashed",
-          "lot_group": true
-        },
-        "earlier_sessions": 0,
-        "start_fresh": {
-          "allowed": true
-        },
-        "proposals": [],
-        "questions": []
-      },
-      {
-        "id": "00000000-0000-4000-8000-000000000007",
-        "subject_id": "00000000-0000-4000-8000-000000000013",
-        "stage": "images",
-        "revision": "2",
-        "state": "queued",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
         "input_sha256": "0000000000000000000000000000000000000000000000000000000000000005",
         "attempt_number": "1",
         "qualification": "fixture_only",
@@ -200,12 +224,12 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-00000000000b",
-        "subject_id": "00000000-0000-4000-8000-000000000013",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "subject_id": "00000000-0000-4000-8000-00000000001d",
         "stage": "research",
         "revision": "10",
         "state": "interrupted",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
         "input_sha256": "0000000000000000000000000000000000000000000000000000000000000006",
         "attempt_number": "1",
         "qualification": "fixture_only",
@@ -225,12 +249,12 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-00000000001c",
+        "id": "00000000-0000-4000-8000-00000000000d",
         "subject_id": null,
         "stage": "examine",
         "revision": "3",
         "state": "ready",
-        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000003",
         "input_sha256": "0000000000000000000000000000000000000000000000000000000000000007",
         "attempt_number": "1",
         "qualification": "fixture_only",
@@ -242,7 +266,7 @@
         },
         "latest_status": {
           "text": "Finding items in the photos",
-          "at": "2026-12-01T09:00:02.000Z",
+          "at": "2026-12-01T09:00:03.000Z",
           "seq": "1"
         },
         "earlier_sessions": 0,
@@ -252,65 +276,8 @@
         },
         "proposals": [
           {
-            "id": "00000000-0000-4000-8000-000000000001",
-            "message_id": "00000000-0000-4000-8000-00000000001f",
-            "value": {
-              "candidates": [
-                {
-                  "confidence": "low",
-                  "description": "1n4148 diode reel",
-                  "reason": "Read from the label."
-                }
-              ],
-              "markings": [
-                {
-                  "observation_id": "00000000-0000-4000-8000-00000000000c",
-                  "text": [
-                    "1N4148 diode reel"
-                  ]
-                }
-              ],
-              "relies_on": {
-                "fields": [
-                  "markings",
-                  "identity"
-                ],
-                "sources": [
-                  {
-                    "kind": "note",
-                    "note_id": "00000000-0000-4000-8000-000000000004",
-                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
-                  },
-                  {
-                    "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000013",
-                    "version": "1"
-                  },
-                  {
-                    "evidence_observation_id": "00000000-0000-4000-8000-00000000000c",
-                    "kind": "evidence_observation",
-                    "revision": "7"
-                  }
-                ]
-              },
-              "schema_version": "examine-identity/1",
-              "sources": [
-                {
-                  "kind": "note",
-                  "note_id": "00000000-0000-4000-8000-000000000004",
-                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
-                }
-              ],
-              "subject_id": "00000000-0000-4000-8000-000000000013",
-              "summary": "Identity from the label: 1n4148 diode reel."
-            },
-            "currentness": {
-              "state": "current"
-            }
-          },
-          {
-            "id": "00000000-0000-4000-8000-000000000017",
-            "message_id": "00000000-0000-4000-8000-00000000001e",
+            "id": "00000000-0000-4000-8000-000000000008",
+            "message_id": "00000000-0000-4000-8000-000000000011",
             "value": {
               "candidates": [
                 {
@@ -321,7 +288,7 @@
               ],
               "markings": [
                 {
-                  "observation_id": "00000000-0000-4000-8000-000000000008",
+                  "observation_id": "00000000-0000-4000-8000-000000000002",
                   "text": [
                     "16 MHz crystal"
                   ]
@@ -335,16 +302,16 @@
                 "sources": [
                   {
                     "kind": "note",
-                    "note_id": "00000000-0000-4000-8000-000000000004",
+                    "note_id": "00000000-0000-4000-8000-00000000001e",
                     "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                   },
                   {
                     "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000006",
+                    "lot_id": "00000000-0000-4000-8000-00000000001d",
                     "version": "1"
                   },
                   {
-                    "evidence_observation_id": "00000000-0000-4000-8000-000000000008",
+                    "evidence_observation_id": "00000000-0000-4000-8000-000000000002",
                     "kind": "evidence_observation",
                     "revision": "5"
                   }
@@ -354,11 +321,11 @@
               "sources": [
                 {
                   "kind": "note",
-                  "note_id": "00000000-0000-4000-8000-000000000004",
+                  "note_id": "00000000-0000-4000-8000-00000000001e",
                   "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                 }
               ],
-              "subject_id": "00000000-0000-4000-8000-000000000006",
+              "subject_id": "00000000-0000-4000-8000-00000000001d",
               "summary": "Identity from the label: 16 mhz crystal."
             },
             "currentness": {
@@ -366,8 +333,65 @@
             }
           },
           {
-            "id": "00000000-0000-4000-8000-000000000018",
-            "message_id": "00000000-0000-4000-8000-000000000015",
+            "id": "00000000-0000-4000-8000-000000000009",
+            "message_id": "00000000-0000-4000-8000-00000000000c",
+            "value": {
+              "candidates": [
+                {
+                  "confidence": "low",
+                  "description": "1n4148 diode reel",
+                  "reason": "Read from the label."
+                }
+              ],
+              "markings": [
+                {
+                  "observation_id": "00000000-0000-4000-8000-000000000001",
+                  "text": [
+                    "1N4148 diode reel"
+                  ]
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "markings",
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-00000000001e",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
+                  },
+                  {
+                    "kind": "observation_set",
+                    "lot_id": "00000000-0000-4000-8000-000000000012",
+                    "version": "1"
+                  },
+                  {
+                    "evidence_observation_id": "00000000-0000-4000-8000-000000000001",
+                    "kind": "evidence_observation",
+                    "revision": "7"
+                  }
+                ]
+              },
+              "schema_version": "examine-identity/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-00000000001e",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000012",
+              "summary": "Identity from the label: 1n4148 diode reel."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000014",
+            "message_id": "00000000-0000-4000-8000-00000000001f",
             "value": {
               "candidates": [
                 {
@@ -378,7 +402,7 @@
               ],
               "markings": [
                 {
-                  "observation_id": "00000000-0000-4000-8000-000000000016",
+                  "observation_id": "00000000-0000-4000-8000-00000000000b",
                   "text": [
                     "LED 0603 red"
                   ]
@@ -396,16 +420,16 @@
                 "sources": [
                   {
                     "kind": "note",
-                    "note_id": "00000000-0000-4000-8000-000000000004",
+                    "note_id": "00000000-0000-4000-8000-00000000001e",
                     "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                   },
                   {
                     "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000003",
+                    "lot_id": "00000000-0000-4000-8000-000000000018",
                     "version": "1"
                   },
                   {
-                    "evidence_observation_id": "00000000-0000-4000-8000-000000000016",
+                    "evidence_observation_id": "00000000-0000-4000-8000-00000000000b",
                     "kind": "evidence_observation",
                     "revision": "6"
                   }
@@ -415,11 +439,11 @@
               "sources": [
                 {
                   "kind": "note",
-                  "note_id": "00000000-0000-4000-8000-000000000004",
+                  "note_id": "00000000-0000-4000-8000-00000000001e",
                   "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                 }
               ],
-              "subject_id": "00000000-0000-4000-8000-000000000003",
+              "subject_id": "00000000-0000-4000-8000-000000000018",
               "summary": "Identity from the label: led 0603 red."
             },
             "currentness": {
@@ -431,7 +455,7 @@
       }
     ],
     "cursor": {
-      "stream_id": "00000000-0000-4000-8000-000000000014",
+      "stream_id": "00000000-0000-4000-8000-000000000019",
       "sequence": "34"
     },
     "pipeline": "match"
@@ -439,32 +463,32 @@
   "list": {
     "sessions": [
       {
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
         "failure": {
           "id": "00000000-0000-4000-8000-00000000000e",
           "category": "interrupted",
           "summary": "The provider CLI stopped before the turn finished.",
           "recovery": "This session's last 3 turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.",
           "details_available": true,
-          "failed_at": "2026-12-01T09:00:09.000Z",
+          "failed_at": "2026-12-01T09:00:11.000Z",
           "cause": {
             "code": "agent_process_failed",
             "provider": null
           }
         },
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "job_id": "00000000-0000-4000-8000-000000000012",
-        "subject_id": "00000000-0000-4000-8000-000000000006",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "job_id": "00000000-0000-4000-8000-000000000006",
+        "subject_id": "00000000-0000-4000-8000-00000000001d",
         "stage": "research",
         "state": "interrupted",
         "latest_on_job": true,
         "attempt_number": 1,
         "selection": null,
         "settings_revision": null,
-        "queued_at": "2026-12-01T09:00:07.000Z",
+        "queued_at": "2026-12-01T09:00:09.000Z",
         "started_at": null,
-        "finished_at": "2026-12-01T09:00:11.000Z",
-        "state_since": "2026-12-01T09:00:10.000Z",
+        "finished_at": "2026-12-01T09:00:13.000Z",
+        "state_since": "2026-12-01T09:00:12.000Z",
         "native_session_id": null,
         "actual_model": null,
         "progress": "settled",
@@ -487,8 +511,8 @@
         "earlier_attempt_count": 0,
         "lots": [
           {
-            "job_id": "00000000-0000-4000-8000-000000000012",
-            "lot_id": "00000000-0000-4000-8000-000000000006",
+            "job_id": "00000000-0000-4000-8000-000000000006",
+            "lot_id": "00000000-0000-4000-8000-00000000001d",
             "state": "interrupted",
             "membership": "active",
             "held": false,
@@ -500,8 +524,21 @@
             }
           },
           {
-            "job_id": "00000000-0000-4000-8000-00000000000a",
-            "lot_id": "00000000-0000-4000-8000-000000000003",
+            "job_id": "00000000-0000-4000-8000-000000000010",
+            "lot_id": "00000000-0000-4000-8000-000000000012",
+            "state": "interrupted",
+            "membership": "active",
+            "held": false,
+            "continuation": {
+              "action": "fresh",
+              "needs": [],
+              "stopped": "crashed",
+              "lot_group": true
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-000000000017",
+            "lot_id": "00000000-0000-4000-8000-000000000018",
             "state": "interrupted",
             "membership": "active",
             "held": true,
@@ -516,37 +553,24 @@
                 "via": null
               }
             }
-          },
-          {
-            "job_id": "00000000-0000-4000-8000-00000000000b",
-            "lot_id": "00000000-0000-4000-8000-000000000013",
-            "state": "interrupted",
-            "membership": "active",
-            "held": false,
-            "continuation": {
-              "action": "fresh",
-              "needs": [],
-              "stopped": "crashed",
-              "lot_group": true
-            }
           }
         ]
       },
       {
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
         "job_id": "00000000-0000-4000-8000-00000000000f",
-        "subject_id": "00000000-0000-4000-8000-000000000006",
+        "subject_id": "00000000-0000-4000-8000-00000000001d",
         "stage": "images",
         "state": "queued",
         "latest_on_job": true,
         "attempt_number": 1,
         "selection": null,
         "settings_revision": null,
-        "queued_at": "2026-12-01T09:00:06.000Z",
+        "queued_at": "2026-12-01T09:00:07.000Z",
         "started_at": null,
         "finished_at": null,
-        "state_since": "2026-12-01T09:00:05.000Z",
+        "state_since": "2026-12-01T09:00:07.000Z",
         "native_session_id": null,
         "actual_model": null,
         "progress": "queued",
@@ -568,7 +592,7 @@
         "lots": [
           {
             "job_id": "00000000-0000-4000-8000-00000000000f",
-            "lot_id": "00000000-0000-4000-8000-000000000006",
+            "lot_id": "00000000-0000-4000-8000-00000000001d",
             "state": "queued",
             "membership": "active",
             "held": false,
@@ -578,8 +602,8 @@
             }
           },
           {
-            "job_id": "00000000-0000-4000-8000-000000000007",
-            "lot_id": "00000000-0000-4000-8000-000000000013",
+            "job_id": "00000000-0000-4000-8000-000000000015",
+            "lot_id": "00000000-0000-4000-8000-000000000012",
             "state": "queued",
             "membership": "active",
             "held": false,
@@ -589,8 +613,8 @@
             }
           },
           {
-            "job_id": "00000000-0000-4000-8000-00000000001d",
-            "lot_id": "00000000-0000-4000-8000-000000000003",
+            "job_id": "00000000-0000-4000-8000-00000000001b",
+            "lot_id": "00000000-0000-4000-8000-000000000018",
             "state": "queued",
             "membership": "active",
             "held": true,
@@ -601,7 +625,7 @@
                 "standing": "held",
                 "via": {
                   "job_id": "00000000-0000-4000-8000-00000000000f",
-                  "lot_id": "00000000-0000-4000-8000-000000000006"
+                  "lot_id": "00000000-0000-4000-8000-00000000001d"
                 }
               }
             }
@@ -609,9 +633,9 @@
         ]
       },
       {
-        "attempt_id": "00000000-0000-4000-8000-000000000009",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "job_id": "00000000-0000-4000-8000-00000000001c",
+        "attempt_id": "00000000-0000-4000-8000-000000000003",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "job_id": "00000000-0000-4000-8000-00000000000d",
         "subject_id": null,
         "stage": "examine",
         "state": "ready",
@@ -619,11 +643,11 @@
         "attempt_number": 1,
         "selection": null,
         "settings_revision": null,
-        "queued_at": "2026-12-01T09:00:00.000Z",
+        "queued_at": "2026-12-01T09:00:01.000Z",
         "started_at": null,
-        "finished_at": "2026-12-01T09:00:04.000Z",
-        "state_since": "2026-12-01T09:00:03.000Z",
-        "native_session_id": "synthetic-00000000-0000-4000-8000-00000000001b",
+        "finished_at": "2026-12-01T09:00:05.000Z",
+        "state_since": "2026-12-01T09:00:04.000Z",
+        "native_session_id": "synthetic-00000000-0000-4000-8000-000000000007",
         "actual_model": "synthetic",
         "progress": "settled",
         "occupies_lane": false,
@@ -634,7 +658,7 @@
         },
         "latest_status": {
           "text": "Finding items in the photos",
-          "at": "2026-12-01T09:00:02.000Z",
+          "at": "2026-12-01T09:00:03.000Z",
           "seq": "1"
         },
         "archived": false,
@@ -663,11 +687,11 @@
     },
     "batches": [
       {
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
         "archived": false,
         "sessions": 3,
         "matching": 3,
-        "first_started_at": "2026-12-01T09:00:01.000Z"
+        "first_started_at": "2026-12-01T09:00:02.000Z"
       }
     ],
     "paused_batch_ids": [],
@@ -676,20 +700,20 @@
   },
   "history": {
     "session": {
-      "job_id": "00000000-0000-4000-8000-00000000000a",
-      "batch_id": "00000000-0000-4000-8000-00000000001b",
+      "job_id": "00000000-0000-4000-8000-000000000017",
+      "batch_id": "00000000-0000-4000-8000-000000000007",
       "stage": "research",
-      "subject_id": "00000000-0000-4000-8000-000000000003",
-      "current_attempt_id": "00000000-0000-4000-8000-000000000002",
+      "subject_id": "00000000-0000-4000-8000-000000000018",
+      "current_attempt_id": "00000000-0000-4000-8000-00000000000a",
       "attempts": [
         {
-          "id": "00000000-0000-4000-8000-000000000002",
+          "id": "00000000-0000-4000-8000-00000000000a",
           "number": 1,
           "state": "interrupted",
           "session_state": "interrupted",
-          "queued_at": "2026-12-01T09:00:07.000Z",
+          "queued_at": "2026-12-01T09:00:09.000Z",
           "ended": {
-            "at": "2026-12-01T09:00:10.000Z",
+            "at": "2026-12-01T09:00:12.000Z",
             "source": "transition"
           },
           "started_because": "first",
@@ -704,7 +728,7 @@
             "summary": "The provider CLI stopped before the turn finished.",
             "recovery": "This session's last 3 turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. A fresh session can’t start yet. Match is still searching or waiting for your answer for this lot.",
             "details_available": true,
-            "failed_at": "2026-12-01T09:00:09.000Z",
+            "failed_at": "2026-12-01T09:00:11.000Z",
             "cause": {
               "code": "agent_process_failed",
               "provider": null
@@ -723,8 +747,8 @@
           },
           "lots": [
             {
-              "job_id": "00000000-0000-4000-8000-000000000012",
-              "lot_id": "00000000-0000-4000-8000-000000000006",
+              "job_id": "00000000-0000-4000-8000-000000000006",
+              "lot_id": "00000000-0000-4000-8000-00000000001d",
               "state": "interrupted",
               "membership": "active",
               "held": false,
@@ -736,8 +760,21 @@
               }
             },
             {
-              "job_id": "00000000-0000-4000-8000-00000000000a",
-              "lot_id": "00000000-0000-4000-8000-000000000003",
+              "job_id": "00000000-0000-4000-8000-000000000010",
+              "lot_id": "00000000-0000-4000-8000-000000000012",
+              "state": "interrupted",
+              "membership": "active",
+              "held": false,
+              "continuation": {
+                "action": "fresh",
+                "needs": [],
+                "stopped": "crashed",
+                "lot_group": true
+              }
+            },
+            {
+              "job_id": "00000000-0000-4000-8000-000000000017",
+              "lot_id": "00000000-0000-4000-8000-000000000018",
               "state": "interrupted",
               "membership": "active",
               "held": true,
@@ -752,19 +789,6 @@
                   "via": null
                 }
               }
-            },
-            {
-              "job_id": "00000000-0000-4000-8000-00000000000b",
-              "lot_id": "00000000-0000-4000-8000-000000000013",
-              "state": "interrupted",
-              "membership": "active",
-              "held": false,
-              "continuation": {
-                "action": "fresh",
-                "needs": [],
-                "stopped": "crashed",
-                "lot_group": true
-              }
             }
           ]
         }
@@ -777,8 +801,8 @@
     },
     "entries": [
       {
-        "id": "inbox:00000000-0000-4000-8000-00000000000b:1",
-        "at": "2026-12-01T09:00:08.000Z",
+        "id": "inbox:00000000-0000-4000-8000-000000000010:1",
+        "at": "2026-12-01T09:00:10.000Z",
         "read": false,
         "who": "operator",
         "summary": "Check the marking again",
@@ -791,8 +815,8 @@
     ],
     "briefs": [
       {
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "at": "2026-12-01T09:00:07.000Z",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
+        "at": "2026-12-01T09:00:09.000Z",
         "stage": "research",
         "sections": [
           {
@@ -832,34 +856,16 @@
     ]
   },
   "header": {
-    "actor_id": "00000000-0000-4000-8000-000000000011",
-    "target_id": "00000000-0000-4000-8000-000000000010",
-    "target_context_id": "00000000-0000-4000-8000-000000000005",
-    "observed_at": "2026-12-01T09:00:12.000Z",
+    "actor_id": "00000000-0000-4000-8000-000000000005",
+    "target_id": "00000000-0000-4000-8000-00000000001c",
+    "target_context_id": "00000000-0000-4000-8000-000000000013",
+    "observed_at": "2026-12-01T09:00:14.000Z",
     "work": [
       {
         "kind": "processing",
-        "id": "00000000-0000-4000-8000-000000000007",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
-        "stage": "images",
-        "state": "queued",
-        "input_current": true,
-        "occupies_lane": false,
-        "blocked_code": null,
-        "steps": [
-          {
-            "stage": "images",
-            "state": "queued"
-          }
-        ],
-        "steps_complete": false
-      },
-      {
-        "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000a",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
         "stage": "research",
         "state": "interrupted",
         "input_current": true,
@@ -876,65 +882,9 @@
       },
       {
         "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000b",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "stage": "research",
-        "state": "interrupted",
-        "input_current": true,
-        "occupies_lane": false,
-        "blocked_code": null,
-        "resume_unavailable": true,
-        "steps": [
-          {
-            "stage": "research",
-            "state": "interrupted"
-          }
-        ],
-        "steps_complete": false
-      },
-      {
-        "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000f",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
-        "stage": "images",
-        "state": "queued",
-        "input_current": true,
-        "occupies_lane": false,
-        "blocked_code": null,
-        "steps": [
-          {
-            "stage": "images",
-            "state": "queued"
-          }
-        ],
-        "steps_complete": false
-      },
-      {
-        "kind": "processing",
-        "id": "00000000-0000-4000-8000-000000000012",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "stage": "research",
-        "state": "interrupted",
-        "input_current": true,
-        "occupies_lane": false,
-        "blocked_code": null,
-        "resume_unavailable": true,
-        "steps": [
-          {
-            "stage": "research",
-            "state": "interrupted"
-          }
-        ],
-        "steps_complete": false
-      },
-      {
-        "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000001c",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "id": "00000000-0000-4000-8000-00000000000d",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-000000000003",
         "stage": "examine",
         "state": "ready",
         "input_current": null,
@@ -950,9 +900,83 @@
       },
       {
         "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000001d",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
+        "id": "00000000-0000-4000-8000-00000000000f",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
+        "stage": "images",
+        "state": "queued",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "images",
+            "state": "queued"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000010",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
+        "stage": "research",
+        "state": "interrupted",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "resume_unavailable": true,
+        "steps": [
+          {
+            "stage": "research",
+            "state": "interrupted"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000015",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
+        "stage": "images",
+        "state": "queued",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "images",
+            "state": "queued"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000017",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000000a",
+        "stage": "research",
+        "state": "interrupted",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "resume_unavailable": true,
+        "steps": [
+          {
+            "stage": "research",
+            "state": "interrupted"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-00000000001b",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
         "stage": "images",
         "state": "queued",
         "input_current": true,
@@ -969,8 +993,8 @@
     ],
     "active_sessions": [
       {
-        "attempt_id": "00000000-0000-4000-8000-00000000000d",
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
+        "attempt_id": "00000000-0000-4000-8000-00000000001a",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
         "job_id": "00000000-0000-4000-8000-00000000000f",
         "stage": "images",
         "state": "queued",
@@ -985,7 +1009,7 @@
     ],
     "batch_steps": [
       {
-        "batch_id": "00000000-0000-4000-8000-00000000001b",
+        "batch_id": "00000000-0000-4000-8000-000000000007",
         "paused": false,
         "lots": 5,
         "steps": {
@@ -1062,7 +1086,7 @@
     "paused_batches": [],
     "paused_truncated": false,
     "match_batches": [
-      "00000000-0000-4000-8000-00000000001b"
+      "00000000-0000-4000-8000-000000000007"
     ],
     "work_truncated": false,
     "sessions_truncated": false,

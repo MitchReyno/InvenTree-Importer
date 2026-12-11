@@ -61,3 +61,35 @@ test('the drift check fails a fixture whose views swap the two peers after the a
   assert.doesNotThrow(() => sameGroupOrder(fixture, 'stored'))
   assert.throws(() => sameGroupOrder(swapped, 'swapped'), /another order/)
 })
+
+test('the drift check fails a fixture whose views and recorded group both swap the peers', async () => {
+  const fixture = (await stored()) as unknown as {
+    groups: { members: unknown[] }[]
+  }
+  const swapped = JSON.parse(JSON.stringify(fixture)) as typeof fixture
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) {
+      const lots = value as Lot[]
+      if (
+        lots.length === 3 &&
+        lots.every(
+          (lot) =>
+            typeof lot === 'object' && lot !== null && 'job_id' in lot && 'membership' in lot,
+        )
+      ) {
+        ;[lots[1], lots[2]] = [lots[2], lots[1]]
+      }
+      value.forEach(visit)
+    } else if (value !== null && typeof value === 'object') {
+      Object.values(value).forEach(visit)
+    }
+  }
+  visit(swapped)
+  // The recorded group lists its members in the swapped order too.
+  for (const group of swapped.groups) {
+    if (group.members.length === 3) {
+      ;[group.members[1], group.members[2]] = [group.members[2], group.members[1]]
+    }
+  }
+  assert.throws(() => sameGroupOrder(swapped, 'swapped'), /another order/)
+})

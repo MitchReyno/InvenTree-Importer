@@ -318,7 +318,7 @@ Every surface that says how a session continues SHALL render only the continuati
 
 #### Scenario: Every lot of a group held
 
-- **GIVEN** a lot group whose every lot Match holds, whose session a message can still continue
+- **GIVEN** a lot group whose every lot Match holds, and whose session a message would continue once Match clears a lot
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
