@@ -2615,3 +2615,9 @@ No blocking findings, so the loop stops here. Two Low findings remain.
 - **#2 (Low, a deferred limit owned by task 7).** `captureSnapshot({ notes: [] })` can omit the creation note the repository always writes. It is added to the task 7 limit in `design.md`'s "Risks and open decisions".
 
 Task 5.7 is done. Review was clean at `dcad665af`; the commit after it adds only this record, the `TODO` comment and the plan's limit entry.
+
+### PR-E CI on #761
+
+The first CI run, on `747914463`, failed only the intake job's speed report. All 637 intake unit tests passed. `contracts/tests/unit/local/testing-builders.test.ts` took 3.9 s, over the enforced 2.6 s unit file budget. Almost all of it is the first builder calls compiling the contract schemas: 2.9 s and 0.8 s in the first two cases, against 1.5 s and 0.45 s locally.
+
+Moving that compile into module setup would only hide it from the report, so the file is listed in `tooling/test-budgets/allow.json` under #643, the open issue for unit files over the budget, and #643 now names it. Replayed against the run's JUnit files, the report passes with the entry, and `tooling/tests/test-budgets.test.mjs` passes.
