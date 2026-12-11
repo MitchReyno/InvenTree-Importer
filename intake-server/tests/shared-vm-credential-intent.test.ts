@@ -4,20 +4,22 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { VersionStore, contentHash } from '#/agents/shared-vm/credential-versions.ts'
 import { importLegacyClaude, importLegacyCodex } from '#/agents/shared-vm/credential-import.ts'
 import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
-import {
-  prepareClaude,
-  prepareCodex,
-  type CredentialProcessPaths,
-} from '#/agents/shared-vm/credential-process.ts'
+import type { CredentialProcessPaths } from '#/agents/shared-vm/credential-process.ts'
+import { prepareClaude, prepareCodex } from '#/agents/shared-vm/credential-start.ts'
 import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
+import {
+  claudeVersionRunner,
+  legacyRevision,
+  type RetireClient,
+} from '#/agents/shared-vm/credential-command.ts'
+import type { KeeperRetry } from '#/agents/shared-vm/credential-intent.ts'
 
 const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'
 const userCode = 'ABCD-1234'
@@ -67,6 +69,8 @@ async function guest(t: TestContext) {
   return { root, paths, store }
 }
 
+type Guest = Awaited<ReturnType<typeof guest>>
+
 function saveLegacyToken(directory: string, secret: string | null) {
   const legacy = credentialStore(directory)
   try {
@@ -88,12 +92,24 @@ async function legacyCodexHome(codexState: string, account: string) {
   return home
 }
 
-/** A turn keeper whose retirements persist across a management restart, as its journal does. */
+/**
+ * A turn keeper whose retirements persist across a management restart, as its journal does.
+ * `failures` calls fail first, as a keeper the socket can't reach (`keeper.mjs` answers `release`
+ * of a version it never retired with `released`).
+ */
 function turnKeeper() {
   const retired = new Set<string>()
   const inUse = new Set<string>()
+  const state = { failures: 0 }
+  const reachable = () => {
+    if (state.failures > 0) {
+      state.failures -= 1
+      throw new Error('keeper_retire_closed')
+    }
+  }
   const client: RetireClient = {
     retire: async (versionId) => {
+      reachable()
       if (inUse.has(versionId)) {
         return 'in_use'
       }
@@ -101,10 +117,27 @@ function turnKeeper() {
       return 'retired'
     },
     release: async (versionId) => {
+      reachable()
       retired.delete(versionId)
     },
   }
-  return { client, retired, inUse }
+  return { client, retired, inUse, state }
+}
+
+/** Retries at once, as many times as `delays` has entries. */
+function retryNow(times = 3): KeeperRetry {
+  return { delaysMs: Array.from({ length: times }, () => 0), sleep: async () => {} }
+}
+
+type Keeper = ReturnType<typeof turnKeeper>
+
+/** The management process's start, with its keeper. */
+function startClaude(g: Guest, store: VersionStore, keeper: Keeper) {
+  return prepareClaude(g.paths, store, { keeper: keeper.client, retry: retryNow() })
+}
+
+function startCodex(g: Guest, store: VersionStore, account: CodexAccount, keeper: Keeper) {
+  return prepareCodex(g.paths, store, { account, keeper: keeper.client, retry: retryNow() })
 }
 
 /** Codex's app-server per home: a completed login writes `auth.json`, a logout removes it. */
@@ -175,12 +208,15 @@ async function everyStop(
   throw new Error('the change never finished')
 }
 
-/** Runs `change` armed; true when it finished before the stop. */
+/**
+ * Runs `change` armed; true when it finished before the stop. A change that catches the stop and
+ * carries on, as one whose last step is best-effort does, still counts as stopped.
+ */
 async function runStopped(crash: ReturnType<typeof crashAfter>, change: () => Promise<unknown>) {
   crash.hook.armed = true
   try {
     await change()
-    return true
+    return !crash.hook.crashed
   } catch (error) {
     if (!(error instanceof Crash)) {
       throw error
@@ -209,24 +245,31 @@ async function everyFile(root: string): Promise<string[]> {
   return files
 }
 
+/** The older release's sign-out: it renames the home, and never removes one (`0cc532518`). */
+async function olderReleaseSignOut(codexState: string, name: string) {
+  await rename(join(codexState, 'account'), join(codexState, `signed-out-${name}`))
+}
+
 test('a Claude re-upgrade importing a token changed on the older release, stopped anywhere', async (t) => {
   const steps = await everyStop(t, async (t, crash) => {
     const g = await guest(t)
+    const keeper = turnKeeper()
     saveLegacyToken(g.paths.claudeStore, firstToken)
-    await prepareClaude(g.paths, g.store('token'))
+    await startClaude(g, g.store('token'), keeper)
     await rollback(g)
     saveLegacyToken(g.paths.claudeStore, olderToken)
 
     const finished = await runStopped(crash, () =>
-      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint)),
+      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint), keeper.client),
     )
     const restarted = g.store('token')
-    await prepareClaude(g.paths, restarted)
+    await startClaude(g, restarted, keeper)
 
     // The import decided on the older release's token; its own cleanup never undid that.
     const chosen = (await restarted.list()).default
     assert.notEqual(chosen, null)
     assert.equal(await restarted.readSecret(chosen!), olderToken)
+    assert.ok(!keeper.retired.has(chosen!))
     assert.equal(readClaudeToken(g.paths.claudeStore), undefined)
     await assertNoChangeRecorded(restarted)
     return finished
@@ -237,16 +280,17 @@ test('a Claude re-upgrade importing a token changed on the older release, stoppe
 test('a Claude re-upgrade after the token was removed on the older release, stopped anywhere', async (t) => {
   await everyStop(t, async (t, crash) => {
     const g = await guest(t)
+    const keeper = turnKeeper()
     saveLegacyToken(g.paths.claudeStore, firstToken)
-    await prepareClaude(g.paths, g.store('token'))
+    await startClaude(g, g.store('token'), keeper)
     await rollback(g)
     saveLegacyToken(g.paths.claudeStore, null)
 
     const finished = await runStopped(crash, () =>
-      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint)),
+      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint), keeper.client),
     )
     const restarted = g.store('token')
-    await prepareClaude(g.paths, restarted)
+    await startClaude(g, restarted, keeper)
 
     assert.equal((await restarted.list()).default, null)
     await assertNoChangeRecorded(restarted)
@@ -265,7 +309,7 @@ test('a Codex re-upgrade after the older release resumed a thread and refreshed 
     }
     await legacyCodexHome(g.paths.codexState, 'acct-1')
     const first = restart()
-    await prepareCodex(g.paths, first.store, first.account)
+    await startCodex(g, first.store, first.account, keeper)
     await rollback(g)
     // The older release resumes thread a, checkpoints its database and refreshes its tokens.
     const home = join(g.paths.codexState, 'account')
@@ -279,10 +323,10 @@ test('a Codex re-upgrade after the older release resumed a thread and refreshed 
 
     const stopped = restart(crash.checkpoint)
     const finished = await runStopped(crash, () =>
-      importLegacyCodex(g.paths.codexState, g.paths.codexThreads, stopped.store),
+      importLegacyCodex(g.paths.codexState, g.paths.codexThreads, stopped.store, keeper.client),
     )
     const restarted = restart()
-    await prepareCodex(g.paths, restarted.store, restarted.account)
+    await startCodex(g, restarted.store, restarted.account, keeper)
 
     const chosen = (await restarted.store.list()).default
     assert.notEqual(chosen, null)
@@ -315,32 +359,41 @@ test('a Codex re-upgrade after a sign-out on the older release keeps its resumed
       const store = g.store('signin', checkpoint)
       return { store, account: new CodexAccount(store, codex.factory, { keeper: keeper.client }) }
     }
+    // A home the older release signed out of before the first upgrade: never taken from.
+    const ancient = join(g.paths.codexState, 'signed-out-ancient')
+    await mkdir(join(ancient, 'sessions'), { recursive: true })
+    await writeFile(join(ancient, 'sessions', 'rollout-ancient.jsonl'), '{"ancient":1}\n')
+    await writeFile(join(ancient, 'state_5.sqlite'), 'ancient-db')
     await legacyCodexHome(g.paths.codexState, 'acct-1')
     const first = restart()
-    await prepareCodex(g.paths, first.store, first.account)
+    await startCodex(g, first.store, first.account, keeper)
     await rollback(g)
     const home = join(g.paths.codexState, 'account')
     await writeFile(
       join(home, 'sessions', '2026', '12', '10', 'rollout-a.jsonl'),
       '{"turn":1}\n{"turn":2}\n',
     )
-    await rm(join(home, 'auth.json'))
+    await writeFile(join(home, 'state_5.sqlite'), 'state-db-2')
+    await olderReleaseSignOut(g.paths.codexState, 'after-rollback')
 
     const stopped = restart(crash.checkpoint)
     const finished = await runStopped(crash, () =>
-      importLegacyCodex(g.paths.codexState, g.paths.codexThreads, stopped.store),
+      importLegacyCodex(g.paths.codexState, g.paths.codexThreads, stopped.store, keeper.client),
     )
     const restarted = restart()
-    await prepareCodex(g.paths, restarted.store, restarted.account)
+    await startCodex(g, restarted.store, restarted.account, keeper)
 
+    // Signed out, and the signed-out home's credential never comes back.
     assert.equal((await restarted.store.list()).default, null)
+    const threads = g.paths.codexThreads
     assert.equal(
-      await readFile(
-        join(g.paths.codexThreads, 'sessions', '2026', '12', '10', 'rollout-a.jsonl'),
-        'utf8',
-      ),
+      await readFile(join(threads, 'sessions', '2026', '12', '10', 'rollout-a.jsonl'), 'utf8'),
       '{"turn":1}\n{"turn":2}\n',
     )
+    assert.equal(await readFile(join(threads, 'sqlite', 'state_5.sqlite'), 'utf8'), 'state-db-2')
+    assert.ok(!existsSync(join(g.paths.codexState, 'signed-out-after-rollback')))
+    assert.ok(!existsSync(join(threads, 'sessions', 'rollout-ancient.jsonl')))
+    assert.ok(existsSync(join(g.paths.codexState, 'kept-signed-out-ancient')))
     await assertNoChangeRecorded(restarted.store)
     return finished
   })
@@ -362,16 +415,14 @@ test("today's Codex disconnect, stopped anywhere, finishes on the next start", a
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
     const finished = await runStopped(crash, () => account.action('disconnect'))
     const restarted = g.store('signin')
-    await prepareCodex(
-      g.paths,
-      restarted,
-      new CodexAccount(restarted, codex.factory, { keeper: keeper.client }),
-    )
+    const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+    await startCodex(g, restarted, fresh, keeper)
 
     // Never a default the keeper has retired and so never mounts.
     assert.equal((await restarted.list()).default, null)
     assert.deepEqual((await restarted.list()).versions, [])
     assert.ok(!existsSync(restarted.path(signedIn)))
+    assert.ok(!keeper.retired.has(signedIn))
     await assertNoChangeRecorded(restarted)
     return finished
   })
@@ -381,13 +432,26 @@ test("today's Codex disconnect, stopped anywhere, finishes on the next start", a
 for (const promote of [false, true]) {
   const flow = promote ? "today's sign-in" : 'A sign-in hold'
   test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async (t) => {
-    await everyStop(t, async (t, crash) => {
+    const steps = await everyStop(t, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
       const keeper = turnKeeper()
+      const setup = g.store('signin')
       const stopped = g.store('signin', crash.checkpoint)
       const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
       await account.action(promote ? 'start' : 'start_sign_in_hold')
+      const staged = (await readdir(setup.directory)).filter((name) =>
+        name.startsWith('.incoming-'),
+      )
+      assert.equal(staged.length, 1)
+      const reserved = staged[0]!.slice('.incoming-'.length)
+      // Another sign-in is the default by the time the login completes: a hold leaves it, and
+      // today's flow replaces it and removes it.
+      const earlier = await setup.create(
+        async (home) => writeFile(join(home, 'auth.json'), '{"signed":"earlier"}'),
+        { checked: 'provider', modelCount: null, contentHash: 'earlier' },
+      )
+      await setup.setDefault(earlier)
       codex.state.completion = { loginId, success: true }
 
       let answer: Awaited<ReturnType<CodexAccount['action']>> | undefined
@@ -396,29 +460,29 @@ for (const promote of [false, true]) {
       })
       const restarted = g.store('signin')
       const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
-      await prepareCodex(g.paths, restarted, fresh)
+      await startCodex(g, restarted, fresh, keeper)
 
+      // Every stop is after the completion was recorded, so every one answers the same version.
       const listed = await restarted.list()
       const placed = listed.versions.map((version) => version.version_id)
-      assert.ok(placed.length <= 1)
+      assert.ok(!keeper.retired.has(listed.default!))
       if (promote) {
-        // A placed sign-in is the default; the retried poll names the login it completed.
-        assert.equal(listed.default, placed[0] ?? null)
-        if (placed.length === 1) {
-          assert.deepEqual(await fresh.action('status', loginId), { state: 'connected' })
+        assert.deepEqual(placed, [reserved])
+        assert.equal(listed.default, reserved)
+        assert.ok(!existsSync(restarted.path(earlier)))
+        assert.ok(!keeper.retired.has(earlier))
+        assert.deepEqual(await fresh.action('status', loginId), { state: 'connected' })
+        if (finished) {
+          assert.deepEqual(answer, { state: 'connected' })
         }
       } else {
-        // A placed hold is never the default, and a retried poll names it.
-        assert.equal(listed.default, null)
-        const expected =
-          placed.length === 1 ? { state: 'held', versionId: placed[0] } : { state: 'expired' }
+        assert.deepEqual(placed.sort(), [earlier, reserved].sort())
+        assert.equal(listed.default, earlier)
+        const expected = { state: 'held', versionId: reserved }
         assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId), expected)
         if (finished) {
           assert.deepEqual(answer, expected)
         }
-      }
-      if (finished) {
-        assert.equal(placed.length, 1)
       }
       for (const file of await everyFile(g.root)) {
         assert.doesNotMatch(await readFile(file, 'utf8').catch(() => ''), new RegExp(userCode))
@@ -430,10 +494,35 @@ for (const promote of [false, true]) {
       await assertNoChangeRecorded(restarted)
       return finished
     })
+    assert.ok(steps >= (promote ? 8 : 4), `only ${steps} steps`)
   })
 }
 
-test('a recorded sign-out a turn still holds stays recorded, and the next command finishes it', async (t) => {
+test('a login recorded before its staging home was swept is placed, not answered expired', async (t) => {
+  const g = await guest(t)
+  const codex = fakeCodex()
+  const keeper = turnKeeper()
+  // Stopped right after the completion was recorded.
+  const crash = crashAfter(1)
+  const stopped = g.store('signin', crash.checkpoint)
+  const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
+  await account.action('start_sign_in_hold')
+  codex.state.completion = { loginId, success: true }
+  assert.equal(await runStopped(crash, () => account.action('poll_sign_in_hold', loginId)), false)
+  const recorded = (await g.store('signin').intent()).pending
+  assert.equal(recorded?.op, 'complete_login')
+
+  const restarted = g.store('signin')
+  // The sweep alone spares it; the finish then places it.
+  await restarted.sweepIncomplete()
+  const versionId = (recorded as { version_id: string }).version_id
+  assert.ok(existsSync(join(restarted.directory, `.incoming-${versionId}`)))
+  const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+  await startCodex(g, restarted, fresh, keeper)
+  assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId), { state: 'held', versionId })
+})
+
+test('a recorded sign-out a turn still holds stays recorded, reads as signed out, and the next command finishes it', async (t) => {
   const g = await guest(t)
   const codex = fakeCodex()
   const keeper = turnKeeper()
@@ -452,10 +541,13 @@ test('a recorded sign-out a turn still holds stays recorded, and the next comman
   keeper.inUse.add(held)
   const restarted = g.store('signin')
   const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
-  await prepareCodex(g.paths, restarted, fresh)
+  await startCodex(g, restarted, fresh, keeper)
   assert.equal((await restarted.list()).default, held)
   assert.equal(await readFile(join(restarted.path(held), 'auth.json'), 'utf8'), '{"signed":"in"}')
   assert.equal((await restarted.intent()).pending?.op, 'sign_out')
+  // Settings shows the sign-out asked for, not a sign-in the next turn will lose.
+  assert.deepEqual(await fresh.readStatus(), { state: 'signed_out', ageMs: 0, refreshing: false })
+  assert.deepEqual(await fresh.action('status'), { state: 'disconnected' })
   await assert.rejects(fresh.action('start_sign_in_hold'))
 
   keeper.inUse.delete(held)
@@ -463,6 +555,34 @@ test('a recorded sign-out a turn still holds stays recorded, and the next comman
   assert.equal((await restarted.list()).default, null)
   assert.ok(!existsSync(restarted.path(held)))
   await fresh.action('cancel_sign_in_hold', loginId)
+})
+
+test("a recorded sign-out the keeper can't answer is retried at start, which fails rather than serve it", async (t) => {
+  const g = await guest(t)
+  const codex = fakeCodex()
+  const keeper = turnKeeper()
+  const setup = g.store('signin')
+  const kept = await setup.create(
+    async (home) => writeFile(join(home, 'auth.json'), '{"signed":"in"}'),
+    { checked: 'provider', modelCount: null, contentHash: 'kept' },
+  )
+  await setup.setDefault(kept)
+  await setup.beginChange({ op: 'sign_out', version_id: kept })
+
+  // Unreachable for longer than the start waits: the start fails, with the sign-out still recorded.
+  keeper.state.failures = 4
+  const restarted = g.store('signin')
+  const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+  await assert.rejects(startCodex(g, restarted, fresh, keeper), /keeper_retire_closed/)
+  assert.equal((await restarted.intent()).pending?.op, 'sign_out')
+
+  // Back within the retries: the sign-out finishes before the start completes.
+  keeper.state.failures = 2
+  const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+  await startCodex(g, restarted, again, keeper)
+  assert.equal((await restarted.list()).default, null)
+  assert.ok(!existsSync(restarted.path(kept)))
+  await assertNoChangeRecorded(restarted)
 })
 
 test('a recorded sign-out whose logout fails on the next start is given up, and the process still starts', async (t) => {
@@ -484,15 +604,104 @@ test('a recorded sign-out whose logout fails on the next start is given up, and 
 
   codex.state.logoutFails = true
   const restarted = g.store('signin')
-  await prepareCodex(
-    g.paths,
+  await startCodex(
+    g,
     restarted,
     new CodexAccount(restarted, codex.factory, { keeper: keeper.client }),
+    keeper,
   )
   // The default is usable again: still chosen, signed in and no longer retired.
   assert.equal((await restarted.list()).default, kept)
   assert.ok(!keeper.retired.has(kept))
   await assertNoChangeRecorded(restarted)
+})
+
+test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async (t) => {
+  const steps = await everyStop(t, async (t, crash) => {
+    const g = await guest(t)
+    const keeper = turnKeeper()
+    saveLegacyToken(g.paths.claudeStore, firstToken)
+    await startClaude(g, g.store('token'), keeper)
+    const replaced = (await g.store('token').list()).default!
+
+    const stopped = g.store('token', crash.checkpoint)
+    const run = claudeVersionRunner({
+      store: stopped,
+      check: async () => ({ outcome: 'unavailable' }),
+      keeper: keeper.client,
+    })
+    const revision = legacyRevision(await stopped.list())
+    const finished = await runStopped(crash, () =>
+      run({ provider: 'claude', action: 'save', revision, token: olderToken }),
+    )
+    const restarted = g.store('token')
+    await startClaude(g, restarted, keeper)
+
+    const listed = await restarted.list()
+    const chosen = listed.default!
+    assert.ok(!keeper.retired.has(chosen))
+    const secret = await restarted.readSecret(chosen)
+    if (secret === olderToken) {
+      assert.ok(!listed.versions.some((version) => version.version_id === replaced))
+      assert.ok(!existsSync(restarted.path(replaced)))
+    } else {
+      // Stopped before the default moved: the save never answered, and nothing was removed.
+      assert.equal(secret, firstToken)
+      assert.ok(!finished)
+    }
+    assert.ok(!keeper.retired.has(replaced))
+    await assertNoChangeRecorded(restarted)
+    return finished
+  })
+  assert.ok(steps >= 6, `only ${steps} steps`)
+})
+
+test('an import reuses a version with the same content only once the keeper has released it', async (t) => {
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const reachable of [true, false]) {
+      await t.test(`${provider}, keeper ${reachable ? 'reachable' : 'unreachable'}`, async (t) => {
+        const g = await guest(t)
+        const keeper = turnKeeper()
+        const codex = fakeCodex()
+        const store = g.store(provider === 'claude' ? 'token' : 'signin')
+        // A version with the legacy credential's content, which a delete stopped after retiring.
+        const earlier =
+          provider === 'claude'
+            ? await store.createSecret({
+                secret: firstToken,
+                checked: 'imported',
+                modelCount: null,
+              })
+            : await store.create(
+                async (home) =>
+                  writeFile(join(home, 'auth.json'), JSON.stringify({ account: 'a' })),
+                {
+                  checked: 'imported',
+                  modelCount: null,
+                  contentHash: contentHash(JSON.stringify({ account: 'a' })),
+                },
+              )
+        keeper.retired.add(earlier)
+        if (provider === 'claude') {
+          saveLegacyToken(g.paths.claudeStore, firstToken)
+        } else {
+          await legacyCodexHome(g.paths.codexState, 'a')
+        }
+        // Retire and release fail only while unreachable; the start retries nothing here.
+        keeper.state.failures = reachable ? 0 : 1
+        if (provider === 'claude') {
+          await startClaude(g, store, keeper)
+        } else {
+          const account = new CodexAccount(store, codex.factory, { keeper: keeper.client })
+          await startCodex(g, store, account, keeper)
+        }
+
+        const chosen = (await store.list()).default!
+        assert.ok(!keeper.retired.has(chosen))
+        assert.equal(chosen === earlier, reachable)
+      })
+    }
+  }
 })
 
 test("round 1's rolled-back marker is read as the handoff once, then folded into store.json", async (t) => {
@@ -507,22 +716,138 @@ test("round 1's rolled-back marker is read as the handoff once, then folded into
   assert.deepEqual(await store.intent(), { pending: null, rolledBack: false })
 })
 
-test('a rollback drops an import still recorded, so a re-upgrade never removes what the older release owns', async (t) => {
+test('a rollback finishes an import still recorded, so a re-upgrade never removes what the older release owns', async (t) => {
   const g = await guest(t)
+  const keeper = turnKeeper()
   saveLegacyToken(g.paths.claudeStore, firstToken)
   await g.store('token').list()
   const crash = crashAfter(3)
   // Stopped after the import recorded its decision, before the legacy token was removed.
   assert.equal(
     await runStopped(crash, () =>
-      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint)),
+      importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint), keeper.client),
     ),
     false,
   )
   assert.equal((await g.store('token').intent()).pending?.op, 'import')
   await rollback(g)
+  assert.equal(readClaudeToken(g.paths.claudeStore), firstToken)
   saveLegacyToken(g.paths.claudeStore, olderToken)
   const restarted = g.store('token')
-  await prepareClaude(g.paths, restarted)
+  await startClaude(g, restarted, keeper)
   assert.equal(await restarted.readSecret((await restarted.list()).default!), olderToken)
 })
+
+/**
+ * Upgrades (a first one, or a re-upgrade after the older release changed the credential), stopped
+ * at every step of the import, then rolled back: the older release finds the newest credential.
+ */
+const rollbackCases = [
+  { provider: 'claude', reupgrade: false },
+  { provider: 'claude', reupgrade: true },
+  { provider: 'codex', reupgrade: false },
+  { provider: 'codex', reupgrade: true },
+] as const
+
+for (const { provider, reupgrade } of rollbackCases) {
+  const upgrade = reupgrade ? 'a re-upgrade' : 'a first upgrade'
+  test(`a ${provider} rollback after ${upgrade} stopped anywhere leaves the newest credential`, async (t) => {
+    const home = (g: Guest) => join(g.paths.codexState, 'account')
+    const newest = reupgrade ? 'acct-1-refreshed' : 'acct-1'
+    const arrange = async (g: Guest, keeper: Keeper) => {
+      if (provider === 'claude') {
+        saveLegacyToken(g.paths.claudeStore, firstToken)
+      } else {
+        await legacyCodexHome(g.paths.codexState, 'acct-1')
+      }
+      if (!reupgrade) {
+        return
+      }
+      if (provider === 'claude') {
+        await startClaude(g, g.store('token'), keeper)
+        await rollback(g)
+        saveLegacyToken(g.paths.claudeStore, olderToken)
+        return
+      }
+      const store = g.store('signin')
+      await startCodex(
+        g,
+        store,
+        new CodexAccount(store, fakeCodex().factory, { keeper: keeper.client }),
+        keeper,
+      )
+      await rollback(g)
+      await writeFile(
+        join(home(g), 'sessions', '2026', '12', '10', 'rollout-a.jsonl'),
+        '{"turn":1}\n{"turn":2}\n',
+      )
+      await writeFile(join(home(g), 'auth.json'), JSON.stringify({ account: newest }))
+    }
+    const assertNewest = async (g: Guest) => {
+      if (provider === 'claude') {
+        assert.equal(readClaudeToken(g.paths.claudeStore), reupgrade ? olderToken : firstToken)
+        return
+      }
+      assert.equal(
+        await readFile(join(home(g), 'auth.json'), 'utf8'),
+        JSON.stringify({ account: newest }),
+      )
+      assert.equal(
+        await readFile(join(home(g), 'sessions', '2026', '12', '10', 'rollout-a.jsonl'), 'utf8'),
+        reupgrade ? '{"turn":1}\n{"turn":2}\n' : '{"turn":1}\n',
+      )
+      assert.ok(existsSync(join(home(g), 'archived_sessions', 'rollout-old.jsonl')))
+      assert.equal(await readFile(join(home(g), 'state_5.sqlite'), 'utf8'), 'state-db-1')
+    }
+
+    // Before the import made anything.
+    await t.test('stopped before the import started', async (t) => {
+      const g = await guest(t)
+      await arrange(g, turnKeeper())
+      await rollback(g)
+      await assertNewest(g)
+    })
+    const steps = await everyStop(t, async (t, crash) => {
+      const g = await guest(t)
+      const keeper = turnKeeper()
+      await arrange(g, keeper)
+      const finished = await runStopped(crash, () =>
+        provider === 'claude'
+          ? importLegacyClaude(
+              g.paths.claudeStore,
+              g.store('token', crash.checkpoint),
+              keeper.client,
+            )
+          : importLegacyCodex(
+              g.paths.codexState,
+              g.paths.codexThreads,
+              g.store('signin', crash.checkpoint),
+              keeper.client,
+            ),
+      )
+      await rollback(g)
+      await assertNewest(g)
+      // And upgrading again chooses it.
+      const restarted = g.store(provider === 'claude' ? 'token' : 'signin')
+      if (provider === 'claude') {
+        await startClaude(g, restarted, keeper)
+        assert.equal(
+          await restarted.readSecret((await restarted.list()).default!),
+          reupgrade ? olderToken : firstToken,
+        )
+      } else {
+        const account = new CodexAccount(restarted, fakeCodex().factory, { keeper: keeper.client })
+        await startCodex(g, restarted, account, keeper)
+        assert.equal(
+          await readFile(
+            join(restarted.path((await restarted.list()).default!), 'auth.json'),
+            'utf8',
+          ),
+          JSON.stringify({ account: newest }),
+        )
+      }
+      return finished
+    })
+    assert.ok(steps >= 4, `only ${steps} steps`)
+  })
+}

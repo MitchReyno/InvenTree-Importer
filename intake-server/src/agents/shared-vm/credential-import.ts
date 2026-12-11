@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { credentialStore, readClaudeToken } from './claude-credential.ts'
+import type { RetireClient } from './credential-command.ts'
 import { contentHash, type VersionStore } from './credential-versions.ts'
 
 export type ImportOutcome = 'imported' | 'nothing'
@@ -18,6 +19,43 @@ const SQLITE_FILE = /\.sqlite(-wal|-shm|-journal)?$/
 const SQLITE_COMPANIONS = ['-wal', '-shm', '-journal']
 /** The file that shows a Codex home is signed in. */
 const CODEX_AUTH_FILE = 'auth.json'
+/** How the older release signs out: it renames the home, and never removes one. */
+const SIGNED_OUT_PREFIX = 'signed-out-'
+/** A signed-out home the rollback found, which predates it, so a re-upgrade never takes from it. */
+const KEPT_SIGNED_OUT_PREFIX = 'kept-signed-out-'
+
+/** The hash a sign-in version is matched by; undefined for a home that isn't signed in. */
+export async function signInContentHash(home: string): Promise<string | undefined> {
+  try {
+    return contentHash(await readFile(join(home, CODEX_AUTH_FILE)))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined
+    }
+    throw error
+  }
+}
+
+/**
+ * A version with the same content, made usable again: the keeper releases it first, since a delete
+ * may have retired it, and the keeper never mounts a retired default. Without the keeper's answer
+ * none is reused, and the import makes a new version.
+ */
+async function reusableVersion(store: VersionStore, hash: string, keeper?: RetireClient) {
+  const match = await store.findByContentHash(hash)
+  if (match === undefined || keeper === undefined) {
+    return undefined
+  }
+  const released = await keeper.release(match).then(
+    () => true,
+    () => false,
+  )
+  if (!released) {
+    return undefined
+  }
+  store.checkpoint('release')
+  return match
+}
 
 /**
  * What the import does when it finds no legacy material: after a rollback, the older release owned
@@ -49,10 +87,14 @@ function scrubLegacyClaude(legacyDirectory: string, store: VersionStore) {
   store.checkpoint('scrub')
 }
 
-/** Imports the token in today's Claude store, then removes it from that store. */
+/**
+ * Imports the token in today's Claude store, then removes it from that store. `keeper` lets it
+ * reuse a version with the same token; the rollback conversion runs it without one.
+ */
 export async function importLegacyClaude(
   legacyDirectory: string,
   store: VersionStore,
+  keeper?: RetireClient,
 ): Promise<ImportOutcome> {
   const { pending, rolledBack } = await store.intent()
   if (pending?.op === 'import') {
@@ -60,13 +102,17 @@ export async function importLegacyClaude(
     await store.endChange()
     return 'imported'
   }
+  if (pending) {
+    // A removal the rollback conversion left recorded: the next start finishes it first.
+    return 'nothing'
+  }
   const token = legacyClaudeToken(legacyDirectory)
   if (!token) {
     return reconcileAbsence(store, rolledBack)
   }
   const hash = contentHash(token)
   const versionId =
-    (await store.findByContentHash(hash)) ??
+    (await reusableVersion(store, hash, keeper)) ??
     (await store.createSecret({
       secret: token,
       checked: 'imported',
@@ -197,11 +243,50 @@ async function scrubLegacyCodex(home: string, threads: string, store: VersionSto
   store.checkpoint('scrub')
 }
 
-/** Imports today's signed-in Codex home, its threads moved out first, then removes the home. */
+/** The older release's signed-out homes, oldest first. */
+async function signedOutHomes(codexState: string) {
+  const entries = existsSync(codexState) ? await readdir(codexState) : []
+  const names = entries.filter((name) => name.startsWith(SIGNED_OUT_PREFIX))
+  const homes = await Promise.all(
+    names.map(async (name) => ({ name, changed: (await stat(join(codexState, name))).mtimeMs })),
+  )
+  homes.sort((a, b) => a.changed - b.changed || a.name.localeCompare(b.name))
+  return homes.map((home) => join(codexState, home.name))
+}
+
+/**
+ * After a rollback, the threads of each home the older release signed out of move to the thread
+ * store, the older release's copy winning, and the home goes; its credential is never restored.
+ * Oldest first, and before `account`, so the newest copy of a file is the one kept.
+ */
+async function recoverSignedOutHomes(codexState: string, threads: string, store: VersionStore) {
+  for (const home of await signedOutHomes(codexState)) {
+    await moveThreadsOut(home, threads, { legacyWins: true, store })
+    await rm(home, { recursive: true, force: true })
+    store.checkpoint('recover')
+  }
+}
+
+/**
+ * Before a rollback hands `codex-state` over: the signed-out homes there now predate it, so they
+ * are renamed out of the way and a re-upgrade takes threads only from homes signed out since.
+ */
+export async function keepEarlierSignedOutHomes(codexState: string) {
+  for (const home of await signedOutHomes(codexState)) {
+    const name = home.slice(codexState.length + 1 + SIGNED_OUT_PREFIX.length)
+    await rename(home, join(codexState, `${KEPT_SIGNED_OUT_PREFIX}${name}`))
+  }
+}
+
+/**
+ * Imports today's signed-in Codex home, its threads moved out first, then removes the home.
+ * `keeper` lets it reuse a version with the same sign-in; the rollback conversion runs without one.
+ */
 export async function importLegacyCodex(
   codexState: string,
   threads: string,
   store: VersionStore,
+  keeper?: RetireClient,
 ): Promise<ImportOutcome> {
   const home = join(codexState, 'account')
   const { pending, rolledBack } = await store.intent()
@@ -211,8 +296,12 @@ export async function importLegacyCodex(
     return 'imported'
   }
   if (pending) {
-    // A sign-out a turn still holds: the import decides on a later start, not around it.
+    // A sign-out a turn still holds, or a removal the rollback conversion left recorded: the
+    // import decides on a later start, not around it.
     return 'nothing'
+  }
+  if (rolledBack) {
+    await recoverSignedOutHomes(codexState, threads, store)
   }
   if (!(await signedIn(home))) {
     if (rolledBack && existsSync(home)) {
@@ -224,7 +313,7 @@ export async function importLegacyCodex(
   await moveThreadsOut(home, threads, { legacyWins: rolledBack, store })
   const hash = contentHash(await readFile(join(home, CODEX_AUTH_FILE)))
   const versionId =
-    (await store.findByContentHash(hash)) ??
+    (await reusableVersion(store, hash, keeper)) ??
     (await store.create(
       async (incoming) => {
         await cp(home, incoming, { recursive: true })

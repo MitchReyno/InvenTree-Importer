@@ -10,7 +10,8 @@ import {
 } from './credential-command.ts'
 import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
+import type { KeeperRetry } from './credential-intent.ts'
+import { prepareClaude, prepareCodex } from './credential-start.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -44,29 +45,6 @@ export interface CredentialProcessPaths {
   readyFile: string
 }
 
-/**
- * Before Claude's process serves: a half-made version is swept, then the import runs, which
- * finishes a recorded import first.
- */
-export async function prepareClaude(paths: CredentialProcessPaths, tokens: VersionStore) {
-  await tokens.sweepIncomplete()
-  await importLegacyClaude(paths.claudeStore, tokens)
-}
-
-/**
- * Before Codex's process serves: a half-made version is swept, a change a stopped process recorded
- * is finished, then today's signed-in home becomes a version and the default, threads moved out.
- */
-export async function prepareCodex(
-  paths: CredentialProcessPaths,
-  signins: VersionStore,
-  account: CodexAccount,
-) {
-  await signins.sweepIncomplete()
-  await account.finishPendingChange()
-  await importLegacyCodex(paths.codexState, paths.codexThreads, signins)
-}
-
 async function writeReady(path: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const incoming = `${path}.tmp`
@@ -84,6 +62,7 @@ export async function startCredentialProcess(
   paths: CredentialProcessPaths,
   startProxy: () => Promise<Server | undefined>,
   keeper: RetireClient,
+  retry?: KeeperRetry,
 ): Promise<Server[]> {
   const servers: Server[] = []
   // An earlier process's file never says this one is ready.
@@ -98,10 +77,11 @@ export async function startCredentialProcess(
     servers.push(proxy)
   }
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
+  // A start that can't finish a recorded change throws here, so it never reports ready.
   if (account) {
-    await prepareCodex(paths, signins, account)
+    await prepareCodex(paths, signins, { account, keeper, retry })
   } else {
-    await prepareClaude(paths, tokens)
+    await prepareClaude(paths, tokens, { keeper, retry })
   }
 
   const status = await startStatusService(

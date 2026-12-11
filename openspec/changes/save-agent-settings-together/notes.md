@@ -962,6 +962,39 @@ The findings were all one class: a multi-step credential change interrupted part
 
 **Limits left open, to file as known issues with PR-A.** Each of these is a leak, not a misread:
 
-- **Changes without an intent record.** Claude's `legacyChange` (set the default, then delete the old version), `retireReplaced` and both `deleteVersion` paths aren't intent-recorded, so a crash can leave an orphaned or retired version behind. Task 3's server clean-up resends deletes.
+- **Changes without an intent record.** Both `deleteVersion` paths aren't intent-recorded, so a crash can leave a retired version behind. Task 3's server clean-up resends deletes. (Round 3 recorded `legacyChange` and today's sign-in replacement as `remove_replaced`.)
 - **Archived threads duplicated.** A thread archived on the older release can end up in both `sessions` and `archived_sessions`.
 - **Changes blocked behind a held sign-out.** A pending sign-out held by a turn makes the Codex changing commands answer unavailable until the turn ends, and defers a re-upgrade import to the next start.
+
+## 2026-12-12 — PR-A review round 3 (GPT-6.2 Sol, 4421fc7b)
+
+All four findings were the same interruption class, fixed under decision 3's rule rather than case by case. Mitch chose to fix all four.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The rollback conversion after an interrupted import erased the legacy credential (no default yet) or restored a superseded default. | `convertForRollback` first runs the start each management process runs (`credential-start.ts`: sweep, finish a recorded change, import), without the keeper. A recorded removal stays for the next start; a recorded sign-out is converted as signed out, as before. `credential-rollback.sh` mounts the thread store read-write, since the import moves threads into it. |
+| 2 | The start's sweep removed the home a recorded `complete_login` named, so a poll after a stop answered `expired`. | The sweep spares that staging or unrecorded directory. `settleLogin` (`credential-intent.ts`) places it idempotently (rename if staged, record if missing) and ends it with its answer, for the command, the next command and the start alike. |
+| 3 | A keeper the start couldn't reach during a recorded sign-out was swallowed, and the ready file written. | `finishAtStart` retries any failure after 1, 2, 4, 8, 16, 16 and 16 s (inside provisioning's 120 s wait), then throws, so the process never writes the ready file. Only `in_use` is left recorded. While a sign-out is recorded, Codex status reads and today's `status` answer signed out. |
+| 4 | An import could choose a retired version by content hash. | `reusableVersion` asks the keeper to `release` the match first (`keeper.mjs` answers `released` for a version never retired) and makes a new version when the keeper can't answer. Claude's `legacyChange` and today's Codex sign-in record `remove_replaced` in the write that moves the default; `runRemoval` is the one removal path for it and the sign-out. |
+
+**Also changed.**
+
+- A removal now ends only after the keeper's release, so a stop between removal and release no longer leaves a retirement journaled; the next start releases again. Found by the extended crash test.
+- The older release signs out by renaming its home to `signed-out-*` (`0cc532518`, `codex-login.ts:610`), and never removes one. Under `rolled_back`, the import moves each such home's threads into the thread store (oldest first, legacy winning, before `account`) and removes it, never restoring its credential. The rollback renames homes already present to `kept-signed-out-*`, so homes predating it are never taken from. The test fixtures model the rename.
+
+**Crash test.** `shared-vm-credential-intent.test.ts` now covers each finding: rollback after every stop of a first and a re-upgrade import for both providers (plus a stop before the import starts), every stop of a login's completion answering the same version, a held sign-out reading as signed out, a keeper unreachable at start, reuse with and without the keeper, and every stop of a Claude save replacing a token. Each fix was mutated and the mutant failed a test.
+
+**Impact check before round 4:**
+
+- **`pending`.** New op `remove_replaced`, set by `replaceDefault` and `finishLogin`. Searched `grep -rn "\.intent()\|beginChange\|endChange\|finishRemoval\|replaceDefault" src`: the start (`credential-start.ts`), the rollback's `chosen` (reads `sign_out` only, unchanged), both imports (defer on any non-import change), Codex `resumeChange` and status reads, Claude `legacyChange` and `delete` (finish it first). Each handles the new op.
+- **Sweep.** Now reads `store.json`, and creates it if missing; its callers are the two starts and tests.
+- **`adopt`.** One caller, `settleLogin`. `finishSignOut` became `finishRemoval`, which no longer ends the change; its only caller is `runRemoval`.
+- **`findByContentHash`.** One caller, `reusableVersion`.
+- **Ready file.** Written only after `prepareClaude`/`prepareCodex` return; both now throw when the keeper can't be reached.
+
+**Limits left open.**
+
+- The rollback conversion runs without the keeper, so its import never reuses a version: each rollback that imports makes a new one, which the server's clean-up removes.
+- A `sign_out` still held by a turn at a re-upgrade start, followed by another rollback, would convert as signed out and drop a sign-in the older release made. It needs a turn holding a version across a drained rollback.
+- Signed-out homes are ordered by directory mtime, which a stop part-way through moving one can change.
+

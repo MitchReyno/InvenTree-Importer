@@ -23,6 +23,7 @@ import {
   type VersionStore,
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
+import { finishRecordedChange } from './credential-intent.ts'
 
 export type { DefaultFact }
 
@@ -537,15 +538,25 @@ async function deleteVersion(
 }
 
 /**
+ * Finishes a removal a stopped process or an earlier command recorded, before a change. One the
+ * keeper can't answer fails the command, still recorded.
+ */
+async function resumeChange(options: ClaudeVersionRunnerOptions) {
+  await finishRecordedChange(options.store, { keeper: options.keeper })
+}
+
+/**
  * Today's save and remove, until PR-D removes them: a save stores the token as a version and makes
  * it the default, a remove moves the default to none. The version replaced is deleted when no
- * turn holds it, since the server's clean-up doesn't exist yet.
+ * turn holds it, since the server's clean-up doesn't exist yet: its removal is recorded in the
+ * write that moves the default, so a stopped process finishes it on its next start.
  */
 async function legacyChange(
   options: ClaudeVersionRunnerOptions,
   revision: string,
   token: string | null,
 ): Promise<GuestCommandAnswer> {
+  await resumeChange(options)
   const before = await options.store.list()
   if (legacyRevision(before) !== revision) {
     return { provider: 'claude', outcome: 'stale' }
@@ -558,10 +569,12 @@ async function legacyChange(
       modelCount: null,
     })
   }
-  const after = await options.store.setDefault(replacement)
-  if (before.default !== null) {
-    await deleteVersion(options, before.default, true)
-  }
+  const after = await options.store.replaceDefault(replacement)
+  // The change is made: a removal the keeper can't answer stays recorded for the next change or
+  // start, and the answer still reports the save.
+  await resumeChange(options).catch(() => {
+    process.stderr.write('claude_replaced_removal_unfinished\n')
+  })
   return {
     provider: 'claude',
     outcome: token === null ? 'removed' : 'saved',
@@ -642,6 +655,7 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
       case 'list':
         return listVersions(options)
       case 'delete': {
+        await resumeChange(options)
         const outcome = await deleteVersion(options, command.version_id, command.in_use_row_exists)
         if (outcome === 'deleted') {
           return { provider: 'claude', outcome, version_id: command.version_id }

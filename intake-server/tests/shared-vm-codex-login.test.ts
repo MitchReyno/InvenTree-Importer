@@ -143,7 +143,7 @@ test('a staging home a stopped process left is swept, and never becomes a versio
     recursive: true,
   })
   await store.sweepIncomplete()
-  assert.deepEqual(await readdir(store.directory), [])
+  assert.deepEqual(await readdir(store.directory), ['store.json'])
 })
 
 test('a hold completed while another account is in use becomes a version, never the default', async (t) => {

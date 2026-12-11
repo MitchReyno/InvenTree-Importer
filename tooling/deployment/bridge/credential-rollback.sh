@@ -3,10 +3,11 @@
 # 7 and 10): closes the turn keeper, drains its turns, and removes both credential management
 # containers, so no importer can take back what the conversion restores; the older release's
 # scripts recreate them, which they couldn't with the retire socket's mount in place. Then it
-# rebuilds the layout the older image reads, `claude-store` and `codex-state/account`, from the
-# guest defaults, and marks each versions store as handed over. It converts only once Docker
-# confirms both management containers gone. Admission stays closed; the older release's relays
-# don't use the keeper.
+# finishes what the management processes' start would (an interrupted import moves threads into
+# the thread store, so it is mounted read-write), rebuilds the layout the older image reads,
+# `claude-store` and `codex-state/account`, from the guest defaults, and marks each versions store
+# as handed over. It converts only once Docker confirms both management containers gone.
+# Admission stays closed; the older release's relays don't use the keeper.
 set -euo pipefail
 vm=${1:?VM name}
 dir=${2:?paired directory inside VM}
@@ -32,5 +33,5 @@ guest sudo docker run --rm --network=none --read-only --cap-drop=ALL --security-
   --mount "type=bind,src=$dir/codex-state,dst=/run/codex-state" \
   --mount "type=bind,src=$dir/claude-versions,dst=/run/claude-versions" \
   --mount "type=bind,src=$dir/codex-versions,dst=/run/codex-versions" \
-  --mount "type=bind,src=$dir/codex-threads/subscription,dst=/run/codex-threads,readonly" \
+  --mount "type=bind,src=$dir/codex-threads/subscription,dst=/run/codex-threads" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/rollback-main.mjs

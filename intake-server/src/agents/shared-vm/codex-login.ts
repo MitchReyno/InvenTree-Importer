@@ -1,4 +1,4 @@
-import { readFile, rm, stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AgentChild, record } from '#/agents/child.ts'
 import { CODEX_CONFIG } from '#/agents/codex.ts'
@@ -10,12 +10,18 @@ import type { GuestCatalogRead } from './model-catalog.ts'
 import {
   LOGIN_ID_PATTERN,
   VERSION_ID_PATTERN,
-  VersionLimitError,
-  contentHash,
   type PendingChange,
   type VersionStore,
 } from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
+import {
+  finishAtStart,
+  finishRecordedChange,
+  runRemoval,
+  settleLogin,
+  type KeeperRetry,
+  type RemovalEffects,
+} from './credential-intent.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
@@ -332,58 +338,47 @@ export class CodexAccount {
 
   /**
    * Finishes the change a stopped process recorded, before this process serves (design decision
-   * 3). A sign-out a turn still holds stays recorded, and the next command tries it again.
+   * 3). A keeper it can't reach is retried, then the start fails; a sign-out a turn still holds
+   * stays recorded, and the next command tries it again.
    */
-  async finishPendingChange() {
+  async finishPendingChange(retry?: KeeperRetry) {
     if (this.busy) {
       throw unavailable()
     }
     this.busy = true
-    const { pending } = await this.store.intent()
     try {
-      await this.resumeChange()
-    } catch (error) {
-      // A sign-out a turn holds stays recorded for the next command; one whose logout failed was
-      // given up, leaving the default as it was. Neither stops this process serving.
-      if (pending?.op !== 'sign_out') {
-        throw error
-      }
-      process.stderr.write('codex_sign_out_unfinished\n')
+      await finishAtStart(this.store, this.removalEffects(), retry)
     } finally {
       this.busy = false
     }
   }
 
-  /** Finishes a recorded change; a sign-out that can't finish yet answers unavailable. */
+  /** Finishes a recorded change; one that can't finish yet answers unavailable. */
   private async resumeChange() {
-    const { pending } = await this.store.intent()
-    if (pending?.op === 'sign_out') {
-      if ((await this.runSignOut(pending.version_id)) === 'in_use') {
-        throw unavailable()
-      }
-      return
-    }
-    if (pending?.op === 'complete_login') {
-      await this.settleLogin(pending)
+    await finishRecordedChange(this.store, this.removalEffects())
+    if ((await this.store.intent()).pending !== null) {
+      throw unavailable()
     }
   }
 
-  /**
-   * A login whose version was placed completes as recorded; one that wasn't is dropped, and its
-   * staging home was swept.
-   */
-  private async settleLogin(login: Extract<PendingChange, { op: 'complete_login' }>) {
-    const placed = (await this.store.list()).versions.some(
-      (version) => version.version_id === login.version_id,
-    )
-    if (!placed) {
-      await this.store.endChange()
-      return
+  /** The keeper and the logout a removal of one of this store's sign-ins needs. */
+  private removalEffects(): RemovalEffects {
+    return {
+      keeper: this.keeper,
+      logOut: (versionId) => this.logOut(versionId),
+      onRetired: (versionId) => {
+        if (this.checkedVersion === versionId) {
+          this.check?.stop.abort()
+          this.forgetChecks()
+        }
+      },
     }
-    const { replaced } = await this.store.finishLogin()
-    if (login.promote && replaced !== null && replaced !== login.version_id) {
-      await this.retireReplaced(replaced)
-    }
+  }
+
+  /** The sign-out a turn still holds, if one is recorded for `versionId`. */
+  private async signingOut(versionId: string | undefined) {
+    const { pending } = await this.store.intent()
+    return pending?.op === 'sign_out' && pending.version_id === versionId
   }
 
   /** Logs a version's account out in its own home; one already gone needs nothing. */
@@ -434,7 +429,11 @@ export class CodexAccount {
       }
       const generation = this.generation
       const version = versionId ?? (await this.defaultVersion())
-      const present = version !== undefined && (await exists(this.store.path(version)))
+      // A recorded sign-out the keeper couldn't retire yet still reads as signed out.
+      const present =
+        version !== undefined &&
+        !(await this.signingOut(version)) &&
+        (await exists(this.store.path(version)))
       // A sign-in change may have started or finished while the store was read.
       // A pending hold isn't a change: it never touches the version asked about.
       const changedMeanwhile =
@@ -773,7 +772,8 @@ export class CodexAccount {
 
   /**
    * A confirmed login becomes a version; today's flow also makes it the default. The completion is
-   * recorded before the version is placed, and its answer kept in the same write that ends it.
+   * recorded before the version is placed, and its answer kept in the same write that ends it. A
+   * failure after the record leaves it, and the next command or start places the same version.
    */
   private async complete(login: Login): Promise<CodexActionResult> {
     await login.rpc.close()
@@ -787,38 +787,31 @@ export class CodexAccount {
       promote: login.promote,
     }
     await this.store.beginChange(completion)
-    try {
-      const hash = contentHash(await readFile(join(login.home, AUTH_FILE)))
-      await this.store.adopt(login.versionId, {
-        checked: 'provider',
-        modelCount: null,
-        contentHash: hash,
-      })
-    } catch (error) {
-      await rm(login.home, { recursive: true, force: true })
-      if (error instanceof VersionLimitError) {
-        await this.store.endChange()
-        return { state: 'version_limit' }
-      }
-      // Left recorded: the next command or start drops it, as its version isn't placed.
-      throw error
+    const settled = await settleLogin(this.store, completion)
+    if (settled === 'version_limit') {
+      return { state: 'version_limit' }
     }
-    await this.settleLogin(completion)
+    if (settled === 'gone') {
+      throw unavailable()
+    }
     if (!login.promote) {
       return { state: 'held', versionId: login.versionId }
     }
     this.lastStatusLogin = login.device.loginId
+    await this.removeReplaced()
     return { state: 'connected' }
   }
 
-  /** Deletes the sign-in today's flow replaced, unless a turn still holds it. */
-  private async retireReplaced(versionId: string) {
-    if ((await this.keeper.retire(versionId)) === 'in_use') {
-      return
+  /**
+   * Removes the default today's flow replaced, as recorded. The sign-in is complete whatever
+   * happens here: a removal the keeper can't answer stays recorded for the next command or start.
+   */
+  private async removeReplaced() {
+    try {
+      await finishRecordedChange(this.store, this.removalEffects())
+    } catch {
+      process.stderr.write('codex_replaced_removal_unfinished\n')
     }
-    await this.logOut(versionId).catch(() => undefined)
-    await this.store.remove(versionId, { inUseRowExists: true })
-    await this.keeper.release(versionId)
   }
 
   /** Today's status read: the default sign-in's state, or a completed login it names. */
@@ -828,7 +821,7 @@ export class CodexAccount {
       throw unavailable()
     }
     const version = await this.defaultVersion()
-    if (version === undefined) {
+    if (version === undefined || (await this.signingOut(version))) {
       return { state: 'disconnected' }
     }
     const rpc = this.rpc(this.store.path(version))
@@ -866,44 +859,18 @@ export class CodexAccount {
   /**
    * Signs the default out and removes it, recorded first so a stopped process finishes it. A turn
    * that holds it keeps its sign-in: the change is dropped and the command answers unavailable,
-   * to be tried again.
+   * to be tried again. So does a failed logout, which leaves the default usable.
    */
   private async signOut(versionId: string) {
-    await this.store.beginChange({ op: 'sign_out', version_id: versionId })
-    if ((await this.runSignOut(versionId)) === 'in_use') {
+    const removal = { op: 'sign_out', version_id: versionId } as const
+    await this.store.beginChange(removal)
+    const outcome = await runRemoval(this.store, removal, this.removalEffects())
+    if (outcome === 'in_use') {
       await this.store.endChange()
+    }
+    if (outcome !== 'done') {
       throw unavailable()
     }
-  }
-
-  /**
-   * A recorded sign-out's effects, each safe to repeat: the keeper retires the version, so no turn
-   * mounts it, then it is logged out and removed, the default moves to none and the change ends
-   * in one write, and the keeper releases it. A failed logout gives the sign-out up: the version
-   * is released and the record dropped, so the default stays usable and nothing retries it.
-   */
-  private async runSignOut(versionId: string): Promise<'done' | 'in_use'> {
-    const retired = await this.keeper.retire(versionId)
-    this.store.checkpoint('retire')
-    if (retired === 'in_use') {
-      return 'in_use'
-    }
-    if (this.checkedVersion === versionId) {
-      this.check?.stop.abort()
-      this.forgetChecks()
-    }
-    try {
-      await this.logOut(versionId)
-    } catch (error) {
-      await this.keeper.release(versionId)
-      await this.store.endChange()
-      throw error
-    }
-    this.store.checkpoint('logout')
-    await this.store.finishSignOut(versionId)
-    await this.keeper.release(versionId)
-    this.store.checkpoint('release')
-    return 'done'
   }
 
   /** Today's `disconnect`: logs the default out, moves the default to none and deletes it. */

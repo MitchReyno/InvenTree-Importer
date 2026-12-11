@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -147,4 +147,39 @@ test("a Claude credential process imports today's stored token as the default be
   assert.equal(versions.versions.length, 1)
   assert.equal(versions.default, versions.versions[0]!.version_id)
   assert.equal(readClaudeToken(join(root, 'store')), undefined)
+})
+
+test("a Codex credential process whose keeper can't finish a recorded sign-out never reports ready", async (t) => {
+  const root = await scratch(t)
+  await pairedCertificates(root)
+  await mkdir(join(root, 'store'))
+  const where = paths(root)
+  const signins = new VersionStore(join(where.codexVersions, 'signin'))
+  const signedIn = await signins.create(
+    async (home) => writeFile(join(home, 'auth.json'), '{"signed":"in"}'),
+    { checked: 'provider', modelCount: null, contentHash: 'signed-in' },
+  )
+  await signins.setDefault(signedIn)
+  await signins.beginChange({ op: 'sign_out', version_id: signedIn })
+  let attempts = 0
+  const unreachable: RetireClient = {
+    retire: async () => {
+      attempts += 1
+      throw new Error('keeper_retire_closed')
+    },
+    release: async () => {
+      throw new Error('keeper_retire_closed')
+    },
+  }
+  const retry = { delaysMs: [0, 0], sleep: async () => {} }
+
+  await assert.rejects(
+    startCredentialProcess('codex', where, async () => undefined, unreachable, retry),
+    /keeper_retire_closed/,
+  )
+  // Tried once and after each delay, then the start failed without serving or reporting ready.
+  assert.equal(attempts, 3)
+  await assert.rejects(stat(where.readyFile))
+  assert.equal((await signins.intent()).pending?.op, 'sign_out')
+  assert.equal((await signins.list()).default, signedIn)
 })

@@ -42,7 +42,10 @@ export interface StoreState {
 /** The one multi-step change under way, recorded before its first effect (design decision 3). */
 export type PendingChange =
   | { op: 'import'; version_id: string }
+  /** The default signed out: retired, logged out and removed, the default moved to none. */
   | { op: 'sign_out'; version_id: string }
+  /** A version today's flow replaced as the default: retired, logged out (Codex) and removed. */
+  | { op: 'remove_replaced'; version_id: string }
   | {
       op: 'complete_login'
       login_id: string
@@ -196,7 +199,7 @@ function decodePending(value: unknown): PendingChange | null | undefined {
     return undefined
   }
   const change = value as Record<string, unknown>
-  if (change.op === 'import' || change.op === 'sign_out') {
+  if (change.op === 'import' || change.op === 'sign_out' || change.op === 'remove_replaced') {
     return isVersionId(change.version_id)
       ? { op: change.op, version_id: change.version_id }
       : undefined
@@ -262,6 +265,14 @@ function withDefault(state: StoreFile, versionId: string | null): StoreFile {
     return state
   }
   return { ...state, generation: state.generation + 1, default: versionId }
+}
+
+/** The removal of a default that `chosen` replaced, if it replaced one. */
+function replacedRemoval(replaced: string | null, chosen: string | null): PendingChange | null {
+  if (replaced === null || replaced === chosen) {
+    return null
+  }
+  return { op: 'remove_replaced', version_id: replaced }
 }
 
 function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
@@ -368,23 +379,24 @@ export class VersionStore {
   }
 
   /**
-   * The sign-out's last effects: the version is removed, then one write moves a default that names
-   * it to none and ends the change.
+   * A recorded removal's store effects: the version is removed, then a default that names it moves
+   * to none. The change stays recorded until the keeper has released the version.
    */
-  async finishSignOut(versionId: string) {
+  async finishRemoval(versionId: string) {
     return this.serially(async () => {
       await this.removeFiles(versionId)
       const state = await this.readState()
-      const chosen = state.default === versionId ? null : state.default
-      await this.writeState({ ...withDefault(state, chosen), pending: null })
+      if (state.default === versionId) {
+        await this.writeState(withDefault(state, null))
+      }
     })
   }
 
   /**
-   * Ends a login's completion in one write: its answer is kept until its deadline, today's flow
-   * makes it the default, and the change ends. Answers the default it replaced.
+   * Ends a login's completion in one write: its answer is kept until its deadline, and today's flow
+   * makes it the default, recording the removal of the default it replaced as the next change.
    */
-  async finishLogin(): Promise<{ replaced: string | null }> {
+  async finishLogin() {
     return this.serially(async () => {
       const state = await this.readState()
       const login = state.pending
@@ -403,10 +415,29 @@ export class VersionStore {
       const chosen = login.promote ? login.version_id : state.default
       await this.writeState({
         ...withDefault(state, chosen),
-        pending: null,
+        pending: replacedRemoval(state.default, chosen),
         completed: [...kept, answer],
       })
-      return { replaced: state.default }
+    })
+  }
+
+  /**
+   * Today's save and remove: `versionId`, or none, becomes the default, and the removal of the
+   * default it replaces is recorded, in one write.
+   */
+  async replaceDefault(versionId: string | null): Promise<StoreState> {
+    return this.serially(async () => {
+      const state = await this.readState()
+      this.refuseSecondChange(state)
+      if (versionId !== null && !(await this.exists(versionId))) {
+        throw new Error('unknown_version')
+      }
+      const next = { ...state, generation: state.generation + 1, default: versionId }
+      const written = await this.writeState({
+        ...next,
+        pending: replacedRemoval(state.default, versionId),
+      })
+      return publicState(written)
     })
   }
 
@@ -454,17 +485,20 @@ export class VersionStore {
 
   /**
    * Removes what a crash left of a version: one not yet renamed into place, or one renamed whose
-   * record was never written. Neither was ever listed, so nothing can name it.
+   * record was never written. Neither was ever listed, so nothing can name it, apart from a
+   * recorded login's completion, whose version is spared for the start to place.
    */
   async sweepIncomplete() {
     return this.serially(async () => {
-      await mkdir(this.directory, { recursive: true, mode: 0o700 })
+      const { pending } = await this.readState()
+      const completing = pending?.op === 'complete_login' ? pending.version_id : undefined
       const names = await readdir(this.directory)
       const present = new Set(names)
       for (const name of names) {
         const unplaced = name.startsWith(INCOMING_PREFIX)
         const unrecorded = VERSION_ID_PATTERN.test(name) && !present.has(`${name}.json`)
-        if (unplaced || unrecorded) {
+        const spared = name === completing || name === `${INCOMING_PREFIX}${completing}`
+        if ((unplaced || unrecorded) && !spared) {
           await rm(join(this.directory, name), { recursive: true, force: true })
         }
       }
@@ -528,19 +562,54 @@ export class VersionStore {
     })
   }
 
-  /** Renames a reserved directory into place as its version, and writes its record beside it. */
+  /**
+   * Places a reserved directory as its version, each step safe to repeat: renamed into place if it
+   * is still in staging, then its record written if missing, with the hash `hashOf` works out from
+   * the placed directory. False when nothing usable is left of it: no directory, or no hash, in
+   * which case what is left is removed.
+   */
   async adopt(
     versionId: string,
-    facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
-  ): Promise<string> {
+    facts: {
+      checked: CheckedBy
+      modelCount: number | null
+      hashOf: (directory: string) => Promise<string | undefined>
+    },
+  ): Promise<boolean> {
     return this.serially(async () => {
-      if ((await this.records()).length >= MAX_VERSIONS_PER_KIND) {
-        throw new VersionLimitError()
+      if (await this.exists(versionId)) {
+        return true
       }
-      await rename(join(this.directory, `${INCOMING_PREFIX}${versionId}`), this.path(versionId))
-      this.checkpoint('place')
-      await this.writeRecord(versionId, facts)
-      return versionId
+      const staging = join(this.directory, `${INCOMING_PREFIX}${versionId}`)
+      if (existsSync(staging)) {
+        if ((await this.records()).length >= MAX_VERSIONS_PER_KIND) {
+          throw new VersionLimitError()
+        }
+        await rename(staging, this.path(versionId))
+        this.checkpoint('place')
+      }
+      if (!existsSync(this.path(versionId))) {
+        return false
+      }
+      const hash = await facts.hashOf(this.path(versionId))
+      if (hash === undefined) {
+        await rm(this.path(versionId), { recursive: true, force: true })
+        return false
+      }
+      await this.writeRecord(versionId, {
+        checked: facts.checked,
+        modelCount: facts.modelCount,
+        contentHash: hash,
+      })
+      return true
+    })
+  }
+
+  /** Removes a reserved directory that never became a version. */
+  async discardStaging(versionId: string) {
+    await rm(join(this.directory, `${INCOMING_PREFIX}${versionId}`), {
+      recursive: true,
+      force: true,
     })
   }
 

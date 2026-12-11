@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
@@ -11,6 +11,7 @@ import {
   moveFile,
 } from '#/agents/shared-vm/credential-import.ts'
 import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
+import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
 
 const token = 'sk-ant-oat01-import-sentinel-token'
 const changed = 'sk-ant-oat01-import-changed-on-older'
@@ -76,7 +77,7 @@ test('a legacy Claude token becomes the default version, and only then leaves th
   assert.equal((await g.tokens.list()).versions.length, 1)
 })
 
-test('an import interrupted after its version was made finds the same version next start', async (t) => {
+test('an import interrupted after its version was made finds the same version next start, released', async (t) => {
   const g = await guest(t)
   saveLegacyToken(g.claudeStore, token)
   // As if the last start made the version, then stopped before moving the default.
@@ -85,7 +86,15 @@ test('an import interrupted after its version was made finds the same version ne
     checked: 'imported',
     modelCount: null,
   })
-  assert.equal(await importLegacyClaude(g.claudeStore, g.tokens), 'imported')
+  const released: string[] = []
+  const keeper: RetireClient = {
+    retire: async () => 'retired',
+    release: async (versionId) => {
+      released.push(versionId)
+    },
+  }
+  assert.equal(await importLegacyClaude(g.claudeStore, g.tokens, keeper), 'imported')
+  assert.deepEqual(released, [made])
   const listed = await g.tokens.list()
   assert.equal(listed.versions.length, 1)
   assert.equal(listed.default, made)
@@ -228,13 +237,16 @@ test('after a rollback, a sign-out made on the older release survives the re-upg
     tokens: g.tokens,
     signins: g.signins,
   })
-  // The older release removes the token and signs Codex out.
+  // The older release removes the token and signs Codex out, which renames its home.
   saveLegacyToken(g.claudeStore, null)
-  await rm(join(g.codexState, 'account'), { recursive: true, force: true })
+  await rename(join(g.codexState, 'account'), join(g.codexState, 'signed-out-older'))
   assert.equal(await importLegacyClaude(g.claudeStore, g.tokens), 'nothing')
   assert.equal(await importLegacyCodex(g.codexState, g.threads, g.signins), 'nothing')
   assert.equal((await g.tokens.list()).default, null)
   assert.equal((await g.signins.list()).default, null)
+  // Its threads are kept, and the signed-out home goes.
+  assert.ok(await stat(join(g.threads, 'sessions', '2026', '12', '10', 'rollout-a.jsonl')))
+  await assert.rejects(stat(join(g.codexState, 'signed-out-older')))
   // The handoff ends: a later start with nothing legacy changes nothing more.
   assert.equal((await g.tokens.intent()).rolledBack, false)
   assert.equal((await g.signins.intent()).rolledBack, false)
