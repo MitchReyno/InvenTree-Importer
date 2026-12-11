@@ -4,6 +4,9 @@ import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, checkRaise, raised } from './steps.ts'
 
+/** When the default batch was created. */
+const CREATED_AT = '2026-11-02T00:00:00.000Z'
+
 export type CaptureLotDto = CaptureSnapshotDto['lots'][number]
 export type CaptureNoteDto = CaptureSnapshotDto['notes'][number]
 
@@ -17,7 +20,7 @@ export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNot
     subject_id: null,
     text: '',
     actor_id: TEST_IDS.actor,
-    created_at: '2026-11-02T00:00:00.000Z',
+    created_at: CREATED_AT,
     producer: 'human',
     ...overrides,
   })
@@ -87,12 +90,18 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     title: 'Test batch',
     revision: '1',
     archived: false,
-    updated_at: '2026-11-02T00:00:00.000Z',
+    updated_at: CREATED_AT,
     actor_id: TEST_IDS.actor,
     target_context_id: TEST_IDS.targetContext,
     defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
     parts: [],
-    notes: [captureNote({ actor_id: overrides.actor_id ?? TEST_IDS.actor })],
+    // One transaction writes the batch and its creation note, both at its `now()`.
+    notes: [
+      captureNote({
+        actor_id: overrides.actor_id ?? TEST_IDS.actor,
+        created_at: overrides.updated_at ?? CREATED_AT,
+      }),
+    ],
     observations: [],
     lots: [],
     cursor: { stream_id: TEST_IDS.stream, sequence: '1' },

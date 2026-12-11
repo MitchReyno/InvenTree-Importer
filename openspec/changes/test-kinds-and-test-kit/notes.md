@@ -1749,3 +1749,38 @@ From round 6 the bar is:
   - ProcessingSessionRows (none);
   - the builder tests (`twoLots` keeps the default time on both sides);
   - the PG parity test (the server's own times).
+
+### PR-E round 6 (2026-12-12, GPT-6.2 Sol, reviewed `3af7bb5ae`)
+
+Five blocking findings and one Low, under the capped bar. All six are in the PR's own tooling and are fixed here.
+
+- **#1, a handler that returns nothing.** An exhausted one-shot mock returned `undefined`. The fetch rejected, but nothing was recorded. The fake now records `handler returned ...`. Removing the guard failed the new test.
+- **#2, headers.**
+  - A handler reads the client's request headers (`request.headers`).
+  - `fail(...)` takes the response headers the server adds, such as `x-intake-update-required`.
+  - A header the fake owns (the history, the content type) is refused. Removing that refusal failed its test.
+  - Task 7 needs both: the restore and connection-status stubs in `App.feature.test.tsx`.
+- **#3, an answer that edits Capture.** A `ProcessingStep` can carry the Capture read after the same events. Its batch and cursor must match the step, and the Processing read takes its revision. Setting the revision in `change` is still refused.
+- **#4, a queued job no server sends.**
+  - `processingJob()` now has `can_cancel: true`, as `canCancelProcessingAttempt` gives a queued current attempt.
+  - `processingSnapshot` refuses a job on a subject the batch does not hold.
+  - The happy-path test queues the job as a one-event step and asserts the post-queue cursor.
+- **#5, the creation time.** The creation note takes the batch's `updated_at`, including an overridden one. The parity test asserts the two are equal on both sides before it normalises. A unit test covers the override.
+- **Low, the parity test's cleanup.** It now registers before seeding.
+
+### PR-E adversarial pass before round 7
+
+- **A job with no subject** (`subject_id: null`) passes the subject check, as batch-level jobs do.
+- **The ProcessingSessionRows step** uses no `capture` and keeps its fixture lot. It still passes.
+- **A handler returning `0`, `''` or `false`.** All are refused as not-a-reply. No route's success body is a bare primitive, so no handler can legitimately return one.
+- **Header names in another case.** `X-Intake-History` is refused, because the name is lower-cased before the check.
+- **`raw(...)`.** Its replies skip the header check, as intended; a raw `Response` carries its own headers.
+- **The parity test's equality.** The server's creation transaction writes both columns with `now()` (`repository.ts`, `0002_capture.sql`), so the equality holds there.
+
+### PR-E impact check before round 7
+
+- **`FakeRequest.headers`.** It is new, and its only readers are new tests. No handler destructures the whole request in a way that would break.
+- **The `fail(...)` signature.** The extra parameter is optional, and every existing call keeps working.
+- **The `processingJob` default `can_cancel`.** Callers, found by searching for `processingJob(`: the contracts tests, and `ProcessingSessionRows`, which builds its jobs by hand. All pass.
+- **The `processingSnapshot` subject check.** Every caller passes a read that holds the job's lot, or passes no jobs.
+- **`captureSnapshot`'s note time.** Its readers are the useBatchRecords and BatchReload fixtures, which use the default time, and the parity test. All pass.

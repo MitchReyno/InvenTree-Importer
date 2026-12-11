@@ -28,12 +28,20 @@ export interface FakeRequest {
   params: Record<string, string>
   query: URLSearchParams
   body: unknown
+  /** The headers the client sent, such as its history or a format it asks for. */
+  headers: Headers
   /** The history the server serves this request under; null with no database. */
   history: string | null
 }
 
 type Reply =
-  | { kind: 'reply'; status: number; body: unknown; raw: false }
+  | {
+      kind: 'reply'
+      status: number
+      body: unknown
+      raw: false
+      headers?: Readonly<Record<string, string>>
+    }
   | { kind: 'reply'; status: number; body: unknown; raw: true; response?: Response }
 type Answer = Reply | { [NETWORK_FAILURE]: string } | object
 type Handler = (request: FakeRequest) => Answer | Promise<Answer>
@@ -47,12 +55,15 @@ export function fail(
   code: string,
   recovery: 'refresh' | 'wait' | 'review' | 'none',
   message = 'Refused by the test.',
+  /** Response headers the server sends with this error, such as `x-intake-update-required`. */
+  headers: Readonly<Record<string, string>> = {},
 ): Reply {
   return {
     kind: 'reply',
     status,
     body: { code, message, recovery, correlation_id: 'req-1' },
     raw: false,
+    headers,
   }
 }
 
@@ -80,6 +91,9 @@ export function networkFailure(message = 'Failed to fetch'): { [NETWORK_FAILURE]
 
 const isReply = (answer: Answer): answer is Reply =>
   'kind' in answer && (answer as Reply).kind === 'reply'
+
+/** Headers only the fake sets: the phase's history and the JSON content type. */
+const OWNED_HEADERS = new Set([HISTORY_HEADER, 'content-type'])
 
 interface Route {
   method: string
@@ -229,12 +243,19 @@ export function fakeIntake(
       request.params = Object.fromEntries(
         (route?.names ?? []).map((name, index) => [name, decodeURIComponent(match[index + 1])]),
       )
+      let given: unknown
       try {
-        return await handler(request)
+        given = await handler(request)
       } catch (error) {
         problems.push(`handler threw: ${label}: ${String(error)}`)
         throw error
       }
+      // An exhausted mock returns nothing; that is a broken test, not a reply.
+      if (given === null || typeof given !== 'object') {
+        problems.push(`invalid reply: ${label} handler returned ${String(given)}`)
+        throw new Error(`fake_intake_invalid_reply: ${label}`)
+      }
+      return given as Answer
     }
 
     const transport = (given: Answer) => {
@@ -303,6 +324,7 @@ export function fakeIntake(
       params: {},
       query: url.searchParams,
       body: await bodyOf(input, init),
+      headers: new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)),
       history,
     }
     requests.push(request)
@@ -327,6 +349,12 @@ export function fakeIntake(
     const refuse = (problem: string): never => {
       problems.push(`invalid reply: ${label} ${problem}`)
       throw new Error(`fake_intake_invalid_reply: ${label}`)
+    }
+
+    const extra = reply.raw ? {} : (reply.headers ?? {})
+    const owned = Object.keys(extra).find((name) => OWNED_HEADERS.has(name.toLowerCase()))
+    if (owned) {
+      refuse(`header ${owned} is the server's own`)
     }
 
     if (reply.raw) {
@@ -366,6 +394,7 @@ export function fakeIntake(
     return new Response(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body), {
       status: reply.status,
       headers: {
+        ...extra,
         'content-type': 'application/json',
         [HISTORY_HEADER]: request.history ?? 'none',
       },

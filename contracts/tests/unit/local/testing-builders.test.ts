@@ -41,8 +41,15 @@ function twoLots() {
 }
 
 test('every builder returns a value its contract accepts', () => {
-  const capture = twoLots()
-  const processing = processingSnapshot(capture, { jobs: [processingJob()] })
+  // Queueing Research commits one `processing_changed` event (`processing/commands.ts`).
+  const lots = twoLots()
+  const processing = nextProcessing(processingSnapshot(lots), { events: 1 }, (read) => ({
+    ...read,
+    jobs: [processingJob()],
+  }))
+  const capture = nextCapture(lots, { events: 1 })
+  assert.equal(processing.cursor.sequence, '4')
+  assert.deepEqual(processing.cursor, capture.cursor)
   validate('CaptureSnapshot', capture)
   validate('ProcessingSnapshot', processing)
   validate('BatchRecords', batchRecords(capture, { processing }))
@@ -93,6 +100,11 @@ test('a Part edit raises the batch and the Part under one event, and the step ow
     () => nextCapture(withPart, { events: 1, parts: { [lotA]: 1 } }),
     /capture_step_unknown_part/,
   )
+})
+
+test('a batch created at another time dates its creation note with it', () => {
+  const at = '2026-12-01T09:30:00.000Z'
+  assert.equal(captureSnapshot({ updated_at: at }).notes[0].created_at, at)
 })
 
 test('a note a step writes is dated with the step, as one transaction writes both', () => {
@@ -204,6 +216,35 @@ test('revisions advance independently of the cursor', () => {
   assert.equal(BigInt(replaced.jobs[0].revision), BigInt(job.revision) + 1n)
   assert.equal(replaced.jobs[0].attempt_number, '2')
   assert.equal(replaced.capture_revision, processing.capture_revision)
+})
+
+test('a Processing read refuses a job on a subject the batch does not hold', () => {
+  assert.throws(
+    () => processingSnapshot(captureSnapshot(), { jobs: [processingJob()] }),
+    /job .* subject/,
+  )
+})
+
+test('a Processing step that edits Capture takes the Capture read after the same events', () => {
+  const lots = twoLots()
+  const processing = processingSnapshot(lots, { jobs: [processingJob()] })
+  // An answer: its Capture edit and `processing_changed` in one transaction (`processing/answers.ts`).
+  const capture = nextCapture(lots, { events: 2, batch: 1 }, (read) => ({
+    ...read,
+    title: 'Answered',
+  }))
+  const answered = nextProcessing(processing, { events: 2, jobs: { [TEST_IDS.job]: 1 }, capture })
+  assert.equal(answered.capture_revision, capture.revision)
+  assert.deepEqual(answered.cursor, capture.cursor)
+  assert.throws(() => nextProcessing(processing, { events: 1, capture }), /processing_step_capture/)
+  assert.throws(
+    () =>
+      nextProcessing(processing, { events: 2, capture }, (read) => ({
+        ...read,
+        capture_revision: lots.revision,
+      })),
+    /processing_step_owns_revisions/,
+  )
 })
 
 test('a step owns revisions and the cursor: a change that sets one, or a step naming an unknown subject, throws', () => {

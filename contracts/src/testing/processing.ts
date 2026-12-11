@@ -5,7 +5,10 @@ import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, checkRaise, raised } from './steps.ts'
 
-/** A queued Research job for the default lot. */
+/**
+ * A queued Research job for the default lot. The read always says whether it can be cancelled; a
+ * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.ts`).
+ */
 export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
   return checkedPart('ProcessingJob', ProcessingJob, {
     id: TEST_IDS.job,
@@ -17,6 +20,7 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'native_unverified',
+    can_cancel: true,
     proposals: [],
     questions: [],
     ...overrides,
@@ -32,14 +36,25 @@ export function processingSnapshot(
   capture: CaptureSnapshotDto,
   overrides: Partial<Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id'>> = {},
 ): ProcessingSnapshotDto {
-  return checked('ProcessingSnapshot', {
+  const read: ProcessingSnapshotDto = checked('ProcessingSnapshot', {
     batch_id: capture.id,
     capture_revision: capture.revision,
-    runner_status: 'native_unverified',
+    runner_status: 'native_unverified' as const,
     jobs: [],
     cursor: capture.cursor,
     ...overrides,
   })
+  checkSubjects(read.jobs, capture)
+  return read
+}
+
+/** A job with a subject works on one of the batch's lots or Parts (`processing_job.subject_id`). */
+function checkSubjects(jobs: ProcessingJobDto[], capture: CaptureSnapshotDto) {
+  const subjects = new Set([...capture.lots, ...capture.parts].map((subject) => subject.id))
+  const stranger = jobs.find((job) => job.subject_id !== null && !subjects.has(job.subject_id))
+  if (stranger) {
+    throw new Error(`ProcessingSnapshot refuses the built value: job ${stranger.id} subject`)
+  }
 }
 
 /**
@@ -53,6 +68,12 @@ export interface ProcessingStep {
   events: number
   /** How far each named job's revision rises, by job ID. */
   jobs?: Readonly<Record<string, number>>
+  /**
+   * The Capture read after the same step, when it edits Capture too: an answer applies its Capture
+   * edit and publishes `processing_changed` in one transaction (`processing/answers.ts`). Its cursor
+   * must be the step's, and the Processing read takes its revision.
+   */
+  capture?: CaptureSnapshotDto
 }
 
 /** The read after `step`, with `change` applied to everything but job revisions and the cursor. */
@@ -71,9 +92,20 @@ export function nextProcessing(
     }
   }
 
+  const cursor = { ...before.cursor, sequence: raised(before.cursor.sequence, step.events) }
+  if (
+    step.capture &&
+    (step.capture.id !== before.batch_id ||
+      step.capture.cursor.stream_id !== cursor.stream_id ||
+      step.capture.cursor.sequence !== cursor.sequence)
+  ) {
+    throw new Error('processing_step_capture: the Capture read is not this batch after this step')
+  }
+
   const stepped: ProcessingSnapshotDto = {
     ...before,
-    cursor: { ...before.cursor, sequence: raised(before.cursor.sequence, step.events) },
+    capture_revision: step.capture?.revision ?? before.capture_revision,
+    cursor,
     jobs: before.jobs.map((job) =>
       jobs[job.id] ? { ...job, revision: raised(job.revision, jobs[job.id]) } : job,
     ),
@@ -90,5 +122,9 @@ export function nextProcessing(
       'processing_step_owns_revisions: set job revisions and the cursor through the step',
     )
   }
-  return checked('ProcessingSnapshot', after)
+  const read = checked('ProcessingSnapshot', after)
+  if (step.capture) {
+    checkSubjects(read.jobs, step.capture)
+  }
+  return read
 }

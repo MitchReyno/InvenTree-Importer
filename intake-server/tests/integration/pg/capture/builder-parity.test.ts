@@ -34,18 +34,21 @@ function predicted(before: CaptureSnapshotDto, step: CaptureStep, after: Capture
 
 test('the Capture builders raise revisions and the stream head as the repository does', async () => {
   const db = await isolatedDatabase()
-  const identity = await seedAuthority(db.pool)
-  const config = {
-    actorId: identity.actor,
-    targetId: identity.target,
-    targetContextId: identity.context,
-  }
-  const repo = captureRepository(db.pool, config)
   try {
+    const identity = await seedAuthority(db.pool)
+    const config = {
+      actorId: identity.actor,
+      targetId: identity.target,
+      targetContextId: identity.context,
+    }
+    const repo = captureRepository(db.pool, config)
     let read = await checked(repo.create(randomUUID(), { title: 'Test batch', note: '' }))
     // The builder's default is a new batch's read once the server's random identities and times
     // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.
     const built = captureSnapshot()
+    // One transaction writes the batch and its creation note, on both sides.
+    assert.equal(read.notes[0]?.created_at, read.updated_at)
+    assert.equal(built.notes[0]?.created_at, built.updated_at)
     assert.deepEqual(
       {
         ...read,

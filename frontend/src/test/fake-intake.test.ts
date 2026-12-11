@@ -6,7 +6,7 @@ import {
   healthReply,
   TEST_IDS,
 } from '@invimport/contracts/testing'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { fail, fakeIntake, networkFailure, raw } from './fake-intake'
 
 const origin = 'http://intake.test'
@@ -158,6 +158,49 @@ test('a command that arrives without its body fails the check', async () => {
     .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/edits`, { method: 'POST' })
     .catch(() => undefined)
   expect(() => intake.check()).toThrow(/invalid request: POST .*CaptureEdit body missing/)
+})
+
+test('a handler that returns nothing fails the check even when the app catches the rejection', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  const once = vi.fn().mockReturnValueOnce(captureSnapshot())
+  intake.on('GET /api/v1/batches/{id}', once)
+  const client = captureClient(origin, csrf, intake.fetch)
+
+  await client.read(TEST_IDS.batch)
+  intake.check()
+  await client.read(TEST_IDS.batch).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid reply: GET .*handler returned undefined/)
+})
+
+test('a handler sees the headers the client sent', async () => {
+  const intake = fakeIntake()
+  const sent: (string | null)[] = []
+  intake.on('GET /api/v1/batches/{id}', ({ headers }) => {
+    sent.push(headers.get(HISTORY_HEADER))
+    return captureSnapshot()
+  })
+
+  await intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`, {
+    headers: { [HISTORY_HEADER]: 'h-1' },
+  })
+  expect(sent).toEqual(['h-1'])
+})
+
+test('a checked error carries the headers given, but never replaces the server history', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () =>
+    fail(409, 'update_required', 'none', 'Reload.', { 'x-intake-update-required': '1' }),
+  )
+  intake.on('GET /api/v1/batches', () =>
+    fail(409, 'update_required', 'none', 'Reload.', { [HISTORY_HEADER]: 'other' }),
+  )
+
+  const refused = await intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`)
+  expect(refused.headers.get('x-intake-update-required')).toBe('1')
+  expect(refused.headers.get(HISTORY_HEADER)).toBe(TEST_IDS.history)
+  intake.check()
+  await intake.fetch(`${origin}/api/v1/batches`).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid reply: .*header x-intake-history/)
 })
 
 test('a checked reply goes out under the success status its route declares, and no other', async () => {
