@@ -1977,3 +1977,50 @@ Search: every sentence mentioning acknowledgement, cursors, `acked_seq`, countin
 ### Open items
 
 Unchanged: re-check the migration number against `origin/main` immediately before the PR merges. Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 26 (at e29cb6b7)
+
+One Medium runtime finding and one Minor doc finding.
+
+### Findings and decisions
+
+1. **A lot cancelled out of a group took the session's standing.** Cancellation keeps the cancelled job's attempt pointer for its history, and the readers attached the session's classification by attempt to every job sharing it. A lot cancelled out of a crash-limited or `resume_unavailable` group then read in the header as `state: 'cancelled'` with `resume_unavailable: true`, which builds at level 2 or later count as Failed while the stage counts and the lot pill say Cancelled.
+   - The crash-limited case is this change's. The `resume_unavailable` case was already on main and is now #699, which this branch fixes.
+   - **Fix: the classification is per job.**
+     - `processingSummary` (`processing/read.ts`) attaches the session state and the crash-limited continuation only to a job whose own effective state is `interrupted`.
+     - The header's work items take the `resume_unavailable` flag and the crash marker through one helper, `interruptedFlags` in `header/processing.ts`. It gives nothing unless the job itself is `interrupted`, on both the open-batch and the other-batches paths.
+     - The frontend's `jobState` (`header/workSegments.ts`) reads the flag only on an interrupted item, so a build reading an older server's leaked flag still reads a cancelled lot by its own state.
+   - **Other readers that map a per-attempt classification onto jobs.** Search: `grep -rn "interruptedCannotResume(\|crashedStop(\|sessionAwareState(\|resume_unavailable: true\|CRASH_LIMITED\]"` over `intake-server/src`, `frontend/src` and `contracts/src`.
+     - `processing/steps.ts` `stageJobState` gates on `job.state === 'interrupted'`.
+     - `continuation.ts` decides per job and attempt (`viewKey`).
+     - Every frontend `sessionAwareState` gates on `state === 'interrupted'`: `source.ts`, `lot-steps.ts`, `AgentSessionTable.tsx` and `workPill`.
+     - `sessionEnded` and the Examine lead in `lot-steps.ts` read the session, not a job.
+     - `workSegments.ts`' uncounted step (the `step.state === 'interrupted'` check) was already gated.
+     - The full Processing read still sends `session_state` on every job of the attempt, as main does. Its readers all go through `sessionAwareState`.
+   - **Regressions.** `session-continuation-groups.test.ts` has "a lot cancelled out of a crash-limited group reads Cancelled in /header-work, not failed" and its `resume_unavailable` twin. Each cancels a lot after its peers settle; the crash-limited one cancels after the limit, so the crashed turns take only the message. Each then checks three things:
+     - the summary: the cancelled job is `cancelled`, with no session state or continuation, and the peers keep theirs;
+     - the real `/header-work` route at levels 0–3, inside and outside the batch: the cancelled item reads `cancelled` with `cancelled` steps and no flag, and the peers read `interrupted` and flagged at level 2 or later;
+     - agreement: the header's research counts equal `countStageWork` over the Processing read, where the peers count as failed and the cancelled lot doesn't.
+
+     `workSegments.test.ts` adds "reads a cancelled job by its own state, even flagged with its former session's standing".
+   - **Mutations,** each restored from a backup and confirmed with `cmp`:
+     - **Both server gates removed:** both regressions fail ("level 2, inside the batch").
+     - **The `processingSummary` gate alone:** both fail, at the summary assertion.
+     - **The header helper's gate alone:** both pass. Its open-batch inputs are already gated by the summary, and the other-batches path only lists jobs in active states or a held lane, where an interrupted session's attempt can't be. So it is a second line for that path, kept so both paths follow one rule, and not observable alone.
+     - **The frontend gate:** the new `workSegments` test fails.
+   - The captured fixtures have no cancelled member, so they are unchanged, and their drift checks pass (below).
+2. **The rollout docs said every settlement writes the streak.** The early requeues return before `recordCrashStreak` (`session-runner.ts`, `requeueUnstartedTurn` and `requeueStartupTimeout`): a turn refused capacity before its work started, or an admission timeout with retries left. The fix keeps the claim that ordinary settlement and worker-loss interruption need the grant, and says the early requeues leave the streak untouched, in:
+   - `tooling/deployment/README.md` (the migration note and step 4);
+   - `intake-server/src/agents/ARCHITECTURE.md` (the worker);
+   - `design.md` (the migration paragraph);
+   - the `crashStreakWritable` comment in `crash-limit.ts`.
+
+   The startup gate is unchanged.
+
+The intake and frontend ARCHITECTURE files also say the header flag applies only to an interrupted item.
+
+### Open items
+
+- Fixes #699.
+- Re-check the migration number against `origin/main` immediately before the PR merges.
+- Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

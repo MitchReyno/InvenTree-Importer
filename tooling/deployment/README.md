@@ -178,7 +178,7 @@ Migration `0068` adds `agent_session_raw_output`, which stays empty until a late
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
-Migration `0075` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every settlement would be refused, so the session worker refuses to start (`session_role_grants_stale`).
+Migration `0075` adds `agent_session.crash_streak`, which the coordinator's runner role updates when a turn settles and in each recovery of a lost worker's turn; the early requeues (a turn refused capacity before its work started, or an admission timeout with retries left) leave it untouched. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every such settlement and recovery would be refused, so the session worker refuses to start (`session_role_grants_stale`).
 
 ### Model lists from the guest
 
@@ -295,7 +295,7 @@ To roll out a build with a migration:
      "SELECT has_column_privilege('public.agent_session','crash_streak','UPDATE')"
    ```
 
-   The session worker makes the same check when it starts and refuses to run without it (`session_role_grants_stale`), since every settlement it made would be refused and leave its session running.
+   The session worker makes the same check when it starts and refuses to run without it (`session_role_grants_stale`), since every settlement it made, other than an early requeue, would be refused and leave its session running.
 5. Start the matching build.
 
 Stop the agent workers of the old build before starting new ones even when no migration ships, and never run two builds' workers for one actor. A starting worker waits for a lost worker's claims and settlements still in flight only when those writes check the supervisor lock, which builds before this one don't (`intake-server/src/agents/supervisor-fence.ts`).

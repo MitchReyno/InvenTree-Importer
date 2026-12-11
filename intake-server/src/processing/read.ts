@@ -808,7 +808,8 @@ export async function processingSummary(
       attempt_id: job.attemptId,
       ...(blockedCode ? { blocked_code: blockedCode } : {}),
       ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-      ...sessionOf(interruptedSessions.get(job.attemptId)),
+      // Per job: a lot cancelled out of a group keeps the attempt, not its session's standing.
+      ...(state === 'interrupted' ? sessionOf(interruptedSessions.get(job.attemptId)) : {}),
       open_questions: openCountByJob.get(job.id) ?? 0,
     })),
   }

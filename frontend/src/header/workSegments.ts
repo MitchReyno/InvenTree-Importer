@@ -237,8 +237,9 @@ export function jobState(item: WorkItem): WorkState {
   if (item.kind === 'processing' && item.parked) {
     return 'queued'
   }
-  // An interrupted session that can't resume has failed, as the counts read it.
-  if (item.kind === 'processing' && item.resume_unavailable) {
+  // An interrupted job whose session can't resume has failed, as the counts read it; the flag
+  // describes the session, so a job that has left it reads by its own state.
+  if (item.kind === 'processing' && item.resume_unavailable && item.state === 'interrupted') {
     return 'failed'
   }
 

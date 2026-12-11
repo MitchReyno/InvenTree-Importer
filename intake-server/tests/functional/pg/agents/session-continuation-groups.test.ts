@@ -8,6 +8,7 @@ import {
   READ_LEVEL,
   READ_LEVEL_HEADER,
   type CaptureSnapshotDto,
+  type HeaderWorkDto,
   type AgentSessionListDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
@@ -21,6 +22,12 @@ import { beforeCrashIssues } from '../../../support/read-level-schemas.ts'
 import { checkSessionFixture } from '../../../support/session-fixture-check.ts'
 import { forHeaderReadLevel } from '#/api/read-level.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { createServer } from '#/api/server.ts'
+import { registerHeader } from '#/header/routes.ts'
+import { devConfig } from '#/config.ts'
+import { countStageWork } from '#/processing/steps.ts'
+import { processingSummary } from '#/processing/read.ts'
+import { captureInTransaction } from '#/capture/repository.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import { setBatchPause } from '#/agents/pause.ts'
@@ -1059,6 +1066,113 @@ test('a Match-held lot of a crash-limited group reads Waiting on Match from ever
     continuationAdvice(withoutStanding as SessionContinuationDto),
   )
 })
+
+/** A dev server's configuration, for the header route a test serves on its own. */
+const routeConfig = devConfig({
+  INTAKE_ORIGIN: 'http://127.0.0.1:4333',
+  INTAKE_CREDENTIAL_REF: 'continuation-groups',
+  INTAKE_DEV_API_KEY: 'synthetic-only',
+})
+
+// A lot cancelled out of a group keeps the group's attempt for its history; the session's
+// standing (crash-limited, or can't resume) is not the cancelled job's.
+for (const outcome of ['crash-limited', 'resume_unavailable'] as const) {
+  test(`a lot cancelled out of a ${outcome} group reads Cancelled in /header-work, not failed`, async (t) => {
+    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: outcome === 'crash-limited' ? 'interrupted' : 'resume_unavailable',
+      held: [],
+      viewer: 0,
+    })
+    const { fixture, batchId } = batch
+    if (outcome === 'crash-limited') {
+      await crashGroupToLimit(batch, runner, attemptId, members[0].job_id)
+    }
+    const cancelled = members[1].job_id
+    const cancellation = await fixture.http(
+      `/batches/${batchId}/processing/${cancelled}/cancellation`,
+      { expected_revision: await jobRevision(fixture, cancelled), attempt_id: attemptId },
+    )
+    assert.equal(cancellation.status, 200, JSON.stringify(cancellation.value))
+    const peers = members.filter((member) => member.job_id !== cancelled).map((m) => m.job_id)
+    const app = createServer(routeConfig)
+    registerHeader(
+      app,
+      routeConfig,
+      Object.assign(async () => Promise.reject(new Error('not read')), {
+        check: async () => Promise.reject(new Error('not read')),
+        reset: () => undefined,
+      }),
+      (open) => headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, open),
+    )
+    t.after(() => app.close())
+    const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+      .value as ProcessingSnapshotDto
+    assert.equal(snapshot.jobs.find((job) => job.id === cancelled)?.state, 'cancelled')
+    const live = new Set(snapshot.jobs.flatMap((job) => (job.subject_id ? [job.subject_id] : [])))
+    const counted = countStageWork(snapshot.jobs, live).research
+    // The summary the header and the counts read carries the session's standing on its
+    // interrupted jobs only.
+    const client = await fixture.db.pool.connect()
+    try {
+      const capture = await captureInTransaction(client, fixture.config, batchId)
+      const summary = await processingSummary(client, fixture.config, capture.snapshot)
+      const left = summary.jobs.find((job) => job.id === cancelled)
+      assert.equal(left?.state, 'cancelled')
+      assert.equal(left?.session_state, undefined)
+      assert.equal(left?.continuation, undefined)
+      for (const peer of summary.jobs.filter((job) => peers.includes(job.id))) {
+        assert.equal(peer.state, 'interrupted')
+        assert.equal(peer.session_state, outcome === 'crash-limited' ? 'interrupted' : outcome)
+      }
+    } finally {
+      client.release()
+    }
+    for (const open of [batchId, undefined]) {
+      for (const level of ['0', '1', '2', '3']) {
+        const label = `level ${level}, ${open ? 'inside' : 'outside'} the batch`
+        const response = await app.inject({
+          method: 'GET',
+          url: `/api/v1/header-work${open ? `?batch_id=${open}` : ''}`,
+          headers: {
+            host: '127.0.0.1:4333',
+            ...(level === '0' ? {} : { [READ_LEVEL_HEADER]: level }),
+          },
+        })
+        assert.equal(response.statusCode, 200, response.body)
+        const read = response.json() as HeaderWorkDto
+        const items = read.work.filter((entry) => entry.kind === 'processing')
+        const left = items.find((entry) => entry.id === cancelled)
+        if (open) {
+          assert.ok(left, `${label}: the open batch lists the cancelled lot`)
+        }
+        if (left?.kind === 'processing') {
+          assert.equal(left.state, 'cancelled', label)
+          assert.deepEqual(left.steps, [{ stage: 'research', state: 'cancelled' }], label)
+          assert.equal(left.resume_unavailable, undefined, label)
+        }
+        for (const peer of items.filter((entry) => peers.includes(entry.id))) {
+          if (peer.kind === 'processing' && level >= '2') {
+            assert.equal(peer.state, 'interrupted', label)
+            assert.equal(peer.resume_unavailable, true, label)
+          }
+        }
+        // The header's counts agree with the Processing read's: the peers failed, the cancelled
+        // lot not among them.
+        const steps = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+        if (open) {
+          assert.ok(steps, `${label}: the open batch is counted`)
+        }
+        if (steps) {
+          assert.equal(steps.research.failed, counted.failed, label)
+          assert.equal(steps.research.waiting, counted.waiting, label)
+        }
+      }
+    }
+    assert.equal(counted.failed, peers.length)
+    assert.equal(counted.waiting, 0)
+  })
+}
 
 /** The reads a browser makes of a group's session, captured as the frontend's fixtures read them. */
 async function captureReads(

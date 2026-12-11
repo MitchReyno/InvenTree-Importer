@@ -22,6 +22,20 @@ import { readMatchWork } from '#/processing/match/work.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
+/**
+ * A work item's flags for its session's standing, only when the job itself is interrupted: a lot
+ * cancelled out of a group keeps the attempt, not the session's standing.
+ */
+function interruptedFlags(state: string, cannotResume: boolean, crashLimited: boolean) {
+  if (state !== 'interrupted') {
+    return {}
+  }
+  return {
+    ...(cannotResume ? { resume_unavailable: true as const } : {}),
+    ...(crashLimited ? { [CRASH_LIMITED]: true as const } : {}),
+  }
+}
+
 /** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
 async function unclaimedSummary(client: PoolClient, batchId: string) {
   const waiting = await unclaimedJobs(client, batchId)
@@ -103,12 +117,13 @@ export async function processingHeaderWork(
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
         ...(job.parked ? { parked: true as const } : {}),
-        ...(interruptedCannotResume(job.session_state, job.continuation)
-          ? { resume_unavailable: true as const }
-          : {}),
+        ...interruptedFlags(
+          job.state,
+          interruptedCannotResume(job.session_state, job.continuation),
+          !!job.continuation,
+        ),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
-        ...(job.continuation ? { [CRASH_LIMITED]: true as const } : {}),
       })
     }
   }
@@ -174,10 +189,13 @@ export async function processingHeaderWork(
       occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
       ...(job.parked ? { parked: true as const } : {}),
-      ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),
+      ...interruptedFlags(
+        job.state,
+        unresumable.has(job.attempt_id),
+        crashLimited.has(job.attempt_id),
+      ),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
-      ...(crashLimited.has(job.attempt_id) ? { [CRASH_LIMITED]: true as const } : {}),
     })
   }
   // Counts come from each batch's current snapshot, as the attention read's do, so a few suffice.

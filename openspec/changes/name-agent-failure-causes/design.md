@@ -454,7 +454,7 @@ One new event, `turn_end_field_dropped { hop, field, reason }`, on whichever sid
 
 ## Migration, rollout and recovery
 
-The failure table stores a validated JSON diagnostic (`failures.ts:18–31`), and the categories and codes this change uses already exist. The crash limit adds one migration, `0075` (`agent_session.crash_streak`), which grants nothing: before starting the new session worker, refresh the coordinator role's grants the way they were provisioned (`grantProcessing(…, 'runner')`), as `tooling/deployment/README.md` says. Without that, every settlement is refused.
+The failure table stores a validated JSON diagnostic (`failures.ts:18–31`), and the categories and codes this change uses already exist. The crash limit adds one migration, `0075` (`agent_session.crash_streak`), which grants nothing: before starting the new session worker, refresh the coordinator role's grants the way they were provisioned (`grantProcessing(…, 'runner')`), as `tooling/deployment/README.md` says. Without that, every ordinary settlement and worker-loss interruption is refused; the early requeues (a turn refused capacity before its work started, or an admission timeout with retries left) return before `recordCrashStreak` and leave the streak untouched.
 
 Rollout:
 

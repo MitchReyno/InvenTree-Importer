@@ -163,6 +163,19 @@ describe('processingSegments', () => {
     expect(jobState(job('research', 'interrupted', 3))).toBe('waiting_for_you')
   })
 
+  it('reads a cancelled job by its own state, even flagged with its former session’s standing', () => {
+    // An older server flags every job sharing the attempt; a cancelled lot still isn't failed.
+    const cancelled = {
+      ...job('research', 'cancelled', 2),
+      resume_unavailable: true as const,
+    }
+    const steps = processingSegments([cancelled], undefined, false)
+
+    expect(jobState(cancelled)).toBe(jobState(job('research', 'cancelled', 2)))
+    expect(jobState(cancelled)).not.toBe('failed')
+    expect(steps[1].state).not.toBe('failed')
+  })
+
   it('reads Examine waiting on questions as waiting for you, even with its lead job ready', () => {
     const steps = processingSegments(
       [],

@@ -64,8 +64,9 @@ export async function crashLimited(client: PoolClient, attemptId: string) {
 
 /**
  * Whether this connection's role may write the crash streak. A coordinator role granted before
- * the streak was added can't, and every settlement it made would be refused, so the session
- * worker checks before it recovers or claims anything.
+ * the streak was added can't, and every settlement and worker-loss recovery it made (all but
+ * the early requeues) would be refused, so the session worker checks before it recovers or claims
+ * anything.
  */
 export async function crashStreakWritable(client: Pool | PoolClient) {
   const granted = await client.query<{ writable: boolean }>(
