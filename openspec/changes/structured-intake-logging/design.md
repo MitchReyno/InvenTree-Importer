@@ -80,7 +80,7 @@ Each migration task still searches its directories for other credential sources 
 
 The redactor's matching engine is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). The raw-output capture keeps its own policy unchanged. Logging gets a separate policy: known values and credential forms only. It does not remove long base64 runs, and after `Bearer` or `Token` it removes the token-shaped run that follows (across escaped separators, per the #534 fix), not the capture policy's fixed 64-character reach. Unknown credentials are recognised by context, not by token shape alone, because a word like `authentication` fits the token alphabet:
 
-- **Anywhere:** registered values, and shapes that identify themselves: `sk-` keys, InvenTree's `inv-…-YYYYMMDD`, JWTs and a URL's userinfo password.
+- **Anywhere:** registered values, and shapes that identify themselves: `sk-` keys, InvenTree's `inv-…-YYYYMMDD`, JWTs, and a database URL's password, whether in the userinfo or a `password` query parameter (which `pg-connection-string` reads too, `index.js:39–45`). `secretFromUrl` registers both.
 - **Only after a credential context:** a `Bearer` or `Token` scheme, an `Authorization:` header, or a JSON key named `authorization`, `token`, `api_key`, `password` or `secret`. There, the following run is removed only when it is credential-like: at least 16 characters from the token alphabet, with at least one digit.
 
 Matching runs on decoded forms (JSON and URL escapes), but replacements are made on the original text's spans, so non-secret escapes such as `\u00e9` or `\/` are left as written. Prose such as "Bearer authentication failed because the header was empty" survives whole. It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
@@ -97,14 +97,14 @@ Every request that reaches Fastify's `onRequest` gets a once-only recorder. The 
 - the request's abort;
 - the live route's accepted upgrade.
 
-One classifier decides the record. A request is in upgrade mode only when the live route says so. `@fastify/websocket` is registered inside the live route's scope (`live/routes.ts:37–42`), so its marker (`request.ws`) and its hijack exist only there; an upgrade sent to any other route is ordinary HTTP and gets that route's ordinary answer. The live scope adds an `onRequest` hook after the plugin's, and when `request.ws` is set it calls `recorder.markUpgrade(request)`. The MCP tool server hijacks every reply but is never marked, and it answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once a request is marked, the response's own `close` no longer decides anything, because the plugin attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
+One classifier decides the record. The recorder is the first root `onRequest` hook, ahead of the root guards (`api/server.ts:107–135`), so a request the guards refuse is still recorded. A request is in upgrade mode only when the live route says so. `@fastify/websocket` is registered inside the live route's scope (`live/routes.ts:37–42`), so its marker (`request.ws`) and its hijack exist only there; an upgrade sent to any other route is ordinary HTTP and gets that route's ordinary answer. The live scope adds an `onRequest` hook after the plugin's, and when `request.ws` is set it calls `recorder.markUpgradeCandidate(request)`. Close ownership moves to the socket only at handoff: when the plugin's route handler hijacks the reply (`@fastify/websocket/index.js:203–207`), the live scope calls `recorder.handedOff(request)`. Until then the request is ordinary HTTP, so an early 403 from the live route's own checks (`live/routes.ts:43–55`) is status 403, and a client that leaves before handoff is `request_aborted`. The MCP tool server hijacks every reply but is never marked, and it answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once a request is marked, the response's own `close` no longer decides anything, because the plugin attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
 - `request_completed` with status 101, for an accepted upgrade;
 - `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
 
-For a marked upgrade, the live handler decides: status 101 when it receives the socket (the connection is established), and `upgrade_refused: true` with no status when the socket closes first. That covers a malformed key, which `ws` refuses on the socket itself. The app's own 403 refusal goes through the reply before any handshake, so it keeps status 403.
+After handoff, the live handler decides: status 101 when it receives the socket (the connection is established), and `upgrade_refused: true` with no status when the socket closes first. That covers a malformed key, which `ws` refuses on the socket itself. 
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -215,7 +215,7 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 2. The deepest causes are reduced to their `type`, `name` and `code`.
 3. The leading error keeps `type`, `name`, `code`, its message clipped to 1,024 characters and its stack clipped to 4,096.
 4. Other fields are dropped and counted in `dropped_fields`.
-5. If it still doesn't fit, a fixed small record is written instead: the envelope, the event, the leading error's identity and `record_omitted: { bytes, errors }`.
+5. If it still doesn't fit, a fixed small record is written instead (the one case where causes are not kept, and the spec names it): the envelope, the event, the leading error's identity and `record_omitted: { bytes, errors }`.
 
 Before these steps, the tree itself is bounded: at most 20 error nodes in all (causes and aggregate children counted together, with `more_errors: N` for the rest), and identity strings (`type`, `name`, `code`) clipped to 256 characters. Step 5 always fits, so the cap is guaranteed. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound.
 
@@ -305,7 +305,7 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 **Choice.** The MCP tool server (`agents/tools/server.ts`) gets:
 
 - the same adapter, `genReqId` and silent controller;
-- the Rule 2 recorder, so every request, including one Hono answers 500 inside the transport, gets one `tool_request_completed` or `tool_request_aborted` record with its status;
+- the Rule 2 recorder, so every request, including one answered inside the transport, gets one `tool_request_completed` or `tool_request_aborted` record with its status;
 - a `try`/`catch` around everything before `transport.handleRequest` (capability lookup and `server.connect`). A failure there writes `tool_request_failed` with the error record and answers 500 `{"error":"tool_request_failed"}` if nothing has been sent, or destroys the socket.
 
 The tool-call catch keeps `session_tool_failed` and gains the error record.
@@ -325,7 +325,7 @@ The tool-call catch keeps `session_tool_failed` and gains the error record.
 
 Another request settling while a failed one waits out its backoff is not recovery.
 
-**The settle loop's outcome contract.** Task 3 adds an `onOutcome` observer to `settlePendingSearches`, called per request with its key (`lot_id`, `generation`) and committed outcome (`settled`, `superseded`, `deferred` with the original error), even on a mixed pass. The existing array return is kept, so its callers and the PG test's empty-array check (`tests/pg/header-match-work.test.ts:87–98`) are unchanged. If `deferRequest` itself fails, the thrown error is the defer failure with the original as its cause. A failed generation that another sweep has already settled counts as settled, because it has left the pending set.
+**The settle loop's outcome contract.** Task 3 adds an `onOutcome` observer to `settlePendingSearches`, called per request with its key (`lot_id`, `generation`) and committed outcome (`settled`, `superseded`, `deferred` with the original error), even on a mixed pass. The existing array return is kept, so its callers and the PG test's empty-array check (`tests/pg/header-match-work.test.ts:87–98`) are unchanged. If `deferRequest` itself fails, the thrown error is the defer failure with the original as its cause. A failed settlement reports a keyed `failed` outcome before backoff is saved, so the key enters the failure set even when `deferRequest` then fails (that error is kept with the original). Keys leave the set only on persisted evidence: a later `settled` or `superseded` outcome for the key, or a check at the start of each pass that reads the generation's stored state, which catches one another sweep settled before this pass's pending scan.
 
 Every place in `intake-server/src` that catches a failure is classified. That covers `.catch(` handlers, `settled()` escapes, language `catch` blocks and `'error'` listeners. Each is one of:
 

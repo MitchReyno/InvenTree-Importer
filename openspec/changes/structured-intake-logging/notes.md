@@ -287,3 +287,23 @@ Six Important findings; no Critical. All held against the code and all were fixe
 - **`markUpgrade`.** Only the live scope calls it, and the recorder's HTTP path is now the default for every other request, the MCP server included.
 - **Secrets module.** `rg -n "PASSWORD '|/run/secrets" intake-server/src` lists `dev/setup.ts`, `dev/readonly-setup.ts`, `dev/agent-writer.ts` and `operations/deployment-provision.ts` today. Each is moved by task 4, so the guard lands with task 4's migration. Task 1 adds the module and the guard, with those four files on an allowlist that task 4 empties.
 - **`onOutcome`.** Optional, so the PG test and other callers are unchanged.
+
+## 2026-12-11T18:35+11:00 — Review round 10 (GPT-6.2 Sol, at e8e02435f)
+
+Six Important findings and one Minor; no Critical. All held against the code and all were fixed.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `pg-connection-string` reads a `password` query parameter, which the URL matcher missed. | `secretFromUrl` registers both forms, and the matcher covers both. The generator includes both and the effective password alone. |
+| 2 | The plugin marks a request in `onRequest` but hijacks only at handler entry, so an early 403 or a pre-handoff disconnect would read as a refused handshake. Root guards ran before the recorder. | The recorder is the first root hook. The live scope marks an upgrade candidate, and socket ownership switches only at handoff. Real-socket cases cover root-guard and live-route 403s and pre-handoff disconnect. |
+| 3 | A settlement failure followed by a failed `deferRequest` produced no keyed outcome, and another sweep's settlement could go unseen. | A keyed `failed` outcome is reported before backoff is saved. Keys clear only on persisted evidence, including a per-pass check of stored state. |
+| 4 | PR-A would emit startup detail the main operations spec still forbids. | PR-A syncs the `operations-backup-restore` delta itself (task 3.7); PR-Z syncs only `server-logging`. This departs from the archive-time sync of round 3's finding 8, because here the code would break a main-spec rule, not merely run ahead of it. |
+| 5 | The decoder test never crossed the launcher's stderr boundary. | Added a test through the real launcher's election path. |
+| 6 | The final fallback dropped causes, contradicting the spec and the task. | The spec names the fallback as the one exception. The task splits into a fits-after-reduction case and an exact-fallback case. |
+| 7 (Minor) | Hono uses 504 for timeouts and keeps a status already sent. | The MCP test names its injected fault and records the observed status. |
+
+### Impact check of the round 10 fixes
+
+- **Recorder first.** The root guards send replies through Fastify, so the recorder's response events see them. Nothing ran before the guards that the recorder depends on.
+- **Candidate then handoff.** Only the live scope calls either method; the MCP server never does.
+- **PR-A syncing a delta.** `openspec:overlap` must show no other active change touching the operations drain requirement; task 3.7 runs it first.

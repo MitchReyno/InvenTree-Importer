@@ -66,7 +66,7 @@ An error SHALL be recorded with its type, message, code, stack, its PostgreSQL f
 
 ### Requirement: Logged failures lead with the server's own error
 
-Every error a log record carries SHALL have one of the server's own error types at its top, with a code. An error from a library, the database or the runtime SHALL appear as that error's `cause`, never dropped. When a logging point catches an error that is not the server's own, it SHALL record it wrapped as `unexpected_error`, naming the event that caught it, with the original as the cause.
+Every error a log record carries SHALL have one of the server's own error types at its top, with a code. An error from a library, the database or the runtime SHALL appear as that error's `cause`, never dropped except under the record size cap's final fallback. When a logging point catches an error that is not the server's own, it SHALL record it wrapped as `unexpected_error`, naming the event that caught it, with the original as the cause.
 
 #### Scenario: A database error crossing a module boundary
 
