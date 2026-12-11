@@ -64,7 +64,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 1. **Inventory.** Run the check to list `O`'s legacy entries, and dispatch the tier-baseline workflow for the exact base. Group `O`'s tables into aggregates, and list every function that holds `O`'s SQL, wherever it sits.
 2. **Repositories.** Move each single-owner statement on `O`'s tables, wherever it sits, into `O/<aggregate>.repository.ts`, unchanged; joined statements follow step 5. Name lock functions for the lock they take. Merge exact duplicates only.
 3. **Services.** Move `O`'s use cases, including any transaction control in `O`'s files, into `O/<aggregate or workflow>.service.ts`, keeping the order of every call. Split `O/repository.ts` and `O`'s use-case `commands.ts` into services and repositories, then delete them. Pure logic stays in plain modules.
-4. **Callers.** Switch other modules' reads, locks and writes of `O`'s tables to `O`'s services, adding pass-through service functions where needed.
+4. **Callers.** Switch other modules' single-owner reads, locks and writes of `O`'s tables to `O`'s services; their joined statements follow step 5. Every task's "switch … to services" step below means this, adding pass-through service functions where needed.
 5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move `O`'s single-owner statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
 6. **Ownership calls.** Move Drizzle declarations whose owner the map changed into `O/schema.ts`.
 7. **Tests.** Update imports. Move unit tests named after a split module to follow its source. Change no assertion.
@@ -126,7 +126,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 2.1 Inventory `execution`'s legacy entries and SQL, and group its tables into aggregates (deployments, runs and operations, approvals, target claims, sources and history).
 - [ ] 2.2 Move the statements into repositories and the use cases into services.
-- [ ] 2.3 Switch `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
+- [ ] 2.3 Switch the single-owner statements of `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
 - [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign single-owner statements on later owners' tables as carry-overs.
 - [ ] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hash `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `test-databases.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
@@ -145,7 +145,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 3.1 Inventory `review`'s and `operator-review`'s SQL and group review's tables (preparations, approvals, match validation, transfer reads, review facts).
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
 - [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
-- [ ] 3.4 Switch `header` and `processing` reads of review tables to review services.
+- [ ] 3.4 Switch `header`'s and `processing`'s single-owner reads of review tables to review services.
 - [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
 - [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
@@ -165,7 +165,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 4.1 Inventory capture's SQL across all modules and group its tables into aggregates.
 - [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
-- [ ] 4.4 Switch `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
+- [ ] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
 - [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
 - [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
@@ -183,7 +183,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 5.1 Inventory media's SQL across all modules and group its tables (versions, blobs, previews and renders, image selections, commands).
 - [ ] 5.2 Move the statements and lock primitives into repositories, keeping `media/commands.ts`'s caller-facing functions as services and comparing their call, refusal and order with the old code.
 - [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
-- [ ] 5.4 Switch consumers to media services.
+- [ ] 5.4 Switch consumers' single-owner statements to media services.
 - [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
 - [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged, and that `media/figure-render-consumer.ts` stays a channel adapter with its listen, unsubscribe-and-release and discard paths unchanged. The `pg_notify` sent inside `media/figure-renders.ts`'s transaction becomes a repository primitive called at the same point, on the caller's client. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
@@ -210,7 +210,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 6.1 Inventory processing's SQL outside `match`, across all modules, and group its tables.
 - [ ] 6.2 Move the statements into repositories.
 - [ ] 6.3 Move the use cases into services, including `currentness.ts`, `commands.ts` and `repository.ts`, and delete the old files.
-- [ ] 6.4 Switch `agents`' writes and reads, and `media`, `records`, `review`, `header` and `capture` reads, to processing services.
+- [ ] 6.4 Switch the single-owner statements in `agents` (writes and reads) and in `media`, `records`, `review`, `header` and `capture` (reads) to processing services.
 - [ ] 6.5 List processing's joined reads, with reasons.
 - [ ] 6.6 Update tests, the map's `migratedModules`, `src/processing/ARCHITECTURE.md` and cited paths.
 - [ ] 6.7 Run the owner PR gates and record the adversarial pass in `notes.md`.
@@ -228,7 +228,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 7.1 Inventory match's SQL and group its tables.
 - [ ] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
-- [ ] 7.3 Switch `review`'s match-gate callers and other consumers to match services.
+- [ ] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
 - [ ] 7.4 Update tests, the map's `migratedModules` and cited paths.
 - [ ] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
@@ -249,7 +249,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
 - [ ] 8.2 Move the statements into repositories and the use cases into services.
-- [ ] 8.3 Switch `processing`, `header`, `media`, `capture` and `operations` to agent services.
+- [ ] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
 - [ ] 8.4 List agents' joined reads, with reasons.
 - [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
 - [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.

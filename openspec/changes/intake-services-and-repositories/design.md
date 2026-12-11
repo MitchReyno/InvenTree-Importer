@@ -95,7 +95,7 @@ This is the strict rule, decided on 2026-12-11 (see the proposal's decisions).
 
 Rejected: **letting other modules call an owner's read-only repository functions.** It avoids thin pass-through services, but a repository file holds reads, writes and locks together, so an import rule cannot tell an allowed read from a forbidden write. Splitting each repository into read and write files would double the file count to keep that option.
 
-### Joined statements stay whole, in the consumer's repository
+### Joined statements stay whole: reads with the consumer, writes with the written table's owner
 
 A statement that names tables of several owners, directly or through a stored function, is a **joined statement**; any other is a **single-owner statement**. A joined statement cannot be split without changing what it reads together and what it locks. This section is the one rule for which PR moves it; every summary of an owner PR's scope elsewhere means single-owner statements, plus the joined ones this rule assigns to it:
 
@@ -256,7 +256,7 @@ Rejected:
 
 ### One PR per table owner, in dependency order
 
-Each owner PR moves every single-owner statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches every caller in other modules to its services. Joined statements move in the PR the [legacy conditions](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) assign them: a joined read in its consumer's PR, and a joined write in its written table's owner's PR. The PR also moves its own module's foreign single-owner statements into its repositories as carry-overs. This way, each table's SQL is gathered in one PR, and that PR's legacy conditions hold.
+Each owner PR moves every single-owner statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches every caller in other modules to its services. Joined statements move in the PR the [legacy conditions](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) assign them: a joined read in its consumer's PR, and a joined write in its written table's owner's PR. The PR also moves its own module's foreign single-owner statements into its repositories as carry-overs. This way, each table's single-owner SQL is gathered in its owner's PR, and that PR's legacy conditions hold.
 
 The alternative, one PR per consuming module, would touch each table's SQL in several PRs and leave owners half-migrated between them.
 
