@@ -114,7 +114,7 @@ So a fragment producer stays a fragment:
 - The map's `fragments` entries list each producer and every consumer repository allowed to import it.
 - A consumer repository may import a listed producer from another module's repository. This is the only import of another module's repository that the rules allow.
 
-Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's module and exported function name, and the consumer's module and function name, raw or Drizzle, direct or through another producer. Its file paths are recorded but are not part of its identity, so a PR may relocate a consumer from its current file to its module's repository. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
+Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's module and exported function name, and the consuming statement's fingerprint, raw or Drizzle, direct or through another producer. A consumer at module scope, such as `REQUEUE_CANDIDATES` in `media/figure-renders.ts`, is a statement like any other. File paths and the enclosing function are recorded but are not part of the identity, so extracting a consuming statement into a repository function, in the same module or another, keeps its edge. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
 
 ### Statements on tables whose owner moves later
 
@@ -139,6 +139,7 @@ The check is a best-effort guard against the common ways SQL ends up in the wron
 
 **Statements.** The test works on statements, not files:
 
+- A literal that is a command-line argument, starting with an option such as `--exclude-table-data=public.agent_session_raw_output` in `operations/pg-tools.ts`, is not SQL and is not classified. A fixture checks that the argument passes while a query on the same table in the same file still fails.
 - A **raw statement** is one SQL command within a string or template literal: a literal is split into commands at top-level semicolons, so a data statement appended after a grant is classified on its own. A command counts when it contains an uppercase SQL keyword (`FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM`, `INSERT INTO`, `TABLE`, `LOCK TABLE`) followed by a mapped relation name, with or without `public.`. A `public.<relation>` anywhere in a command also counts, so grants and casts are seen.
 - A **Drizzle statement** is the outermost call chain that uses a value import of a table or view constant (`pgTable` or `pgView`) from a `schema.ts`. Type-only imports are ignored.
 - A statement's **access** is write for `INSERT`, `UPDATE`, `DELETE`, `LOCK` and the Drizzle `insert`, `update` and `delete`. It is lock when it has `FOR UPDATE`, `FOR SHARE` or `.for()`. Everything else is read.
@@ -166,7 +167,7 @@ The test checks both conditions for every module in the map's `migratedModules` 
 - It compares entries by fingerprint and count, not file, so moving a statement to another file is allowed.
 - It fails when a fingerprint's total count in `legacy` or `exempt` rises, or a fingerprint appears there that the base lacked.
 - It treats `joined` as transfers. Every added `joined` occurrence must match one removed legacy occurrence with the same fingerprint in the same PR, one for one by count. So a second occurrence under an existing fingerprint is a new exception and fails.
-- It compares `fragments` edges by identity. An edge may be removed, or have its file paths change. An edge whose consumer changes module is allowed only as a one-for-one transfer: the consuming statement keeps its fingerprint and moves in the same PR, as when the media sweep's `DELETE … USING` moves to a processing repository with its `versionRemovedSql()` splice. Any other edge identity the base lacked fails.
+- It compares `fragments` edges by identity and count. An edge may be removed, or its consuming statement may move to another function, file or module, keeping its fingerprint: the media sweep's `DELETE … USING` moving to a processing repository with its `versionRemovedSql()` splice keeps its edge. An edge identity the base lacked, or a raised count, fails, so a move that leaves a copy of the consumer behind is caught.
 
 PR-A adds this script to the lint workflow for pull requests, with the PR's base SHA. A base without the map, which is PR-A's own base, passes. The script is transitional: PR-Z removes it once the legacy list is gone.
 
@@ -199,7 +200,7 @@ Reviewers check the gaps; the test documents them in its header.
 
 - Files matching `src/**/*.repository.ts` may not import `transaction` from `#/db/database.ts`, anything from `#/db/authority.ts` apart from its types, any `*.service.ts` file, or any `routes.ts`.
 - For each migrated module, files outside it may not import its `*.repository.ts` files, apart from `db`'s repositories and listed fragment producers.
-- Within a migrated module, only `*.repository.ts` files may import table values from its own `schema.ts`.
+- Within a migrated module, only `*.repository.ts` files may import table values from its own `schema.ts`. The one exception is `db/database.ts`, which imports every `schema.ts` as a namespace to register the tables with Drizzle and owns the `transaction` helper; it runs no queries on them. A fixture checks that the exception covers that file's namespace imports only.
 - Imports of **another** module's table values are left to the policy test until PR-I. Their allowances come from `joined` entries and from legacy statements that stay in place between owner PRs, such as the media worker's claim importing `captureBatches` after PR-D and before PR-E. ESLint cannot follow per-statement allowances. PR-I, with the legacy list gone, adds that rule to ESLint using the `joined` entries' files.
 - Flat config replaces a rule's options rather than merging them, so the config builds one rule entry per module.
 
@@ -322,7 +323,7 @@ There are no runtime effects, migrations or deployment steps.
 - **Rollout.** PRs merge in the order above. Each can be reverted on its own until a later PR builds on its services.
 - **In-flight work.** From PR-A on, new SQL goes in the owner's `*.repository.ts`. Each owner PR's body maps every old function to its new file and name, so other branches can follow on their next merge from `main`. Owner PRs should merge on the day they are green.
 - **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-D to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
-- **BI-033.** No path is exempted for it. Its privilege and ownership commands are exempt by keyword, command by command; any other command it adds that names a mapped relation, such as a catalogue read, needs an exempt entry by fingerprint with a reason, in whichever change lands second.
+- **BI-033.** No path is exempted for it. Its privilege and ownership commands, and its catalogue reads, fall under the command-level rules, so it needs no entries whichever change lands second. Only a command that matches neither rule and names a mapped relation would need an entry, which in-flight code cannot add; such a command would be reviewed as a design change to either plan.
 
 ## Risks and open decisions
 

@@ -130,3 +130,15 @@ Impact check before round 5:
 - The fragment transfer touches `entries-shrink.cjs` and Task 1.7's tests; both are updated.
 - The ESLint change touches the design's ESLint list and PR-I; Task 9 says ESLint is turned on for every module, and the design names the rule PR-I adds.
 - The catalogue rule sits beside the privilege rule; both classify per command.
+
+### Round 5 (2026-12-11, GPT-6.2 Sol, reviewed `dedd1655`, option B bar)
+
+Five blocking findings, all narrow edge cases. All fixed:
+
+1. Fragment edges are now identified by the consuming statement's fingerprint, not its function, so extraction within a module and module-scope consumers keep their edges; a copy left behind fails by count.
+2. `db/database.ts` registers every schema with Drizzle; it has a narrow ESLint exception for namespace imports.
+3. The BI-033 rollout line now points to the command-level rules.
+4. Command-line arguments such as `pg_dump`'s `--exclude-table-data=public.…` are not classified as SQL.
+5. PR-I's policy-test additions and retirements are listed, product tests stay exactly equal, and the shrink tool's tests stay until PR-Z.
+
+Round 5 is the planned cap for plan review. The rounds went from 8, 8 and 8 blockers to 6 and then 5 narrower ones, and round 5 found no critical issue. Round 5's fixes have not been reviewed by a further round.
