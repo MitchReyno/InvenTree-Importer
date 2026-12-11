@@ -206,3 +206,14 @@ Tests and checks on `beb9a54cd`: typecheck, `lint:readability`, `contracts:check
 Impact check of the fixes: the scenario sentence is read by `openspec validate` and the overlap check only; no code reads it, and the code's 256-byte reserve (`TAIL_MARKER_RESERVE_BYTES`) and its test already match. The doc line has no readers. Search `grep -rn "768 KiB\|768\*1024\|786432" intake-server/src docs openspec/specs contracts/src`: no other match. Nothing moved or changed order.
 
 Open items: #720 (token saved during the turn not learned), #763 (trailer test fixtures).
+
+### Round 2 (gpt-6.2-sol on `059f0237f`)
+
+No blocking finding.
+
+1. NON-BLOCKING: stderr's omitted count is measured over the checked text, so withheld markers and placeholders longer than what they replace can make it exceed the bytes read. Mapping kept lines back to raw bytes is beyond a review fix; filed as #764 (Bug, Low) with a `TODO(#764)` in `stderrText`.
+2. NON-BLOCKING: the "opening frame over the step limit" test fed 1.5 MiB of bare `a` bytes, which the child's parser rejects before the recorder sees them. It now sends a valid image-echo tool result of exactly 1.5 MiB; the same marker is asserted.
+
+Impact check of the fixes: a comment and a test fixture; no reader of either. The fixture's frame is `line()`'s usual path (`stdoutChunk`, then `stdoutLine` with the parsed frame), as every other frame in the file.
+
+Open items: #720, #763, #764.

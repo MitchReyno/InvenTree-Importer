@@ -1978,8 +1978,12 @@ test('an opening image echo over the head is not held for it, though its placeho
 test('an opening frame over the step limit is admitted to the head as its marker', async () => {
   const rec = recorder()
   const bytes = 1536 * KIB
-  rec.stdoutChunk(bytes + 1)
-  rec.stdoutLine(Buffer.alloc(bytes, 0x61), undefined)
+  const echo = (data: string) =>
+    claude.toolResult([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+    ])
+  const frame = echo('A'.repeat(bytes - JSON.stringify(echo('')).length))
+  line(rec, frame)
   const sizes: number[] = []
   for (let n = 0; n < 700; n += 1) {
     const frame = storedSized(1024, n)

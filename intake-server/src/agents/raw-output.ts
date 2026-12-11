@@ -826,6 +826,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.checkedLine(first) !== first) {
       tail = firstEnd === -1 ? '' : tail.slice(firstEnd + 1)
     }
+    // TODO(#764): counted over checked text, so withheld markers can inflate it.
     const omitted = utf8Bytes(checked) - utf8Bytes(tail)
     const marker = this.checkedLine(`[raw-output: ${omitted} bytes omitted]`)
     return { text: `${marker}\n${tail}`, omitted }
