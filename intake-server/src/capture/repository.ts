@@ -1371,6 +1371,7 @@ export async function lockCaptureForAgentWrite(
         await snapshot(client, config, batchId)
       } catch (error) {
         // Only an over-limit projection is capacity; anything else stays an unexpected failure.
+        // TODO(#696): decides on the error message; use a typed over-limit error.
         if (error instanceof Error && error.message === 'invalid_contract') {
           fail('capture_capacity', 409)
         }

@@ -2034,6 +2034,29 @@ test('a failed request another sweep settles between passes clears the settle ru
   await settleMatch(fixture, reader)
   await pass()
   assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
+  assert.deepEqual([log.records[1]!.settled, log.records[1]!.superseded], [2, 0])
+})
+
+test('a failed request a newer one replaced between passes counts as superseded', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const log = recordingLog()
+  const { capture, a } = await operatorLots(fixture, MPN)
+  const { pass } = matchSweepRuns(
+    fixture.api.pool,
+    fixture.config,
+    async () => {
+      throw new Error('search_failed')
+    },
+    log,
+  )
+  await pass()
+  // A newer check replaces lot A's failed request; another sweep discards it and settles the rest.
+  await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
+  await dueNow(fixture)
+  await settleMatch(fixture, reader)
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
+  assert.deepEqual([log.records[1]!.settled, log.records[1]!.superseded], [1, 1])
 })
 
 test('a failed drift scan recovers on the next pass that scans an empty queue', async (t) => {

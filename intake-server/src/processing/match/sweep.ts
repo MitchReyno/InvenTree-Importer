@@ -117,9 +117,9 @@ function settleFailures(log: EventLog) {
 
   return {
     keys: () => [...failed.values()],
-    departed(keys: readonly MatchRequestKey[]) {
+    departed(keys: ReadonlyArray<MatchRequestKey & { how: 'settled' | 'superseded' }>) {
       for (const key of keys) {
-        leave(key, 'settled')
+        leave(key, key.how)
       }
     },
     outcome(outcome: MatchOutcome) {

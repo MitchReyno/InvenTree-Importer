@@ -139,6 +139,7 @@ function addAggregateErrors(record: ErrorRecord, errors: unknown, depth: number,
   }
   const recorded: ErrorRecord[] = []
   let omitted = 0
+  // TODO(#693): an entry getter that throws escapes here; read entries safely.
   for (const [index, child] of errors.entries()) {
     const fits = index < MAX_AGGREGATE_ERRORS && walk.nodes < MAX_ERROR_NODES
     if (!fits || depth >= MAX_CAUSE_DEPTH || walk.visited.has(child)) {

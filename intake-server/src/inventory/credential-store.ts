@@ -159,6 +159,7 @@ export async function requireStableAncestors(directory: string | undefined) {
   let ancestor = dirname(directory)
   for (;;) {
     // Ancestors that don't exist yet are created later, top-down, each checked as it is made.
+    // TODO(#697): any lstat error, not only ENOENT, is taken as an ancestor not yet made.
     if (await lstat(ancestor).catch(() => undefined)) {
       await requireStableAncestor(ancestor)
     }
@@ -517,6 +518,7 @@ export async function servesOutside(directory: string | undefined) {
 function parseSaved(text: string, savedAt: string) {
   let value: unknown
   try {
+    // TODO(#692): the parser error, which quotes the input, can carry part of an unregistered token.
     value = JSON.parse(text)
   } catch (error) {
     throw new SecretStoreError('secret_file_invalid', { cause: error })

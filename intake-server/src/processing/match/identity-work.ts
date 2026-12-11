@@ -771,6 +771,7 @@ export async function applyPendingIdentityWork(
         outcomes.push(outcome)
       }
     } catch (error) {
+      // TODO(#698): later failures in the pass are dropped, and the caller swallows the first.
       failure ??= error
     }
   }

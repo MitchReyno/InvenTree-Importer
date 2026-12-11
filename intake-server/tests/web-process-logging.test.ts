@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -22,8 +22,8 @@ async function freePort() {
   return address.port
 }
 
-/** The real web entry point, with its stdout and stderr kept apart. */
-function web(env: Record<string, string>) {
+/** The real web entry point, with stdout and stderr kept apart, reaped however the test ends. */
+function web(t: TestContext, env: Record<string, string>) {
   const child = spawn(process.execPath, ['--import', 'tsx', MAIN], {
     env: {
       PATH: process.env.PATH,
@@ -32,6 +32,13 @@ function web(env: Record<string, string>) {
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))])
+    }
   })
   const output = { stdout: '', stderr: '' }
   child.stdout.on('data', (bytes) => (output.stdout += String(bytes)))
@@ -48,8 +55,8 @@ const records = (text: string) =>
 test(
   'an unknown log level refuses startup with exactly one record',
   { timeout: 40000 },
-  async () => {
-    const { child, output } = web({
+  async (t) => {
+    const { child, output } = web(t, {
       INTAKE_LOG_LEVEL: 'loud',
       INTAKE_ORIGIN: 'http://127.0.0.1:4399',
     })
@@ -67,9 +74,9 @@ test(
 test(
   'the web process at level error still writes web_draining on SIGTERM and exits 0',
   { timeout: 60000 },
-  async () => {
+  async (t) => {
     const port = await freePort()
-    const { child, output } = web({
+    const { child, output } = web(t, {
       INTAKE_LOG_LEVEL: 'error',
       // A short key that occurs inside the ready line's fixed text.
       INTAKE_DEV_API_KEY: 'local',
@@ -97,10 +104,10 @@ test(
 test(
   'a refused database connection refuses startup with its cause, and never the password',
   { timeout: 60000 },
-  async () => {
+  async (t) => {
     const port = await freePort()
     const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@127.0.0.1:${port}/intake`
-    const { child, output } = web({
+    const { child, output } = web(t, {
       INTAKE_ORIGIN: `http://127.0.0.1:${await freePort()}`,
       INTAKE_DATABASE_URL: databaseUrl,
     })

@@ -499,6 +499,7 @@ export function matchReader(target: MatchTarget): MatchReader {
       }
       return { kind: 'found', count, rows }
     } catch (error) {
+      // TODO(#695): an unexpected error, a programming fault included, counts as transport.
       return unavailable(error)
     }
   }
@@ -523,6 +524,7 @@ export function matchReader(target: MatchTarget): MatchReader {
       }
       return { kind: 'found', value }
     } catch (error) {
+      // TODO(#695): an unexpected error, a programming fault included, counts as transport.
       return unavailable(error)
     }
   }

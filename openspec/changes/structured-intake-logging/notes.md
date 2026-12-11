@@ -455,3 +455,29 @@ Mitch asked that this pass is always done by the author, not a subagent; both ea
 ### Review bar change (decision by Mitch)
 
 From review round 3 on, edge-case redaction findings are non-blocking: each is filed as a `known-issue` GitHub issue with a priority, not fixed in the loop. Only a token or key reaching a log line on an ordinary path, as written in a common error, still blocks. Round 2 was already running under the earlier bar, so its redaction edge cases are sorted the same way when it returns.
+
+## 2026-12-11 — PR-A review round 2 (GPT-6.2 Sol, at 6de54f6a7): 6 blocking
+
+The first attempt at round 2 hung: `codex exec` waited on an open stdin. It was stopped and rerun with stdin closed, at 6de54f6a7. Round 2 confirmed all round 1 fixes.
+
+1. **Important: the launcher split records past 8,192 characters.** `createLineWriter` now holds a line up to the server's 64 KB record cap. Regression: a 9 KB `request_failed` split across two chunks renders as one line with its cause.
+2. **Important: the renderer dropped an AggregateError's errors.** Each aggregate error now renders one step deeper, with its own context, detail and causes, plus "and N more errors" when the record capped them. Regression: a `MatchDeferFailed` whose aggregate holds the search failure and a save failure with a database cause.
+3. **Important: the fixed small record kept every binding, and its tests never forced it.** Steps 1–4 always fit unless the bindings are oversized, since `identityOf` keeps only short identities for at most 20 nodes. So only oversized child bindings reach step 5. Step 5 now writes only time, level, role and event. Both tests force it with five bindings at the string cap, in a character JSON writes as six bytes, and assert `record_omitted` and the exact keys unconditionally. Both fail against the previous logger.
+4. **Minor: the web process test could leave its child running.** The spawn helper registers a cleanup that kills and reaps the child, waiting at most 5 s, as soon as it spawns.
+5. **Minor: departures read from storage all counted as settled.** `departedRequests` now reads each key's stored settlement: `discarded` is superseded, any other settlement is settled. Regressions: another sweep settling counts 2 settled and 0 superseded; a newer check replacing one failed request counts 1 and 1. The second fails when every departure is counted as settled.
+6. **Minor: ARCHITECTURE overstated what a request record carries.** It now says one terminal record per request that reaches `onRequest`, subject to level, plus a separate `request_failed` for an attempted 500.
+
+Non-blocking, filed:
+
+- [#692](https://github.com/MitchReyno/InvenTree-Importer/issues/692) (Medium): a malformed saved-token file's parser error can quote part of the token before it is registered. This is a redaction edge case, filed rather than fixed, by Mitch's decision.
+- [#693](https://github.com/MitchReyno/InvenTree-Importer/issues/693) (Low): an `AggregateError` entry getter that throws escapes the serializer.
+
+The task 3 audit's open items are now filed too: [#694](https://github.com/MitchReyno/InvenTree-Importer/issues/694) (typed unavailable results drop their cause), [#695](https://github.com/MitchReyno/InvenTree-Importer/issues/695) (match reads count any error as transport), [#696](https://github.com/MitchReyno/InvenTree-Importer/issues/696) (message comparison in Capture), [#697](https://github.com/MitchReyno/InvenTree-Importer/issues/697) (any `lstat` error taken as a missing ancestor) and [#698](https://github.com/MitchReyno/InvenTree-Importer/issues/698) (identity work keeps only its first failure; planned fix in task 5). Each single-site defect has its `TODO(#n)`.
+
+### Adversarial pass on the round 2 fixes (by hand)
+
+- Line writer: the cap counts characters, and a 64 KB record has at most that many; a line past it without a newline is still released, so memory stays bounded.
+- Aggregate rendering: the error record bounds the recursion (depth 5, 20 nodes), JSON can't be cyclic, and entries that aren't error records are filtered out.
+- The fixed small record now loses its bindings, but only an oversized-binding record reaches it; steps 1–4 keep them.
+- Test cleanup kills only a child still running, so it cannot race the test's own SIGTERM.
+- `departedRequests` now returns every stored generation for the failed lots, a few rows each; a key whose row has gone counts as settled.

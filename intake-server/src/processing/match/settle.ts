@@ -833,19 +833,31 @@ export async function settlePendingSearches(
 }
 
 /**
- * The keys among `keys` whose request has left the pending set by any route: settled, discarded
- * by another sweep, or removed. Read from storage, so a request another process settled counts.
+ * The keys among `keys` whose request has left the pending set by any route, with how: a request
+ * settled `discarded` was superseded, any other settlement settled it. Read from storage, so a
+ * request another process settled counts.
  */
 export async function departedRequests(pool: Pool, keys: readonly MatchRequestKey[]) {
   if (keys.length === 0) {
     return []
   }
-  const pending = await pool.query<{ lot_id: string; generation: string }>(
-    `SELECT lot_id::text AS lot_id, generation::text AS generation
+  const rows = await pool.query<{ lot_id: string; generation: string; settlement: string | null }>(
+    `SELECT lot_id::text AS lot_id, generation::text AS generation, settlement
      FROM public.processing_match_search
-     WHERE settlement IS NULL AND lot_id::text = ANY($1::text[])`,
+     WHERE lot_id::text = ANY($1::text[])`,
     [keys.map((key) => key.lotId)],
   )
-  const stillPending = new Set(pending.rows.map((row) => `${row.lot_id}:${row.generation}`))
-  return keys.filter((key) => !stillPending.has(`${key.lotId}:${key.generation}`))
+  const stored = new Map(
+    rows.rows.map((row) => [`${row.lot_id}:${row.generation}`, row.settlement]),
+  )
+  const departed: Array<MatchRequestKey & { how: 'settled' | 'superseded' }> = []
+  for (const key of keys) {
+    const settlement = stored.get(`${key.lotId}:${key.generation}`)
+    if (settlement === null) {
+      continue
+    }
+    // A row no longer stored cannot be pending; it left without a recorded settlement.
+    departed.push({ ...key, how: settlement === 'discarded' ? 'superseded' : 'settled' })
+  }
+  return departed
 }

@@ -303,56 +303,42 @@ test('a record that fits once causes are reduced keeps every cause identity', ()
   )
 })
 
+/** Every binding at the string cap in a character JSON writes as six bytes: too large for any record. */
+const OVERSIZED_BINDINGS = {
+  request_id: '\u0001'.repeat(4096),
+  batch_id: '\u0001'.repeat(4096),
+  lot_id: '\u0001'.repeat(4096),
+  session_id: '\u0001'.repeat(4096),
+  job_id: '\u0001'.repeat(4096),
+}
+
 test('a record that cannot fit falls back to the fixed small record, within the byte cap', () => {
   const log = recordingLog()
-  // Five aggregate errors whose names alone are 4096 three-byte characters each.
-  const causes = Array.from({ length: 5 }, () => {
-    const error = new Error('é'.repeat(4096))
-    error.name = '€'.repeat(4096)
-    return error
-  })
-  const aggregate = new AggregateError(causes, 'many')
-  const top = new TestFailure('t'.repeat(4096), { cause: aggregate })
-  const nested = new TestFailure('outer', {
-    cause: new TestFailure('"\\"'.repeat(3000), { cause: top }),
-  })
-  log.write('match_scan_failed', { error: nested })
+  log
+    .child(OVERSIZED_BINDINGS)
+    .write('match_scan_failed', { error: new TestFailure('t'.repeat(4096)) })
   const line = log.lines[0]!
   assert.ok(Buffer.byteLength(line, 'utf8') <= MAX_RECORD_BYTES)
   const record = single(log)
-  assert.ok(record.error)
-  assert.equal((record.error as ErrorRecord).type, 'TestFailure')
+  assert.ok('record_omitted' in record, line.slice(0, 200))
+  assert.deepEqual(record.error, { type: 'TestFailure', code: 'test_failure' })
 })
 
-test('the fixed small record holds only the envelope, the leading identity and what was omitted', () => {
-  const log = recordingLog()
-  const huge = Array.from({ length: 40 }, () => new Error('z'.repeat(4096)))
-  for (const error of huge) {
-    error.name = '€'.repeat(256)
-  }
-  const nodes: Error[] = []
-  let chain: Error = new AggregateError(huge.slice(0, 5), 'a')
-  for (let index = 0; index < 5; index += 1) {
-    chain = new AggregateError([chain, ...huge.slice(index * 5, index * 5 + 4)], 'b')
-    nodes.push(chain)
-  }
-  log.write('match_settle_failed', {
-    lot_id: 'L'.repeat(4096),
-    generation: 'G'.repeat(4096),
-    error: new TestFailure('m'.repeat(4096), { cause: chain }),
-  })
-  const record = single(log)
-  assert.ok(Buffer.byteLength(log.lines[0]!, 'utf8') <= MAX_RECORD_BYTES)
-  if ('record_omitted' in record) {
+test('the fixed small record holds only the base envelope, the leading identity and what was omitted', () => {
+  for (const fields of [{ error: new TestFailure('m') }, {}]) {
+    const log = recordingLog()
+    log.child(OVERSIZED_BINDINGS).write('match_scan_failed', fields)
+    const record = single(log)
     const { time: _time, ...rest } = record
-    assert.deepEqual(Object.keys(rest).sort(), [
-      'error',
-      'event',
-      'level',
-      'record_omitted',
-      'role',
-    ])
-    assert.deepEqual(record.error, { type: 'TestFailure', code: 'test_failure' })
+    const expected = ['event', 'level', 'record_omitted', 'role']
+    assert.deepEqual(
+      Object.keys(rest).sort(),
+      'error' in fields ? ['error', ...expected] : expected,
+    )
+    assert.equal(rest.event, 'match_scan_failed')
+    const omitted = rest.record_omitted as { bytes: number; errors: number }
+    assert.ok(omitted.bytes > MAX_RECORD_BYTES)
+    assert.equal(omitted.errors, 'error' in fields ? 1 : 0)
   }
 })
 

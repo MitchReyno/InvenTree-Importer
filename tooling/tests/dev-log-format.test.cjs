@@ -239,6 +239,63 @@ test('chunks join into lines, a trailing piece waits, and a huge piece is releas
   assert.deepEqual(overflow, ['123456789'])
 })
 
+test('an aggregate error shows each of its errors, with their causes', () => {
+  const line = JSON.stringify({
+    level: 'warn',
+    role: 'web',
+    event: 'match_scan_failed',
+    error: {
+      type: 'MatchDeferFailed',
+      code: 'match_defer_failed',
+      message: 'match_defer_failed',
+      cause: {
+        type: 'AggregateError',
+        message: 'match_defer_failed',
+        errors: [
+          { type: 'Error', message: 'search_failed' },
+          {
+            type: 'Error',
+            message: 'save failed',
+            cause: { type: 'DatabaseError', code: '57P01', message: 'terminating connection' },
+          },
+        ],
+        more_errors: 2,
+      },
+    },
+  })
+  const rendered = plain(line, 'api')
+  assert.match(rendered, /error 1: Error: search_failed/)
+  assert.match(rendered, /error 2: Error: save failed/)
+  assert.match(rendered, /cause: DatabaseError 57P01: terminating connection/)
+  assert.match(rendered, /and 2 more errors/)
+})
+
+test('an envelope record past 8 KB, split across chunks, renders whole with its cause', () => {
+  const lines = []
+  const writer = createLineWriter((line) => lines.push(line))
+  const record = JSON.stringify({
+    time: new Date(2026, 11, 8, 9, 30, 15).toISOString(),
+    level: 'error',
+    role: 'web',
+    event: 'request_failed',
+    error: {
+      type: 'UnexpectedError',
+      code: 'unexpected_error',
+      cause: {
+        type: 'DatabaseError',
+        code: '23505',
+        message: 'duplicate key',
+        detail: 'x'.repeat(9000),
+      },
+    },
+  })
+  assert.ok(record.length > 9000)
+  writer.push(record.slice(0, 5000))
+  writer.push(record.slice(5000) + '\n')
+  assert.equal(lines.length, 1)
+  assert.match(plain(lines[0], 'api'), /DatabaseError 23505: duplicate key/)
+})
+
 test('launch renders child lines and still watches the original ready text', async () => {
   const previous = process.env.NO_COLOR
   process.env.NO_COLOR = '1'

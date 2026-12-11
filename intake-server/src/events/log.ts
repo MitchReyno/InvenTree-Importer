@@ -251,10 +251,16 @@ function fittedLine(envelope: LogRecord, fields: LogRecord): string {
   const identity = leading
     ? { type: leading.type, ...(leading.code ? { code: leading.code } : {}) }
     : undefined
-  return line({
+  // Without the bindings, which a child logger can make too large on their own.
+  const { time, level, role, event } = envelope
+  return `${JSON.stringify({
+    time,
+    level,
+    role,
+    event,
     ...(identity && errorKey ? { [errorKey]: identity } : {}),
     record_omitted: omitted,
-  })
+  })}\n`
 }
 
 function formatRecord(

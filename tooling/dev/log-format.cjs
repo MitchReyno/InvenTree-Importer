@@ -294,17 +294,16 @@ function deepestStack(error) {
 }
 
 /**
- * The lines shown under an error record: its context and detail, then each cause in turn,
- * indented one step deeper, and the stack of the deepest error that has one.
+ * The lines shown under an error record: its context and detail, then each aggregate error and
+ * each cause in turn, one step deeper, and the stack of the deepest error in the main chain.
  */
 function errorLines(error) {
   const lines = []
   const withStack = deepestStack(error)
-  let node = error
-  for (let depth = 0; isErrorRecord(node); depth += 1) {
+  const walk = (node, depth, label) => {
     const indent = ' '.repeat(4 + depth * 2)
-    if (depth > 0) {
-      lines.push(`${indent.slice(2)}cause: ${errorSummary(node)}`)
+    if (label !== null) {
+      lines.push(`${indent.slice(2)}${label}: ${errorSummary(node)}`)
     }
     if (node.context && typeof node.context === 'object') {
       lines.push(`${indent}context: ${renderFields(node.context)}`)
@@ -315,8 +314,16 @@ function errorLines(error) {
     if (node === withStack) {
       lines.push(...continued(`${indent}stack: `, node.stack))
     }
-    node = node.cause
+    const children = Array.isArray(node.errors) ? node.errors.filter(isErrorRecord) : []
+    children.forEach((child, index) => walk(child, depth + 1, `error ${index + 1}`))
+    if (typeof node.more_errors === 'number' && node.more_errors > 0) {
+      lines.push(`${indent}and ${node.more_errors} more errors`)
+    }
+    if (isErrorRecord(node.cause)) {
+      walk(node.cause, depth + 1, 'cause')
+    }
   }
+  walk(error, 0, null)
   return lines.map(flattenMessage)
 }
 
@@ -430,8 +437,14 @@ function formatLogLine(line, { service, color = false, now = () => new Date() } 
   return [`${head} ${flattenMessage(record.message)}${fieldText}`, ...detail].join('\n')
 }
 
-/** Holds a chunk that ends mid-line. A line with no newline is shown once the stream ends. */
-function createLineWriter(onLine, { maxPending = 8192 } = {}) {
+/** The server's largest record, in bytes (`MAX_RECORD_BYTES` in intake-server/src/events/log.ts). */
+const MAX_RECORD_BYTES = 64 * 1024
+
+/**
+ * Holds a chunk that ends mid-line, so a record up to the server's cap renders whole however the
+ * pipe splits it. A line with no newline is shown once the stream ends.
+ */
+function createLineWriter(onLine, { maxPending = MAX_RECORD_BYTES } = {}) {
   let pending = ''
   function take(line) {
     if (line.length > 0) {
