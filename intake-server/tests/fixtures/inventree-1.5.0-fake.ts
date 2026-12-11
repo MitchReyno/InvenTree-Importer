@@ -181,11 +181,12 @@ export async function commitDeferredLinks(pool: Pool) {
     let committed = 0
     for (const link of pending.rows as { item: string; hash: string }[]) {
       if (!(await keyOwner(client, link.hash))) {
-        await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [
-          link.item,
-          link.hash,
-        ])
-        committed += 1
+        // A link to an item deleted meanwhile changes nothing, as InvenTree refuses it.
+        const stored = await client.query(
+          'UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1',
+          [link.item, link.hash],
+        )
+        committed += stored.rowCount ?? 0
       }
     }
     return committed
@@ -198,6 +199,32 @@ export async function commitDeferredLinks(pool: Pool) {
  */
 export async function dropDeferredLinks(pool: Pool) {
   return (await pool.query('DELETE FROM fake_deferred_link')).rowCount ?? 0
+}
+
+/** Someone takes stock from an item, so its quantity no longer matches the create. */
+export async function takeFromItem(pool: Pool, item: string) {
+  await pool.query(
+    'UPDATE fake_stock SET quantity = (quantity::numeric + 1)::text WHERE pk = $1',
+    [item],
+  )
+}
+
+/**
+ * Someone deletes an item, with its attachments, so reads of it answer 404 and its barcode is
+ * gone, as InvenTree's delete does.
+ */
+export async function deleteItem(pool: Pool, item: string) {
+  await transaction(pool, async (client) => {
+    if ((await client.query("SELECT to_regclass('fake_attachment') AS t")).rows[0].t) {
+      await client.query('DELETE FROM fake_attachment WHERE stock = $1', [item])
+    }
+    // Stock attachments share Part attachments' table, keyed by the item (stock PKs start at 7101,
+    // Part PKs at 8101).
+    if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
+      await client.query('DELETE FROM fake_part_attachment WHERE part = $1', [item])
+    }
+    await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
+  })
 }
 
 /** Another writer links its own barcode to an item, as a person scanning a label would. */

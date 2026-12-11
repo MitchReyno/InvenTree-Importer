@@ -1,4 +1,4 @@
-import type { SupportedState } from './effects-state.ts'
+import { dependencyReady, type SupportedState } from './effects-state.ts'
 
 /** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
@@ -6,8 +6,13 @@ export interface LinkFacts {
   resent: boolean
   /** The `sequence` of the latest link intent that may have reached InvenTree. */
   latestLink: number | null
-  /** The `sequence` of an item read after that link which found another barcode on the item. */
-  labelSeen: number | null
+  /**
+   * The `sequence` of the latest item read after that link that stopped a resend: it showed
+   * another barcode, or answered nothing provable (the item gone, or an unreadable reply).
+   */
+  resendBlocked: number | null
+  /** The link's stock line, whose readiness gates a resend as it gates apply. */
+  stockKey: string
   /** The latest read-back receipt and its verify intent. */
   receipt: {
     sequence: number
@@ -18,7 +23,7 @@ export interface LinkFacts {
 
 export type LinkState = Pick<
   SupportedState,
-  'operationKey' | 'kind' | 'certainty' | 'remotePks' | 'conflict' | 'linkFacts'
+  'operationKey' | 'kind' | 'certainty' | 'remotePks' | 'conflict' | 'linkFacts' | 'verification'
 >
 
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'
@@ -43,18 +48,19 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   const noOwnerAfter = (sequence: number) =>
     facts.receipt?.outcome === 'missing_or_changed' && facts.receipt.sequence > sequence
 
-  // A barcode on the item stops any resend, so only a newer read-back can settle the link.
-  if (facts.labelSeen !== null) {
-    return noOwnerAfter(facts.labelSeen) ? 'settle_without_link' : 'verify_effect'
+  // An item read that stopped a resend needs a newer read-back before the link can settle.
+  if (facts.resendBlocked !== null) {
+    return noOwnerAfter(facts.resendBlocked) ? 'settle_without_link' : 'verify_effect'
   }
   if (!noOwnerAfter(facts.latestLink ?? 0)) {
     return 'verify_effect'
   }
-  if (facts.resent) {
-    return 'settle_without_link'
-  }
+  const stock = states.find((item) => item.operationKey === facts.stockKey)
+  // The journal admits one unknown per run, so this guards a state no run should reach.
   const otherUnknown = states.some(
     (item) => item.certainty === 'unknown' && item.operationKey !== state.operationKey,
   )
-  return otherUnknown ? 'verify_effect' : 'resend_link'
+  // Apply resends only what this offers: one unused resend on a ready stock line.
+  const resendable = !facts.resent && dependencyReady(stock) && !otherUnknown
+  return resendable ? 'resend_link' : 'settle_without_link'
 }

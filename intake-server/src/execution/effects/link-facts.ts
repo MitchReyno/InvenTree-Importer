@@ -60,17 +60,21 @@ export async function linkFactsFor(client: Pool | PoolClient, runId: string, pla
     const own = intents.filter((row) => row.operationKey === link.operationKey)
     const sent = own.filter((row) => row.kind === 'create' && row.certainty !== 'none')
     const latestLink = sent.at(-1)?.sequence ?? null
-    const latestRead = own.filter((row) => row.kind === 'read' && itemRead(row)).at(-1)
+    // Only a read with a retained reply can have stopped a resend.
+    const latestRead = own
+      .filter((row) => row.kind === 'read' && row.status !== null && itemRead(row))
+      .at(-1)
     const receipt = receipts.filter((row) => row.operationKey === link.operationKey).at(-1)
     facts.set(link.operationKey, {
       resent: sent.some((row) => row.recoveryKind === 'resend_link'),
       latestLink,
-      labelSeen:
+      resendBlocked:
         latestRead &&
         latestRead.sequence > (latestLink ?? 0) &&
-        showsAnotherBarcode(latestRead, String(link.input.barcode))
+        stopsResend(latestRead, String(link.input.barcode))
           ? latestRead.sequence
           : null,
+      stockKey: link.dependencies[0],
       receipt: receipt
         ? { sequence: receipt.sequence, intentId: receipt.intentId, outcome: receipt.outcome }
         : null,
@@ -83,11 +87,12 @@ function itemRead(row: { requestBytes: Buffer }) {
   return itemReadSpecification(row.requestBytes) !== null
 }
 
-function showsAnotherBarcode(
+/** An item read that shows another barcode, or proves nothing about the item's barcode. */
+function stopsResend(
   row: { requestBytes: Buffer; status: number | null; responseBytes: Buffer | null },
   barcode: string,
 ) {
   const spec = itemReadSpecification(row.requestBytes)
   const hash = spec ? itemBarcodeHash(row.status, row.responseBytes, spec.pk) : null
-  return hash !== null && hash !== '' && hash !== keyHash(barcode)
+  return hash === null || (hash !== '' && hash !== keyHash(barcode))
 }

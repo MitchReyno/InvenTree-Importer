@@ -197,7 +197,7 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 ### Requirement: Every unsettled link can make progress
 
-Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it. When its one resend is spent, or another barcode stopped it, and a newer read-back found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send no write and SHALL scan the key once more. Only if that scan finds no owner SHALL it settle the link as `link_not_attributed`, keeping the stock confirmed and never sending its stock attachments.
+Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it, and SHALL offer a resend only when apply would send it. When its one resend is spent or can't run, and a newer read-back found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send no write, SHALL scan the key once more, and only on a scan finding no owner SHALL settle the link as `link_not_attributed`.
 
 #### Scenario: Resent link lost again
 
@@ -210,6 +210,12 @@ Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that
 - **GIVEN** a lost link, a resend stopped because the item now carries another barcode, and a later read-back that finds no owner
 - **WHEN** the operator chooses a recovery
 - **THEN** `settle_without_link` is offered rather than another resend.
+
+#### Scenario: Stock line found changed
+
+- **GIVEN** a lost link with `resend_link` offered, and a verification of its stock line that finds it changed or can't read it
+- **WHEN** the operator next chooses a recovery
+- **THEN** `settle_without_link` is offered and `resend_link` is refused.
 
 #### Scenario: Key on another item at settle
 

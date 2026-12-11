@@ -33,6 +33,8 @@ type Event =
   | { kind: 'cancel' }
   | { kind: 'stop' }
   | { kind: 'foreign_key' }
+  | { kind: 'take_stock' }
+  | { kind: 'delete_stock' }
   | { kind: 'crash' }
 
 const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? 12)
@@ -43,6 +45,8 @@ const ATTEMPTS = 10
 const DRAIN_ROUNDS = 10
 // The drain's stopped resends make no progress, so it gets a round back for each.
 const DRAIN_STOPS = 2
+// Operator checks and changed items in the drain are extra rounds too.
+const DRAIN_EXTRAS = 3
 
 /**
  * `lost_links` loses every link send until a late commit lands it, so seeds reach a lost resend,
@@ -100,8 +104,14 @@ function event(next: () => number, phase: string, kind: string, settling: boolea
   if (roll < 0.94) {
     return { kind: 'cancel' }
   }
-  if (roll < 0.975) {
+  if (roll < 0.965) {
     return { kind: 'foreign_key' }
+  }
+  if (roll < 0.972) {
+    return { kind: 'take_stock' }
+  }
+  if (roll < 0.975) {
+    return { kind: 'delete_stock' }
   }
   if (roll < 0.985) {
     return { kind: 'stop' }
@@ -110,16 +120,22 @@ function event(next: () => number, phase: string, kind: string, settling: boolea
 }
 
 /**
- * What lands while the run is idle between attempts: mostly a label or a late link, the events
- * a recovery choice was made without seeing.
+ * What lands while the run is idle between attempts: mostly a label, a changed or deleted item or
+ * a late link, the events a recovery choice was made without seeing.
  */
 function idleEvent(next: () => number): Event | null {
   const roll = next()
   if (roll < 0.3) {
     return null
   }
-  if (roll < 0.6) {
+  if (roll < 0.52) {
     return { kind: 'foreign_key' }
+  }
+  if (roll < 0.57) {
+    return { kind: 'take_stock' }
+  }
+  if (roll < 0.6) {
+    return { kind: 'delete_stock' }
   }
   if (roll < 0.65) {
     return { kind: 'commit_late_link' }
@@ -136,8 +152,15 @@ function idleEvent(next: () => number): Event | null {
 
 class Crash extends Error {}
 
-/** Each foreign-keyed item, with how many requests the fake had answered when it was keyed. */
-type Foreign = Map<string, number>
+/** What happened to items outside the journal. */
+interface World {
+  /** Each item another label keyed, with how many requests the fake had answered by then. */
+  labels: Map<string, number>
+  /** Items whose stock someone took or deleted. */
+  disturbed: Set<string>
+  /** Items someone deleted. */
+  deleted: Set<string>
+}
 
 /** The supervisor's stop signal for the current attempt. */
 interface Supervisor {
@@ -148,7 +171,7 @@ async function land(
   f: FourthEffects,
   runId: string,
   step: Event,
-  foreign: Foreign,
+  world: World,
   supervisor: Supervisor,
 ) {
   if (step.kind === 'fault') {
@@ -163,11 +186,22 @@ async function land(
     await transaction(f.fixture.db.pool, (client) =>
       cancelRun(client, runId, f.fixture.identity.actor),
     ).catch(() => undefined)
+  } else if (step.kind === 'take_stock' || step.kind === 'delete_stock') {
+    const [item] = await f.fixture.fake.items()
+    if (item) {
+      await (step.kind === 'take_stock'
+        ? f.fixture.fake.takeFromItem(item.pk)
+        : f.fixture.fake.deleteItem(item.pk))
+      world.disturbed.add(item.pk)
+      if (step.kind === 'delete_stock') {
+        world.deleted.add(item.pk)
+      }
+    }
   } else if (step.kind === 'foreign_key') {
     const unkeyed = (await f.fixture.fake.items()).find((item) => item.barcode_hash === '')
     if (unkeyed) {
       await f.fixture.fake.keyItem(unkeyed.pk, `FOREIGN-${unkeyed.pk}`)
-      foreign.set(unkeyed.pk, (await f.fixture.fake.records()).length)
+      world.labels.set(unkeyed.pk, (await f.fixture.fake.records()).length)
     }
   } else {
     throw new Crash('crash')
@@ -184,11 +218,12 @@ async function land(
  * - while the run's key names the line's item, its link is unknown or confirmed. The one
  *   exception is a link the operator settled as `link_not_attributed`, which a lost link may
  *   still land on (a recorded residual risk of design D4);
- * - a link is settled unlinked only once its resend went out, or another label was put on the
- *   item;
- * - an unknown create leaves the run requiring recovery.
+ * - a link is settled unlinked only once its resend went out, or something stopped it: another
+ *   label, a changed or deleted item, or an item read that proved nothing;
+ * - an unknown create leaves the run requiring recovery, and a run holds at most one unknown
+ *   effect (the journal refuses every create while one exists, except the link's own resend).
  */
-async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
+async function invariants(f: FourthEffects, runId: string, world: World) {
   const creates = await f.requests('POST', '/api/stock/')
   assert.ok(creates.length <= 1, 'the line is created at most once')
   const links = await f.requests('POST', '/api/barcode/link/')
@@ -202,21 +237,27 @@ async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
   const link = states.find((state) => state.operationKey === linkEffectKey(f.capture.a.id))!
   const keyedLineItem = keyed.some((item) => stock.remotePks.includes(item.pk))
   if (link.conflict === 'link_not_attributed') {
-    const labelled = stock.remotePks.some((pk) => foreign.has(pk))
-    assert.ok(links.length === 2 || labelled, 'a link is settled unlinked only after its resend')
+    const stopped =
+      stock.remotePks.some((pk) => world.labels.has(pk) || world.disturbed.has(pk)) ||
+      (await unprovableItemReads(f, runId)) > 0
+    assert.ok(links.length === 2 || stopped, 'a link is settled unlinked only after its resend')
   }
   if (keyedLineItem && link.conflict !== 'link_not_attributed') {
     assert.notEqual(link.certainty, 'none', 'a link that keyed the line item is never unwritten')
   }
+  // Someone may delete the item afterwards, taking its barcode with it.
+  const itemExists = items.some((item) => stock.remotePks.includes(item.pk))
   if (link.certainty === 'confirmed') {
     assert.equal(stock.certainty, 'confirmed')
+  }
+  if (link.certainty === 'confirmed' && itemExists) {
     assert.deepEqual(
       keyed.map((item) => item.pk),
       stock.remotePks,
     )
   }
   const records = await f.fixture.fake.records()
-  for (const [pk, keyedAt] of foreign) {
+  for (const [pk, keyedAt] of world.labels) {
     records.forEach((sent, index) => {
       if (
         index < keyedAt ||
@@ -232,10 +273,47 @@ async function invariants(f: FourthEffects, runId: string, foreign: Foreign) {
       assert.ok(!readAfterLabel, `no link is sent to item ${pk} after a read showed its label`)
     })
   }
-  if (states.some((state) => state.certainty === 'unknown')) {
+  const unknowns = states.filter((state) => state.certainty === 'unknown')
+  assert.ok(unknowns.length <= 1, 'a run holds at most one unknown effect')
+  if (unknowns.length) {
     assert.equal((await f.snapshot(runId)).state, 'recovery_required')
   }
   return { stock, link }
+}
+
+/** Item reads before a link that answered something other than a 200. */
+async function unprovableItemReads(f: FourthEffects, runId: string) {
+  const { rows } = await f.fixture.db.pool.query(
+    `SELECT count(*)::int AS n FROM executor_supported_intent i
+       JOIN executor_supported_result r ON r.intent_id = i.id
+      WHERE i.run_id = $1 AND convert_from(i.request_bytes, 'UTF8') LIKE '%"before_link"%'
+        AND r.status IS DISTINCT FROM 200 AND r.outcome = 'response'`,
+    [runId],
+  )
+  return rows[0].n as number
+}
+
+/** The journal facts an applied recovery must add to: intents, receipts and conflicts. */
+async function journalFacts(f: FourthEffects, runId: string) {
+  const { rows } = await f.fixture.db.pool.query(
+    `SELECT (SELECT count(*) FROM executor_supported_intent WHERE run_id = $1)
+          + (SELECT count(*) FROM executor_supported_assessment WHERE run_id = $1)
+          + (SELECT count(*) FROM executor_supported_conflict WHERE run_id = $1) AS n`,
+    [runId],
+  )
+  return Number(rows[0].n)
+}
+
+/**
+ * An offered recovery that runs without interruption changes the journal: Review never offers a
+ * recovery that apply then skips.
+ */
+async function assertProgress(f: FourthEffects, runId: string, before: number, action: string) {
+  assert.notEqual(
+    await journalFacts(f, runId),
+    before,
+    `an applied ${action} changes the run's journal`,
+  )
 }
 
 function offered(states: SupportedState[], recoveryRequired: boolean) {
@@ -262,34 +340,53 @@ function onlyManualInspection(states: SupportedState[]) {
 /**
  * Once faults stop and every lost link has landed, been refused or been dropped, applying
  * offered recoveries settles the run, or leaves only unknowns that InvenTree alone can settle.
- * Verifying a confirmed step is never progress, so it is not chosen.
- * It stops each chosen resend before it is sent half the time, at most twice.
+ * Verifying a confirmed step is not progress, so it is chosen only as an extra event, as are a
+ * changed or deleted item. It stops each chosen resend before it is sent half the time, at most
+ * twice.
  */
 async function drain(
   f: FourthEffects,
   runId: string,
-  foreign: Foreign,
+  world: World,
   next: () => number,
   log: string[],
 ) {
   let stops = 0
-  for (let round = 0; round < DRAIN_ROUNDS + stops; round += 1) {
+  let extras = 0
+  for (let round = 0; round < DRAIN_ROUNDS + stops + extras; round += 1) {
     const snapshot = await f.snapshot(runId)
     const states = await f.states(runId)
     if (snapshot.state !== 'recovery_required') {
       return
     }
-    const choices = offered(states, true).filter(
-      (choice) =>
-        choice.action !== 'verify_effect' ||
-        states.find((state) => state.operationKey === choice.key)?.certainty !== 'confirmed',
+    const confirmedStep = (key: string) =>
+      states.find((state) => state.operationKey === key)?.certainty === 'confirmed'
+    const all = offered(states, true)
+    const choices = all.filter(
+      (choice) => choice.action !== 'verify_effect' || !confirmedStep(choice.key),
     )
     if (!choices.length) {
       break
     }
-    const choice = pick(next, choices)
+    const checks = all.filter(
+      (choice) => choice.action === 'verify_effect' && confirmedStep(choice.key),
+    )
+    const extra = extras < DRAIN_EXTRAS ? next() : 1
+    if (extra < 0.1) {
+      extras += 1
+      const change = next() < 0.7 ? 'take_stock' : 'delete_stock'
+      log.push(`drain ${round}: ${change}`)
+      await land(f, runId, { kind: change }, world, { stopping: false })
+      continue
+    }
+    const operatorCheck = extra < 0.3 && checks.length > 0
+    if (operatorCheck) {
+      extras += 1
+    }
+    const choice = pick(next, operatorCheck ? checks : choices)
     log.push(`drain ${round}: select ${choice.action} ${choice.key.slice(0, 8)}`)
     const recoveryIds = [await f.recover(runId, choice.key, choice.action)]
+    const before = await journalFacts(f, runId)
     // A resend stopped after its intent commits is proven unsent, so it must stay offered.
     const stopResend = choice.action === 'resend_link' && stops < DRAIN_STOPS && next() < 0.5
     const supervisor: Supervisor = { stopping: false }
@@ -301,20 +398,28 @@ async function drain(
           supervisor.stopping ||= stopResend && phase === 'intent_committed' && kind === 'create'
         },
       })
+      await assertProgress(f, runId, before, choice.action)
     } catch (error) {
-      if (!stopResend) {
+      if (!stopResend || error instanceof assert.AssertionError) {
         throw error
       }
       stops += 1
       log.push('  stopped before the resend was sent')
     }
-    await invariants(f, runId, foreign)
+    await invariants(f, runId, world)
     log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
   }
   const states = await f.states(runId)
   const settled = (await f.snapshot(runId)).state !== 'recovery_required'
+  // An unknown upload whose item was deleted can only be verified again: a recorded limit
+  // (design "Risks and open decisions").
+  const goneUpload = (state: SupportedState) =>
+    state.kind === 'stock_attachment' && world.deleted.size > 0
+  const stuck = states
+    .filter((state) => state.certainty === 'unknown')
+    .every((state) => state.remotePks.length !== 1 || goneUpload(state))
   assert.ok(
-    settled || onlyManualInspection(states),
+    settled || stuck,
     'recoveries settle the run, or leave only unknowns InvenTree alone can settle',
   )
 }
@@ -336,11 +441,13 @@ async function sequence(seed: number) {
       evidence: [version],
       attachments: [f.attachment('a', version)],
     })
-    const foreign: Foreign = new Map()
+    const world: World = { labels: new Map(), disturbed: new Set(), deleted: new Set() }
     await f.fixture.fake.fault(RESTING_FAULT)
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       let recoveryIds: string[] = []
       let settling = false
+      let selected = ''
+      let before = 0
       if (attempt > 0) {
         const snapshot = await f.snapshot(runId)
         const states = await f.states(runId)
@@ -360,8 +467,10 @@ async function sequence(seed: number) {
         const choice = pick(next, unsettled.length && next() < 0.85 ? unsettled : choices)
         log.push(`attempt ${attempt}: select ${choice.action} ${choice.key.slice(0, 8)}`)
         settling = choice.action === 'settle_without_link'
+        selected = choice.action
         try {
           recoveryIds = [await f.recover(runId, choice.key, choice.action)]
+          before = await journalFacts(f, runId)
         } catch (error) {
           log.push(`  refused ${(error as Error).message}`)
           continue
@@ -370,10 +479,11 @@ async function sequence(seed: number) {
         log.push('attempt 0: apply')
       }
       const supervisor: Supervisor = { stopping: false }
+      let interrupted = false
       const idle = idleEvent(next)
       if (idle) {
         log.push(`  idle: ${idle.kind}${'value' in idle ? `=${idle.value}` : ''}`)
-        await land(f, runId, idle, foreign, supervisor)
+        await land(f, runId, idle, world, supervisor)
         supervisor.stopping = false
       }
       try {
@@ -386,17 +496,23 @@ async function sequence(seed: number) {
               return
             }
             log.push(`  ${phase}/${kind}: ${step.kind}${'value' in step ? `=${step.value}` : ''}`)
-            await land(f, runId, step, foreign, supervisor)
+            interrupted ||= step.kind === 'cancel' || step.kind === 'stop' || step.kind === 'crash'
+            await land(f, runId, step, world, supervisor)
           },
         })
       } catch (error) {
+        interrupted = true
         log.push(`  stopped ${error instanceof Crash ? 'crash' : (error as Error).message}`)
       }
+      const cancelled = (await f.snapshot(runId)).cancellationRequested
+      if (recoveryIds.length && !interrupted && !cancelled) {
+        await assertProgress(f, runId, before, selected)
+      }
       await f.fixture.fake.fault(RESTING_FAULT)
-      await invariants(f, runId, foreign)
+      await invariants(f, runId, world)
       log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
     }
-    const { stock } = await invariants(f, runId, foreign)
+    const { stock } = await invariants(f, runId, world)
     if (stock.certainty === 'unknown') {
       await assert.rejects(f.reserve({ operations: [f.stock('b')] }), 'a later round is refused')
       log.push('later round refused')
@@ -409,8 +525,8 @@ async function sequence(seed: number) {
     } else {
       log.push(`late links dropped: ${await f.fixture.fake.dropDeferredLinks()}`)
     }
-    await invariants(f, runId, foreign)
-    await drain(f, runId, foreign, next, log)
+    await invariants(f, runId, world)
+    await drain(f, runId, world, next, log)
     if (process.env.FOURTH_SEQUENCE_TRACE) {
       console.log(`seed ${seed}:
 ${log.join('\n')}`)

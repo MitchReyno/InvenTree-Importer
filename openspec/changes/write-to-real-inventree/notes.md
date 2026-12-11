@@ -65,6 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
+- An unknown stock attachment with an attributed PK whose item was deleted offers only a verification that can't succeed (design "Risks and open decisions"); Part attachments follow the same rule in merged code. Reported to the coordinator with round 3 for a decision.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
@@ -244,3 +245,47 @@ Impact check:
 Seeds: 150 pass in each of the `mixed` and `lost_links` profiles. Checks: the twelve PG files 208/208, the fast suite 1365/1365 and the frontend 2881/2881. Typecheck, `lint:readability`, `format:check`, `contracts:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
 
 Migration numbers: BI-043's #624 merged `0071_stock_details.sql` first, so this branch was rebased onto it and its migrations were renumbered in a final commit: `0071_fourth_effects_attribution.sql` became `0072_fourth_effects_attribution.sql`, and `0072_fourth_link_recovery.sql` became `0073_fourth_link_recovery.sql`. References in this change, ARCHITECTURE and `schema.ts` use the new numbers; commit messages before the rename keep the old ones. Nothing on `origin/main` uses 0072 or 0073.
+
+### Round 3 (PR-D, reviewed head `719d1d4e`), 2026-12-11T11:38+11:00
+
+The class repeated a third time, as an offer/apply mismatch: one rule kept in two places.
+
+**R3-B1:** a stock line verified as `missing_or_changed` or `unavailable` left `resend_link` offered, while apply's resend path stopped at its dependency gate before sending or recording anything, so the same offer came back forever. The same loop followed a resend whose item read proved nothing (a deleted item): apply returned without a fact `linkRecovery` reads.
+
+Decision (design D4, "Link recovery"):
+
+- `linkRecovery` takes the stock line's readiness through `dependencyReady`, the predicate apply's link gate and Review's resume offer already share. Review offers a resend only when apply would send it.
+- When the stock line is not ready (confirmed with one PK and not inspected as missing, changed or unreadable), the link settles after a no-owner read-back. I kept the inspection in the gate rather than gating only on a confirmed PK: a changed line stops further sends, and the settle's own scan still confirms a link that landed. Gating on the PK alone would leave a never-sent link behind a deleted item offering a resume that reads 404 forever.
+- An item read with a retained reply that shows another barcode or proves nothing stops the resend (`resendBlocked`, which replaces `labelSeen`). A newer no-owner read-back then offers the settle.
+- The `otherUnknown` branch is unreachable: the journal refuses every create while an unknown exists, except the link's own resend. It now settles instead of verifying, and the sequence test asserts at most one unknown per run.
+
+Regressions:
+
+- "a stock line inspected as missing_or_changed withdraws the resend and offers the settle";
+- the same for `unavailable`;
+- "a resend whose item is gone is stopped by its read, and the link then settles";
+- "a stock line that reads as it was created again offers the resend".
+
+The first three fail on `719d1d4e`'s executor code.
+
+Sequence test:
+
+- A direct progress invariant: every offered recovery that runs without an injected stop, crash or cancel must add an intent, a receipt or a conflict, in both the random phase and the drain.
+- New events: someone takes stock from or deletes an item (`fake.takeFromItem`, `fake.deleteItem`), in the random phase, idle and the drain. In the drain, an operator verifies a confirmed step, as an extra round.
+- The confirmed-link invariant skips an item someone deleted. The settle invariant also accepts a changed or deleted item, or an item read that proved nothing.
+- The fake answers its 501 "unmodelled" for a deleted item, since no 404 was recorded; the app reads that as `unavailable`.
+- With `719d1d4e`'s executor files restored, the progress invariant fails in `mixed` at seed 75 of 90 and in `lost_links` at seeds 15, 50 and 74 of 90.
+
+New finding outside the link rule: an unknown stock attachment with one attributed PK whose item was deleted offers only `verify_effect`, which can never succeed. The drain accepts it only after a deletion. It is recorded in Risks and the open items and reported to the coordinator; Part attachments follow the same rule in merged code.
+
+Also: design's barcode-window risk no longer says the window is one request long or that the run never records the link as unwritten.
+
+Impact check:
+
+- Readers of `linkRecovery`: Review's offer (`supported-effect-result.ts`), recovery selection (`effects-recovery.ts`), the journal's resend guard (`effects-journal.ts`), and apply's resend and settle (`stock-attribution.ts`). All now see the stock line's readiness, because `states` carries it.
+- `dependencyReady` callers: `withUnconfirmedDependencies`, the link gate, the stock attachment gate and `linkRecovery`. All four apply the same rule.
+- Readers of the renamed fact: searched `labelSeen` (none left) and `resendBlocked` (link-facts, link-recovery, one test).
+- The cutover's pending count reads `dependencyUnconfirmed`, which is unchanged.
+- The UI's settle text still holds: a settle after a changed stock line also leaves the item without its barcode.
+
+Checks: PG 212/212 across the twelve files; fast suite 1380/1380; frontend 3044/3044; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
