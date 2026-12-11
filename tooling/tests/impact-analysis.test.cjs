@@ -107,6 +107,8 @@ test('a file is named by its path, its path from the reader, or a distinctive ba
   assert.ok(namesFile('README.md', "read('README.md')", tools))
   assert.ok(!namesFile('README.md', "read('frontend/README.md')", tools))
   assert.ok(!namesFile('docs/guide.md', 'my-guide.md', tools))
+  assert.ok(namesFile('docs/README.md', "read('./README.md')", 'docs/build.cjs'))
+  assert.ok(!namesFile('docs/README.md', "read('./README.md')", 'frontend/build.cjs'))
   const manifest = 'intake-server/package.json'
   const script = '"test": "node --test tests/unit/a.test.ts tests/event-kinds.test.ts"'
   assert.ok(namesFile('intake-server/tests/event-kinds.test.ts', script, manifest))
@@ -182,6 +184,21 @@ const EXPORT_TRANSITIONS = [
   ['namespace re-export', "export * as tools from './t'\n", '', ['tools'], []],
   ['CommonJS object', 'module.exports = { a, b: c }\n', 'module.exports = { a }\n', ['b'], []],
   ['CommonJS property', 'exports.a = 1\nmodule.exports.b = 2\n', 'exports.a = 1\n', ['b'], []],
+  [
+    'value to type-only',
+    "export { useApi } from './a'\n",
+    "export { type useApi } from './a'\n",
+    ['useApi'],
+    [],
+  ],
+  [
+    'type list stays type',
+    "export type { T } from './a'\n",
+    "export { type T } from './a'\n",
+    [],
+    [],
+  ],
+  ['interface removed', 'export interface I {}\n', '', ['I'], []],
   [
     'CommonJS whole value',
     'module.exports = run\n',
@@ -478,11 +495,16 @@ test('script imports resolve as the compiler does, ignoring comments and strings
     'web/src/shared.ts': 'export const shared = 1\n',
     'web/src/multi.ts': "import {\n  shared,\n} from '~/shared'\n\nexport const multi = shared\n",
     'web/src/barrel.ts': "export * as everything from './shared'\n",
+    'web/src/load.mts':
+      "import { createRequire } from 'node:module'\nconst shared = createRequire(import.meta.url)('./shared.ts')\n",
     'web/src/quoted.ts':
       "// import { shared } from './shared'\nexport const code = \"import { shared } from './shared'\"\n",
   })
   const importers = impact(['importers', 'web/src/shared.ts'])
-  assert.match(importers, /Direct \(2\):\n {2}web\/src\/barrel\.ts\n {2}web\/src\/multi\.ts\n/)
+  assert.match(
+    importers,
+    /Direct \(3\):\n {2}web\/src\/barrel\.ts\n {2}web\/src\/load\.mts\n {2}web\/src\/multi\.ts\n/,
+  )
   assert.doesNotMatch(importers, /quoted/)
 })
 

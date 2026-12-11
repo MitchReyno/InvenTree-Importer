@@ -10,7 +10,12 @@ const { posix } = require('node:path')
 
 // A root no real file lives under, so the compiler can only see what the host gives it.
 const VIRTUAL_ROOT = '/__tracked__'
-const MOCK_SPECIFIER = /\b(?:vi|jest)\.mock\(\s*(['"])([^'"\n]+)\1/g
+// Calls the preprocessor does not report: mocks, and a require made with createRequire and
+// called at once, `createRequire(import.meta.url)('./x.cjs')`.
+const EXTRA_SPECIFIERS = [
+  /\b(?:vi|jest)\.mock\(\s*(['"])([^'"\n]+)\1/g,
+  /\bcreateRequire\([^()]*\)\(\s*(['"])([^'"\n]+)\1/g,
+]
 
 let typescript = null
 
@@ -42,8 +47,10 @@ function scriptSpecifiers(text) {
   if (/\bexport\s*\*\s*as\b/.test(text)) {
     specifiers.push(...namespaceReExports(text))
   }
-  for (const match of text.matchAll(MOCK_SPECIFIER)) {
-    specifiers.push(match[2])
+  for (const pattern of EXTRA_SPECIFIERS) {
+    for (const match of text.matchAll(pattern)) {
+      specifiers.push(match[2])
+    }
   }
   return specifiers
 }

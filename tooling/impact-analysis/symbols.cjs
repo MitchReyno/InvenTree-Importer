@@ -96,10 +96,19 @@ function pythonSurface(text) {
       names.add(name)
     }
   }
-  return { names, aliases: new Map(), stars: new Set() }
+  return { names, runtime: names, aliases: new Map(), stars: new Set() }
 }
 
-const EMPTY_SURFACE = { names: new Set(), aliases: new Map(), stars: new Set() }
+const EMPTY_SURFACE = { names: new Set(), runtime: new Set(), aliases: new Map(), stars: new Set() }
+
+/** Exports gone from the module, and runtime exports that became type-only, which JavaScript loses. */
+function removedExports(before, after) {
+  const gone = [...before.names].filter((name) => !after.names.has(name))
+  const nowTypeOnly = [...before.runtime].filter(
+    (name) => after.names.has(name) && !after.runtime.has(name),
+  )
+  return [...gone, ...nowTypeOnly].sort()
+}
 
 /** What a module makes available to other files; scripts are read from the compiler's syntax. */
 function surfaceOf(path, text, language) {
@@ -181,7 +190,7 @@ function changedSymbols(path, oldText, newText, hunks) {
     language,
     touched: [...touched].sort(),
     reachable: [...reachable].sort(),
-    removedExports: [...before.names].filter((name) => !after.names.has(name)).sort(),
+    removedExports: removedExports(before, after),
     addedExports: [...after.names].filter((name) => !before.names.has(name)).sort(),
     removedReExports: [...before.stars].filter((source) => !after.stars.has(source)).sort(),
   }

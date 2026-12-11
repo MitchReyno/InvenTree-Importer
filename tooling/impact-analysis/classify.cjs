@@ -108,7 +108,8 @@ function namesFile(path, text, readerPath) {
     return true
   }
   const relative = posix.relative(posix.dirname(readerPath), path)
-  if (boundedMention(relative, text, { slashBefore: false })) {
+  const spellings = relative.startsWith('../') ? [relative] : [relative, `./${relative}`]
+  if (spellings.some((spelling) => boundedMention(spelling, text, { slashBefore: false }))) {
     return true
   }
   if (joinedPieces(text).some((joined) => joined === path || joined === relative)) {

@@ -44,8 +44,12 @@ function declarationSurface(ts, statement, surface) {
   if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
     return
   }
+  const typeOnly = ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)
   if (hasModifier(statement, ts.SyntaxKind.DefaultKeyword)) {
     surface.names.add('default')
+    if (!typeOnly) {
+      surface.runtime.add('default')
+    }
     if (statement.name) {
       surface.aliases.set(statement.name.text, ['default'])
     }
@@ -56,9 +60,15 @@ function declarationSurface(ts, statement, surface) {
     statement.declarationList.declarations.forEach((declaration) =>
       bindingNames(ts, declaration.name, names),
     )
-    names.forEach((name) => surface.names.add(name))
+    names.forEach((name) => {
+      surface.names.add(name)
+      surface.runtime.add(name)
+    })
   } else if (statement.name && ts.isIdentifier(statement.name)) {
     surface.names.add(statement.name.text)
+    if (!typeOnly) {
+      surface.runtime.add(statement.name.text)
+    }
   }
 }
 
@@ -70,11 +80,17 @@ function exportDeclarationSurface(ts, statement, surface) {
   }
   if (ts.isNamespaceExport(statement.exportClause)) {
     surface.names.add(statement.exportClause.name.text)
+    if (!statement.isTypeOnly) {
+      surface.runtime.add(statement.exportClause.name.text)
+    }
     return
   }
   for (const element of statement.exportClause.elements) {
     const exported = element.name.text
     surface.names.add(exported)
+    if (!statement.isTypeOnly && !element.isTypeOnly) {
+      surface.runtime.add(exported)
+    }
     const local = element.propertyName?.text
     if (local && local !== exported && !source) {
       surface.aliases.set(local, [...(surface.aliases.get(local) ?? []), exported])
@@ -96,10 +112,12 @@ function commonJsSurface(ts, statement, surface) {
   }
   if (!target.whole) {
     surface.names.add(target.name)
+    surface.runtime.add(target.name)
     return
   }
   if (!ts.isObjectLiteralExpression(assignment.right)) {
     surface.names.add('default')
+    surface.runtime.add('default')
     return
   }
   for (const property of assignment.right.properties) {
@@ -108,6 +126,7 @@ function commonJsSurface(ts, statement, surface) {
     }
     const exported = property.name.text
     surface.names.add(exported)
+    surface.runtime.add(exported)
     const value = ts.isPropertyAssignment(property) ? property.initializer : null
     if (value && ts.isIdentifier(value) && value.text !== exported) {
       surface.aliases.set(value.text, [...(surface.aliases.get(value.text) ?? []), exported])
@@ -116,18 +135,19 @@ function commonJsSurface(ts, statement, surface) {
 }
 
 /**
- * `{ names, aliases, stars }`: importable names, local name to exported names, and the
- * specifiers of `export * from` statements.
+ * `{ names, runtime, aliases, stars }`: importable names, those that exist at run time (not
+ * type-only), local name to exported names, and the specifiers of `export * from` statements.
  */
 function scriptSurface(path, text) {
   const ts = compiler()
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false)
-  const surface = { names: new Set(), aliases: new Map(), stars: new Set() }
+  const surface = { names: new Set(), runtime: new Set(), aliases: new Map(), stars: new Set() }
   for (const statement of file.statements) {
     if (ts.isExportDeclaration(statement)) {
       exportDeclarationSurface(ts, statement, surface)
     } else if (ts.isExportAssignment(statement)) {
       surface.names.add('default')
+      surface.runtime.add('default')
     } else {
       declarationSurface(ts, statement, surface)
       commonJsSurface(ts, statement, surface)
