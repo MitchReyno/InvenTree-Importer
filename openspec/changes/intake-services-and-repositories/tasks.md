@@ -49,7 +49,7 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact head:
 
 - The diff reads as a move ([behaviour neutrality](design.md#behaviour-neutrality-rests-on-tests-and-review)): every moved line that is not dimmed under `--color-moved` is explained in the PR body. The body also lists moved statements no test reaches, which review reads against the old code.
-- The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): legacy entries naming the owner's tables remain only as joined statements in modules that move later, and the owner's own files keep only carry-overs.
+- The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): legacy entries naming the owner's tables remain only as joined statements in modules that move later, and the owner's own files keep only carry-overs and joined writes to tables whose owners move later, each under its legacy entry.
 - `entries-shrink.cjs` passes against the PR's base.
 - The fast tier, `pnpm typecheck`, `pnpm lint` and `pnpm test:policy` pass locally. So do the PG and process files that cover the owner's module, run file by file.
 - In CI, the full PG and process tiers pass. Tests are preserved as [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) sets out: per-tier names with outcomes equal the base, every collected file maps through the rename map, and sequence-harness tuples under `TEST_PROFILE=ci` are unchanged. The PG and process comparison uses BI-041's tier-baseline workflow dispatched for the exact base and for the exact head, with all seven shard manifests on each side verified to name its SHA. Ordinary PR CI tests the merge ref and stays green as a separate gate. PR-I's expected policy-test difference is the one [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) lists; product test names and outcomes stay exactly equal.
@@ -90,7 +90,6 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - the legacy list generated from `main` and reviewed.
 - Risks and decisions:
   - The ownership calls in the design's candidates table are decided here, each with a reason in the map.
-  - If Mitch chooses the read-only repository alternative, the import rule and the guideline section change before this task starts.
 
 - [ ] 1.1 Confirm BI-041 PR-B and PR-D have merged. Rerun the table inventory on the current `main` and update the proposal's counts in this PR if they moved by more than a few percent.
 - [ ] 1.2 Write `table-ownership.json` `owners` for every live table. The map's keys are `owners`, `migratedModules`, `legacy`, `joined`, `fragments`, `functions` and `exempt`.

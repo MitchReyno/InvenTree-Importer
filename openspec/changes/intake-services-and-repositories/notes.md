@@ -293,3 +293,7 @@ No blocking findings. The review loop stops here, under Mitch's instruction to k
 2. Task 1.2.2 says the runner's owner-scoped `CREATE TABLE IF NOT EXISTS schema_migration` needs no exempt entry, matching the design.
 
 These two fixes change wording only and were not reviewed by a further round.
+
+### Strict services decision record (2026-12-11, GPT-6.2 Sol, reviewed `11670550`)
+
+Three blocking findings, all fixed: the design still called the rule Mitch's to confirm and kept the read-only alternative open (design and Task 1); the fragment rule said its imports were the only cross-module repository imports, leaving out the shared `db` repositories; and the owner PR gate allowed only carry-overs in a migrated owner's files, though the design also keeps joined writes there under legacy entries until the written table's owner moves. The last was already in the merged plan.
