@@ -268,3 +268,22 @@ Six Important findings and one Minor; no Critical. All held against the code and
 - **`headers` signal.** Only the live route has a WebSocket handler. The 403 refusal goes through the reply before any handshake, so it keeps its status.
 - **Abstract `code`.** Every class gets a code; the 32 classes are listed in task 1's migration, and `startupFailureCode` reads its own mapping, not `code`.
 - **Retention at stop.** It runs after children are drained (`tooling/dev.cjs:689–715`), so no file of the stopping run is still open.
+
+## 2026-12-11T17:50+11:00 — Review round 9 (GPT-6.2 Sol, at 94e6ede45)
+
+Six Important findings; no Critical. All held against the code and all were fixed. Rules 1 and 2 had new cases again, so, as round 8's note said, the loop is reported to Mitch as not converging. Two design changes in this round remove those classes instead of adding cases.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `@fastify/websocket` is registered inside the live route's scope, so its marker and hijack exist only there; an upgrade to another route gets ordinary HTTP. `headers` fires before the write, so it doesn't prove a 101. | **Design change:** the live scope marks its upgrades through `recorder.markUpgrade`. Every other request is HTTP. A marked upgrade is 101 when the live handler receives the socket, and `upgrade_refused` otherwise. The ordinary-route scenario asserts its real HTTP answer. |
+| 2 | First-run fake and read-only setup put generated passwords into SQL before any registration, with stdio the launcher doesn't see. The state file's `channelSecret` wasn't registered. | **Design change:** one credential ingress, `src/redaction/secrets.ts`, whose helpers register before returning a branded `Secret`. Role password SQL goes through one helper. A guard test fails on `PASSWORD '` or `/run/secrets` anywhere else. Setup and `channelSecret` are moved onto it. |
+| 3 | The settle loop returns anonymous outcomes, so per-request recovery had no data, and a failing `deferRequest` lost the original error. | An `onOutcome` observer reports keyed outcomes while keeping the array return. A failed defer keeps the original as its cause. A generation another sweep settled counts as settled. |
+| 4 | Keeping every cause's identity could still exceed the record cap. | The tree is bounded first (20 error nodes; identities clipped to 256 characters), and a final fixed small record always fits. Tested with nested multibyte aggregates. |
+| 5 | The media decoder's IPC failure report and operator summary had no owner, and SQLite `errcode` was dropped. | Task 4 owns both hops: they're kept, redacted before clipping, keep `errcode`, and are verified through the real-fork test. |
+| 6 | An invalid level would surface as a generic startup code, and `pnpm dev:intake` drops the variable. | A minimal writer emits `web_startup_refused` with `invalid_log_level`, and `startupFailureCode` maps it. `dev:intake`'s allowlist gains it. Tested through the real child. |
+
+### Impact check of the round 9 fixes
+
+- **`markUpgrade`.** Only the live scope calls it, and the recorder's HTTP path is now the default for every other request, the MCP server included.
+- **Secrets module.** `rg -n "PASSWORD '|/run/secrets" intake-server/src` lists `dev/setup.ts`, `dev/readonly-setup.ts`, `dev/agent-writer.ts` and `operations/deployment-provision.ts` today. Each is moved by task 4, so the guard lands with task 4's migration. Task 1 adds the module and the guard, with those four files on an allowlist that task 4 empties.
+- **`onOutcome`.** Optional, so the PG test and other callers are unchanged.

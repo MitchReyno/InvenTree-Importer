@@ -138,9 +138,9 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 #### Scenario: Upgrades and abandoned requests
 
-- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, an upgrade to an ordinary route with no WebSocket handler, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
+- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, a valid upgrade sent to an ordinary route, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
 - **WHEN** each ends
-- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the unhandled upgrade has status 101 with `closed_by_server: true`, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
+- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the upgrade sent to an ordinary route has that route's ordinary HTTP status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
 
 #### Scenario: Refused while draining
 
