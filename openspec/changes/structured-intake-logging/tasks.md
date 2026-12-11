@@ -63,11 +63,12 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - [ ] 1.2.1 Envelope fields and order-independent shape; level filter; `invalid_log_level`; `role` binding; write-error containment (closed stream).
   - [ ] 1.2.2 Catalogue: undeclared field dropped and counted; string clipping at 4096 and stacks at 16384 with a marker; a `@ts-expect-error` type test for an undeclared field and a wrong kind.
   - [ ] 1.2.3 `errorRecord`: a `pg` `DatabaseError` stand-in keeps message, `detail`, `constraint` and `table`; a system error keeps `syscall`, `errno`, `address` and `port`; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw.
-  - [ ] 1.2.4 The Rule 1 seeded redaction generator: known secrets (environment credentials, a saved read token, a session capability, a connection-string password) and each credential form (`Bearer`, `Token`, `sk-`, InvenTree token, JWT, URL password) planted raw, JSON-escaped, double-escaped (#534) and URL-encoded, including values shorter than eight characters, a value ending in `Bearer`, credentials straddling the 4,096-character string cap and the 16,384-character stack cap, and a short registered key equal to `ready`, which must leave every fixed marker unchanged, in random fields, messages, `detail`, stacks and nested causes. Every line must parse as JSON, and no decoded string may contain a plant. Print the seed and inputs on failure.
-  - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes `framework_error` with the message and the error's record, and no `req` headers; `child({ reqId })` keeps only a UUID.
-  - [ ] 1.2.6 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
-  - [ ] 1.2.7 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
-  - [ ] 1.2.8 `IntakeError`: a guard test that fails on any `extends Error` in `intake-server/src`; `errorRecord` presents a foreign error as `UnexpectedError` naming the event, with the original as its cause, and an `IntakeError`'s `context` fields appear.
+  - [ ] 1.2.4 The logging policy keeps non-credential detail: prose around `Bearer` and `Token` without a credential, and a long base64-like run, survive; the raw-output capture policy's existing tests pass unchanged.
+  - [ ] 1.2.5 The Rule 1 seeded redaction generator: known secrets (environment credentials, a saved read token, a session capability, a connection-string password) and each credential form (`Bearer`, `Token`, `sk-`, InvenTree token, JWT, URL password) planted raw, JSON-escaped, double-escaped (#534) and URL-encoded, including values shorter than eight characters, a value ending in `Bearer`, credentials straddling the 4,096-character string cap, the 16,384-character stack cap and the 65,536-character record cap, and a short registered key equal to `ready`, which must leave every fixed marker unchanged, in random fields, messages, `detail`, stacks and nested causes. Every line must parse as JSON, and no decoded string may contain a plant. Print the seed and inputs on failure.
+  - [ ] 1.2.6 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes `framework_error` with the message and the error's record, and no `req` headers; `child({ reqId })` keeps only a UUID.
+  - [ ] 1.2.7 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
+  - [ ] 1.2.8 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
+  - [ ] 1.2.9 `IntakeError`: a guard test that fails on any `extends Error` in `intake-server/src`; `errorRecord` presents a foreign error as `UnexpectedError` naming the event, with the original as its cause, and an `IntakeError`'s `context` fields appear.
 - [ ] 1.3 GREEN: add `IntakeError` and switch all 32 error classes to extend it, keeping each constructor; move the redactor, add its new forms and fix #534 there; implement `log.ts` (with the secret registry, which at start registers named credential variables whatever their length, the heuristic scan's others and every `*_URL` password; redaction runs on values before clipping and serialization), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
 - [ ] 1.4 Proof of fit:
   - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive.
@@ -117,7 +118,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - [ ] 3.2.2 A 409 refusal writes only `request_completed`.
   - [ ] 3.2.3 IDs are UUIDs, and a client `x-request-id` is ignored.
   - [ ] 3.2.4 Health requests log at `debug`, and route patterns replace paths.
-  - [ ] 3.2.5 Fastify's listen, client-error and malformed-body emissions write only `framework_*` records with no address or text.
+  - [ ] 3.2.5 Fastify's own emissions: `listen` writes one `framework_info` whose message is `listening`, with no address; Fastify's default client-error line becomes `framework_debug`; a malformed JSON body gives `request_completed` with status 400 and no framework record; the adapter maps `trace` to `debug` and `fatal` to `error`.
   - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, an app-level 403 upgrade refusal, a handshake refusal for a malformed key (which must read `upgrade_refused`, not `request_aborted`), an accepted upgrade, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the error handler attempted a 500. Print the seed and sequence on failure.
   - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the error record.
   - [ ] 3.2.8 A client disconnects while the handler works, then the handler throws: one `request_failed` (an attempted 500) and one `request_aborted`.
@@ -190,18 +191,21 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - [ ] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
   - [ ] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
   - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
-  - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
-  - [ ] 5.2.5 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
+  - [ ] 5.2.4 Two MCP requests on one still-open keep-alive connection, one ending in a transport-generated 500, each get their own `tool_request_completed` with the right status before the connection closes.
+  - [ ] 5.2.5 The relay: a guest error record longer than 4,096 characters, split across chunks, arrives as one valid JSON line, in a two-lane test that also checks `bench-turn-claimed` is consumed exactly once.
+  - [ ] 5.2.6 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
+  - [ ] 5.2.7 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
 - [ ] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
 - [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
 - [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
-- [ ] 5.6 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
+- [ ] 5.6 Extend the relay's whole-line holding (`tooling/deployment/bridge/relay.mjs:314–350`) to every line starting with `{`, up to `MAX_RECORD_CHARS`, keeping the 4,096 rule for prose.
+- [ ] 5.7 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
 
 ## 6. Saved dev logs
 
 - PR delivery: PR-D.
 - Outcome: `pnpm dev` keeps each service's raw lines, owner-only, under `<state>/dev-logs/<run>/<service>.log` outside the checkout. It keeps the ten newest finished runs and never removes a run whose launcher is alive. Each file is capped at `MAX_SERVICE_LOG_BYTES` (20 MiB) with one truncation line. An in-repository or unwritable directory never stops startup.
-- Scope and approach: `tooling/dev/process.cjs` (`launch` redacts each line, then prints and writes it) and `tooling/dev.cjs` (the launcher's redactor with every credential it reads or passes to a child, canonical root verification, run directory, `owner` record, retention), under the design's Rules 1 and 3.
+- Scope and approach: `tooling/dev/process.cjs` (`launch` redacts each line under the fixed-versus-dynamic policy, then prints and writes it) and `tooling/dev.cjs` (the launcher's redactor with every credential it reads or passes to a child, canonical root verification, run directory, `owner` record, retention), under the design's Rules 1 and 3.
 - Prerequisites: task 1 (PR-A), for the shared redactor and its credential registry.
 - Acceptance: "The development launcher keeps recent logs" (all its scenarios, including the raw library print).
 - TDD approach: `tooling/tests` cases with a temporary state directory fail first:
@@ -212,6 +216,8 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - an unstructured child line holding the env file's API key, a `Bearer` header and an InvenTree-shaped token is saved and printed with all three redacted;
   - a 20,000-character line with a credential across the old 8,192-character cut, and a line over `MAX_CHILD_LINE_BYTES`, are each saved and printed with no credential fragment;
   - a JSON line holding an escaped control character and a token stays valid JSON after redaction;
+  - with a registered key equal to `ready`, `web_ready` and the runner's ready prose are unchanged in the terminal and the saved file, while the same value in a dynamic field is redacted;
+  - a run directory whose `owner` is a symlink to a finished record is treated as ownerless and kept;
   - an unwritable directory warns once and starts.
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.

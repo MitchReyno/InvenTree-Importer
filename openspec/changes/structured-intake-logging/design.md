@@ -71,9 +71,9 @@ Each migration task searches its directories for credential sources (`rg -n "pas
 **The launcher too.** `pnpm dev` imports the same redactor (as it already imports `src/dev/pg-identity.ts` through tsx). It registers every credential it reads from the env file or passes to a child, and redacts every child line before printing or saving it.
 
 - **Whole lines only.** The launcher's line writer today flushes a partial line once it passes 8,192 characters (`tooling/dev/log-format.cjs:338–357`), which would hand the redactor half a credential. Full error records make long lines ordinary. The writer instead holds a line up to `MAX_CHILD_LINE_BYTES` (1 MiB). A longer line is cut and marked, and the cut keeps no partial credential: the redactor's `partialEnding` rule cuts before the last unbroken token. The rest of the line is discarded through its newline.
-- **JSON lines as values.** A line that parses as a JSON object is redacted value by value and reserialized, so it stays valid JSON (redacting serialized text can unescape `\u0001` into a raw control character). Other lines are redacted as text. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
+- **JSON lines as values, fixed text kept.** A line that parses as a JSON object is redacted value by value and reserialized, so it stays valid JSON (redacting serialized text can unescape `\u0001` into a raw control character). Keys and the envelope's fixed values (`event`, `level`, `role`, `time`) are not redacted. A line exactly matching a known interface line (the ready markers and prose the launcher already waits for, from `tooling/dev/profile.cjs` and `dev.cjs`) passes unchanged. Any other line is redacted as text. The same policy applies to the terminal and to saved files. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
 
-The redactor is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
+The redactor's matching engine is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). The raw-output capture keeps its own policy unchanged. Logging gets a separate policy: known values and credential forms only. It does not remove long base64 runs, and after `Bearer` or `Token` it removes the token-shaped run that follows (across escaped separators, per the #534 fix), not the capture policy's fixed 64-character reach. Prose such as "Bearer authentication failed because the header was empty" survives. It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
 
 **#534 is a gate.** A message holding JSON text is ordinary here, so the double-escape gap in [#534](https://github.com/MitchReyno/InvenTree-Importer/issues/534) must be closed. Task 1 fixes it in the shared redactor (`Fixes #534` in PR-A), coordinating with `capture-agent-raw-output`, which owns the redactor's other use.
 
@@ -87,14 +87,14 @@ Every request that reaches Fastify's `onRequest` gets a once-only recorder. The 
 - the request's abort;
 - the live route's accepted upgrade.
 
-One classifier decides the record. It tracks whether the reply was hijacked: once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
+One classifier decides the record. It tracks whether the request is a WebSocket upgrade (its route is a WebSocket route and it carries `Upgrade: websocket`), not merely whether the reply was hijacked: the MCP tool server hijacks every reply and still answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
 - `request_completed` with status 101, for an accepted upgrade;
 - `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
 
-For a hijacked upgrade, only the accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`.
+For an upgrade, only the accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`.
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -128,7 +128,7 @@ It removes them without following links.
 - `ended_at` is set; or
 - the owner PID is gone.
 
-A matching directory with no valid owner record is never pruned, because nothing proves the launcher made it. It is left for manual cleanup and named in a launcher warning. The owner record is written straight after `mkdtemp`, so only a crash between the two leaves one.
+The `owner` record must be a regular file, checked with `lstat` and opened with `O_NOFOLLOW`; a symlinked owner counts as no record. A matching directory with no valid owner record is never pruned, because nothing proves the launcher made it. It is left for manual cleanup and named in a launcher warning. The owner record is written straight after `mkdtemp`, so only a crash between the two leaves one.
 
 The record is kept after exit, so eleven quick clean runs still prune to ten. PID reuse can only keep a run longer, never delete a live one.
 
@@ -199,7 +199,7 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 - for an `IntakeError`, its declared `context` fields; for a foreign error caught at a logging point, the `UnexpectedError` wrapper described in the next decision;
 - for an `AggregateError`, its first five `errors`, recorded the same way.
 
-`errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
+`errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A whole serialized record is capped at `MAX_RECORD_CHARS` (65,536). If it would exceed that, the deepest causes' stacks are cut first, then the deepest causes are replaced by a count. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
 
 Redaction is not this function's job; Rule 1 applies it to the whole line.
 
@@ -262,7 +262,7 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 **Choice.**
 
 - **Fastify options:**
-  - `loggerInstance`: `fastifyLogger(log)` in `src/events/fastify-logger.ts`. It implements the seven methods Fastify requires (`fastify/lib/logger-factory.js:67–80`). Fastify wraps it with `child({}, { serializers })` (`fastify/lib/logger-pino.js:28–36`); the adapter ignores the options, so Fastify's `err` and `req` serializers never run. Each call writes `framework_<level>` with Fastify's message and, when it passes an error, its `errorRecord`. It drops `req` and `res` objects, because they carry headers that the request record already summarises.
+  - `loggerInstance`: `fastifyLogger(log)` in `src/events/fastify-logger.ts`. It implements the seven methods Fastify requires (`fastify/lib/logger-factory.js:67–80`). Fastify wraps it with `child({}, { serializers })` (`fastify/lib/logger-pino.js:28–36`); the adapter ignores the options, so Fastify's `err` and `req` serializers never run. Each call writes `framework_<level>` with Fastify's message (redacted as a dynamic value) and, when it passes an error, its `errorRecord`. Fastify's `trace` maps to `debug` and `fatal` to `error`, so Fastify's default client-error line (at `trace`, `fastify/fastify.js:963–992`) is a `framework_debug` record. Malformed request bodies are not framework records: Fastify sends them through `reply.send(error)` (`fastify/lib/content-type-parser.js:230–238`), the app's error handler answers 400, and the recorder writes `request_completed` with status 400. It drops `req` and `res` objects, because they carry headers that the request record already summarises.
   - `genReqId: () => randomUUID()`.
   - `requestIdHeader: false`, the default.
   - `logController`: a subclass whose every method writes nothing. Fastify 5.12 replaces `disableRequestLogging` with this option (`fastify.d.ts:135`).
@@ -398,6 +398,7 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 
 - **No data migration and no deployed log consumers.**
 - **Order:** the renderer reads both shapes before any service emits the new envelope (PR-A). Services then move one group per PR. Each PR updates the tests and docs that name its lines: `intake-server/ARCHITECTURE.md` "Never echoed", and `tooling/deployment/README.md` for `vm_*` timing and `vm_turn_capacity`, which become stderr records with the same names and fields.
+- **Relay framing.** The VM relay forwards any unfinished line longer than 4,096 characters as a line of its own (`tooling/deployment/bridge/relay.mjs:314–350`), which would split a guest's error record. It already holds the `guest_launch` record whole up to 65,536 characters. PR-C extends that to every line starting with `{`, bounded by `MAX_RECORD_CHARS`, and keeps the 4,096 rule for prose and the exact `bench-turn-claimed` handling.
 - **Guest rollout.** PR-C changes the guest bundle, so it follows the deployment guide's rebuilt-runner qualification before merge.
 - **Rollback.** Reverting a PR restores that group's direct writes; the renderer keeps reading the old shape.
 

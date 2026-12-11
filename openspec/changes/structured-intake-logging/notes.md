@@ -204,3 +204,23 @@ Six Important findings and one Minor. All held against the code and all were fix
 - **Apply stderr relay.** `startApply`'s result handling reads only IPC (`supervisor.ts:32–49`). Piping stderr adds a stream that must be drained, or a chatty child could block; the relay reads it continuously.
 - **Literal exemption.** The redactor runs on record values and on command results' dynamic fields. Ready checks in `dev.cjs` match the unchanged literals.
 - **Ownerless runs kept.** Retention can now leave directories behind after a crash between `mkdtemp` and the owner write. They are named in a warning and do not count towards the ten.
+
+## 2026-12-11T15:40+11:00 — Review round 6 (GPT-6.2 Sol, at f809327e4)
+
+Mitch asked for reviews to continue until a round has no blocking finding. Round 6 had no Critical findings: five Important and one Minor. All held against the code and all were fixed.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The MCP server hijacks ordinary HTTP replies, so treating every hijack as an upgrade loses keep-alive responses. | Rule 2 tracks whether a request is a WebSocket upgrade, not whether it was hijacked. MCP keeps the response events. Tested with two requests on one connection. |
+| 2 | The fixed-text exemption stopped at the process writer, so the launcher could rewrite `web_ready` in saved files. | The launcher applies the same policy: JSON keys and envelope fields are kept, known interface lines pass unchanged, and other text is redacted. |
+| 3 | The VM relay splits unfinished lines over 4,096 characters (`relay.mjs:314–350`), breaking long guest error records. | A 65,536-character whole-record cap is enforced in `log.ts`. The relay holds every `{` line whole up to it, as it already does for `guest_launch`. PR-C owns this. |
+| 4 | The Fastify test expected `framework_*` records for cases the wiring answers as requests, and Fastify logs client errors at `trace`. | Expectations separated: `listen` is `framework_info`, client errors are `framework_debug` (`trace` maps to `debug`, `fatal` to `error`), and malformed JSON is a 400 `request_completed`. |
+| 5 | The shared redactor removes long base64 runs and a fixed 64-character reach after `Bearer`, which would strip ordinary detail. | A separate logging policy on the shared engine matches known values and credential forms only. The capture policy is unchanged. A test checks the detail survives. |
+| 6 (Minor) | A symlinked `owner` file could pass as proof of provenance. | It must be a regular file (`lstat`, `O_NOFOLLOW`); otherwise the run counts as ownerless and is kept. |
+
+### Impact check of the round 6 fixes
+
+- **Upgrade detection.** The live route is the only WebSocket route (`live/routes.ts`), and the MCP routes are the only other hijackers (`agents/tools/server.ts`). `rg -n "reply.hijack" intake-server/src` shows nothing else.
+- **Record cap.** Its readers are `log.ts`, the launcher's 1 MiB line bound (larger, so unaffected) and the relay. Truncating causes deepest-first keeps the leading `IntakeError`.
+- **Relay.** The claim marker is matched only as a whole line. Holding `{` lines longer does not change how `bench-turn-claimed` is found, and the two-lane test checks it.
+- **Logging policy.** The capture policy and `capture-agent-raw-output`'s tests are untouched. Only the logging path uses the new policy object.

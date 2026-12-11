@@ -108,6 +108,12 @@ Every dynamic string value a process logs SHALL pass one redactor before it is c
 - **WHEN** the failure is logged
 - **THEN** the candidate is replaced by a marker, because it was registered when the request was read, before the probe
 
+#### Scenario: Prose about authentication survives
+
+- **GIVEN** an error message saying "Bearer authentication failed because the header was empty", and a `detail` holding a long base64-like run that is not a credential
+- **WHEN** it is logged
+- **THEN** both are kept in full
+
 #### Scenario: A connection string
 
 - **GIVEN** an error whose message or detail includes `postgres://intake:s3cret@localhost/intake`
@@ -173,6 +179,12 @@ The session tool server SHALL give each request a random UUID and exactly one re
 - **GIVEN** a fault inside the protocol transport after capability lookup succeeds
 - **WHEN** the transport answers 500 itself
 - **THEN** one `tool_request_completed` records status 500
+
+#### Scenario: Two requests on one connection
+
+- **GIVEN** an agent sends two tool requests on one keep-alive connection, and the second ends in a 500 the transport writes itself
+- **WHEN** both responses have finished and the connection is still open
+- **THEN** each request already has its own `tool_request_completed`, with status 200 and 500
 
 ### Requirement: Retried and absorbed failures keep their cause
 
