@@ -27,3 +27,17 @@ Tried the spec audit's 16 findings against the draft delta, older builds' record
 - The 500 ms finalize backstop and trailer wait were sized for a 224 KiB tail; PR-A measures first and stops for a decision if finalization takes more than half the backstop.
 - "A first line larger than the head" needed enough later lines to fill the tail; "Escaped text is counted as stored" now states the 1,088 KiB bound.
 - The audit's defect F2 is #713, fixed in PR-A; R2 is deliberate (code comment), so only its wording changes.
+
+### Round 1 (2026-12-11, gpt-6.2-sol on 880029c7)
+
+Five blocking findings and two non-blocking ones, all fixed in the plan:
+
+1. Deleting the embedded-JSON walk also removed the only redaction of a known value escaped two or more layers deep. Known values are now matched inside up to four layers of JSON string escaping, and the last check decodes as deep; new scenario "A secret inside nested JSON".
+2. The head was specified as one stored-size rule, but it is chosen live by printed size and trimmed at close. The spec states both steps; PR-A tests both directions.
+3. The last check runs after the trim, so a withholding marker can push a part past its budget and lose the record: a merged defect, filed as #714 and fixed in PR-A by checking each line before measuring it.
+4. A record that fits the frame can still miss the receivers' wait. Retention of a full record is conditional on the wait, and PR-A measures the two-hop Claude VM path along with finalization.
+5. Several sentences promised more than the code: the record is built, and stored as the storage requirement says; no record at the capture cutoff, including when the final store read stalls; the unterminated-line marker is for a turn that has not failed.
+6. (non-blocking) Mixed-version tests added to PR-A.
+7. (non-blocking) `contracts:generate` before `contracts:check`; the budget docs move to PR-A; BI-029's description is in the present tense, and BI-058 no longer claims the failure can't be pushed out.
+
+**Pre-review impact check.** Readers of known forms: `printedForms`, `knownForms` (also `learnFinalToken`'s change test, unaffected by more forms), `cutStart` (more endings to check, still bounded) and `leakPieces`, which stays on the plain and one-layer forms (design). Checking before measuring: `buildHead`, `buildTail` and `stderrText` all measure, `bytes_kept` already reads the checked text, and the gap and omission counts follow what is dropped after the check. Siblings searched with `grep -n "checked(\|knownForms()\|leakPieces\|bytes_kept" raw-output*.ts`: every match is one of those above.

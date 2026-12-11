@@ -473,7 +473,7 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 #### BI-029 — Show raw agent output
 
-Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Eligible turns will keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+Eligible turns keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days, so a failed or surprising turn can be explained without reproducing it by hand; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
 
 - Change: `capture-agent-raw-output`
 - Status: In progress — PR-A to PR-F merged, with retention on since #704; real VM turns on the merged build (task 7.7) and the archive remain.
@@ -523,7 +523,7 @@ The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drag
 
 #### BI-058 — Keep agent reasoning in raw output
 
-Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so the reasoning can't push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
+Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
 
 - Change: `keep-agent-reasoning-in-raw-output`
 - Status: Proposed — plan being written.

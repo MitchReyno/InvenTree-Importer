@@ -42,7 +42,7 @@ Non-goals:
 - Streamed fragments stay size-only. They can split a known secret across two frames, so per-fragment matching can't redact them safely, and the completed item carries the whole text.
 - Stderr keeps its 64 KiB budget, now counted as stored bytes like stdout's. No change to which routes keep text, to the credential rules, to the row cap, retention period or connection arrangements, or to the dialog beyond what larger records need.
 - Records stored before this change keep their placeholders; nothing rewrites them.
-- The known issues outside reasoning (#685, #688, #690, #701) stay with their own fixes. The audit's one defect, #713 (stderr lost when stdout spends the work budget), is fixed here because the larger tail would make it more likely.
+- The known issues outside reasoning (#685, #688, #690, #701) stay with their own fixes. Two defects found while planning are fixed here, because the larger tail would make them more likely: #713 (stderr lost when stdout spends the work budget) and #714 (the last check pushing a part past its budget, so the record is dropped).
 
 ## Reuse and dependency assessment
 

@@ -502,6 +502,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     const head = await this.buildHead(overBackstop, slice, walk)
     const candidates = head && (await this.tailCandidates(head.overflow, slice))
     const tail = candidates && (await this.buildTail(candidates, overBackstop, slice, walk))
+    // TODO(#714): checked after trimming, so a withholding marker can push a part past its budget.
     // Head and tail are checked in place, one line per slicer check, without copying either.
     const checkedStdout = head && tail && (await this.checked([head.lines, tail], slice))
     if (!checkedStdout || !(await slice())) {
