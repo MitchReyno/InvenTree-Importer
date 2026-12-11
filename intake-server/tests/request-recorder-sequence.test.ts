@@ -92,10 +92,16 @@ async function request(server: Server, text: string): Promise<Socket> {
 function upgradeText(
   server: Server,
   path: string,
-  options: { host?: string; origin?: string | null; key?: string; pause?: string } = {},
+  options: {
+    host?: string
+    origin?: string | null
+    key?: string
+    pause?: string
+    method?: string
+  } = {},
 ) {
   return [
-    `GET ${path} HTTP/1.1`,
+    `${options.method ?? 'GET'} ${path} HTTP/1.1`,
     `Host: ${options.host ?? server.host}`,
     ...(options.origin === null ? [] : [`Origin: ${options.origin ?? server.origin}`]),
     'Upgrade: websocket',
@@ -207,6 +213,18 @@ const SCENARIOS: Record<string, (context: Context) => Promise<Expected[]>> = {
   async handshakeRefusesMalformedKey({ server }) {
     await closed(await request(server, upgradeText(server, LIVE, { key: 'not-a-key' })))
     return [['request_completed', LIVE, 'no status', true]]
+  },
+  async headUpgradeToLive({ server }) {
+    // Fastify answers a HEAD itself as HTTP, so the response decides the record.
+    const socket = await request(server, upgradeText(server, LIVE, { method: 'HEAD' }))
+    let answer = ''
+    socket.on('data', (chunk: Buffer) => {
+      answer += chunk.toString()
+    })
+    await until(() => answer.includes('\r\n\r\n'))
+    socket.destroy()
+    assert.match(answer, /^HTTP\/1\.1 404/)
+    return [['request_completed', LIVE, 404]]
   },
   async upgradeToOrdinaryRoute({ server }) {
     await closed(await request(server, upgradeText(server, OK)))

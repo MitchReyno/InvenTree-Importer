@@ -1,5 +1,5 @@
 import websocket from '@fastify/websocket'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import type { WebSocket } from 'ws'
 import {
@@ -41,7 +41,7 @@ export function registerLive(
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })
     // The plugin marks upgrades in its own `onRequest` hook, which runs before this one.
     scope.addHook('onRequest', async (request) => {
-      if (request.ws) {
+      if (isUpgrade(request)) {
         requestRecorder(request)?.markUpgradeCandidate()
       }
     })
@@ -65,7 +65,7 @@ export function registerLive(
         },
         // The plugin's handler takes the socket next, so the response stops deciding the record.
         preHandler: async (request) => {
-          if (request.ws) {
+          if (isUpgrade(request)) {
             requestRecorder(request)?.handedOff()
           }
         },
@@ -250,4 +250,9 @@ export function registerLive(
       }
     })
   })
+}
+
+/** Only a GET is handed to the WebSocket handler; Fastify answers a HEAD itself, as HTTP. */
+function isUpgrade(request: FastifyRequest) {
+  return request.ws && request.method === 'GET'
 }

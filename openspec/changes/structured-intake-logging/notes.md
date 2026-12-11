@@ -566,3 +566,13 @@ All round 5 fixes confirmed.
 4. **Minor: TESTING.md said migration refusals carry only codes.** It now says the refusal carries the redacted error, and only the invalid-level refusal is code-only.
 
 Adversarial pass (by hand): the cause on the read refusal reaches only logs. Capture's error handler answers a `CaptureError` with its status and code, and `wrapForeign` passes it through. Research's `captureRead` has no log and is otherwise unchanged. `rg "fail\('inventory_read_unavailable'"` finds one other site, `capture/routes.ts:197`, which refuses when no reader is configured; nothing failed there, so there is no cause to keep.
+
+## 2026-12-11 — PR-A review round 7 (GPT-6.2 Sol, at 65ad1d243, narrowed bar): 1 blocking
+
+All round 6 fixes confirmed.
+
+1. **Minor: the recorder docs overstated `status` and named the wrong listener.** ARCHITECTURE and the design now say `status` is present only when an HTTP status is known, so an aborted request and a handshake refused after handoff have none. The design names the real listeners: `reply.raw`'s `finish` and `close`, plus the socket for an upgrade candidate.
+
+Non-blocking, fixed anyway (two lines): a `HEAD /api/v1/live` with upgrade headers was marked and handed off, though Fastify answers a HEAD itself with a 404. This made its record `upgrade_refused` with no status. Marking and handoff now require a GET. A new sequence scenario sends the HEAD and asserts the 404 on the wire and a `request_completed` with status 404. Control: without the GET check, the scenario fails.
+
+Adversarial pass (by hand): the live route is GET-only, so a GET with upgrade headers still takes the same path. A non-GET upgrade now stays plain HTTP, as every other route's request does. All 25 seeds pass with the new scenario in the generator.

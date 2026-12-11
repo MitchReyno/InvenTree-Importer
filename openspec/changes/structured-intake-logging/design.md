@@ -288,8 +288,8 @@ Redaction is not this function's job. `log.ts` redacts each string value of the 
   - `genReqId: () => randomUUID()`.
   - `requestIdHeader: false`, the default.
   - `logController`: a subclass whose every method writes nothing. Fastify 5.12 replaces `disableRequestLogging` with this option (`fastify.d.ts:135`).
-- **Hooks:** an `onRequest` hook creates the Rule 2 recorder and subscribes it to `reply.raw` and `request.raw`. The live route's WebSocket handler tells the recorder it accepted the upgrade.
-- **Record fields:** `request_id`, `method`, `route` (`request.routeOptions.url`, or null when unmatched), `status` and `duration_ms`. Health, readiness and static assets log at `debug`.
+- **Hooks:** an `onRequest` hook creates the Rule 2 recorder and subscribes it to `reply.raw`'s `finish` and `close`. For an upgrade candidate it also watches the socket until handoff, then records the socket's close. The live route's WebSocket handler tells the recorder it accepted the upgrade.
+- **Record fields:** `request_id`, `method`, `route` (`request.routeOptions.url`, or null when unmatched), `duration_ms`, and `status` only when an HTTP status is known: `request_aborted` and a handshake refused after handoff have none. Health, readiness and static assets log at `debug`.
 - **Errors:** `setErrorHandler` writes `request_failed` with the request ID and error record whenever it attempts a 500 answer, whether or not the client is still there to receive it. The recorder's terminal record shows what the response did.
 - **Listen address:** `listen` uses `listenTextResolver: () => 'listening'` (`fastify/lib/server.js:376–394`).
 
