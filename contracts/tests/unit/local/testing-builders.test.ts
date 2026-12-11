@@ -1,7 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { LIVE_PROTOCOL, projectRecords, validate } from '../../../src/index.ts'
+import {
+  LIVE_PROTOCOL,
+  projectRecords,
+  validate,
+  type CaptureSnapshotDto,
+  type ProcessingJobDto,
+} from '../../../src/index.ts'
 import {
   batchRecords,
   bootstrapReply,
@@ -16,6 +22,7 @@ import {
   liveReady,
   nextCapture,
   nextProcessing,
+  jobsProblem,
   processingJob,
   processingProblem,
   processingSnapshot,
@@ -313,16 +320,70 @@ test('a step that edits the batch must raise it; an observation moves only the c
   )
 })
 
+test('an unclaimed job may keep questions from an earlier attempt', () => {
+  // Only the job's own fields are checked here; the question stands in for a retained one.
+  const question = {} as ProcessingJobDto['questions'][number]
+  const waiting = {
+    id: TEST_IDS.job,
+    subject_id: TEST_IDS.lot,
+    stage: 'research' as const,
+    revision: '2',
+    state: 'unclaimed' as const,
+    can_cancel: true,
+    proposals: [],
+    questions: [question],
+  }
+  assert.equal(jobsProblem([waiting]), undefined)
+})
+
+test('a Capture step compares content, not key order, and a new observation needs an event', () => {
+  const lots = twoLots()
+  const reordered = (read: CaptureSnapshotDto) =>
+    Object.fromEntries(Object.entries(read).reverse()) as CaptureSnapshotDto
+  assert.doesNotThrow(() => nextCapture(lots, { events: 1 }, reordered))
+  const observation = {
+    id: testId('b', 1),
+    model: 'part' as const,
+    pk: '7',
+    target_context_id: TEST_IDS.targetContext,
+    label: 'Resistor',
+    observed_at: lots.updated_at,
+  }
+  const observe = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
+    ...read,
+    observations: [...read.observations, observation] as CaptureSnapshotDto['observations'],
+  })
+  assert.throws(
+    () => nextCapture(lots, { events: 0 }, observe),
+    /capture_step_observation_unpublished/,
+  )
+  assert.doesNotThrow(() => nextCapture(lots, { events: 1 }, observe))
+})
+
 test('a Processing read refuses an unclaimed job with attempt fields, and a live attempt once archived', () => {
   const lots = twoLots()
   const unclaimed = { ...processingJob(), state: 'unclaimed' as const }
   assert.throws(
     () => processingSnapshot(lots, { jobs: [unclaimed] }),
-    /mixes unclaimed and attempt fields/,
+    /is unclaimed but carries attempt_id/,
   )
   const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
   ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [{ ...waiting, session_state: 'running' as const }] }),
+    /is unclaimed but carries session_state/,
+  )
+  // A step with no Capture read still checks each job's shape.
+  const claimed = processingSnapshot(lots, { jobs: [processingJob()] })
+  assert.throws(
+    () =>
+      nextProcessing(claimed, { events: 1 }, (read) => ({
+        ...read,
+        jobs: read.jobs.map((job) => ({ ...job, state: 'unclaimed' as const })),
+      })),
+    /is unclaimed but carries attempt_id/,
+  )
   const archived = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
     ...read,
     archived: true,

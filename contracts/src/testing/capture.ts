@@ -114,9 +114,18 @@ const UNREVISIONED = new Set(['revision', 'cursor', 'observations', 'evidence_ob
 
 /** The read without its counters and observations: what only a revisioned edit changes. */
 function contentOf(read: CaptureSnapshotDto): string {
-  return JSON.stringify(read, (key: string, value: unknown) =>
-    UNREVISIONED.has(key) ? undefined : value,
-  )
+  // Keys are sorted, so a read rebuilt in another order is the same content; arrays keep order.
+  return JSON.stringify(read, (key: string, value: unknown) => {
+    if (UNREVISIONED.has(key)) {
+      return undefined
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return value
+    }
+    return Object.fromEntries(
+      Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
+  })
 }
 
 /**
@@ -211,6 +220,11 @@ export function nextCapture(
   // only the cursor (`capture/repository.ts`).
   if (!step.batch && contentOf(after) !== contentOf(before)) {
     throw new Error('capture_step_edit_unraised: an edit to the batch needs a batch raise')
+  }
+  // Recording an observation appends `capture_observation` in the same transaction (`observe`).
+  const seen = new Set(before.observations.map((each) => each.id))
+  if (step.events === 0 && after.observations.some((each) => !seen.has(each.id))) {
+    throw new Error('capture_step_observation_unpublished: a new observation needs an event')
   }
   // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
   // revision update in `capture/repository.ts`).

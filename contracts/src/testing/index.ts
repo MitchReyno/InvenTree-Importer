@@ -13,6 +13,7 @@ export {
 export {
   nextProcessing,
   processingJob,
+  jobsProblem,
   processingProblem,
   processingSnapshot,
   type ProcessingStep,

@@ -1856,3 +1856,39 @@ Removing each of the five new checks failed a test.
 - **The `processingProblem` additions.** Readers: `processingSnapshot`, `nextProcessing` and the tests.
 - **The fake.** Its only consumer is its own test file.
 - **The docs** match the code.
+
+### PR-E round 9 (2026-12-12, GPT-6.2 Sol, reviewed `4a88d46be`, under the narrowed bar)
+
+Three blocking findings and one Low, each a rule the tooling claimed and did not fully enforce. All are fixed here.
+
+- **#1, writes with no database.** A write without a database now meets the server's `onRequest` guards before the 404:
+  - without the CSRF token from the phase's last bootstrap, 403 `access_denied` (every write, once bootstrap reports setup required);
+  - then, without this client's level, `updateRequired()`, except on the read-only lookup and receipt replay.
+
+  Three outcomes and the setup-required case are covered. Origin and Host, and the online guards, are added to task 7's limit.
+- **#2, the job shape.** `jobsProblem` holds the shape rules:
+  - an unclaimed job carries only the fields the server's `waiting` rows have, with questions allowed and proposals empty;
+  - a claimed job names its attempt.
+
+  `processingProblem` and every `nextProcessing` step run it, whether or not a Capture read is given.
+- **#3, Capture content.**
+  - Content is compared with sorted keys, so a callback that rebuilds the read in another key order is not an edit.
+  - A step that adds an observation needs an event. Its positive control adds a real observation.
+- **Low, duplicate headers.** Response header names are lower-cased once, and a name given twice is refused. The check reads the value actually sent.
+
+Removing each of the six new checks failed a test.
+
+### PR-E adversarial pass before round 10
+
+- **The no-database guard on a setup route.** Setup routes are all GETs, so they are unaffected.
+- **A routed no-database write with valid headers.** It still gets 404, plus the `unrouted with no database` problem when no route is registered.
+- **`issuedCsrf` after `setPhase`.** It resets to the default bootstrap token, as a restarted server issues a new token. The fake's default no-database bootstrap uses that token.
+- **Sorted keys and arrays.** Arrays keep their order, so reordering lots is still an edit.
+- **An observation step with events but no batch raise.** It is allowed, since observations are excluded from content.
+- **Removing an observation.** It is not modelled; the server never removes one in a step.
+
+### PR-E impact check before round 10
+
+- **The fake.** Its only consumer is `fake-intake.test.ts`, with 36 passing.
+- **`jobsProblem`.** It is new and exported. Readers: `processingProblem`, `nextProcessing` and the tests. The ProcessingSessionRows jobs are all claimed, with attempts, and pass.
+- **`contentOf` and the observation rule.** The `nextCapture` callers are the four frontend files, the builder tests and PG parity.

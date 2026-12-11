@@ -1,4 +1,6 @@
 import {
+  CLIENT_LEVEL,
+  CLIENT_LEVEL_HEADER,
   HISTORY_HEADER,
   UPDATE_REQUIRED_HEADER,
   validationIssues,
@@ -91,6 +93,9 @@ export function updateRequired(): Reply {
  * Why a checked reply's update-required mark is one the server would not send, or undefined. The
  * server marks every `update_required` refusal, and only those, which only writes can get.
  */
+/** Operator chat, which replays a committed receipt to a client of any level (`api/client-level.ts`). */
+const RECEIPT_REPLAY = 'POST /api/v1/batches/{id}/processing/{jobId}/inbox'
+
 /** The POST that only reads, which a client of any level may send (`api/client-level.ts`). */
 const READ_ONLY_POST = '/api/v1/batches/{id}/records/existing/lookup'
 
@@ -100,14 +105,14 @@ function updateRequiredProblem(
   reply: Reply,
   extra: Record<string, string>,
 ) {
-  const mark = Object.entries(extra).find(([name]) => name.toLowerCase() === UPDATE_REQUIRED_HEADER)
+  const mark = extra[UPDATE_REQUIRED_HEADER]
   const body = reply.body as { code?: string; recovery?: string } | undefined
   const refused = body?.code === 'update_required'
   if (!mark && !refused) {
     return undefined
   }
   const shaped =
-    mark?.[1] === '1' &&
+    mark === '1' &&
     refused &&
     reply.status === 409 &&
     body?.recovery === 'refresh' &&
@@ -280,6 +285,9 @@ export function fakeIntake(
   const requests: FakeRequest[] = []
   const raws: string[] = []
   const problems: string[] = []
+  // The CSRF token in the last bootstrap served without a database; a restart issues a new one.
+  const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
+  let issuedCsrf: string | null = defaultCsrf
   const inFlight = new Set<string>()
   const abandoned = new Set<string>()
   let sent = 0
@@ -294,6 +302,29 @@ export function fakeIntake(
     body,
     raw: false,
   })
+
+  /**
+   * The server refuses a write before any route: without the CSRF token its bootstrap issued, 403;
+   * from an unsupported client level, 409 update-required, except the read-only lookup and receipt
+   * replay (the `onRequest` hook in `intake-server/src/api/server.ts`). Origin and Host are not
+   * modelled.
+   */
+  const writeGuard = (request: FakeRequest): Reply | undefined => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      return undefined
+    }
+    const token = request.headers.get('x-intake-csrf')
+    if (issuedCsrf === null || token !== issuedCsrf) {
+      return fail(403, 'access_denied', 'none', 'Development command authorization refused.')
+    }
+    const exempt =
+      request.template === READ_ONLY_POST ||
+      `${request.method} ${request.template}` === RECEIPT_REPLAY
+    if (request.headers.get(CLIENT_LEVEL_HEADER) !== String(CLIENT_LEVEL) && !exempt) {
+      return updateRequired()
+    }
+    return undefined
+  }
 
   const answer = async (request: FakeRequest, route: Route | undefined): Promise<Reply> => {
     const label = `${request.method} ${request.template ?? request.path}`
@@ -328,6 +359,10 @@ export function fakeIntake(
       const setup = SETUP_ROUTES.has(`${request.method} ${request.path}`)
       if (!setup && !route) {
         problems.push(`unrouted with no database: ${request.method} ${request.path}`)
+      }
+      const guarded = writeGuard(request)
+      if (guarded) {
+        return guarded
       }
       // A routed setup route defers the phase's reply. Only bootstrap's own body may differ, as
       // configuration does (`config.ts`), and it is checked against the phase's history when sent;
@@ -411,8 +446,16 @@ export function fakeIntake(
       throw new Error(`fake_intake_invalid_reply: ${label}`)
     }
 
-    const extra = reply.raw ? {} : (reply.headers ?? {})
-    const owned = Object.keys(extra).find((name) => OWNED_HEADERS.has(name.toLowerCase()))
+    // Header names are case-insensitive: one name given twice would send both values.
+    const extra: Record<string, string> = {}
+    for (const [name, value] of Object.entries(reply.raw ? {} : (reply.headers ?? {}))) {
+      const lower = name.toLowerCase()
+      if (lower in extra) {
+        refuse(`header ${lower} given twice`)
+      }
+      extra[lower] = value
+    }
+    const owned = Object.keys(extra).find((name) => OWNED_HEADERS.has(name))
     if (owned) {
       refuse(`header ${owned} is the server's own`)
     }
@@ -451,6 +494,9 @@ export function fakeIntake(
         const impossible = bootstrapProblem(reply.body as BootstrapDto)
         if (impossible) {
           refuse(`Bootstrap ${impossible}`)
+        }
+        if (request.history === null) {
+          issuedCsrf = (reply.body as BootstrapDto).csrf_token
         }
       }
     }
@@ -504,6 +550,7 @@ export function fakeIntake(
     },
     setPhase(next, change = {}) {
       generation = generationOf(next, change.history)
+      issuedCsrf = defaultCsrf
     },
     requests,
     raws,

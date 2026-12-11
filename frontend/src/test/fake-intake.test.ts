@@ -1,4 +1,9 @@
-import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+import {
+  CLIENT_LEVEL,
+  CLIENT_LEVEL_HEADER,
+  HISTORY_HEADER,
+  UPDATE_REQUIRED_HEADER,
+} from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
 import {
   bootstrapReply,
@@ -463,6 +468,56 @@ test('a bootstrap no server could send fails the check', async () => {
     .bootstrap()
     .catch(() => undefined)
   expect(() => offline.check()).toThrow(/media_enabled with no database/)
+})
+
+test('without a database, a write meets the server guards before its 404', async () => {
+  const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+
+  const send = (headers: Record<string, string>) =>
+    intake.fetch(EDIT, { ...editBody, headers }).then(async (reply) => ({
+      status: reply.status,
+      code: ((await reply.json()) as { code: string }).code,
+      marked: reply.headers.get(UPDATE_REQUIRED_HEADER),
+    }))
+
+  await expect(send({})).resolves.toEqual({ status: 403, code: 'access_denied', marked: null })
+  await expect(send({ 'x-intake-csrf': csrf })).resolves.toEqual({
+    status: 409,
+    code: 'update_required',
+    marked: '1',
+  })
+  await expect(
+    send({ 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) }),
+  ).resolves.toEqual({ status: 404, code: 'not_found', marked: null })
+  intake.check()
+})
+
+test('without a database, a write is refused once bootstrap reports setup required', async () => {
+  const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
+  intake.on('GET /api/v1/bootstrap', () =>
+    bootstrapReply({ status: 'setup_required', csrf_token: null }, { database: false }),
+  )
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+
+  await intake.fetch(`${origin}/api/v1/bootstrap`)
+  const refused = await intake.fetch(EDIT, {
+    ...editBody,
+    headers: { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) },
+  })
+  expect(refused.status).toBe(403)
+  intake.check()
+})
+
+test('a header given twice in different case fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => ({
+    ...updateRequired(),
+    headers: { [UPDATE_REQUIRED_HEADER]: '1', 'X-Intake-Update-Required': '0' },
+  }))
+
+  await intake.fetch(EDIT, editBody).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/header x-intake-update-required given twice/)
 })
 
 test('a request keeps the route it reached when the route is replaced in flight', async () => {

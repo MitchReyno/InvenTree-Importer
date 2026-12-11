@@ -526,7 +526,8 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
   - per-attempt currency other than archiving (stale inputs, media availability, dependency readiness);
   - question and proposal projection;
   - the eligibility rules for Start fresh;
-  - the receipt-replay exemption on the operator inbox.
+  - the receipt-replay exemption on the operator inbox, beyond letting it past the no-database level guard;
+  - the online write guards (CSRF, client level and history) and Origin and Host checks.
 
 Task 7 owns this limit. Its migrations meet these reads first. Where a migrated fixture needs one of these rules, task 7 either adds it to the builders, with a citation and a parity or unit test, or sets the field by hand with a citation.
 - **Classification errors.** Some files will land in the wrong kind. The runtime guard catches every process, socket or file write in a unit or policy file, the budgets catch real waits, and the static check catches a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.

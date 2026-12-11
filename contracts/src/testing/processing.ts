@@ -71,18 +71,9 @@ export function processingProblem(
   if (stranger) {
     return `job ${stranger.id} subject is not in the batch`
   }
-  // An unclaimed lot has a job and no attempt yet (`read.ts`, the `waiting` rows).
-  const halfClaimed = read.jobs.find(
-    (job) =>
-      (job.state === 'unclaimed') !== (job.attempt_id === undefined) ||
-      (job.state === 'unclaimed' &&
-        (job.input_sha256 !== undefined ||
-          job.attempt_number !== undefined ||
-          job.qualification !== undefined ||
-          job.proposals.length > 0)),
-  )
-  if (halfClaimed) {
-    return `job ${halfClaimed.id} mixes unclaimed and attempt fields`
+  const shape = jobsProblem(read.jobs)
+  if (shape) {
+    return shape
   }
   if (capture.archived) {
     const cancellable = read.jobs.find((job) => job.can_cancel)
@@ -93,6 +84,38 @@ export function processingProblem(
     const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
     if (live) {
       return `job ${live.id} is ${live.state} on an archived batch, not superseded`
+    }
+  }
+  return undefined
+}
+
+/**
+ * The fields of an unclaimed job, which has no attempt yet: the server's `waiting` rows (`read.ts`)
+ * carry only these, and may keep questions from earlier attempts but no proposals.
+ */
+const UNCLAIMED_FIELDS = new Set([
+  'id',
+  'subject_id',
+  'stage',
+  'revision',
+  'state',
+  'can_cancel',
+  'proposals',
+  'questions',
+])
+
+/** Why a job is neither an unclaimed row nor a claimed attempt, or undefined. */
+export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
+  for (const job of jobs) {
+    if (job.state !== 'unclaimed') {
+      if (job.attempt_id === undefined) {
+        return `job ${job.id} is ${job.state} with no attempt`
+      }
+      continue
+    }
+    const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
+    if (extra || job.proposals.length > 0) {
+      return `job ${job.id} is unclaimed but carries ${extra ?? 'proposals'}`
     }
   }
   return undefined
@@ -178,6 +201,10 @@ export function nextProcessing(
     throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)
   }
   const read = checked('ProcessingSnapshot', after)
+  const shape = jobsProblem(read.jobs)
+  if (shape) {
+    throw new Error(`ProcessingSnapshot refuses the built value: ${shape}`)
+  }
   if (step.capture) {
     refuseImpossible(read, step.capture)
   }
