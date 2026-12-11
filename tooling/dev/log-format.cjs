@@ -222,7 +222,94 @@ function jsonRecord(line) {
   }
   const fields = fieldsFrom(Object.keys(value), value, usedAsMessage)
   const explicit = normalizeLevel(value.level ?? value.lvl)
-  return { level: explicit ?? inferLevel(event ?? '', fields), message, fields }
+  const errors = []
+  for (const [key, field] of Object.entries(fields)) {
+    if (isErrorRecord(field)) {
+      errors.push(field)
+      fields[key] = errorSummary(field)
+    }
+  }
+  // The service label already names the process, so an envelope's role adds nothing.
+  if (event !== null && explicit !== null && typeof value.role === 'string') {
+    delete fields.role
+  }
+  return {
+    level: explicit ?? inferLevel(event ?? '', fields),
+    message,
+    fields,
+    time: recordTime(value.time),
+    errors,
+  }
+}
+
+/** A record's own ISO time, or null when it has none. */
+function recordTime(value) {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const time = new Date(value)
+  return Number.isNaN(time.getTime()) ? null : time
+}
+
+/** An error record as the server's log layer writes one. */
+function isErrorRecord(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.type === 'string'
+  )
+}
+
+/** `Type code: message`, the one line an error gets beside its record. */
+function errorSummary(error) {
+  const identity = error.code === undefined ? error.type : `${error.type} ${error.code}`
+  return typeof error.message === 'string' ? `${identity}: ${error.message}` : identity
+}
+
+/** Lines of `text` after the first, indented to start under it. */
+function continued(prefix, text) {
+  const [first, ...rest] = String(text).split('\n')
+  const pad = ' '.repeat(prefix.length)
+  return [`${prefix}${first}`, ...rest.map((line) => `${pad}${line}`)]
+}
+
+/** The deepest error in a chain that carries a stack: where the failure began. */
+function deepestStack(error) {
+  let found = typeof error.stack === 'string' ? error : null
+  for (let node = error.cause; isErrorRecord(node); node = node.cause) {
+    if (typeof node.stack === 'string') {
+      found = node
+    }
+  }
+  return found
+}
+
+/**
+ * The lines shown under an error record: its context and detail, then each cause in turn,
+ * indented one step deeper, and the stack of the deepest error that has one.
+ */
+function errorLines(error) {
+  const lines = []
+  const withStack = deepestStack(error)
+  let node = error
+  for (let depth = 0; isErrorRecord(node); depth += 1) {
+    const indent = ' '.repeat(4 + depth * 2)
+    if (depth > 0) {
+      lines.push(`${indent.slice(2)}cause: ${errorSummary(node)}`)
+    }
+    if (node.context && typeof node.context === 'object') {
+      lines.push(`${indent}context: ${renderFields(node.context)}`)
+    }
+    if (typeof node.detail === 'string') {
+      lines.push(...continued(`${indent}detail: `, node.detail))
+    }
+    if (node === withStack) {
+      lines.push(...continued(`${indent}stack: `, node.stack))
+    }
+    node = node.cause
+  }
+  return lines.map(flattenMessage)
 }
 
 function proseRecord(line) {
@@ -327,11 +414,12 @@ function formatLogLine(line, { service, color = false, now = () => new Date() } 
   const fields = renderFields(record.fields)
   const fieldText = fields.length > 0 ? `  ${paint(fields, '2', color)}` : ''
   const head = [
-    paint(formatClock(now()), '2', color),
+    paint(formatClock(record.time ?? now()), '2', color),
     `${paint(levelName, LEVEL_COLOR[levelName], color)}${levelPad}`,
     `${paint(service, `1;${SERVICE_COLOR[service] ?? '37'}`, color)}${servicePad}`,
   ].join(' ')
-  return `${head} ${flattenMessage(record.message)}${fieldText}`
+  const detail = (record.errors ?? []).flatMap(errorLines)
+  return [`${head} ${flattenMessage(record.message)}${fieldText}`, ...detail].join('\n')
 }
 
 /** Holds a chunk that ends mid-line. A line with no newline is shown once the stream ends. */

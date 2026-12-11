@@ -88,10 +88,10 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Verification: `node --test tooling/tests/dev-log-format.test.cjs`, then `pnpm test:dev`.
 - Risks and decisions: None.
 
-- [ ] 2.1 Run the existing renderer tests as the baseline.
-- [ ] 2.2 RED: add cases for an envelope record, an error record with `detail` and a cause, and a record with no `time`.
-- [ ] 2.3 GREEN: implement, and confirm every existing case still passes unchanged.
-- [ ] 2.4 Verify a sample of each old line shape (JSON event, ready token, prose, logfmt) renders identically.
+- [x] 2.1 Run the existing renderer tests as the baseline.
+- [x] 2.2 RED: add cases for an envelope record, an error record with `detail` and a cause, and a record with no `time`.
+- [x] 2.3 GREEN: implement, and confirm every existing case still passes unchanged.
+- [x] 2.4 Verify a sample of each old line shape (JSON event, ready token, prose, logfmt) renders identically.
 
 ## 3. Web API requests and the web process
 

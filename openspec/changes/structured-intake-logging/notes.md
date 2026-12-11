@@ -336,3 +336,9 @@ Checks:
 | `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format` | Passed |
 
 A Node detail found while testing: a child that exits while its paused stdio stream has no reader has that data discarded by Node. The process test therefore writes far more than a pipe holds, so the child must wait for its reader.
+
+## 2026-12-11 — PR-A, task 2: the renderer reads the envelope
+
+`log-format.cjs` uses a record's `time`, hides `role` on envelope records, and renders an error record as `Type code: message` on the line. Under it go the error's context and detail, each cause one step deeper, and the stack of the deepest error that has one. Only envelope error records span lines; every legacy shape renders as before (the 10 existing cases pass unchanged).
+
+`pnpm test:dev`: 441 passed, 1 failed. The failure was `turn-keeper-install`'s "first install fences through Docker" with exit 142, an alarm-clock timeout under load; the file passes alone (8 of 8), and this change does not touch the keeper.

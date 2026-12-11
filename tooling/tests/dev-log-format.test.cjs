@@ -99,6 +99,68 @@ test('a stop event keeps its message and stays on one line', () => {
   assert.match(withReturn, /detail="left\\rright"/)
 })
 
+test('an envelope record shows its own time and level, and hides its role', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'warn',
+    role: 'web',
+    event: 'target_health',
+    outcome: 'reachable',
+    elapsedMs: 120,
+  })
+  assert.equal(
+    plain(line, 'api'),
+    '09:30:15 warn  api             target health  outcome=reachable elapsedMs=120',
+  )
+})
+
+test('a record without a time uses the launcher clock, as before', () => {
+  assert.equal(
+    plain('{"level":"info","role":"web","event":"web_draining"}', 'api'),
+    '12:48:01 info  api             web draining',
+  )
+})
+
+test('an error record shows its type and message on the line, then detail, causes and stack', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'error',
+    role: 'web',
+    event: 'request_failed',
+    request_id: '6f1c2b8e-4a1d-4c7e-9b2a-3d4e5f6a7b8c',
+    route: '/api/v1/batches/:id',
+    error: {
+      type: 'CaptureWriteFailed',
+      code: 'capture_write_failed',
+      message: 'lot write failed',
+      context: { lot_id: 'L-7' },
+      stack: 'CaptureWriteFailed: lot write failed\n    at save (capture.ts:10)',
+      cause: {
+        type: 'DatabaseError',
+        name: 'error',
+        code: '23505',
+        message: 'duplicate key value violates unique constraint "lots_pkey"',
+        detail: 'Key (lot_id)=(L-7) already exists.',
+        stack: 'error: duplicate key\n    at Parser.parseErrorMessage (parser.js:1)',
+      },
+    },
+  })
+  const lines = plain(line, 'api').split('\n')
+  assert.equal(
+    lines[0],
+    '09:30:15 error api             request failed  request_id=6f1c2b8e-4a1d-4c7e-9b2a-3d4e5f6a7b8c route=/api/v1/batches/:id error="CaptureWriteFailed capture_write_failed: lot write failed"',
+  )
+  assert.deepEqual(lines.slice(1), [
+    '    context: lot_id=L-7',
+    '    cause: DatabaseError 23505: duplicate key value violates unique constraint "lots_pkey"',
+    '      detail: Key (lot_id)=(L-7) already exists.',
+    '      stack: error: duplicate key',
+    '                 at Parser.parseErrorMessage (parser.js:1)',
+  ])
+})
+
 test('a line that merely contains an equals sign stays prose', () => {
   assert.equal(
     plain('Defaults used: INTAKE_VM_NAME=bench-agent', 'dev'),
