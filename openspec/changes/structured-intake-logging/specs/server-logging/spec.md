@@ -56,7 +56,7 @@ A record SHALL carry only fields its event declares, with each value a string, n
 
 ### Requirement: Error summaries hold only trusted values
 
-An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, `syscall`, `errno`, source `frames` (up to eight) and the same summary of its `cause` (at most three deep, stopping at a repeated error). Each value SHALL come from a trusted source: `type` from a registered or built-in class (otherwise `external_error`), `code` and a code-carrying `message` from the registered code list or Node's system-error shape. Summarising SHALL never throw.
+An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, `syscall`, `errno`, source `frames` (up to eight) and its `cause`'s summary (at most three deep, stopping at a repeated error). Every string in a summary SHALL be a member of a set the code fixes in advance (registered codes, types, SQLSTATEs, system calls, source files, packages), and every number an integer. An unknown type SHALL read `external_error`. Summarising SHALL never throw.
 
 #### Scenario: A PostgreSQL failure
 
@@ -76,6 +76,12 @@ An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, 
 - **WHEN** it is logged
 - **THEN** neither the summary nor its cause contains the value: `type` is `external_error` and `code` is absent
 
+#### Scenario: A credential in system-error fields
+
+- **GIVEN** an error with a string `syscall`, a numeric `errno` and a `code` set to a credential shaped like `EABC123`
+- **WHEN** it is logged
+- **THEN** the summary keeps `errno` and leaves out the `code`, and its `syscall` only if it is a listed system call
+
 #### Scenario: A cause cycle and a thrown string
 
 - **GIVEN** an error whose cause refers back to itself, and separately a thrown string
@@ -84,7 +90,7 @@ An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, 
 
 ### Requirement: Source frames name files in the repository
 
-Each frame SHALL be a repository-relative path and line of a source file that exists in the repository. A frame in a dependency inside the repository's `node_modules` SHALL be reduced to its package name, and any other frame, including one whose path is not an existing file, to `<external>`. No absolute path, home directory or checkout location SHALL be recorded.
+Each frame SHALL be one of the repository's source files, as a repository-relative path, with its line number. A frame in an installed package SHALL be reduced to that package's name, and any other frame, including one naming a non-source file, to `<external>`. No absolute path, home directory or checkout location SHALL be recorded.
 
 #### Scenario: Frames from three places
 
@@ -94,13 +100,13 @@ Each frame SHALL be a repository-relative path and line of a source file that ex
 
 #### Scenario: A forged frame
 
-- **GIVEN** an error whose message holds a line shaped like a stack frame naming a path that holds a token
+- **GIVEN** an error whose message holds lines shaped like stack frames, one naming a path that holds a token and one naming an existing non-source file such as a saved log
 - **WHEN** it is summarised
-- **THEN** that frame is `<external>` and the token is absent
+- **THEN** both frames are `<external>` and neither the token nor the file name appears
 
 ### Requirement: Web API request IDs and request records
 
-The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. A request whose response finishes or fails SHALL get one `request_completed` record (request ID, method, route pattern or null, status, duration in milliseconds), and a request the client abandons first SHALL get `request_aborted`. Health, readiness and static assets SHALL log at `debug`.
+The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request SHALL get exactly one record: `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
 
 #### Scenario: A normal request
 
@@ -116,9 +122,9 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 #### Scenario: Upgrades and abandoned requests
 
-- **GIVEN** a refused WebSocket upgrade, an accepted live-update upgrade and a request whose client disconnects before the reply
+- **GIVEN** a refused WebSocket upgrade, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
 - **WHEN** each ends
-- **THEN** the refused upgrade has `request_completed` with its status, the accepted upgrade has `request_completed` with status 101, and the abandoned request has `request_aborted`
+- **THEN** the refused upgrade has `request_completed` with its status, the accepted upgrade has `request_completed` with status 101, and each abandoned request has exactly one `request_aborted`
 
 #### Scenario: Refused while draining
 
@@ -142,15 +148,21 @@ When a route fails unexpectedly and the client receives `internal_error`, the se
 - **WHEN** the route answers 409 with its refusal code
 - **THEN** the request's only record is `request_completed` with status 409
 
-### Requirement: Session tool server failures are recorded
+### Requirement: Session tool server requests are recorded
 
-The session tool server SHALL give each request a random UUID used only in its records. When capability lookup, connecting the protocol server or handling the request fails, it SHALL write one `tool_request_failed` record with the request ID and error summary, answer 500 `{"error":"tool_request_failed"}` if nothing has been sent, and otherwise close the connection. A failing tool call SHALL write `session_tool_failed` with its summary.
+The session tool server SHALL give each request a random UUID and exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the summary and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its summary.
 
 #### Scenario: Capability lookup fails
 
 - **GIVEN** the database is unreachable when an agent calls the tool server
 - **WHEN** the capability lookup rejects
-- **THEN** one `tool_request_failed` record carries the request ID and a summary, and the agent receives 500 `tool_request_failed` instead of a hung connection
+- **THEN** one `tool_request_failed` record carries the request ID and a summary, the agent receives 500 `tool_request_failed` instead of a hung connection, and one `tool_request_completed` records status 500
+
+#### Scenario: The transport fails internally
+
+- **GIVEN** a fault inside the protocol transport after capability lookup succeeds
+- **WHEN** the transport answers 500 itself
+- **THEN** one `tool_request_completed` records status 500
 
 ### Requirement: Retried and absorbed failures keep their cause
 
@@ -190,9 +202,19 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 - **WHEN** the relay reads its stderr
 - **THEN** a line exactly equal to `bench-turn-claimed` arrives, and the guest's log records arrive as other lines
 
+### Requirement: The media stop report keeps its specified fields
+
+The development media process's `development_decoder_stopped` and `local_decoder_owner_failed` records SHALL keep their specified fields, including the bounded message and stack, as the one exception to the error summary rule. They SHALL still carry the envelope's `time`, `level` and `role`.
+
+#### Scenario: The development decoder stops
+
+- **GIVEN** the development media process
+- **WHEN** an exception stops it
+- **THEN** its stop record carries the envelope fields and its specified name, message, code and stack fields, bounded as today
+
 ### Requirement: The development launcher keeps recent logs privately
 
-`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its development state directory, outside the checkout, with owner-only permissions. It SHALL refuse to save into a directory inside the repository. It SHALL keep the ten newest finished runs and never remove a run whose launcher is still running. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
+`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its state directory, only after verifying that root is no symlink, is owned by the user with mode `0700` and lies outside the repository. It SHALL keep the ten newest finished runs and never remove a running launcher's run. A file reaching 20 MiB SHALL end with one truncation line. A failure SHALL warn once and not stop the services.
 
 #### Scenario: Reading a crashed run
 
@@ -202,12 +224,12 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 
 #### Scenario: Retention with a running launcher
 
-- **GIVEN** eleven finished runs saved and an older run whose launcher is still running
+- **GIVEN** eleven runs that each exited cleanly within the last hour, and an older run whose launcher is still running
 - **WHEN** another `pnpm dev` starts in the same state directory
 - **THEN** the oldest finished run is removed so ten remain, and the running launcher's run is kept
 
 #### Scenario: Unsafe or unwritable directory
 
-- **GIVEN** a state directory inside the checkout, and separately one that cannot be written
+- **GIVEN** in turn: a log root inside the checkout, a log root that is a symlink, an existing log root with mode `0755`, and one that cannot be written
 - **WHEN** `pnpm dev` starts
 - **THEN** in each case nothing is saved, the terminal shows one warning, and the services start

@@ -3,9 +3,9 @@
 ## Plan context
 
 - Change: `structured-intake-logging`. Every branch and commit/PR subject includes it.
-- Plan: [proposal](proposal.md) (problem, evidence, reuse assessment recommending pino 10.4.0 behind a typed facade), [design](design.md) and the [`server-logging` spec](specs/server-logging/spec.md).
+- Plan: [proposal](proposal.md) (problem, evidence, reuse assessment recommending an in-house writer behind a typed facade), [design](design.md) (with its three plan-wide rules) and the [`server-logging` spec](specs/server-logging/spec.md).
 - BI item: [BI-052](../../../docs/PLANNED_FUNCTIONALITY.md#bi-052--structured-intake-server-logging). The index owns its status.
-- Known issues: planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507). Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) and [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441).
+- Known issues: planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507). Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441) and [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
 - Before any code change, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
 
 ## Completion and commit ordering
@@ -33,7 +33,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 | PR-P | The plan, plus its index entry | No tasks (planning artifacts) | Review the plan before code | None | `main`; `docs/structured-intake-logging-plan`; `docs(structured-intake-logging): plan structured intake logging` | `openspec validate --strict`, Markdown/link checks, independent plan review |
 | PR-A | The layer, the renderer and the web API: silent 500s fixed, request records | Tasks 1, 2, 3 | The layer needs a real consumer to prove its API; the renderer must read the new shape before any service writes it; the web process gives the highest-value outcome | PR-P merged | `main`; `feat/structured-intake-logging-core`; `feat(structured-intake-logging): log requests and unexpected errors` | Fast suite, intake typecheck and lint, relevant PG/process files locally; full tiers in CI; exact-head review |
 | PR-B | Workers, media, review, execution and operations on the layer, with causes kept | Task 4 | One migration pattern across non-agent processes; no shared files with PR-C | PR-A merged | `main`; `feat/structured-intake-logging-workers`; `feat(structured-intake-logging): keep causes in worker logs` | As PR-A, plus the catch-audit record in `notes.md` |
-| PR-C | Agents, VM and the session tool server on the layer; #507 fixed | Task 5 | Touches files active agent-area plans change; rebased last to limit conflicts | PR-A merged; after PR-B if both are open | `main`; `feat/structured-intake-logging-agents`; `feat(structured-intake-logging): keep causes in agent and VM logs` | As PR-B, plus `node --test tooling/tests/relay-turns.test.cjs` |
+| PR-C | Agents, VM and the session tool server on the layer; #507 fixed | Task 5 | Touches files active agent-area plans change; rebased last to limit conflicts | PR-A merged; after PR-B if both are open | `main`; `feat/structured-intake-logging-agents`; `feat(structured-intake-logging): keep causes in agent and VM logs` | As PR-B, plus `node --test tooling/tests/relay-turns.test.cjs`, the bundled-guest check, and deployed-runner qualification or an explicit unverified note |
 | PR-D | Saved dev logs with retention | Task 6 | Tooling-only, independent, small | None beyond PR-P | `main`; `feat/structured-intake-logging-dev-logs`; `feat(structured-intake-logging): keep recent dev logs` | `tooling/tests` for the launcher; a manual `pnpm dev` run recorded on the PR |
 | PR-Z | Sync the delta specs and archive | Task 7 | Closes the change once delivery has merged | PR-A–PR-D merged | `main`; `docs/structured-intake-logging-archive`; `docs(structured-intake-logging): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
@@ -48,22 +48,23 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - `writeMarker` and `writeResult` (`interface-lines.ts`);
   - `INTAKE_LOG_LEVEL` parsing.
 
-  pino 10.4.0 becomes a direct `intake-server` dependency. No process uses the layer yet.
-- Scope and approach: see the design's first three decisions and the failure-run decision. `log.ts` is the only importer of pino, and summaries never pass an error object to pino.
+  No dependency is added, and no process uses the layer yet.
+- Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` writes with `fs.writeSync`.
 - Prerequisites: None.
 - Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared, never passed through", "Error summaries carry codes and locations, not messages" and "Source frames stay inside the repository".
-- TDD approach: unit tests against a buffer stream fail first, because the modules don't exist. Proof-of-fit tests (frames under tsx, `pg` errors, sync flush at exit) are written before relying on them.
+- TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (frames under tsx, `pg` errors, sync flush at exit) are written before relying on them.
 - Verification: `pnpm --filter @invimport/intake-server exec tsx --test <new test files>`, `pnpm typecheck:intake`, `pnpm lint:readability`, and the new PG-tier and process-tier files run individually.
-- Risks and decisions: if a proof of fit fails, switch the engine in `log.ts` to the hand-rolled writer (design fallback) and record it in `notes.md`.
+- Risks and decisions: the Rule 1 sets (`SQLSTATES`, `SYSCALLS`, the initial `CODES`) are constant tables; record their sources in the file.
 
-- [ ] 1.1 Confirm the locked pino 10.4.0 satisfies Fastify's range when declared directly. Add it with `pnpm --filter @invimport/intake-server add pino@10.4.0` and check the lockfile adds no new packages.
+- [ ] 1.1 Confirm the design's file layout under `src/events/` against the current `events/settled.ts`, and that no dependency is needed.
 - [ ] 1.2 RED: write the failing tests.
   - [ ] 1.2.1 Envelope fields and order-independent shape; level filter; `invalid_log_level`; `role` binding; write-error containment (closed stream).
   - [ ] 1.2.2 Catalogue: undeclared field dropped and counted; string clipping at 256 and control-character escaping; `code` and `id` validation; a `@ts-expect-error` type test for an undeclared field and a wrong kind.
-  - [ ] 1.2.3 `summarizeError`: a registered code in the message and in `code`; credential-like sentinels in `name`, `code`, message, a forged frame line and a nested cause, none of which may appear; a `pg` `DatabaseError` stand-in; a system error; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw. Map frames for repo, `node_modules` (pnpm layout), `node:` paths and a non-existent path.
+  - [ ] 1.2.3 `summarizeError`: a registered code in the message and in `code`; a `pg` `DatabaseError` stand-in; a system error; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw. Map frames for repo source, a package under `node_modules` (pnpm layout), `node:` paths, a non-source file and a non-existent path.
+  - [ ] 1.2.4 The Rule 1 seeded generator: random printable-ASCII strings, including every shape the earlier drafts accepted and names of real repository files, in every error field, nested causes and forged stack lines. Every output string must be a member of its set. Print the seed and inputs on failure.
   - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes only `framework_error` with a registered or `FST_ERR_*` code; `child({ reqId })` keeps only a UUID.
   - [ ] 1.2.6 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
-  - [ ] 1.2.4 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
+  - [ ] 1.2.7 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
 - [ ] 1.3 GREEN: implement `log.ts`, `catalogue.ts` (events, `CODES`, `ERROR_TYPES`, `always` lifecycle events), `error-summary.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes. Add a unit test that fails when a startup allowlist (`startupFailureCode`, the worker `safeCodes`) names a code `CODES` lacks.
 - [ ] 1.4 Proof of fit:
   - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive, and frames name `.ts` source lines.
@@ -96,7 +97,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - Every `internal_error` writes `request_failed` under the response's `correlation_id`.
   - Fastify's own lines are reduced to framework events.
   - `main.ts`'s lines move onto the layer: `match_sweep_failed` with cause and recovery, `target_health`, `web_draining` and `web_startup_refused`. `web_ready` stays a marker.
-- Scope and approach: see the design's web API request decision and catch audit. Files: `api/server.ts`, a new `api/log-controller.ts`, `live/routes.ts` (accepted-upgrade record and socket-fault record), `main.ts`, `processing/match/sweep.ts`, `header/binding.ts` (health record and the swallowed scope read), `operator-review/routes.ts` (delivery catch), and every catch site in this task's directories (design table). `createServer` gains a `log` parameter.
+- Scope and approach: see the design's Rule 2, its Fastify decision, the catch audit and the launcher configuration. Files: `api/server.ts`, a new `api/log-controller.ts`, `live/routes.ts` (accepted-upgrade record and socket-fault record), `main.ts`, `processing/match/sweep.ts`, `header/binding.ts` (health record and the swallowed scope read), `operator-review/routes.ts` (delivery catch), every catch site in this task's directories (design table), and `tooling/dev/environment.cjs` and `tooling/dev/stack.cjs` (forwarding `INTAKE_LOG_LEVEL`). `createServer` gains a `log` parameter.
 - Prerequisites: tasks 1 and 2.
 - Acceptance: spec requirements "Web API request IDs and request records" (including upgrades, abandoned requests and the drain exclusion) and "Unexpected request errors are recorded under the client's ID"; the retry and live-socket scenarios; "Drain at the highest minimum"; "Launcher readiness" for `web_ready`.
 - TDD approach: HTTP tests with `recordingLog` fail first. A forced 500 has no record today, and IDs are `req-N`.
@@ -114,10 +115,11 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 3.2.3 IDs are UUIDs, and a client `x-request-id` is ignored.
   - [ ] 3.2.4 Health requests log at `debug`, and route patterns replace paths.
   - [ ] 3.2.5 Fastify's listen, client-error and malformed-body emissions write only `framework_*` records with no address or text.
-  - [ ] 3.2.6 Over real sockets: a refused upgrade, an accepted live upgrade (status 101) and a client that disconnects before the reply (`request_aborted`) each get exactly one record.
+  - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, refused and accepted upgrades, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the client got `internal_error`. Print the seed and sequence on failure.
   - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the summary.
   - [ ] 3.2.8 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
-- [ ] 3.3 GREEN: wire the adapter, `genReqId`, the log controller, the `onRequestAbort` hook, the accepted-upgrade record, the error-handler record and `listenTextResolver`. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
+  - [ ] 3.2.9 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
+- [ ] 3.3 GREEN: wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
 - [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment.
 - [ ] 3.5 Extend the operations process test: saved replacement token, target read failure and forced 500, then all web stderr is scanned for the raw and JSON-escaped token, API key and DB URL.
 - [ ] 3.6 Update `intake-server/ARCHITECTURE.md` ("Never echoed": request records exist and carry only the route pattern, status and duration) and any test that read the moved lines from stdout.
@@ -157,7 +159,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - PR delivery: PR-C.
 - Outcome:
   - Agent supervisors, the session worker, the model catalogue, credential channels, the coordinator, the VM guest and the session tool server log through the layer.
-  - The tool server gets the adapter, random request IDs and its own failure boundary: `tool_request_failed` and a 500 instead of a hung connection.
+  - The tool server gets the adapter, random request IDs, the PR-A request recorder, and its pre-transport failure boundary: `tool_request_failed` and a 500 instead of a hung connection.
   - The #507 release-write failure is logged with its cause.
   - The guest logs its error's summary before `guest_turn_refused`.
   - `bench-turn-claimed` is unchanged.
@@ -170,7 +172,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Acceptance:
   - "A release write fails during a VM turn";
   - "Guest protocol line";
-  - "Session tool server failures are recorded";
+  - "Session tool server requests are recorded";
   - supervisor ready markers;
   - kept causes for the eight retry lines in `session-worker-main.ts` and the model-catalogue worker.
 - TDD approach: the #507 rejection-path test fails first (no record today). The supervisor-fence, held-capacity, raw-output and turn-capacity tests move to `recordingLog` with unchanged event names.
@@ -186,29 +188,31 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 5.2.2 The guest writes a summary record before `guest_turn_refused`, and stderr still carries the exact claimed line.
   - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
   - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and summary, and the client receives 500 `tool_request_failed`, not a hang.
-- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Give the tool server the PR-A adapter and `genReqId`, wrap its handler in the failure boundary, and give `session_tool_failed` a summary with a registered code.
-- [ ] 5.4 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
-- [ ] 5.5 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
+  - [ ] 5.2.5 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
+- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` a summary with a registered code.
+- [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
+- [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
+- [ ] 5.6 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
 
 ## 6. Saved dev logs
 
 - PR delivery: PR-D.
 - Outcome: `pnpm dev` keeps each service's raw lines, owner-only, under `<state>/dev-logs/<run>/<service>.log` outside the checkout. It keeps the ten newest finished runs and never removes a run whose launcher is alive. Each file is capped at `MAX_SERVICE_LOG_BYTES` (20 MiB) with one truncation line. An in-repository or unwritable directory never stops startup.
-- Scope and approach: `tooling/dev/process.cjs` (`launch` writes) and `tooling/dev.cjs` (run directory, `owner` file, retention). The root is the state directory `dev.cjs` already resolves; see the design's dev launcher decision.
+- Scope and approach: `tooling/dev/process.cjs` (`launch` writes) and `tooling/dev.cjs` (root verification, run directory, `owner` record, retention), under the design's Rule 3.
 - Prerequisites: None.
 - Acceptance: "The development launcher keeps recent logs privately" (all three scenarios).
 - TDD approach: `tooling/tests` cases with a temporary state directory fail first:
-  - lines saved per service under the real names (`agents.log`), with `0700` directories and `0600` files;
-  - retention removes the oldest finished run but keeps an older run with a live owner, and treats an ownerless run as finished only after an hour without change;
+  - lines saved per service under the real names (`agents.log`), with `0600` files in a `0700` root;
+  - eleven clean exits within the hour prune to ten, an older run with a live owner is kept, an ownerless run counts as finished only after an hour, and a symlinked run entry is never touched;
   - truncation at a small injected cap;
-  - a state directory inside the repository is refused with one warning;
+  - a root inside the repository, a symlinked root and an existing `0755` root are each refused with one warning;
   - an unwritable directory warns once and starts.
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.
 
 - [ ] 6.1 Baseline: run the launcher's existing `tooling/tests`.
 - [ ] 6.2 RED: add the five cases above.
-- [ ] 6.3 GREEN: implement the writer, the `owner` file (removed on clean exit), retention and truncation, with the cap and clock injectable for tests.
+- [ ] 6.3 GREEN: implement root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
 - [ ] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
 
 ## 7. Sync specs and archive

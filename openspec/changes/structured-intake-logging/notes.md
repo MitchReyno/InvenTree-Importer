@@ -60,3 +60,43 @@ One Critical and seven Important findings. All held against the code; none was r
 - **The adapter.** `rg -n "request\.log|req\.log|reply\.log|\.log\.(info|warn|error|debug)" intake-server/src` finds no app code calling Fastify's logger, so only Fastify's own calls reach the adapter.
 - **Saved logs moved.** `tooling/dev.cjs:204–208` resolves the state directory before any child launches, so the writer has its root in time. The state directory already holds private dev state, so permissions match its use.
 - **Lifecycle points.** `onRequestAbort` exists in Fastify 5.12.7 (`lib/hooks.js:21`). The accepted-upgrade record sits in the live route's own handler, which already owns that socket.
+
+## 2026-12-11T12:40+11:00 — Review round 2 (GPT-6.2 Sol, at 6f4c29df6)
+
+One Critical and six Important findings. All held against the code.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | Summaries still trusted shapes: system-error fields, `FST_ERR_*` codes, and file existence as proof a frame is safe. | Rule 1 (below). |
+| 2 | The MCP Node adapter hands requests to Hono's listener with no error handler (`@modelcontextprotocol/node` `dist/index.mjs:237–244`). Hono answers 500 or prints the raw error itself (`@hono/node-server` `dist/index.mjs:876–889, 993`), so the outer catch sees neither. | The Rule 2 recorder records every tool request's status. The boundary covers only what precedes the transport. Hono's raw print is pre-existing, filed as #631. |
+| 3 | `onRequestAbort` misses a fully received request whose client closes mid-handler. Fastify's `serviceUnavailable` logs during drain. | Rule 2 (below). |
+| 4 | A pre-existing or symlinked log root is not shown to be private. The media stop report's message and stack exception was only in the design. | Rule 3 (below); the exception is now a spec requirement. |
+| 5 | Removing the owner file on clean exit defeats retention for quick runs. | Rule 3: the owner record is kept with `ended_at`. |
+| 6 | No task forwards `INTAKE_LOG_LEVEL` through `pnpm dev`'s restricted environment (`tooling/dev/environment.cjs`, `stack.cjs:93–96`). | Task 3 adds it to the launcher allowlist, with a test. |
+| 7 | PR-C changes the deployed guest bundle (`scripts/build-guest.cjs`, linked source maps) without a bundle or runner gate. | Task 5.4 and PR-C's gate: the bundle build, a bundled-guest relay check, and deployed-runner qualification or an explicit unverified note. |
+
+### Not converging: three classes, now rules
+
+Rounds 1 and 2 found new cases in the same three classes. Following the review standards, each is now one rule in the design ([Plan-wide rules](design.md#plan-wide-rules)), and each has a direct test instead of a case list:
+
+- **Rule 1, trusted values.** Round 1 #2 and round 2 #1. Every string in a summary is a member of a set fixed in advance (codes, types, SQLSTATEs, system calls, source files, packages). Nothing is accepted for its shape. Tested by a seeded generator.
+- **Rule 2, one recorder per request.** Round 1 #5 and round 2 #3. One once-only recorder per request, fed by every ending, with Fastify's own request lines silenced. Tested by a seeded real-socket sequence test.
+- **Rule 3, verified private root.** Round 1 #1 and #8, round 2 #4 and #5. No file effect before the root is verified non-symlink, owned, `0700` and outside the repository. Finished runs are decided by a kept owner record.
+
+### Package decision changed
+
+Round 1's finding 3 meant Fastify must go through our own adapter, which removed pino's main advantage. Round 2's finding 7 added the cost of bundling pino into the VM guest. The proposal and design now recommend an in-house writer behind the same facade. pino stays a drop-in engine if throughput ever matters.
+
+### Impact check of the round 2 fixes
+
+- **Rule 1 sets.**
+  - `SOURCE_FILES` and `PACKAGES` are read from the repository at first use. In the VM guest bundle there is no repository, so both are empty and frames read `<external>`; the design states this.
+  - Readers of `CODES`: the summary, the catalogue's `code` kind, the Fastify adapter and `session_tool_failed`. The startup allowlist test covers `startupFailureCode` and the worker `safeCodes`.
+- **Rule 2 recorder.**
+  - It replaces `requestCompleted` and `onRequestAbort` as the record source. The silent controller now covers `serviceUnavailable`.
+  - The tool server shares the recorder (task 5 depends on PR-A, as the map already says).
+  - No app code reads Fastify's logger (round 1 search).
+- **Rule 3 root.**
+  - Verification runs before the first `launch`, since `dev.cjs:204–208` resolves the state directory first.
+  - Retention's only reader of the owner record is the launcher itself.
+- **Level forwarding.** Only `INTAKE_LOG_LEVEL` is added to the allowlist; `environment.cjs`'s other entries are unchanged.

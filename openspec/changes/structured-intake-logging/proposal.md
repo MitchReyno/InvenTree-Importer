@@ -21,6 +21,7 @@ Related known issues:
 - Planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507) (a failed VM photo release write records no diagnostic).
 - Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443). This change makes the guest log its error's code; sending the cause to the coordinator stays with that issue.
 - Related: [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), owned by the [`name-agent-failure-causes`](../name-agent-failure-causes/) plan.
+- Related: [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631) (Hono prints raw errors from inside the MCP transport). This change records the tool server's request status but leaves that boundary.
 
 ## Current behavior and evidence
 
@@ -84,8 +85,8 @@ Checked 2026-12-11 with `npm view <pkg> version license time dependencies --json
 
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| **pino 10.4.0 behind an in-house typed facade** (recommended) | Already installed; Fastify's native logger (`loggerInstance`). Has levels, child bindings, `messageKey`, `formatters`, `serializers` and a sync destination. No new transitive dependencies. | Its default `err` serializer copies every enumerable property (`pino-std-serializers/lib/err.js:28`), so a secret attached to an error would be logged. A custom allowlist serializer is required. `redact` is a denylist, so the facade, not `redact`, enforces the allowlist. Worker-thread transports can lose lines on `process.exit` (`docs/transports.md:508–526`), so none are used. | npm, 10.4.0 released 2026-10-02, MIT; `fastify/package.json`; `pnpm-lock.yaml:3506` | Fastify `loggerInstance` with a custom `genReqId` and `disableRequestLogging`; sync destination survives `process.exit(1)` and an uncaught exception under tsx; serializer drops an attached token and handles a `pg` `DatabaseError` and cause cycles. |
-| **Hand-rolled logger** (~150 lines on `process.stdout/stderr.write`) | No dependency; synchronous; enforces the allowlist exactly. | Levels, child bindings and Fastify integration are ours to write and maintain. Fastify would still construct its abstract logger. Most of the facade (allowlist, error summary) is the same work under either option, so the saving is small. | Repository sources | None beyond the shared serializer tests. Runner-up if pino's integration fails proof of fit. |
+| **pino 10.4.0 behind an in-house typed facade** | Already installed; Fastify's native logger. Has levels, child bindings, `messageKey`, `formatters`, `serializers` and a sync destination. No new transitive dependencies. | Fastify wraps any `loggerInstance` with its own serializers (`fastify/lib/logger-pino.js:28–36`), and pino's `child()` ignores `hooks` (`pino/lib/proto.js:85–176`), so Fastify must go through our own adapter anyway (plan review round 1). That leaves pino supplying only a sync JSON writer and a level filter. Its default `err` serializer copies every enumerable property (`pino-std-serializers/lib/err.js:28`). It would have to be bundled into the VM guest (`intake-server/scripts/build-guest.cjs`). | npm, 10.4.0 released 2026-10-02, MIT; `fastify/package.json`; `pnpm-lock.yaml:3506` | Rejected after review round 2; remains a drop-in engine behind the facade if throughput ever matters. |
+| **In-house writer behind the typed facade** (recommended; about 150 lines on `fs.writeSync`) | No dependency; synchronous; bundles into the guest unchanged; enforces the allowlist exactly. | Levels, child bindings and the writer are ours to maintain. The facade, catalogue, error summary and Fastify adapter are needed under every option, so the extra code is small. | Repository sources | Sync writes survive `process.exit(1)` and an uncaught exception (task 1 proof of fit). |
 | **LogTape 2.4.3** | Zero dependencies, ESM, TypeScript, `.with()` children, optional implicit contexts. | A second logging stack beside Fastify's pino; smaller ecosystem; no native Fastify integration. | npm, 2.4.3 released 2026-11-26, MIT; [logtape.org/manual/contexts](https://logtape.org/manual/contexts) | Sink sync behaviour unverified. Rejected. |
 | **winston 3.19.0** | Mature; transports. | Heavier (11 dependencies, including `async` and `readable-stream`); no release in a year; no advantage over pino here. | npm, 3.19.0 released 2025-12-07, MIT | Rejected. |
 | **consola 3.4.2** | Zero dependencies; good CLI reporters. | Built for CLI output, not JSON records or child bindings; no release in about 21 months. | npm, 3.4.2 released 2025-03-18, MIT | Rejected. |
@@ -94,13 +95,14 @@ Checked 2026-12-11 with `npm view <pkg> version license time dependencies --json
 
 Bunyan (last release 2021-01-08) is unmaintained and was not considered further.
 
-**Recommendation: pino as the engine, behind a small typed facade we own.** pino costs nothing new to install, is what Fastify already expects, and gives levels, children and fast writes. The facade owns what no package can safely own for this project:
+**Recommendation: an in-house writer behind a small typed facade.** The facade owns what no package can safely own for this project:
 
 - the field allowlist;
-- the error summary rule (codes and source frames, never free text);
-- the line shapes that are interfaces.
+- the error summary rule (only values from sets fixed in advance, never free text);
+- the line shapes that are interfaces;
+- the Fastify adapter.
 
-The hand-rolled option is a close second. The facade, serializer and tests are the same work in both. pino wins on Fastify's request lifecycle and maintained output plumbing. If proof of fit shows a problem with `loggerInstance` or sync writes, the facade lets the engine change without touching call sites.
+The first draft of this plan recommended pino as the engine. Review round 1 showed Fastify must go through our own adapter, which removed pino's main advantage. What remains (a sync JSON line and a level filter) is less code than integrating pino. pino would also have to be bundled into the VM guest. If throughput ever matters, pino can replace the writer inside `log.ts` without touching call sites.
 
 ## Capabilities
 
@@ -123,7 +125,7 @@ None. `operations-backup-restore` (web drain records) and `access-identity` (no 
   - `correlation_id` value format (still opaque).
   - Ready markers, the turn-claimed line and command results are unchanged.
 - **State:** none persisted by the server. The launcher writes owner-only files under `<state>/dev-logs/`, outside the checkout.
-- **Dependencies:** `pino` becomes a direct `intake-server` dependency at the locked 10.4.0.
+- **Dependencies:** none added.
 - **Coordination:**
   - `name-agent-failure-causes` adds fixed log events in `shared-vm/turn-end.ts` and the guest. Whichever change merges second moves or adds those events through the logging layer.
   - `capture-agent-raw-output` owns provider output and its redaction, and is untouched.
