@@ -144,7 +144,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 2.2.9 The guest opens command, catalogue and status connections as version 2. A version 2 worker admits no version 1 connection, and a check then answers `credential_guest_outdated` with nothing sent. Status facts name their version.
 - [x] 2.3 GREEN: implement versions, the import, default mounts through the keeper, the commands, the Claude check through the egress proxy, and the Claude list from the models endpoint.
 - [x] 2.4 Refactor shared framing between old and new commands without giving the status socket a mutating action, and share the models-endpoint request shape between the host key reader and the guest Bearer reads.
-- [ ] 2.5 Run the checks above, and record results and limits in the PR description. Update #405's body: the `not_listed` path is now the fallback, and its live check still stands. #405 stays open (see the proposal's known issues).
+- [x] 2.5 Run the checks above, and record results and limits in the PR description. Update #405's body: the `not_listed` path is now the fallback, and its live check still stands. #405 stays open (see the proposal's known issues).
 
 ## 3. API keys in the guest
 
