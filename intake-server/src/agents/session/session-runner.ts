@@ -1410,10 +1410,12 @@ export async function runSessionTurn(
     turnControl.abort()
   }, turnDeadlineMs)
   const rawOutputWriter = deps.rawOutputWriter
-  const rawOutput =
-    deps.onRawOutput || rawOutputWriter
-      ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
-      : undefined
+  // Decided once, before the driver starts: a turn after raw output stopped installs no tap and
+  // asks no VM peer for a record.
+  const capturesRawOutput = Boolean(deps.onRawOutput || rawOutputWriter?.running())
+  const rawOutput = capturesRawOutput
+    ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+    : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
   // removed on every way out, as the worker's shutdown signal outlives its turns.
@@ -1771,7 +1773,7 @@ export async function runSessionTurn(
     const turn = current.turnCount + 1n
     if (stored && rawOutputWriter && rawOutput.provider) {
       const row = { attemptId, turn, provider: rawOutput.provider, state: settled }
-      rawOutputWriter.enqueue({ row, capture })
+      rawOutputWriter.enqueue({ row, capture, discard: () => rawOutput.discard() })
     }
     if (deps.onRawOutput) {
       const observed = await capture

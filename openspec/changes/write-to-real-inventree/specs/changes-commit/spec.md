@@ -22,7 +22,7 @@ Changes › Added SHALL show:
 
 - an outcome strip;
 - each approval run's records, with links into InvenTree;
-- failures with their own fix: retry attachment; check by import reference for an uncertain result, never a plain retry that could duplicate stock; for a create with no retained record, which records to inspect in InvenTree; a value InvenTree rejected is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture for a new location or supplier (re-sending a corrected value waits until the executor can settle a refused create);
+- failures with their own fix: retry attachment; check by import reference for an uncertain result, never a plain retry that could duplicate stock; for a create with no retained record, which records to inspect in InvenTree; for a stock item left without its intake barcode, that it was not linked and that a lost link may still put the barcode on it, so its barcode should be checked in InvenTree; a value InvenTree rejected is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture for a new location or supplier (re-sending a corrected value waits until the executor can settle a refused create);
 - lots not included;
 - new pending changes;
 - an activity log.

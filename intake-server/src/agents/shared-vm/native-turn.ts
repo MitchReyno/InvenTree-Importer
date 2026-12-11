@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
@@ -6,7 +6,8 @@ import { nativeAgentHost } from '#/agents/environment.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { nativeDriver } from '#/agents/session/turn-runtime.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { readClaudeToken } from './claude-credential.ts'
+import { join } from 'node:path'
+import { TOKEN_FILENAME } from './claude-token-reader.ts'
 import { keepClaudeTranscripts } from './claude-transcripts.ts'
 import { startMcpProxy } from './mcp-proxy.ts'
 import type { EvidenceDelivery } from './stage-evidence.ts'
@@ -29,7 +30,21 @@ export class AcceptedDeliveries {
 
 /** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
 /** Where the turn keeper mounts the Claude credential store in a tool worker, read-only. */
-const CLAUDE_STORE_MOUNT = '/run/claude-store'
+/** Where the turn keeper mounts the turn's Claude token version, read-only (design decision 6). */
+const CLAUDE_TOKEN_MOUNT = '/run/claude-token'
+
+/** The mounted version's token, or undefined when the turn mounts none. */
+async function mountedClaudeToken() {
+  try {
+    const token = await readFile(join(CLAUDE_TOKEN_MOUNT, TOKEN_FILENAME), 'utf8')
+    return token || undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined
+    }
+    throw error
+  }
+}
 
 export async function nativeTurn(
   context: SessionDriverContext,
@@ -51,7 +66,7 @@ export async function nativeTurn(
   let guestClaudeToken
   if (selection.authentication === 'subscription') {
     if (selection.provider === 'claude' && process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1') {
-      guestClaudeToken = readClaudeToken(CLAUDE_STORE_MOUNT)
+      guestClaudeToken = await mountedClaudeToken()
     }
     if (
       !guestClaudeToken &&
@@ -77,8 +92,8 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
-    // The raw output recorder reads the store again at the end, for a token saved meanwhile.
-    host.claudeStoreDirectory = guestClaudeToken ? CLAUDE_STORE_MOUNT : undefined
+    // The raw output recorder reads the mounted token again at the end, under its own deadline.
+    host.claudeTokenDirectory = guestClaudeToken ? CLAUDE_TOKEN_MOUNT : undefined
     if (guestClaudeToken) {
       await keepClaudeTranscripts(host.stateRoot, homedir())
     }

@@ -7,9 +7,14 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import {
+  FOURTH_EFFECTS_BUILD,
+  FOURTH_EFFECTS_VERSION,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
   decodeEffectsPlan,
+  effectsPlanManifestDigest,
+  type DESIGNATED_EFFECTS_CAPABILITY,
+  type OWNED_FOURTH_EFFECTS_CAPABILITY,
   partEffects,
   recordEffects,
   type CompanyBinding,
@@ -19,6 +24,7 @@ import {
   type PartBinding,
 } from './effects-plan.ts'
 import { stageEffects, type GapsFill, type PartImageBinding } from './stage-effects-scope.ts'
+import { fourthEffects } from './fourth-effects-scope.ts'
 
 export {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
@@ -80,6 +86,38 @@ export function buildStageEffectsPlan(input: StageEffectsPlanInput) {
       ...input.parts.flatMap(partEffects),
       ...partTransferEffects(input.partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
+    ],
+  }
+  const bytes = Buffer.from(canonical(plan))
+  const digest = sha256(bytes)
+  return { plan: decodeEffectsPlan(bytes, digest), bytes, digest }
+}
+
+/**
+ * Builds `bench-effects-plan/4` bytes from the same input under either `/4` capability: the `/3`
+ * scope plus each stock line's barcode link and its stock attachments as effects.
+ */
+export function buildFourthEffectsPlan(
+  input: StageEffectsPlanInput,
+  capability: typeof OWNED_FOURTH_EFFECTS_CAPABILITY | typeof DESIGNATED_EFFECTS_CAPABILITY,
+) {
+  const operations = input.operations.map((operation) => ({
+    ...operation,
+    locationOperationKey: operation.locationOperationKey ?? null,
+  }))
+  const plan: EffectsPlan = {
+    ...input,
+    version: FOURTH_EFFECTS_VERSION,
+    build: FOURTH_EFFECTS_BUILD,
+    capability,
+    manifestDigest: effectsPlanManifestDigest(FOURTH_EFFECTS_VERSION, capability),
+    operations,
+    effects: [
+      ...recordEffects(input.locations, input.companies),
+      ...input.parts.flatMap(partEffects),
+      ...partTransferEffects(input.partAttachments),
+      ...stageEffects(input.partImages, input.gapsFills),
+      ...fourthEffects(operations, input.attachments),
     ],
   }
   const bytes = Buffer.from(canonical(plan))

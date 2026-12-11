@@ -1,7 +1,9 @@
 // The turn keeper service. It answers one JSON request per line on a root-only Unix socket that
 // launchers reach through `limactl shell` and no container mounts. A connection that starts a run
-// owns it: if the connection closes before `stop`, the keeper stops the run itself.
-import { chmod, rm } from 'node:fs/promises'
+// owns it: if the connection closes before `stop`, the keeper stops the run itself. A second
+// socket, which only the credential management containers mount, answers `retire` and `release`.
+import { chmod, chown, mkdir, rm } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { createServer } from 'node:net'
 import { parseArgs } from 'node:util'
 import { dockerCommand, endOrphanCalls, fixedCommand } from './docker.mjs'
@@ -12,11 +14,17 @@ import { KeeperError, TurnKeeper } from './keeper.mjs'
 /** No request is longer than a start's few fields; a longer line isn't a launcher's. */
 const MAX_REQUEST_CHARS = 4096
 const RECORD_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+/** The guest user the management containers run as. */
+const GUEST_USER = 1000
 
 const { values: options } = parseArgs({
   options: {
     state: { type: 'string', default: '/var/lib/bench-turn-keeper' },
     socket: { type: 'string', default: '/run/bench-turn-keeper.sock' },
+    'retire-socket': {
+      type: 'string',
+      default: '/run/bench-turn-keeper-retire/retire.sock',
+    },
     // On disk, not /run: a tool run's reap claim must outlive a guest reboot.
     turns: { type: 'string', default: '/var/lib/bench-turn-keeper/turns' },
     docker: { type: 'string', default: 'docker' },
@@ -63,7 +71,23 @@ async function answer(request, owner, progress) {
   }
 }
 
-function serve(connection) {
+/**
+ * The retire socket's requests (design decision 7): a credential delete retires a version and then
+ * releases it. Nothing else is answered here, so a container that mounts it can't start, stop,
+ * close or drain turns.
+ */
+async function answerRetire(request) {
+  switch (request.op) {
+    case 'retire':
+      return keeper.retire(request.version_id)
+    case 'release':
+      return keeper.release(request.version_id)
+    default:
+      throw new KeeperError('invalid_request')
+  }
+}
+
+const serve = (answering) => (connection) => {
   const owner = { gone: false }
   let buffered = ''
   // Requests on one connection are answered in order.
@@ -80,12 +104,12 @@ function serve(connection) {
     const lines = buffered.split('\n')
     buffered = lines.pop()
     for (const line of lines) {
-      queue = queue.then(() => respond(connection, line, owner))
+      queue = queue.then(() => respond(answering, connection, line, owner))
     }
   })
 }
 
-async function respond(connection, line, owner) {
+async function respond(answering, connection, line, owner) {
   let reply
   try {
     const request = JSON.parse(line)
@@ -94,7 +118,7 @@ async function respond(connection, line, owner) {
         connection.write(JSON.stringify(line) + '\n')
       }
     }
-    reply = { ok: true, ...(await answer(request, owner, progress)) }
+    reply = { ok: true, ...(await answering(request, owner, progress)) }
   } catch (error) {
     reply =
       error instanceof KeeperError
@@ -109,19 +133,30 @@ async function respond(connection, line, owner) {
   }
 }
 
-await keeper.recover()
-await rm(options.socket, { force: true })
-const server = createServer(serve)
-await new Promise((resolve, reject) => {
-  server.once('error', reject)
-  // Bound under a closed umask, so the socket is never reachable by others, not even before chmod.
-  const umask = process.umask(0o077)
-  server.listen(options.socket, () => {
-    process.umask(umask)
-    resolve()
+/** Listens on `path` under a closed umask, so the socket is never reachable by others, not even before chmod. */
+async function listenPrivately(server, path) {
+  await rm(path, { force: true })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    const umask = process.umask(0o077)
+    server.listen(path, () => {
+      process.umask(umask)
+      resolve()
+    })
   })
-})
-await chmod(options.socket, 0o600)
+  await chmod(path, 0o600)
+}
+
+await keeper.recover()
+await listenPrivately(createServer(serve(answer)), options.socket)
+// The management containers run as the guest user and mount only this socket's directory.
+const retireDirectory = dirname(options['retire-socket'])
+await mkdir(retireDirectory, { recursive: true, mode: 0o700 })
+await listenPrivately(createServer(serve(answerRetire)), options['retire-socket'])
+if (options['guest-files'] === 'owned') {
+  await chown(retireDirectory, GUEST_USER, GUEST_USER)
+  await chown(options['retire-socket'], GUEST_USER, GUEST_USER)
+}
 setInterval(() => {
   keeper.journal.pruneRecords().catch(() => undefined)
 }, RECORD_PRUNE_INTERVAL_MS).unref()

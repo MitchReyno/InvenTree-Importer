@@ -235,9 +235,9 @@ Rejected:
 
 **Budgets** are set from measurement, not guessed:
 
-- The first PR adds `tooling/test-budgets/report.cjs`. It prints each file's time against its kind's budget on the job summary.
+- The first PR adds `tooling/test-budgets/report.cjs`. It puts each kind's spread, its budget and the slowest files on the job summary, and keeps every file's and test's time in a `test-speed-*` artifact for each job, the PostgreSQL and process tiers included.
   - **Vitest:** the JSON report's per-file `startTime` and `endTime` span from the first test case's start to the last case's end, in the locked Vitest 5.0.5. They exclude import, collection and setup time. The per-file budget is therefore defined as test execution time, as for `node:test`.
-  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest project (`unit`, `unit-dom`, `component`, `feature`), timing `vitest run --project <name>` from start to finish in CI.
+  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest run, timed from start to finish in CI. `unit` and `unit-dom` each run alone; `component` and `feature` share one run, since apart they lose the overlap that keeps the job near its old length. A project declared empty is skipped with a note.
   - The report's tests include a slow-setup control: a file whose import is slow but whose cases are fast passes its per-file budget but fails its project's elapsed gate.
   - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
   - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each `node:test` package, and each Vitest project as above. Import or startup cost spread across files shows up there.

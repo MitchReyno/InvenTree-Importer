@@ -710,6 +710,53 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /**
+     * The scan of one run's own `bi1:` key: classed as a read because it changes no inventory
+     * record. Any other value or body field is refused before transport.
+     */
+    async scanOwnKey(binding: KeyedBinding, body: unknown) {
+      assertBinding(binding)
+      const barcode = ownKeyScanBody(body, binding.originalSourceKey)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+        throw new Error('effects_capability_refused')
+      }
+      return request('/api/barcode/', 'POST', JSON.stringify({ barcode }))
+    },
+    /** Links the run's own key to one stock item, named as a number as InvenTree requires. */
+    async sendStockLink(binding: KeyedBinding, barcode: string, stockPk: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (
+        !ownKey(barcode, binding.originalSourceKey) ||
+        !isPk(stockPk) ||
+        !Number.isSafeInteger(Number(stockPk))
+      ) {
+        throw new Error('barcode_link_refused')
+      }
+      return request(
+        '/api/barcode/link/',
+        'POST',
+        JSON.stringify({ barcode, stockitem: Number(stockPk) }),
+      )
+    },
+    /** A `/4` stock attachment: one multipart create naming `stockitem` on the shared endpoint. */
+    async sendStockAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_attachment')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('stock_attachment_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
@@ -889,6 +936,35 @@ function checkedAttachmentWire(metadata: AttachmentWire, bytes: Buffer) {
   }
 }
 
+/** A binding that names the run's source, whose `bi1:` keys are the only barcodes it may send. */
+type KeyedBinding = TargetBinding & { originalSourceKey: string }
+
+const ID = new RegExp(Id.pattern!)
+
+/** `bi1:<originalSourceKey>:<contributionKey>` (`contributionBarcode`), for this run's source. */
+function ownKey(value: unknown, originalSourceKey: string): value is string {
+  if (typeof value !== 'string' || !ID.test(originalSourceKey)) {
+    return false
+  }
+  const parts = value.split(':')
+  return (
+    parts.length === 3 && parts[0] === 'bi1' && parts[1] === originalSourceKey && ID.test(parts[2])
+  )
+}
+
+function ownKeyScanBody(body: unknown, originalSourceKey: string) {
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    Object.keys(body).join(',') !== 'barcode' ||
+    !ownKey((body as { barcode: unknown }).barcode, originalSourceKey)
+  ) {
+    throw new Error('barcode_scan_refused')
+  }
+  return (body as { barcode: string }).barcode
+}
+
 function inventoryPath(family: string, pk?: string, tags = false) {
   const path = pk ? `/api/${family}/${pk}/` : `/api/${family}/`
   return tags ? `${path}?tags=true` : path
@@ -906,6 +982,8 @@ export type SupportedMutationKind =
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
+  | 'link_stock_barcode'
+  | 'stock_attachment'
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',

@@ -15,6 +15,7 @@ const {
 } = require('./vm.cjs')
 const {
   VmSetupError,
+  awaitCredentialImport,
   browserPolicyCurrent,
   guestMemoryCurrent,
   buildImages,
@@ -62,6 +63,7 @@ const NAMED_FAILURES = new Set([
   'vm_guest_service_start_failed',
   'vm_guest_service_provision_failed',
   'vm_guest_service_conflict',
+  'vm_guest_service_not_ready',
   'vm_runner_image_name_reserved',
   'vm_disk_full',
   'vm_setup_cancelled',
@@ -193,8 +195,12 @@ async function provisionGuest(context) {
   await step('Turn admission', write, () => admitTurns(context), signal)
 }
 
-/** Reopens the keeper for the runner image now in the VM: it is closed only while a refresh runs. */
+/**
+ * Reopens the keeper for the runner image now in the VM, once the management processes have
+ * imported their credentials: it is closed only while a refresh runs.
+ */
 async function admitTurns(context) {
+  await awaitCredentialImport(context)
   await openTurns({ ...context, digest: context.digest })
   return 'changed'
 }
@@ -224,11 +230,24 @@ async function runVmSetup({
   write = STANDARD_WRITE,
   signal,
   settleMs,
+  readyTimeoutMs,
+  readyPollMs,
   digestOf = sourceDigest,
   serialise = serialiseVm,
   checkRelays,
 }) {
-  const context = { plan, repository, exec, env, write, signal, settleMs, checkRelays }
+  const context = {
+    plan,
+    repository,
+    exec,
+    env,
+    write,
+    signal,
+    settleMs,
+    readyTimeoutMs,
+    readyPollMs,
+    checkRelays,
+  }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
   const release = await serialise(plan, { env })
@@ -296,6 +315,8 @@ async function refreshRunner({
   env,
   write = STANDARD_WRITE,
   settleMs,
+  readyTimeoutMs,
+  readyPollMs,
   localBuild,
   freshBoot = false,
   signal,
@@ -310,6 +331,8 @@ async function refreshRunner({
     env,
     write,
     settleMs,
+    readyTimeoutMs,
+    readyPollMs,
     checkRelays,
     // Ctrl-C stops a build mid-way; nothing is loaded or reprovisioned after it.
     buildSignal: signal,
@@ -328,6 +351,8 @@ async function refreshRunner({
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
   const turnKeeperCurrent = await keeperCurrent(context)
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
+    // Reused services may have just started, on a boot, with a keeper still open from before it.
+    await awaitCredentialImport(context)
     // TODO(#569): starts relays without the guest install lock, so an abandoned installer can still act.
     return false
   }
@@ -392,6 +417,7 @@ async function refreshRunner({
     // The services may have moved off an image, this run's load or an earlier one's.
     await reclaimSuperseded(context, { signal })
   }
+  await awaitCredentialImport(context)
   return true
 }
 
@@ -496,8 +522,12 @@ async function startManagedVm(plan, options) {
   return { children, confirmed }
 }
 
-/** Opens the turn keeper for the runner image now in the VM. */
-async function openTurnAdmission(plan, { env, exec = runCommand }) {
+/**
+ * Opens the turn keeper for the runner image now in the VM, checking first that the management
+ * processes running now have imported their credentials: one may have restarted since the refresh.
+ */
+async function openTurnAdmission(plan, { env, exec = runCommand, readyTimeoutMs, readyPollMs }) {
+  await awaitCredentialImport({ plan, env, exec, readyTimeoutMs, readyPollMs })
   const digest = await guestImageDigest({ plan, env, exec })
   await openTurns({ exec, plan, env, digest })
 }
@@ -592,6 +622,7 @@ module.exports = {
   refreshRunner,
   startManagedVm,
   startLocalBuild,
+  openTurnAdmission,
   hostToolEnv,
   staleImageWarning,
   failureLine,

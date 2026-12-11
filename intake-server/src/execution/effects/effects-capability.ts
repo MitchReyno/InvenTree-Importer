@@ -54,6 +54,30 @@ export const STAGE_EFFECTS_MANIFEST = Object.freeze({
   stockAttachmentsPerStock: '8',
 })
 
+/**
+ * `bench-effects-plan/4` on the owned fake answering as InvenTree 1.5.0: every `/3` effect, stock
+ * attributed by scan, create, link and read-back, stock attachments through `/api/attachment/`,
+ * creates decoded from 1.5.0's real replies, and no file over the server's 10 MiB upload limit.
+ */
+export const FOURTH_EFFECTS_MANIFEST = Object.freeze({
+  ...STAGE_EFFECTS_MANIFEST,
+  version: 'bench-effects-capability/4',
+  build: 'bench-effects/4',
+  capability: 'owned-fake-effects/4',
+  stockAttribution: 'own_key_scan_create_link_read_back',
+  stockAttachmentEndpoint: 'api_attachment_stockitem',
+  parameterModelType: 'part',
+  replyDecoding: 'inventree_1_5_0',
+  uploadLimitBytes: '10485760',
+})
+
+/** The same `/4` scope on a designated InvenTree server; only who may hold it differs. */
+export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
+  ...FOURTH_EFFECTS_MANIFEST,
+  capability: 'inventree-effects/1',
+  qualification: 'designated_server',
+})
+
 /** A send the transport gates by capability. */
 export type CapabilityKind =
   | 'create_part'
@@ -142,12 +166,17 @@ export function stageEffectsAdmitted(capability: string | undefined) {
   )
 }
 
+/** `/1`–`/3` have one capability per plan version; `/4` has a manifest for each capability. */
 const MANIFESTS = {
   'bench-effects-plan/1': SUPPORTED_EFFECTS_MANIFEST,
   'bench-effects-plan/2': RECORD_EFFECTS_MANIFEST,
   'bench-effects-plan/3': STAGE_EFFECTS_MANIFEST,
+  'owned-fake-effects/4': FOURTH_EFFECTS_MANIFEST,
+  'inventree-effects/1': DESIGNATED_EFFECTS_MANIFEST,
 } as const
 
-export function effectsManifestDigestFor(version: keyof typeof MANIFESTS) {
-  return sha256(canonical(MANIFESTS[version])).toString('hex')
+export type ManifestKey = keyof typeof MANIFESTS
+
+export function effectsManifestDigestFor(key: ManifestKey) {
+  return sha256(canonical(MANIFESTS[key])).toString('hex')
 }

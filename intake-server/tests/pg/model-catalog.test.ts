@@ -18,7 +18,9 @@ import {
   hostCodexApiReader,
   type CatalogReader,
   type CatalogRead,
+  type GuestCatalog,
 } from '#/agents/model-catalog/readers.ts'
+import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
 import { modelCatalogWorker, type CatalogProviderSetting } from '#/agents/model-catalog/worker.ts'
 import {
   CATALOG_MAX_AGE_MS,
@@ -235,18 +237,86 @@ function recordedClaude(name: string) {
   ).models
 }
 
-/** A guest reader answering the recorded `initialize` reply the test names, under rev-a. */
-function recordedGuest(name: { current: string }) {
-  return guestReader(async (_provider, kind) => {
-    if (kind === 'generation') {
-      return { kind: 'generation', generation: 'rev-a' }
-    }
-    return {
-      kind: 'read',
-      read: { generation: 'rev-a', cliVersion: '2.1.319', raw: recordedClaude(name.current) },
-    }
-  }, 'claude')
+const GUEST_VERSION = 'a1'.repeat(16)
+
+/**
+ * A guest whose Claude token default is `GUEST_VERSION` and whose catalogue answers `answer` for
+ * the version it is asked to read with.
+ */
+function fakeGuest(answer: (versionId: string) => BridgeCatalogAnswer): GuestCatalog {
+  return {
+    modelCatalog: async (_provider, versionId) => answer(versionId),
+    credentialCommand: async () => ({
+      provider: 'claude',
+      outcome: 'versions',
+      kind: 'token',
+      default: { version_id: GUEST_VERSION, epoch: '5e'.repeat(16), generation: 1 },
+      versions: [],
+    }),
+  }
 }
+
+/** A guest reader answering the recorded `initialize` reply the test names, as a CLI list. */
+function recordedGuest(name: { current: string }) {
+  const guest = fakeGuest((versionId) => ({
+    kind: 'read',
+    read: { versionId, source: 'cli', cliVersion: '2.1.319', raw: recordedClaude(name.current) },
+  }))
+  return guestReader(guest, 'claude')
+}
+
+test("a guest read from the models endpoint is stored with the read's own source and exact models", async (t) => {
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+  t.after(() => fixture.dispose())
+  await claudeOnly(fixture)
+  const page = {
+    data: [
+      {
+        id: 'claude-opus-5-5',
+        display_name: 'Claude Opus 5.5',
+        capabilities: {
+          effort: { supported: true, low: { supported: true }, max: { supported: true } },
+        },
+      },
+      {
+        id: 'claude-haiku-4-5-20251001',
+        display_name: 'Claude Haiku 4.5',
+        capabilities: { effort: { supported: false } },
+      },
+    ],
+    has_more: false,
+    last_id: 'claude-haiku-4-5-20251001',
+  }
+  const reader = guestReader(
+    fakeGuest((versionId) => ({
+      kind: 'read',
+      read: { versionId, source: 'api', cliVersion: null, raw: [page] },
+    })),
+    'claude',
+  )
+  // The reader's own source is the CLI's; the read says where this list came from.
+  assert.equal(reader.source, 'cli')
+  const catalog = worker(fixture, () => reader)
+  t.after(() => catalog.close())
+  await round(catalog)
+
+  const row = await claudeRow(fixture)
+  assert.equal(row?.source, 'api')
+  assert.equal(row?.readIn, 'vm')
+  assert.equal(row?.signInGeneration, GUEST_VERSION)
+  assert.equal(row?.failure, null)
+  assert.deepEqual(
+    row?.models?.map((model) => [model.id, model.efforts]),
+    [
+      ['claude-opus-5-5', ['low', 'max']],
+      ['claude-haiku-4-5-20251001', []],
+    ],
+  )
+  const answer = await readModelCatalog(fixture.api.pool, fixture.config)
+  assert.equal(answer.claude.state, 'current')
+  assert.equal(answer.claude.source, 'api')
+  assert.equal(answer.claude.cli_version, null)
+})
 
 test("a guest setup token's alias-only reply is the built-in list with its reason, read again on the 12-hour schedule", async (t) => {
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })

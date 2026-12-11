@@ -129,6 +129,46 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
+#### BI-048 — Match with Examine
+
+Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared; the operator still answers. The app keeps running every search and checks every piece of advice. New `/7` sessions seal a second stage tool profile, which the later Match changes build on, while leads sealed earlier keep working without advice. It is the first of four changes split from one plan on 2026-12-11.
+
+- Change: `match-with-examine`
+- Status: Planned — plan in review; PM-2 and PM-6 await Mitch before delivery.
+- Size: L — an advice tool, a second stage tool profile, a routing helper and inbox item, the "Examine suggests" option and the base sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
+- OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
+
+#### BI-049 — Match outcome levels
+
+Match settles the manufacturer Part and supplier Part of an existing target from complete reads, pass 3 checks them, and the Part's stock without a batch code shows on the candidate. Review shows a level to be created as not created by this import. Apply creating a missing manufacturer or supplier Part under the existing Part is a planning task in this change, "Plan the level effects after BI-043 merges". The level effects get a new effects plan version after BI-043's `/5` (PM-9, decided by Mitch on 2026-12-11), planned here against the archived BI-042 and BI-043 code. Clear verdicts and operator-chosen Parts plan as today.
+
+- Change: `match-outcome-levels`
+- Status: Planned — plan in review; PM-3 and PM-8 await Mitch before delivery; PM-9 is decided.
+- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and the not-created display in one delivery PR; then a plan PR for the level effects, which adds their delivery PRs here.
+- Prerequisites: the Match part (PR-A) waits only on [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-G2c. The level effects planning task waits on [BI-043](#bi-043--import-parity-with-the-cli)'s (`import-parity-with-cli`) archive, which follows [BI-042](#bi-042--write-approved-imports-to-a-real-inventree)'s (`write-to-real-inventree`), and this change owns the effect deltas and their delivery PRs. This change's sync waits on BI-022's archive and on the level effects merging. Independent of [BI-048](#bi-048--match-with-examine).
+- OpenSpec: [match-outcome-levels](../openspec/changes/match-outcome-levels/)
+
+#### BI-050 — Match provisional answers
+
+Examine may answer a match question it owns provisionally, only with add stock or add stock and fill what's missing on the one exact candidate, and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
+
+- Change: `match-provisional-answers`
+- Status: Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.
+- Size: L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged. BI-048's and BI-022's archives before this change's sync; not BI-049's, which waits on its level effects, which this change doesn't use.
+- OpenSpec: [match-provisional-answers](../openspec/changes/match-provisional-answers/)
+
+#### BI-051 — Match Something else follow-ups
+
+Something else on a question Examine owns goes to the Examine lead instead of only holding the lot. The lead corrects the lot, asks the operator, or replies, which reopens the question for the operator. Something else on a question Research owns stays held as today.
+
+- Change: `match-something-else-follow-ups`
+- Status: Planned — plan in review; PM-1 and PM-5 await Mitch before delivery.
+- Size: M — follow-up state and its end paths, the reply and ask, popover wording and a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-050](#bi-050--match-provisional-answers) (`match-provisional-answers`) PR-A merged. BI-048's, BI-050's and BI-022's archives before this change's sync.
+- OpenSpec: [match-something-else-follow-ups](../openspec/changes/match-something-else-follow-ups/)
+
 #### BI-017 — Simple web access and setup for VM agents
 
 Agents in the shared VM get provider web search (Claude WebSearch, Codex web search), Claude WebFetch, and Glob and Grep. A per-session "Allow public web pages" setting, on by default, is enforced by each turn's egress proxy. Protected hostnames are worked out automatically, so no web settings go in the environment. The `bench-web` command and the separate document reader are removed. A rerunnable `pnpm vm:setup` replaces the README's manual VM steps, and `pnpm dev` rebuilds and reloads a stale runner image. This item takes over BI-015's web research switches.
@@ -144,7 +184,7 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) is in review.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) is in progress.
 - Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
 - Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)

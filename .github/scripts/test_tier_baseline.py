@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+import unittest
+
+from tier_baseline import EXPECTED_SHARDS, problems
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+SHA = "a" * 40
+
+
+def write_shards(
+    directory: Path, shas: list[str], junit: bool = True, shards=EXPECTED_SHARDS
+) -> None:
+    for index, (sha, (script, shard)) in enumerate(zip(shas, shards, strict=False)):
+        folder = directory / f"intake-shard-{index}"
+        folder.mkdir()
+        metadata = {
+            "name": f"shard {index}",
+            "script": script,
+            "shard": shard,
+            "sha": sha,
+        }
+        (folder / "shard.json").write_text(json.dumps(metadata))
+        if junit:
+            (folder / "junit.xml").write_text("<testsuites/>")
+
+
+class TierBaselineTests(unittest.TestCase):
+    def test_seven_reports_from_the_measured_commit_pass(self):
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 7)
+            self.assertEqual(problems(Path(directory), SHA), [])
+
+    def test_a_missing_shard_fails(self):
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 6)
+            self.assertEqual(
+                problems(Path(directory), SHA),
+                ["test:process:serial (all): 0 reports, expected 1"],
+            )
+
+    def test_a_duplicated_shard_cannot_stand_in_for_a_missing_one(self):
+        shards = list(EXPECTED_SHARDS)
+        shards[2] = shards[1]
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 7, shards=shards)
+            self.assertEqual(
+                problems(Path(directory), SHA),
+                [
+                    "test:pg 2/4: 2 reports, expected 1",
+                    "test:pg 3/4: 0 reports, expected 1",
+                ],
+            )
+
+    def test_the_expected_shards_are_the_workflow_matrix(self):
+        workflow = (WORKFLOWS / "intake-database.yml").read_text(encoding="utf-8")
+        rows = re.findall(r"script: '([^']+)', shard: '([^']*)'", workflow)
+        self.assertEqual(sorted(rows), sorted(EXPECTED_SHARDS))
+
+    def test_a_report_from_another_commit_fails(self):
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 6 + ["b" * 40])
+            self.assertEqual(len(problems(Path(directory), SHA)), 1)
+
+    def test_a_shard_without_junit_fails(self):
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * 7, junit=False)
+            self.assertEqual(len(problems(Path(directory), SHA)), 7)
+
+    def test_shards_check_out_the_measured_commit_and_rollups_their_own(self):
+        # The shard steps are one anchor shared by both shard jobs; the rollups run this
+        # commit's reporting scripts, which an older measured commit may not have.
+        workflow = (WORKFLOWS / "intake-database.yml").read_text(encoding="utf-8")
+        checkouts = re.findall(
+            r"- uses: actions/checkout@v\d+\n(?:\s+with:\n\s+ref: ([^\n]+))?", workflow
+        )
+        self.assertEqual(checkouts, ["${{ inputs.ref }}", "", ""])
+        self.assertIn("steps: *intake-shard-steps", workflow)
+
+    def test_the_pull_request_trigger_measures_the_base(self):
+        workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("github.event.pull_request.base.sha"), 2)
+        self.assertIn(
+            "ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}",
+            workflow,
+        )
+
+    def test_shards_record_the_commit_they_tested(self):
+        workflow = (WORKFLOWS / "intake-database.yml").read_text(encoding="utf-8")
+        self.assertIn("TESTED_SHA=$(git rev-parse HEAD)", workflow)
+        self.assertIn('"sha": os.environ["TESTED_SHA"]', workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

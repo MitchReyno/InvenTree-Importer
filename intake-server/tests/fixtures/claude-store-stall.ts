@@ -3,7 +3,7 @@
 // unrefs it again after requesting termination.
 import { EventEmitter } from 'node:events'
 import type { Worker } from 'node:worker_threads'
-import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
 
 // Keeps the process alive until the read has been abandoned.
 setTimeout(() => {}, 150)
@@ -16,7 +16,7 @@ const worker = Object.assign(new EventEmitter(), {
     return new Promise<number>(() => {})
   },
 })
-const read = claudeStoreReader('/unused', 'unused', () => worker as unknown as Worker)
+const read = claudeTokenReader('/unused', 'unused', () => worker as unknown as Worker)
 read(50).then(
   () => process.stdout.write('resolved\n'),
   (error: Error) => process.stdout.write(`${error.message}\n`),
