@@ -148,6 +148,31 @@ Failure behaviour is unchanged: a record that fails its check is dropped, and th
 
 Real provider turns are not part of this plan's verification. `capture-agent-raw-output` task 7.7 covers real turns on its own merged build, and real turns need Mitch's go-ahead.
 
+### Acceptance matrix
+
+Plan review rounds 4 and 5 found the same two kinds of slip twice: a scenario whose premise doesn't force its outcome once frames are rendered, and a sentence broader or narrower than the code. The rule for both: every scenario names the property of its fixture that forces the result, the code that decides it, and one expected result, and each implementing PR checks its scenarios against this table before review. Scenarios not listed keep their merged wording and tests.
+
+| Scenario | What the fixture must have | Decided by | Expected | Test (PR) |
+| --- | --- | --- | --- | --- |
+| A long turn keeps its start and end | 4,000 lines of plain tool output text, 3 MiB, nothing a rule shortens; fewer lines than the ring's 16,384 | `keep`, `buildHead`, `buildTail` | head ≤ 64 KiB, tail ≤ 1 MiB stored, one gap marker, totals 3 MiB / 4,000 | "a long turn keeps its start and end…" in `raw-output.test.ts`, resized (A) |
+| A first line larger than the head | first line 70 KiB of text; later text lines whose rendered size passes 1 MiB | `buildHead` trim, `tailCandidates` | no head, gap marker first, then the newest lines | "a first line longer than the head…", resized (A) |
+| An oversized frame at the start | first line a 1.5 MiB image echo (over the 1 MiB step limit) | `keep` counts it as its marker | head opens with the size marker, then short lines | "a large head frame that becomes a short marker…" (A) |
+| Escaped text is counted as stored | newest lines mostly control characters, 1 MiB printed (about 6 MiB escaped) | stored-bytes measure in `buildTail` | stdout stored ≤ 1,088 KiB | new (A) |
+| Stdout that spends the work budget | twelve 900 KiB image echoes (each under the step limit, so walked); 100 KB stderr | stderr charged before the stdout walk (#713) | stderr's last 64 KiB with an omission marker | new, the #713 reproduction (A) |
+| A record at every limit | head, tail and stderr each filled with control characters | stored-bytes budgets, `serialize` | serialized under 4 MiB; retained within the wait | new control (A) |
+| Guest and coordinator with different budgets | a plain 512 KiB stdout record (old UTF-8 limit rejects it) and an old-limit record | contract `maxLength`, trailer checks | first dropped by an old coordinator, retained by a new one; second retained | new (A) |
+| Mixed versions | guest or coordinator built before raw output capture | handshake | settles as before, no record | existing (unchanged) |
+| Claude reasoning | `thinking` with signature, `redacted_thinking`, stream `thinking_delta` and `signature_delta`, at Claude's positions | opaque registry and fragment rule, position-gated | thinking text kept; signature, data and signature delta sized; thinking deltas sized | "Claude thinking and redacted thinking…", flipped (B) |
+| Codex reasoning | `item/started`/`item/completed` reasoning items with `summary` and `content` strings; both delta methods | `CODEX_REASONING_DELTAS`; items walked as text | summary and content kept; deltas sized; type and ID kept | "Codex reasoning items and deltas…", flipped (B) |
+| Secrets inside reasoning | a known value and a `Bearer` token inside `thinking` and inside a Codex `summary` string | redactor | each replaced; the rest kept | new (B) |
+| A secret inside nested JSON | known value with `"` and `\` two and three levels deep beside an ordinary field; `Bearer` value with a sibling field; base64 with `\/` | embedded walk (unchanged) | replaced, sibling kept | existing "embedded JSON with escaped secrets…" plus two round-3 probes as controls (B) |
+| A reasoning-shaped tool result | Codex MCP structured result with `type: reasoning` and `encrypted_content`; Claude `tool_use.input` with a `redacted_thinking` shape; a `thinking_delta` shape in a tool result; one real `redacted_thinking` block | position flag | only the real block's data sized | new (B) |
+| A quoted Codex rollout | rollout lines quoted in a reply or tool output, whole and cut | residue and cut-JSON checks deleted | kept as reply or tool output, redacted | "a Codex rollout quoted…", flipped (B) |
+| Reasoning inside tool output | transcript lines with `thinking`, and a file with a reasoning-shaped object | `toolText` without reasoning checks | kept; signature kept unless a base64 run of 2,048 or more | "transcript lines and reasoning-shaped files…", flipped (B) |
+| Plain-text transcript excerpt | reasoning passage as plain text in tool output | nothing reasoning-specific | kept | existing (unchanged) |
+| Claude token saved during a turn | two `sk-ant-` tokens saved mid-turn; a tool prints each with its prefix | `sk-ant-` pattern | none of the three tokens appears | `shared-vm-raw-output-vm.test.ts`, body canary dropped with `TODO(#720)` (B) |
+| Bearer, Secrets and images, Secret-named env | as merged | redactor (unchanged) | as merged, with the thinking text kept | existing; the thinking assertion flipped (B) |
+
 ## Migration, rollout and recovery
 
 No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits: records stored meanwhile that exceed the old limits then read as unavailable, and nothing else changes. `contracts:generate` regenerates the published schema for the new `maxLength` values, and `contracts:check` confirms it.

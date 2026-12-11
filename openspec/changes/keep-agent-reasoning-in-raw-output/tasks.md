@@ -46,7 +46,8 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - [ ] 1.5 Update the tests that pin the old sizes (`256 * KIB` and the head and tail edges in `raw-output.test.ts`, `raw-output-reads.test.ts`, the contract tests).
 - [ ] 1.6 Repeat task 1.2's measurements on the final head, with the new limits and check order; record them in `notes.md`. Over 250 ms on either path stops the PR for Mitch's decision.
 - [ ] 1.7 Run intake typecheck, `pnpm test:intake`, the contract tests, `pnpm lint:readability`, and the PG and process files that cover the stored size and the trailer (`tests/functional/pg/agents/raw-output-reads.test.ts`, `tests/integration/pg/agents/raw-output-storage.test.ts`, `tests/system/process/agents/shared-vm-raw-output*.test.ts`).
-- [ ] 1.8 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge.
+- [ ] 1.8 Check PR-A's rows of the design's acceptance matrix against the tests and code as written: each fixture has the property its row names, and each test asserts the one expected result.
+- [ ] 1.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge.
 
 ## 2. Readable reasoning kept
 
@@ -64,7 +65,8 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - [ ] 2.5 Flip the integration and process tests that assert "canary reasoning" is absent (`raw-output-capture.test.ts`, `shared-vm-raw-output.test.ts`, `shared-vm-raw-output-vm.test.ts`) to assert it is kept. Move a known canary inside the fake CLI's `thinking` text (`session-agent.cjs`) and assert it is redacted there. In `shared-vm-raw-output-vm.test.ts`, drop the unprefixed saved-token body from the redaction assertions, with `TODO(#720)`, since the final store read never sees a token saved during the turn; the prefixed saved tokens stay covered by the `sk-ant-` pattern.
 - [ ] 2.6 Repeat task 1.2's two measurements on PR-B's final head and record them in `notes.md`; over 250 ms on either path stops the PR for Mitch's decision.
 - [ ] 2.7 Run intake typecheck, `pnpm test:intake`, `pnpm lint:readability`, `pnpm test:known-issues`, and the changed process files.
-- [ ] 2.8 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge with `Fixes #664`, `Fixes #665`, `Fixes #666`, `Fixes #429` and `Fixes #430`.
+- [ ] 2.8 Check PR-B's rows of the design's acceptance matrix the same way.
+- [ ] 2.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge with `Fixes #664`, `Fixes #665`, `Fixes #666`, `Fixes #429` and `Fixes #430`.
 
 ## 3. Docs
 
