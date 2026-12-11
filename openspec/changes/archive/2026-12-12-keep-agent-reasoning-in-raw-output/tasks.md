@@ -92,4 +92,4 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - [x] 4.3 Sync the delta into the main specs and run `openspec validate --specs`.
 - [x] 4.4 Record the final open items in `notes.md`.
 - [x] 4.5 Archive the change and update BI-058's link to the archive.
-- [ ] 4.6 Review, CI green, merge.
+- [x] 4.6 Review, CI green, merge.
