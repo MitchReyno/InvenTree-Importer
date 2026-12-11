@@ -251,6 +251,7 @@ export function scripted(
       case 'record_observation': {
         markings.push(...((args.readings as { markings: string[] }).markings ?? []))
         versions.push(String(args.evidence_version_id))
+        // TODO(#768): every write returns one revision, and propose accepts stale citations.
         const recorded = recordReplies.shift() ?? { ok: true, id: randomUUID(), revision: '2' }
         if (recorded.ok) {
           server.observations.set(String(recorded.id), String(recorded.revision))
