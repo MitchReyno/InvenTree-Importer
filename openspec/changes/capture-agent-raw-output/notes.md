@@ -1096,4 +1096,3 @@ Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. E
 ## Requirements superseded by keep-agent-reasoning-in-raw-output (2026-12-12)
 
 `keep-agent-reasoning-in-raw-output` modified four of this change's synced requirements ("Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output", "VM turns carry their raw output") and synced them when it archived. This change's delta now carries the same text, so the overlap check still reads it as already applied and its archive changes nothing in the main spec.
-

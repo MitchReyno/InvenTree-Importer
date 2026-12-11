@@ -314,3 +314,11 @@ Scope: the sync of the four MODIFIED requirements into `openspec/specs/processin
 - `openspec validate --specs`: 38 passed; `openspec validate capture-agent-raw-output`: passed.
 
 Found and fixed: the `capture-agent-raw-output` delta's stale copy of the four requirements, and BI-058's description, still in the old tense.
+
+### Round 1 (gpt-6.2-sol on `27ea85f1f`)
+
+1. Blocking, fixed: the capture requirement said the tail keeps exactly the newest lines that fit 512 KiB, but while the CLI runs only the newest 8,192 lines after the head are held (`RAW_OUTPUT_LIMITS.ringLines`, as the design set it), so a tail of short lines stops at that count. The requirement now says so and the stored-bytes scenario is limited to turns under the count, in all three copies.
+2. Blocking, fixed: `capture-agent-raw-output/notes.md` ended with an extra blank line (`git diff --check`).
+3. Non-blocking, fixed: the VM compatibility scenario called the older guest's limit a 256 KiB tail; it was a 256 KiB stdout limit (32 KiB head and 224 KiB tail).
+
+Pre-review impact check: the three copies of the requirement are the only readers of these sentences (`git grep` for "candidates for the newest lines" and "256 KiB tail"); the overlap check still reads `capture-agent-raw-output` as already applied; `openspec validate --specs` 38 passed.
