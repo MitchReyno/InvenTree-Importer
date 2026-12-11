@@ -39,6 +39,7 @@ import {
   HOST_BUDGET,
 } from '../../../support/vm-hops.ts'
 import { detailClock, pollClock, watchingEntry } from '../../../support/detail-clock.ts'
+import { testScope, type TestScope } from '../../../support/test-scope.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
@@ -674,6 +675,7 @@ test('a Codex rate limit crosses the real worker sender and the isolated guest w
 })
 
 test('a memory kill crosses the real worker and the isolated guest, and its probe answer keeps it', async (t) => {
+  const scope = testScope(t)
   // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
   detailClock(t)
   // Produced: a tool worker's memory kill (child-lifecycle.ts:533), which only the tool route
@@ -693,10 +695,12 @@ test('a memory kill crosses the real worker and the isolated guest, and its prob
     isolated: true,
   }
   const turn = await pairedGuestSocket(t, root)
+  scope.socket(turn.socket)
   const serving = serveGuestTurn(turn.socket, {
     ...isolated,
     runNative: isolatedToolTurnAt(worker.socketPath),
   })
+  scope.start(serving)
   assert.equal((await turn.coordinator.frame()).ready, protocol)
   // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
   const command = {
@@ -721,7 +725,9 @@ test('a memory kill crosses the real worker and the isolated guest, and its prob
 
   // The isolated guest's journal probe reads the same end back from its detail record.
   const probe = await pairedGuestSocket(t, root)
+  scope.socket(probe.socket)
   const probing = serveGuestTurn(probe.socket, isolated)
+  scope.start(probing)
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await probe.coordinator.frame(), {
@@ -838,9 +844,11 @@ test("the guest's final frame and probe answer for each error, as sent", async (
  * serialize) runs the guest's `abort.abort()` in its `catch` (guest-turn.ts, `request`).
  */
 async function guestTurnAbortedAfter(t: TestContext, ticks: number) {
+  const scope = testScope(t)
   const root = await guestRoot(t)
   const { command, path } = await journalledCommand(root)
   const turn = await pairedGuestSocket(t, root)
+  scope.socket(turn.socket)
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(root),
     runNative: async (_context, _opening, request) => {
@@ -851,6 +859,7 @@ async function guestTurnAbortedAfter(t: TestContext, ticks: number) {
       void gap.then(() => request({ unserializable: 1n }).catch(() => undefined))
     },
   }).catch((error: Error) => error.name)
+  scope.start(serving)
   assert.equal((await turn.coordinator.frame()).ready, protocol)
   turn.coordinator.send({ ...command, ...HOST_BUDGET })
   const settled = await serving
@@ -875,6 +884,7 @@ async function journalledCommand(root: string) {
 }
 
 test('a probe waits for an entry its original guest is still completing, then answers it', async (t) => {
+  const scope = testScope(t)
   // Record reads end by their own I/O, and the probe's poll is held to the test.
   detailClock(t)
   const polls = pollClock(t)
@@ -885,6 +895,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   await writeFile(path, digest + '\n')
   const entry = watchingEntry(path)
   const probe = await pairedGuestSocket(t, root)
+  scope.socket(probe.socket)
   let answered = false
   const probing = serveGuestTurn(probe.socket, {
     ...guestOptions(root),
@@ -892,6 +903,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   }).finally(() => {
     answered = true
   })
+  scope.start(probing)
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   // The guest read the digest-only entry and armed its poll instead of answering.
@@ -911,7 +923,9 @@ test('a probe waits for an entry its original guest is still completing, then an
   // over the frame limit (child-lifecycle.ts:574).
   await writeFile(path + '.detail', digest + '\n{"cause":"agent_frame_capacity"}\n')
   const again = await pairedGuestSocket(t, root)
+  scope.socket(again.socket)
   const probingAgain = serveGuestTurn(again.socket, guestOptions(root))
+  scope.start(probingAgain)
   assert.equal((await again.coordinator.frame()).ready, protocol)
   again.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await again.coordinator.frame(), {
@@ -922,6 +936,7 @@ test('a probe waits for an entry its original guest is still completing, then an
 })
 
 test("a probe of an abandoned entry ends with the coordinator's connection, without an answer", async (t) => {
+  const scope = testScope(t)
   // The probe's poll is held to the test, and the guest's own 12 s wait (PROBE_ENTRY_WAIT_MS)
   // never ends: only the real TLS close can end the armed poll.
   const polls = pollClock(t)
@@ -933,10 +948,12 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   const { command, path } = await journalledCommand(root)
   await writeFile(path, commandDigest(command) + '\n')
   const probe = await pairedGuestSocket(t, root)
+  scope.socket(probe.socket)
   const probing = serveGuestTurn(probe.socket, guestOptions(root)).then(
     () => 'answered',
     (error: Error) => error.message,
   )
+  scope.start(probing)
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   // The guest read the digest-only entry and armed its poll.
@@ -973,6 +990,7 @@ async function coordinatorReadsFinal(
  * journal probe on another connection gets `answer`.
  */
 async function coordinatorReadsProbe(
+  scope: TestScope,
   fixture: Awaited<ReturnType<typeof bridgeFixture>>,
   answer: Record<string, unknown>,
   provider: Provider = 'claude',
@@ -985,11 +1003,13 @@ async function coordinatorReadsProbe(
   const upgraded = version === 'upgraded'
   const greeting = guestGreeting(provider, { legacy: !upgraded })
   const peer = await fixture.guest(true, provider, greeting)
+  scope.socket(peer.socket)
   const turn = resume ? { ...coordinatorTurn, resume } : coordinatorTurn
   const running = fixture.bridge.driver(turn, coordinatorContext(provider)).then(
     () => undefined,
     (error: unknown) => error,
   )
+  scope.start(running)
   // An upgraded peer is told the turn's time left beside the command, never inside it.
   const { deadline_ms: sent, ...command } = await peer.frames.read()
   // The context's turn has 10 s (vm-hops.ts, coordinatorContext).
@@ -999,6 +1019,7 @@ async function coordinatorReadsProbe(
     assert.equal(sent, undefined)
   }
   const prober = await fixture.guest(true, provider, greeting)
+  scope.socket(prober.socket)
   peer.socket.destroy()
   // The probe names the recorded command, without the deadline, and carries its own time left
   // (coordinator.ts, probeTerminal).
@@ -1027,6 +1048,7 @@ test("the coordinator's reading of each final frame", async (t) => {
 })
 
 test("the coordinator's reading of each probe answer", async (t) => {
+  const scope = testScope(t)
   const fixture = await bridgeFixture(t)
   // Produced rows are the guest's probe answer (guest-turn.ts, probeAnswer of the journal's
   // recorded end); each names the code whose end the journal recorded.
@@ -1117,7 +1139,7 @@ test("the coordinator's reading of each probe answer", async (t) => {
   ]
   for (const [answer, expected, resume, version] of cases) {
     assert.deepEqual(
-      decoded(await coordinatorReadsProbe(fixture, answer, 'claude', resume, version)),
+      decoded(await coordinatorReadsProbe(scope, fixture, answer, 'claude', resume, version)),
       expected,
       JSON.stringify(answer),
     )
@@ -1125,6 +1147,7 @@ test("the coordinator's reading of each probe answer", async (t) => {
 })
 
 test("a resent command gets the first report's outcome, cause and provider error, without running again", async (t) => {
+  const scope = testScope(t)
   // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
   detailClock(t)
   const root = await guestRoot(t)
@@ -1157,6 +1180,7 @@ test("a resent command gets the first report's outcome, cause and provider error
     let runs = 0
     const serve = async () => {
       const turn = await pairedGuestSocket(t, root)
+      scope.socket(turn.socket)
       const serving = serveGuestTurn(turn.socket, {
         ...guestOptions(root),
         runNative: async () => {
@@ -1164,6 +1188,7 @@ test("a resent command gets the first report's outcome, cause and provider error
           throw error
         },
       })
+      scope.start(serving)
       assert.equal((await turn.coordinator.frame()).ready, protocol)
       turn.coordinator.send({ ...command, ...HOST_BUDGET })
       const final = await turn.coordinator.frame()
@@ -1185,6 +1210,7 @@ test("a resent command gets the first report's outcome, cause and provider error
 })
 
 test('a replayed admission timeout carries its cause in the final frame', async (t) => {
+  const scope = testScope(t)
   // Record reads end by their own I/O, and a guest waits for its record: no live 200 ms timer.
   detailClock(t)
   const root = await guestRoot(t)
@@ -1202,6 +1228,7 @@ test('a replayed admission timeout carries its cause in the final frame', async 
   let runs = 0
   const serve = async () => {
     const turn = await pairedGuestSocket(t, root)
+    scope.socket(turn.socket)
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root),
       runNative: async () => {
@@ -1209,6 +1236,7 @@ test('a replayed admission timeout carries its cause in the final frame', async 
         throw nse('agent_admission_timeout')
       },
     })
+    scope.start(serving)
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     turn.coordinator.send({ ...command, ...HOST_BUDGET })
     const final = await turn.coordinator.frame()
@@ -1226,6 +1254,7 @@ test('a replayed admission timeout carries its cause in the final frame', async 
 })
 
 test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
+  const scope = testScope(t)
   // Produced: a Codex turn's failed frame (session-adapters.ts:684–705, through workerFailure).
   const frame = { outcome: 'agent_turn_failed', provider_error: codexRateLimit }
   assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), {
@@ -1258,13 +1287,13 @@ test('both receiving hops keep a Codex provider error for a Codex turn', async (
   // Produced: the guest's probe answer for the same failure (guest-turn.ts, probeAnswer of the
   // journal's recorded end).
   const answer = { terminalOutcome: 'agent_turn_failed', provider_error: codexRateLimit }
-  assert.deepEqual(decoded(await coordinatorReadsProbe(fixture, answer, 'codex')), {
+  assert.deepEqual(decoded(await coordinatorReadsProbe(scope, fixture, answer, 'codex')), {
     type: 'NativeSessionError',
     code: 'agent_turn_failed',
     provider_error: codexRateLimit,
   })
   // Injected: a Codex kind on a Claude route.
-  assert.deepEqual(decoded(await coordinatorReadsProbe(fixture, answer, 'claude')), {
+  assert.deepEqual(decoded(await coordinatorReadsProbe(scope, fixture, answer, 'claude')), {
     type: 'NativeSessionError',
     code: 'agent_turn_failed',
     provider_error: codexRateLimitAsClaude,
@@ -1299,6 +1328,7 @@ const dropped = (hop: string, field: string, reason: string) => ({
 })
 
 test('each receiving hop logs a field it drops, and nothing for an ordinary frame', async (t) => {
+  const scope = testScope(t)
   // Injected: a cause on a refusal, which no worker sends.
   assert.deepEqual(
     await dropEvents(() =>
@@ -1342,7 +1372,7 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
   // Injected: a cause no guest records.
   assert.deepEqual(
     await dropEvents(() =>
-      coordinatorReadsProbe(fixture, {
+      coordinatorReadsProbe(scope, fixture, {
         terminalOutcome: 'agent_turn_failed',
         cause: 'agent_invented_code',
       }),
@@ -1356,7 +1386,7 @@ test('each receiving hop logs a field it drops, and nothing for an ordinary fram
     { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' },
   ]) {
     assert.deepEqual(
-      await dropEvents(() => coordinatorReadsProbe(fixture, answer)),
+      await dropEvents(() => coordinatorReadsProbe(scope, fixture, answer)),
       [],
       JSON.stringify(answer),
     )

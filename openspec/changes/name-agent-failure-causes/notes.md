@@ -2561,7 +2561,7 @@ By `TESTING.md`'s rule, each test sits at the lowest kind that can observe its r
 | --- | --- | --- | --- |
 | `unit/local/agents/shared-vm-detail-deadline` | the three deadline and `settledBy` cases | unit, local | values, promises and a held clock only |
 | `unit/local/agents/shared-vm-turn-end-codec` | envelope fields, an outcome-only probe answer, the injected combined-field answer | unit, local | pure decoding |
-| `integration/local/agents/shared-vm-detail-budget` | 32 cases once its loops expand (corrected in round 21): 22 wire cases (publication stalls, no-wait cases, transit, finalization order, setup failure, near-deadline turns, the greeting check, the coordinator's budgets, the late lost report and the late replacement peer) and 10 read-side cases that call the journal (`awaitRecordedEnd`, `recordedEnd`) directly against real files (the held reads, the read budget, late reads, the two pauses, decoding past the deadline, the aborted probe, and a read in time) | integration, local | the wire cases use the real guest and coordinator over paired TLS sockets; the read-side cases need real files in a temporary directory |
+| `integration/local/agents/shared-vm-detail-budget` | 32 cases once its loops expand (corrected in round 21): 22 wire cases (publication stalls, no-wait cases, transit, finalization order, setup failure, near-deadline turns, the greeting check, the coordinator's budgets, the late lost report and the late replacement peer) and 10 read-side cases that call the journal (`awaitRecordedEnd`, `recordedEnd`) directly against real files (the held reads, the read budget, late reads, the two pauses, decoding past the deadline, the aborted probe, and a read in time) | integration, local | Every wire case runs the real guest over paired TLS. Of the 22, 17 talk to it through a test TLS endpoint in the coordinator's place: the stalled steps, publication order, no-wait cases, transit, finalization, setup failure, the greeting check and the late replacement peer. 5 go through the real coordinator (`startSessionBridge`): the three near-deadline turns, the dispatch-budget test and the late lost report, whose fake peers relay to a real guest (corrected in round 22). The read-side cases need real files in a temporary directory. |
 | `integration/local/agents/shared-vm-journal` | 27 cases on the entry and record, the probe wait, and the crash tests | integration, local | real files in a temporary directory; the crash tests and the Node type-stripping test start a short-lived Node child, not a worker |
 | `integration/local/agents/shared-vm-raw-output` | the probe and replay of a capturing turn | integration, local | the real guest over TLS |
 | `integration/local/agents/shared-vm-turn-end` | six cases on the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, and the abort's microtask | integration, local | the real guest, tool worker and coordinator in process |
@@ -2616,23 +2616,7 @@ Three blocking findings: two on test cleanup and one in the docs. There was no r
 
 ### Every test in this PR that holds a gate, a callback or a file handle
 
-Search: `deferred()`, `gate()`, `await gate`, `heldRead(`, `tracedFiles(`, `heldFinalWrite(`, `publicationBarrier(`, `watchingEntry(` and `pollClock(` in the test files this PR adds or changes. For each match:
-
-| Test (file) | What it holds | Cleanup on every path |
-| --- | --- | --- |
-| the six stalled-step cases, publication order, the three no-wait cases, the two transit cases, both finalization cases, setup failure, the three near-deadline cases, the dispatch-budget test (`shared-vm-detail-budget`) | a publication step (`tracedFiles`) | `own`: release, then drain every file operation |
-| the held-read, read-budget, late-read, pause, decode, aborted-probe, late-replacement and dispatch-replay cases (`shared-vm-detail-budget`) | a record's open, read or close (`heldRead`) | `own`: release, then drain |
-| "capture finalization starts only once the final frame is written" | the final frame's write callback (`heldFinalWrite`) | `own`: release the callback once (now idempotent), destroy the socket, await the guest |
-| "a final frame whose write fails…" | a refused write | `own`: destroy the socket, await the guest |
-| the dispatch-budget test | `recordChild` and the send gate | `own`: open both, destroy the peer, await the turn |
-| "an entry read while its detail is still being published…", "an abort while the detail is being written…" (`shared-vm-journal`) | the record's create | `own`: release, await the write |
-| "a probe that arrives before the outcome line…", "a probe that arrives while the turn still runs…" (`shared-vm-journal`) | the outcome line, the record or the turn, and a probe's poll | `own`: abort the probe and await it, then release and await the write |
-| the crash tests (`shared-vm-journal`) | a writer child at its step | `killedAt` kills it and reaps it in `finally` (round 16) |
-| `shared-vm-lost-report` | the runner, the bridge and the inline peers | `own`, as in finding 1 |
-| "a probe waits for an entry…" (`shared-vm-turn-end`) | a guest probe's poll (`pollClock`) | holds no file handle; the paired socket's close ends the poll |
-| the raw-output probe test (`publicationBarrier`), and the turn-end and journal probes (`watchingEntry`) | nothing: they only observe | none needed |
-
-Two tests in `shared-vm-turn-end` hold `deferred()` gates around the tool worker ("the tool worker takes one connection…", "a supervisor that disconnects mid-turn…"). Both are `main`'s, unchanged here.
+Round 22 replaced this round's per-test cleanup with one pattern, `testScope`; see "PR-D review round 22". The search and the tests it found are listed there.
 
 ### Impact check
 
@@ -2653,3 +2637,104 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 108 of 108 (the new teardown test and its subtest count two) |
 | `pnpm test:intake` | left to CI, as the machine stays loaded |
+
+## 2026-12-11 — PR-D review round 22 (at 9af83b8a)
+
+Three blocking findings, all introduced, and no runtime problem; CI passed at `9af83b8a`. Failure-path ownership came up in both rounds 21 and 22, so this round closes the class with one pattern rather than another per-test fix.
+
+### The rule, and where it lives
+
+`tests/support/test-scope.ts` (`testScope(t)`), created as each test's first line, so its teardown runs before any `t.after` registered later (a temporary directory's removal). It provides:
+
+- **`start(work)`**: observes the operation the moment it is created, so a rejection is never unhandled, keeps the original promise for assertions, and joins it in teardown;
+- **`gate()`**: a sticky gate that opens once, whether released before or after the wait reaches it;
+- **`onRelease(fn)` and `onAbort(controller)`**: a held callback or a probe's signal, released with the gates;
+- **`socket(s)`**: a connection, closed after the first join;
+- **`resource(fn)`**: a database, a bridge or a directory, disposed last, newest first.
+
+Teardown runs in one fixed order:
+
+1. release every gate, held callback and signal;
+2. join every started operation, including any started meanwhile, for up to 2 s;
+3. close every socket;
+4. join again, for up to 10 s;
+5. dispose every resource;
+6. fail with `test_scope_unjoined` if any operation is still running.
+
+Its unit test (`tests/unit/local/support/test-scope.test.ts`) checks the order, the sticky gate, and that work outliving its gates fails teardown after disposal.
+
+### Findings and fixes
+
+1. **Final-frame cleanup could deadlock before releasing publication, and a callback released early stayed parked.** Teardown now releases every gate before it joins anything, so publication is let go before the guest is joined.
+
+   `heldFinalWrite` is sticky:
+   - a release before the callback arrives runs it as soon as it arrives;
+   - a release after runs it at once;
+   - either way the callback runs once.
+2. **Rejection observers were missing in sibling tests.** Every operation this PR's tests start is passed to `scope.start` at creation:
+   - every `serveGuestTurn`;
+   - every `bridge.driver` call;
+   - the direct journal reads;
+   - the gated journal writers and probes;
+   - the PG runner.
+
+   Every gate and barrier comes from `scope.gate()`:
+   - `tracedFiles`' and `heldRead`'s holds (their file operations are started through the scope too);
+   - the dispatch test's `recorded` and `gateOpen`;
+   - the journal tests' outcome, record and turn gates.
+
+   Probes' signals are registered with `scope.onAbort`, and every paired socket and fake peer with `scope.socket`. The round-21 helpers (`inFlight`, `released`, the journal `gate`) are gone.
+3. **Docs.**
+   - The kind audit now says which wire cases use a test TLS endpoint and which go through the real coordinator.
+   - Task 6 (6.2.3 and the verification line) and the design now say the admission-timeout PG check drives the shared decoder from an injected driver into the runner's settlement, not through the coordinator's live probe branch. That branch is covered with other answers, by `coordinatorReadsProbe` and `shared-vm-lost-report`, not with this cause. No new live-coordinator coverage was added.
+
+### Where the pattern applies
+
+These are the tests in this PR's files that start or hold anything. The search covered `serveGuestTurn(`, `bridge.driver(`, `pairedGuestSocket(`, `fixture.guest(`, `connectGuest(`, `journalTurnEnd(` and `awaitRecordedEnd(` where not awaited at once, `deferred()`, `gate()` and `new AbortController()`.
+
+| File | Tests | What the scope owns |
+| --- | --- | --- |
+| `shared-vm-detail-budget` | all 32 | every guest and coordinator call, socket, publication and read gate, file operation, the final-write callback and the dispatch barriers |
+| `shared-vm-journal` | the four gated tests, the abandoned-entry test and the signal-ends test | the writers, the probes, their gates and their signals |
+| `shared-vm-raw-output` | the probe and replay of a capturing turn | the guests and their sockets |
+| `shared-vm-turn-end` | the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, the microtask test (through `guestTurnAbortedAfter`), and the three tests that use `coordinatorReadsProbe` | the guests, the coordinator turns and their peers |
+| `shared-vm-lost-report` | all four | the runner (its signal aborted, then joined), the peers and the bridge, then PostgreSQL and the directory |
+
+**Not covered:**
+
+- signals the code under test resolves, such as `reached`, `published`, `recordOpened`, `seen` and `captured`; they hold nothing;
+- journal calls a test awaits at once;
+- `probedUntilAbandoned`, which aborts its own probe;
+- the crash tests' children, which `killedAt` reaps in `finally`;
+- `main`'s own tests in these files.
+
+### Injected failures
+
+Each injection was run once against the fixed code. The source was restored from a backup and checked with `cmp`.
+
+| Hold point | Injection | Result |
+| --- | --- | --- |
+| Publication held (the stalled create, with the guest in its detail wait) | `assert.fail` once the step is reached | only the injected assertion fails; no hang (2 s); no unhandled rejection; no `test_scope_unjoined` |
+| Final-write callback not yet arrived | `assert.fail` straight after the frame is seen, before the callback is captured | the same (2 s) |
+| Journal barrier held (the outcome line, with a probe waiting) | `assert.fail` once the outcome is reached | the same (1 s) |
+| A lost-report case failing before the probe answer | the permanent PG test from round 21 | passes; no unhandled rejection |
+
+### Impact check
+
+- **Production code** is unchanged.
+- **The pattern's cost is on failure paths only.** On a passing run every started operation has settled, so the joins return at once.
+- **`ownedResources`** is no longer used by this PR's tests. `main`'s tests keep it.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| `unit/local/support/test-scope` and `unit/local/agents/shared-vm-detail-deadline`, under the placement guard | 6 of 6 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 32, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `policy/local/agents/session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm lint:tests` and `intake-server`'s `test:unit` | placement ok; 619 of 619 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 108 of 108 |
+| `pnpm test:intake` | left to CI, which passed at `9af83b8a` |

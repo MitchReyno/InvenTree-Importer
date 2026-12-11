@@ -45,6 +45,7 @@ import {
 } from '../../../support/vm-hops.ts'
 import { detailClock, publicationBarrier } from '../../../support/detail-clock.ts'
 import { frameLimitFailure } from '../../../support/frame-limit.ts'
+import { testScope } from '../../../support/test-scope.ts'
 
 function capture(text = 'hello'): RawOutputCaptureDto {
   const bytes = Buffer.byteLength(text)
@@ -424,6 +425,7 @@ test('the guest offers the trailer and sends it after the final frame when asked
 })
 
 test('a probe of a turn asked for its trailer matches the journaled command, and sends none', async (t) => {
+  const scope = testScope(t)
   const clock = detailClock(t, { trailerTimers: true })
   const root = await guestRoot(t)
   const command = directCommand()
@@ -435,11 +437,13 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   const { cause, record } = await frameLimitFailure()
   const failed = new NativeSessionError('agent_turn_failed', { cause })
   const first = await pairedGuestSocket(t, root)
+  scope.socket(first.socket)
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
     runNative: leaves(record, failed),
     journalFiles: barrier.files,
   })
+  scope.start(serving)
   await first.coordinator.frame()
   first.coordinator.send({ ...command, raw_output: { cutoff_ms: 10_000 } })
   const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
@@ -449,7 +453,9 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   await barrier.published
   // The coordinator's recovery probe resends the command it recorded, with no cutoff.
   const second = await pairedGuestSocket(t, root)
+  scope.socket(second.socket)
   const probing = serveGuestTurn(second.socket, guestOptions(root))
+  scope.start(probing)
   await second.coordinator.frame()
   second.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   assert.deepEqual(await second.coordinator.frame(), {
@@ -466,6 +472,7 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
 })
 
 test('a command replayed to its completed entry runs no turn and sends no trailer', async (t) => {
+  const scope = testScope(t)
   // The first delivery's guest waits for its record, as its timer can't run; the replay's read
   // ends by its own I/O.
   const clock = detailClock(t, { trailerTimers: true })
@@ -476,10 +483,12 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   const { cause, record } = await frameLimitFailure()
   const failed = new NativeSessionError('agent_turn_failed', { cause })
   const first = await pairedGuestSocket(t, root)
+  scope.socket(first.socket)
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
     runNative: leaves(record, failed),
   })
+  scope.start(serving)
   await first.coordinator.frame()
   first.coordinator.send({ ...command, ...HOST_BUDGET })
   const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
@@ -492,6 +501,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   // is what shows it never ran; were it run, it would leave a record to take.
   let invocations = 0
   const again = await pairedGuestSocket(t, root)
+  scope.socket(again.socket)
   const replaying = serveGuestTurn(again.socket, {
     ...guestOptions(root),
     runNative: async (...args) => {
@@ -499,6 +509,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
       return leaves(record, failed)(...args)
     },
   })
+  scope.start(replaying)
   await again.coordinator.frame()
   again.coordinator.send({ ...command, ...HOST_BUDGET })
   assert.deepEqual(await again.coordinator.frame(), final)

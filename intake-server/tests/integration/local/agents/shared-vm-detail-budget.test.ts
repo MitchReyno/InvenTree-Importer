@@ -43,7 +43,7 @@ import {
 } from '../../../support/vm-hops.ts'
 import { detailClock, ioSettled } from '../../../support/detail-clock.ts'
 import { frameLimitFailure } from '../../../support/frame-limit.ts'
-import { ownedResources, type Own } from '../../../support/owned-resources.ts'
+import { testScope, type TestScope } from '../../../support/test-scope.ts'
 
 const produced = await frameLimitFailure()
 const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
@@ -58,49 +58,18 @@ function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
   }
 }
 
-/**
- * Tracks a helper's file operations, so its cleanup can wait out every one still running before
- * the test's directory is removed.
- */
-function inFlight() {
-  const running = new Set<Promise<unknown>>()
-  const track = <T>(work: Promise<T>) => {
-    running.add(work)
-    const done = () => running.delete(work)
-    void work.then(done, done)
-    return work
-  }
-  // An operation can start in the turn after another ends, so the set must stay empty a while.
-  const drained = async () => {
-    for (let quiet = 0; quiet < 3;) {
-      if (running.size > 0) {
-        quiet = 0
-        await Promise.allSettled([...running])
-      } else {
-        quiet += 1
-      }
-      await new Promise((resolve) => setImmediate(resolve))
-    }
-  }
-  return { track, drained }
-}
-
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
 
 /**
  * The guest's journal I/O with a shared trace, holding one step of the record's publication
  * until `release`. With `holdEntryClose`, the entry's close waits until publication has opened
- * the record, or two seconds, so the trace shows which came first. On every path the test's
- * cleanup lets the held step go and waits out any file operation still running (`own`).
+ * the record, or two seconds, so the trace shows which came first. The held step's gate and every
+ * file operation belong to the test's `scope`, so teardown lets the step go and joins them.
  */
-function tracedFiles(own: Own, held?: WriteStep, holdEntryClose = false) {
+function tracedFiles(scope: TestScope, held?: WriteStep, holdEntryClose = false) {
   const trace: string[] = []
-  const gate = deferred()
-  const { track, drained } = inFlight()
-  own(async () => {
-    gate.resolve()
-    await drained()
-  })
+  const gate = scope.gate()
+  const track = <T>(work: Promise<T>) => scope.start(work)
   const reached = deferred()
   const recordOpened = deferred()
   const published = deferred()
@@ -110,7 +79,7 @@ function tracedFiles(own: Own, held?: WriteStep, holdEntryClose = false) {
     if (step === held) {
       trace.push('held:' + step)
       reached.resolve()
-      await gate.promise
+      await gate.held
     }
   }
   const files: JournalFiles = {
@@ -192,10 +161,10 @@ function tracedFiles(own: Own, held?: WriteStep, holdEntryClose = false) {
   }
   /** Lets the held step go and waits for publication to finish, before the test's cleanup. */
   const finish = async () => {
-    gate.resolve()
+    gate.release()
     await published.promise
   }
-  return { files, trace, release: gate.resolve, finish, reached: reached.promise }
+  return { files, trace, release: gate.release, finish, reached: reached.promise }
 }
 
 /** Notes `final_frame` in `trace` when the guest writes its final frame to `socket`. */
@@ -230,6 +199,7 @@ function directTurn() {
  */
 async function guestTurn(
   t: TestContext,
+  scope: TestScope,
   files: JournalFiles,
   trace: string[],
   budget: Record<string, unknown> = HOST_BUDGET,
@@ -239,11 +209,13 @@ async function guestTurn(
   const root = await guestRoot(t)
   const command = directTurn()
   const turn = await pairedGuestSocket(t, root)
+  scope.socket(turn.socket)
   const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
   })
+  scope.start(serving)
   await turn.coordinator.frame()
   turn.coordinator.send({
     ...command,
@@ -260,18 +232,26 @@ async function guestTurn(
 
 for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_sync'] as const) {
   test(`a record whose ${step} stalls waits its budget, then the report and trailer go out`, async (t) => {
-    const own = ownedResources(t)
+    const scope = testScope(t)
     const clock = detailClock(t, { trailerTimers: true })
-    const { files, trace, finish, reached } = tracedFiles(own, step)
+    const { files, trace, finish, reached } = tracedFiles(scope, step)
     // Publication holds at the step; the guest reports only once the clock passes its deadline.
-    const turn = await guestTurn(t, files, trace, HOST_BUDGET, HOST_CAPTURE.cutoff_ms, async () => {
-      await reached
-      await clock.armed()
-      clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
-      await ioSettled()
-      assert.ok(!trace.includes('final_frame'), 'no report a millisecond before the deadline')
-      clock.advance(1)
-    })
+    const turn = await guestTurn(
+      t,
+      scope,
+      files,
+      trace,
+      HOST_BUDGET,
+      HOST_CAPTURE.cutoff_ms,
+      async () => {
+        await reached
+        await clock.armed()
+        clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
+        await ioSettled()
+        assert.ok(!trace.includes('final_frame'), 'no report a millisecond before the deadline')
+        clock.advance(1)
+      },
+    )
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
     assert.deepEqual(turn.end, Buffer.alloc(0))
@@ -290,13 +270,13 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
 }
 
 test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   // The detail wait can end only by publication finishing, and the rename is let through only
   // once the guest is waiting: no real file operation races a live timer.
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace, finish } = tracedFiles(own, 'rename', true)
+  const { files, trace, finish } = tracedFiles(scope, 'rename', true)
   void clock.armed().then(finish)
-  const turn = await guestTurn(t, files, trace)
+  const turn = await guestTurn(t, scope, files, trace)
   await turn.serving
   assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
   // The required order only: the outcome is synced before publication starts, publication starts
@@ -318,7 +298,9 @@ test('publication starts before the entry is closed, and a record in time preced
     ['guest take'],
   )
   const probe = await pairedGuestSocket(t, turn.root)
+  scope.socket(probe.socket)
   const probing = serveGuestTurn(probe.socket, guestOptions(turn.root))
+  scope.start(probing)
   await probe.coordinator.frame()
   probe.coordinator.send({ inspectTerminal: turn.command, ...HOST_BUDGET })
   assert.deepEqual(await probe.coordinator.frame(), withCause)
@@ -338,10 +320,10 @@ for (const [name, budget, cutoffMs] of [
   ],
 ] as const) {
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
-    const own = ownedResources(t)
+    const scope = testScope(t)
     const clock = detailClock(t, { trailerTimers: true })
-    const { files, trace, finish, reached } = tracedFiles(own, 'rename')
-    const turn = await guestTurn(t, files, trace, budget, cutoffMs)
+    const { files, trace, finish, reached } = tracedFiles(scope, 'rename')
+    const turn = await guestTurn(t, scope, files, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(clock.delays, [])
@@ -363,17 +345,19 @@ for (const [name, budget, cutoffMs] of [
 const IN_TRANSIT_MS = 600
 
 test('a turn whose time left ran out in transit waits for no record and still reports', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const clock = detailClock(t)
-  const { files, trace, finish } = tracedFiles(own)
+  const { files, trace, finish } = tracedFiles(scope)
   const root = await guestRoot(t)
   const command = directTurn()
   const turn = await pairedGuestSocket(t, root)
+  scope.socket(turn.socket)
   const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
   })
+  scope.start(serving)
   await turn.coordinator.frame()
   // Sent with 500 ms beyond the report reserve, arriving with 100 ms less than the reserve.
   const sentMs = DETAIL_REPORT_RESERVE_MS + IN_TRANSIT_MS - 100
@@ -387,6 +371,7 @@ test('a turn whose time left ran out in transit waits for no record and still re
 })
 
 test('a probe whose time left ran out in transit reads no record and answers from the outcome', async (t) => {
+  const scope = testScope(t)
   const root = await guestRoot(t)
   const command = directTurn()
   const directory = join(root, 'sessions', command.lineage)
@@ -407,7 +392,9 @@ test('a probe whose time left ran out in transit reads no record and answers fro
     },
   }
   const probe = await pairedGuestSocket(t, root)
+  scope.socket(probe.socket)
   const probing = serveGuestTurn(probe.socket, { ...guestOptions(root), journalFiles: files })
+  scope.start(probing)
   await probe.coordinator.frame()
   // Sent with room for the answer's reserve and a read, arriving with less than the reserve.
   const sentMs = DETAIL_ANSWER_RESERVE_MS + IN_TRANSIT_MS - 100
@@ -424,11 +411,25 @@ test('a probe whose time left ran out in transit reads no record and answers fro
  * bytes at once, or with `fail` reports that error to it and writes nothing. The socket stays
  * open either way, so its close handler can't stand in for what the guest does next.
  */
-function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[], fail?: Error) {
+function heldFinalWrite<Socket extends TLSSocket>(
+  scope: TestScope,
+  socket: Socket,
+  trace: string[],
+  fail?: Error,
+) {
   const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
   const seen = deferred()
   const captured = deferred()
-  let release = () => {}
+  // Sticky: a release before the callback arrives runs it as soon as it does; either way once.
+  let released = false
+  let parked: (() => void) | undefined
+  const release = () => {
+    released = true
+    const run = parked
+    parked = undefined
+    run?.()
+  }
+  scope.onRelease(release)
   socket.write = ((...args: unknown[]) => {
     const callback = args.find((arg) => typeof arg === 'function') as
       ((error?: Error | null) => void) | undefined
@@ -442,12 +443,11 @@ function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[
       return false
     }
     return write(args[0], (error?: Error | null) => {
-      // Runs the callback once, whether the test or its cleanup releases it.
-      release = () => {
-        release = () => {}
-        callback?.(error)
-      }
+      parked = () => callback?.(error)
       captured.resolve()
+      if (released) {
+        release()
+      }
     })
   }) as typeof socket.write
   return {
@@ -455,7 +455,7 @@ function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[
     seen: seen.promise,
     /** Resolves once the socket has confirmed the write, so `release` has a callback to run. */
     captured: captured.promise,
-    release: () => release(),
+    release,
   }
 }
 
@@ -474,25 +474,21 @@ function watchSink(t: TestContext, trace: string[]) {
 }
 
 test('capture finalization starts only once the final frame is written', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace, finish, reached } = tracedFiles(own, 'rename')
+  const { files, trace, finish, reached } = tracedFiles(scope, 'rename')
   watchSink(t, trace)
   const root = await guestRoot(t)
   const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
   const turn = await pairedGuestSocket(t, root)
-  const final = heldFinalWrite(turn.socket, trace)
+  scope.socket(turn.socket)
+  const final = heldFinalWrite(scope, turn.socket, trace)
   const serving = serveGuestTurn(final.socket, {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
   })
-  // On every path the held write callback runs and the guest finishes before cleanup.
-  own(async () => {
-    final.release()
-    turn.socket.destroy()
-    await serving.catch(() => undefined)
-  })
+  scope.start(serving)
   await turn.coordinator.frame()
   turn.coordinator.send(command)
   // Publication held: the guest is in its detail wait, and nothing has started the record.
@@ -518,23 +514,21 @@ test('capture finalization starts only once the final frame is written', async (
 })
 
 test('a final frame whose write fails discards the record and takes none', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   detailClock(t, { trailerTimers: true })
-  const { files, trace, finish } = tracedFiles(own)
+  const { files, trace, finish } = tracedFiles(scope)
   watchSink(t, trace)
   const root = await guestRoot(t)
   const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
   const turn = await pairedGuestSocket(t, root)
-  const final = heldFinalWrite(turn.socket, trace, new Error('write refused'))
+  scope.socket(turn.socket)
+  const final = heldFinalWrite(scope, turn.socket, trace, new Error('write refused'))
   const serving = serveGuestTurn(final.socket, {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
   })
-  own(async () => {
-    turn.socket.destroy()
-    await serving.catch(() => undefined)
-  })
+  scope.start(serving)
   await turn.coordinator.frame()
   turn.coordinator.send(command)
   await assert.rejects(serving, /write refused/)
@@ -548,13 +542,13 @@ test('a final frame whose write fails discards the record and takes none', async
 })
 
 test('a record whose setup throws leaves the report intact and rejects nothing unobserved', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const unhandled: unknown[] = []
   const onUnhandled = (reason: unknown) => unhandled.push(reason)
   process.on('unhandledRejection', onUnhandled)
   t.after(() => process.off('unhandledRejection', onUnhandled))
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace } = tracedFiles(own)
+  const { files, trace } = tracedFiles(scope)
   const events: string[] = []
   const write = process.stderr.write.bind(process.stderr)
   process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
@@ -580,7 +574,7 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
     t.mock.restoreAll()
     syncBuiltinESMExports()
   })
-  const turn = await guestTurn(t, files, trace)
+  const turn = await guestTurn(t, scope, files, trace)
   await turn.serving
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(turn.final, finalFrame)
@@ -600,12 +594,12 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * that waits at all arms a detail timer.
  */
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   // The trailer's own timers wait for the clock too, so only real frames decide the trailer.
   const clock = detailClock(t, { trailerTimers: true })
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
-  const { files, finish } = tracedFiles(own, 'rename')
+  const { files, finish } = tracedFiles(scope, 'rename')
   // A wait the guest arms ends only when the clock passes its deadline.
   void clock.armed().then(() => clock.advance(DETAIL_WRITE_BUDGET_MS))
   const turnMs = 60_000
@@ -616,7 +610,9 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   // reads the command it is sent, checks the fields on that hop, and relays the command to a
   // real guest and the guest's frames back.
   const peer = await fixture.guest(true, 'claude', guestGreeting())
+  scope.socket(peer.socket)
   const guest = await pairedGuestSocket(t, root)
+  scope.socket(guest.socket)
   const serving = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
     runNative: failsWithRecord(async () => {
@@ -624,6 +620,7 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
     }),
     journalFiles: files,
   })
+  scope.start(serving)
   await guest.coordinator.frame()
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -638,6 +635,7 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
     () => undefined,
     (error: unknown) => error,
   )
+  scope.start(running)
   const sent = await peer.frames.read()
   assert.equal(sent.deadline_ms, turnMs, 'the turn time left, on the command hop')
   assert.deepEqual(
@@ -695,12 +693,15 @@ test('a failure with time to spare waits only what the reserve leaves', async (t
 })
 
 test("the fixture greeting is the real guest's", async (t) => {
+  const scope = testScope(t)
   for (const provider of [undefined, 'claude', 'codex'] as const) {
     const root = await guestRoot(t)
     const turn = await pairedGuestSocket(t, root)
+    scope.socket(turn.socket)
     const serving = serveGuestTurn(turn.socket, { ...guestOptions(root), provider }).catch(
       () => undefined,
     )
+    scope.start(serving)
     assert.deepEqual(await turn.coordinator.frame(), guestGreeting(provider), String(provider))
     turn.socket.destroy()
     await serving
@@ -708,19 +709,21 @@ test("the fixture greeting is the real guest's", async (t) => {
 })
 
 test("the coordinator sends an opted-in guest its turn's time left, and the record is kept", async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   // A fake guest greeting as the real plain guest on the API-key route does shows the field on
   // the wire.
   const peer = await fixture.guest(true, 'claude', guestGreeting())
+  scope.socket(peer.socket)
   const turnMs = 60_000
   // The child write and the send gate each hold while the clock moves, as a slow durable write
   // and a dispatch wait do: the time left is sampled when the command is sent, not before.
+  // `recorded` and `gateOpen` belong to the scope, so teardown opens them on every path.
   const recording = deferred()
-  const recorded = deferred()
+  const recorded = scope.gate()
   const gating = deferred()
-  const gateOpen = deferred()
+  const gateOpen = scope.gate()
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: guestManifest('shared-vm-agent/1', 'claude'),
@@ -729,28 +732,22 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     deadline: clock.now + turnMs,
     recordChild: async () => {
       recording.resolve()
-      await recorded.promise
+      await recorded.held
     },
     sendGate: async (send) => {
       gating.resolve()
-      await gateOpen.promise
+      await gateOpen.held
       await send()
     },
   }
   const running = fixture.bridge.driver(coordinatorTurn, context).catch(() => undefined)
-  // On every path both barriers open and the turn settles before the fixture closes.
-  own(async () => {
-    recorded.resolve()
-    gateOpen.resolve()
-    peer.socket.destroy()
-    await running
-  })
+  scope.start(running)
   await recording.promise
   clock.advance(1_000)
-  recorded.resolve()
+  recorded.release()
   await gating.promise
   clock.advance(2_000)
-  gateOpen.resolve()
+  gateOpen.release()
   const sent = await peer.frames.read()
   assert.equal(sent.deadline_ms, turnMs - 3_000, 'the time left when the command is sent')
   await peer.frames.send({ failure: 'agent_turn_failed' })
@@ -760,13 +757,15 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   // waiting for the record, so the record is on disk before the report only if it waited.
   // The detail wait can end only by publication finishing, so no real file operation races it.
   const root = await guestRoot(t)
-  const { files, trace, finish } = tracedFiles(own, 'rename')
+  const { files, trace, finish } = tracedFiles(scope, 'rename')
   void clock.armed().then(finish)
-  const serving = serveGuestTurn(traceFinalFrame(await fixture.connectGuest(), trace), {
+  const connected = scope.socket(await fixture.connectGuest())
+  const serving = serveGuestTurn(traceFinalFrame(connected, trace), {
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
   }).catch(() => undefined)
+  scope.start(serving)
   const real = { ...context, identity: { ...context.identity, attemptId: randomUUID() } }
   const settled = await fixture.bridge.driver(coordinatorTurn, real).then(
     () => undefined,
@@ -797,10 +796,12 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   }
   // The entry's record is recoverable: replayed with the field, the cause comes back.
   const negotiated = await pairedGuestSocket(t, root)
+  scope.socket(negotiated.socket)
   const negotiating = serveGuestTurn(negotiated.socket, {
     ...guestOptions(root),
     runNative: countedRun,
   })
+  scope.start(negotiating)
   await negotiated.coordinator.frame()
   negotiated.coordinator.send({ ...replayed, ...HOST_BUDGET })
   assert.deepEqual(await negotiated.coordinator.frame(), finalFrame)
@@ -808,13 +809,15 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 
   // The same entry replayed without the field, as an older coordinator sends it: the outcome
   // alone, with the record never opened.
-  const held = heldRead(own, 'open')
+  const held = heldRead(scope, 'open')
   const replay = await pairedGuestSocket(t, root)
+  scope.socket(replay.socket)
   const replaying = serveGuestTurn(replay.socket, {
     ...guestOptions(root),
     runNative: countedRun,
     journalFiles: held.files,
   })
+  scope.start(replaying)
   await replay.coordinator.frame()
   replay.coordinator.send(replayed)
   assert.deepEqual(await replay.coordinator.frame(), { failure: 'agent_turn_failed' })
@@ -824,7 +827,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 })
 
 test("a probe after a late lost report is told the turn's time left, and reads no record", async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
@@ -841,10 +844,12 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   // An upgraded guest, as the one that journals detail is: told the turn's time left beside the
   // command, which it journals without it.
   const peer = await fixture.guest(true, 'claude', guestGreeting())
+  scope.socket(peer.socket)
   const running = fixture.bridge.driver(coordinatorTurn, context).then(
     () => undefined,
     (error: unknown) => error,
   )
+  scope.start(running)
   const { deadline_ms: sent, ...command } = await peer.frames.read()
   assert.equal(sent, turnMs)
   const directory = join(root, 'sessions', context.identity.lineage)
@@ -859,17 +864,20 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   // The replacement peer greets as an upgraded probe peer; the test reads the probe it is sent
   // and hands that same packet to a real guest, relaying the guest's answer back.
   const prober = await fixture.guest(true, 'claude', guestGreeting())
+  scope.socket(prober.socket)
   peer.socket.destroy()
   const probe = await prober.frames.read()
   // The turn's 100 ms left, not the probe's own 45 s, beside the recorded command.
   assert.deepEqual(probe, { inspectTerminal: command, deadline_ms: 100 })
   // A real guest whose record read would stall: only those 100 ms keep it from reading.
-  const held = heldRead(own, 'open')
+  const held = heldRead(scope, 'open')
   const guest = await pairedGuestSocket(t, root)
+  scope.socket(guest.socket)
   const probing = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
     journalFiles: held.files,
   })
+  scope.start(probing)
   await guest.coordinator.frame()
   guest.coordinator.send(probe)
   const answer = await guest.coordinator.frame()
@@ -885,16 +893,12 @@ test("a probe after a late lost report is told the turn's time left, and reads n
 type ReadStep = 'open' | 'read' | 'close'
 
 /**
- * File operations that hold one step of reading a detail record until `release`. On every path
- * the test's cleanup lets the step go and waits out any read or close still running (`own`).
+ * File operations that hold one step of reading a detail record until `release`. The gate and
+ * every read and close belong to the test's `scope`, so teardown lets the step go and joins them.
  */
-function heldRead(own: Own, step: ReadStep) {
-  const gate = deferred()
-  const { track, drained } = inFlight()
-  own(async () => {
-    gate.resolve()
-    await drained()
-  })
+function heldRead(scope: TestScope, step: ReadStep) {
+  const gate = scope.gate()
+  const track = <T>(work: Promise<T>) => scope.start(work)
   const closed = deferred()
   const reached = deferred()
   let opened = false
@@ -909,7 +913,7 @@ function heldRead(own: Own, step: ReadStep) {
     }
     if (record && step === 'open') {
       reached.resolve()
-      await gate.promise
+      await gate.held
     }
     const handle = await fs.open(file, flags, mode)
     if (!record) {
@@ -921,7 +925,7 @@ function heldRead(own: Own, step: ReadStep) {
           (async () => {
             if (step === 'read') {
               reached.resolve()
-              await gate.promise
+              await gate.held
             }
             return handle.read(...args)
           })(),
@@ -931,7 +935,7 @@ function heldRead(own: Own, step: ReadStep) {
           (async () => {
             if (step === 'close') {
               reached.resolve()
-              await gate.promise
+              await gate.held
             }
             await handle.close()
             closed.resolve()
@@ -941,7 +945,7 @@ function heldRead(own: Own, step: ReadStep) {
   }
   return {
     files,
-    release: gate.resolve,
+    release: gate.release,
     closed: closed.promise,
     reached: reached.promise,
     opened: () => opened,
@@ -1007,14 +1011,15 @@ function reads(path: string, signal = new AbortController().signal) {
 
 for (const step of ['open', 'read', 'close'] as const) {
   test(`a record whose ${step} stalls gives the outcome alone at the read budget`, async (t) => {
-    const own = ownedResources(t)
+    const scope = testScope(t)
     const path = await recordedEntry(t)
     const clock = detailClock(t)
     for (const [name, read] of reads(path)) {
-      const held = heldRead(own, step)
+      const held = heldRead(scope, step)
       const armedBefore = clock.delays.length
       let answered: unknown
       const reading = drops(() => read(held.files)).then((value) => (answered = value))
+      scope.start(reading)
       await held.reached
       await clock.armed(armedBefore + 1)
       clock.advance(DETAIL_READ_BUDGET_MS - 1)
@@ -1032,11 +1037,11 @@ for (const step of ['open', 'read', 'close'] as const) {
 }
 
 test('a read with less than the budget left before its deadline gives up exactly then', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
-  const held = heldRead(own, 'read')
+  const held = heldRead(scope, 'read')
   let answered: unknown
   const reading = drops(() =>
     journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
@@ -1045,6 +1050,7 @@ test('a read with less than the budget left before its deadline gives up exactly
       readBy: clock.now + allowance,
     }),
   ).then((value) => (answered = value))
+  scope.start(reading)
   await held.reached
   await clock.armed()
   clock.advance(allowance - 1)
@@ -1084,14 +1090,15 @@ function readsBy(path: string, readBy: number) {
 }
 
 test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
-    const held = heldRead(own, 'read')
+    const held = heldRead(scope, 'read')
     const reading = drops(() => read(held.files))
+    scope.start(reading)
     await held.reached
     // The I/O wins the race against its timer, which never runs, but returns past the deadline.
     clock.now = start + allowance + 1
@@ -1103,17 +1110,18 @@ test('a read that finishes after its deadline, before the overdue timer runs, is
 })
 
 test('a pause between computing the read deadline and arming its timer only shortens the wait', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
     const armedBefore = clock.delays.length
-    const held = heldRead(own, 'read')
+    const held = heldRead(scope, 'read')
     // The clock moves 10 ms just after the read takes its deadline.
     clock.stepAfterNextRead(10)
     const reading = drops(() => read(held.files))
+    scope.start(reading)
     await held.reached
     await clock.armed(armedBefore + 1)
     assert.equal(clock.delays.at(-1), allowance - 10, `${name}: the timer gets what is left`)
@@ -1127,14 +1135,15 @@ test('a pause between computing the read deadline and arming its timer only shor
 })
 
 test('a pause after the read is checked, before its fields are used, drops it as late', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
-    const held = heldRead(own, 'read')
+    const held = heldRead(scope, 'read')
     const reading = drops(() => read(held.files))
+    scope.start(reading)
     await held.reached
     // `settledBy` reads the clock a millisecond before the deadline and keeps the read; a pause
     // then carries the clock past it before the reader uses the fields.
@@ -1148,13 +1157,13 @@ test('a pause after the read is checked, before its fields are used, drops it as
 })
 
 test('a deadline crossed while the record is being decoded drops it as late', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const name of ['probe', 'replay']) {
     const start = clock.now
-    const held = heldRead(own, 'read')
+    const held = heldRead(scope, 'read')
     // Decoding the fields takes the clock past the deadline the read itself still met.
     const envelope = {
       ...claude,
@@ -1172,6 +1181,7 @@ test('a deadline crossed while the record is being decoded drops it as late', as
           })
         : journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), options),
     )
+    scope.start(reading)
     await held.reached
     clock.now = start + allowance - 1
     held.release()
@@ -1182,15 +1192,16 @@ test('a deadline crossed while the record is being decoded drops it as late', as
 })
 
 test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const path = await recordedEntry(t)
   // No detail timer runs, so only the abort ends the read.
   detailClock(t)
   for (const index of [0, 1]) {
     const aborting = new AbortController()
-    const held = heldRead(own, 'read')
+    const held = heldRead(scope, 'read')
     const [name, read] = reads(path, aborting.signal)[index]
     const answer = drops(() => read(held.files))
+    scope.start(answer)
     await held.reached
     aborting.abort()
     assert.deepEqual(await answer, { value: outcomeAlone, events: [late] }, name)
@@ -1200,7 +1211,7 @@ test('a probe aborted while its record read is held answers at once from the out
 })
 
 test('a late replacement peer answers from the outcome without reading the record', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const root = await guestRoot(t)
   const command = {
     protocol,
@@ -1221,12 +1232,14 @@ test('a late replacement peer answers from the outcome without reading the recor
     commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
   )
   const clock = detailClock(t)
-  const held = heldRead(own, 'open')
+  const held = heldRead(scope, 'open')
   const probe = await pairedGuestSocket(t, root)
+  scope.socket(probe.socket)
   const probing = serveGuestTurn(probe.socket, {
     ...guestOptions(root),
     journalFiles: held.files,
   })
+  scope.start(probing)
   await probe.coordinator.frame()
   // About 100 ms left: less than the answer's reserve.
   probe.coordinator.send({ inspectTerminal: command, deadline_ms: 100 })

@@ -19,7 +19,7 @@ import {
 import { journalEnvelope, type TurnEnd } from '#/agents/shared-vm/turn-end.ts'
 import { detailClock, pollClock, watchingEntry } from '../../../support/detail-clock.ts'
 import { FIXTURES, PACKAGE_ROOT } from '../../../support/paths.ts'
-import { ownedResources } from '../../../support/owned-resources.ts'
+import { testScope } from '../../../support/test-scope.ts'
 
 // Every test reads records on one controlled clock: a detail read's timer never runs, so a read
 // ends by its own I/O, never by racing a live 200 ms timer. Entry waits keep their own timers.
@@ -357,15 +357,15 @@ test('a failed outcome line leaves the entry for reconciliation, with no record 
 })
 
 test('an entry read while its detail is still being published recovers the outcome alone', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const { path } = await journalRoot(t)
-  const hold = gate()
-  const reached = gate()
+  const hold = scope.gate()
+  const reached = scope.gate()
   const writing = journalTurnEnd(path, command, async () => memoryKill, {
     envelope: claude,
     files: faulty({ holdDetail: hold.held, reachedDetail: reached.release }),
   })
-  own(() => released(writing, hold.release))
+  scope.start(writing)
   // The outcome line is complete before the record is started.
   await reached.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\nagent_turn_failed\n')
@@ -563,7 +563,7 @@ test('a temporary detail file is never read', async (t) => {
 })
 
 test('an abort while the detail is being written still completes the entry', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const { path } = await journalRoot(t)
   const abort = new AbortController()
   let release = () => {}
@@ -579,7 +579,8 @@ test('an abort while the detail is being written still completes the entry', asy
     envelope: claude,
     files: faulty({ holdDetail, reachedDetail }),
   })
-  own(() => released(writing, release))
+  scope.onRelease(release)
+  scope.start(writing)
   // Abort once the turn is held in its detail write, then release it.
   await reached
   abort.abort()
@@ -637,33 +638,13 @@ test('the deployment scripts load the journal with Node type stripping and read 
   assert.equal(stdout, 'agent_turn_failed')
 })
 
-/** A promise to hold a step with, and its release. */
-function gate() {
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  return { held, release }
-}
-
-/**
- * A test's cleanup for held work: runs each `release` (letting a gate go or ending a probe's
- * wait), then waits for `work` to settle, so no file handle outlives the test's directory.
- */
-async function released(work: Promise<unknown>, ...releases: (() => void)[]) {
-  for (const release of releases) {
-    release()
-  }
-  await Promise.allSettled([work])
-}
-
 test('a probe that arrives before the outcome line waits for it, then reads the entry', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const { path } = await journalRoot(t)
-  const outcome = gate()
-  const reachedOutcome = gate()
-  const detail = gate()
-  const reachedDetail = gate()
+  const outcome = scope.gate()
+  const reachedOutcome = scope.gate()
+  const detail = scope.gate()
+  const reachedDetail = scope.gate()
   const writing = journalTurnEnd(path, command, async () => memoryKill, {
     envelope: claude,
     files: faulty({
@@ -673,8 +654,8 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
       reachedDetail: reachedDetail.release,
     }),
   })
-  const probing = new AbortController()
-  own(() => released(writing, outcome.release, detail.release, () => probing.abort()))
+  const probing = scope.onAbort(new AbortController())
+  scope.start(writing)
   // The turn has passed its abort check; the entry holds only its digest.
   await reachedOutcome.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
@@ -688,7 +669,7 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   }).finally(() => {
     settled = true
   })
-  own(() => released(probe, () => probing.abort()))
+  scope.start(probe)
   // The probe read the incomplete entry and armed its poll instead of answering.
   await polls.armed(1)
   assert.equal(entry.state.reads, 1)
@@ -707,6 +688,7 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
 })
 
 test('an abandoned entry still requires reconciliation once the probe stops waiting', async (t) => {
+  const scope = testScope(t)
   const digest = commandDigest(command)
   // The guest stopped after creating its entry, part way through its digest, after its digest,
   // or after its detail record: nothing completes the entry.
@@ -725,7 +707,7 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
       await writeFile(path + '.detail', digest + '\n{"cause":"agent_memory_exhausted"}\n')
     }
     const watched = watchingDetail()
-    const bound = new AbortController()
+    const bound = scope.onAbort(new AbortController())
     let settled: unknown
     const before = polls.count
     const probe = awaitRecordedEnd(path, command, {
@@ -736,6 +718,7 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
       () => 'answered',
       (error: Error) => error.message,
     )
+    scope.start(probe)
     void probe.then((value) => (settled = value))
     // Each poll reads the entry again, finds it still incomplete, and arms another.
     for (const count of [1, 2, 3]) {
@@ -754,10 +737,10 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
 })
 
 test('a probe that arrives while the turn still runs reads the entry it completes within the wait', async (t) => {
-  const own = ownedResources(t)
+  const scope = testScope(t)
   const { path } = await journalRoot(t)
-  const running = gate()
-  const finish = gate()
+  const running = scope.gate()
+  const finish = scope.gate()
   const writing = journalTurnEnd(
     path,
     command,
@@ -768,8 +751,8 @@ test('a probe that arrives while the turn still runs reads the entry it complete
     },
     { envelope: claude },
   )
-  const probing = new AbortController()
-  own(() => released(writing, finish.release, () => probing.abort()))
+  const probing = scope.onAbort(new AbortController())
+  scope.start(writing)
   await running.held
   const entry = watchingEntry(path)
   let settled = false
@@ -780,7 +763,7 @@ test('a probe that arrives while the turn still runs reads the entry it complete
   }).finally(() => {
     settled = true
   })
-  own(() => released(probe, () => probing.abort()))
+  scope.start(probe)
   // The probe read the digest-only entry and armed its poll.
   await polls.armed(1)
   assert.equal(settled, false)
@@ -809,13 +792,16 @@ test("another command's entry requires reconciliation at once, without waiting",
 })
 
 test('a probe stops waiting when its signal ends, as the closed connection ends it', async (t) => {
+  const scope = testScope(t)
   const { path } = await journalRoot(t)
   await writeFile(path, commandDigest(command) + '\n')
-  const closed = new AbortController()
-  const probe = awaitRecordedEnd(path, command, {
-    envelope: claude,
-    signal: closed.signal,
-  })
+  const closed = scope.onAbort(new AbortController())
+  const probe = scope.start(
+    awaitRecordedEnd(path, command, {
+      envelope: claude,
+      signal: closed.signal,
+    }),
+  )
   // The poll is armed; ending the signal interrupts it, and no poll ever fires.
   await polls.armed(1)
   closed.abort()
