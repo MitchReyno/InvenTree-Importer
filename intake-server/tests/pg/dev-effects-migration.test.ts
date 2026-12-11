@@ -80,6 +80,8 @@ async function stockDevState(options: { symlinkedRetained?: boolean } = {}) {
         deployments: await query('SELECT * FROM executor_deployment ORDER BY id'),
         cutovers: await query('SELECT * FROM executor_effects_cutover ORDER BY id'),
         switches: await query('SELECT * FROM executor_effects_switch ORDER BY cutover_id'),
+        // A fresh state starts unbound; only the enabled migration binds it.
+        claims: await query('SELECT * FROM executor_target_claim ORDER BY target_id'),
       }
     },
     async dispose() {

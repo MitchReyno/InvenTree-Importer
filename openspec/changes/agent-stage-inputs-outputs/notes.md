@@ -756,6 +756,43 @@ Three blocking findings, all on ordinary operator paths, all fixed.
 
 Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 88 of 88: pg effects-activation and dev-effects-migration (31), and pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation (57). The fast suite wasn't rerun: no shared code changed, only the activation module, its test and docs.
 
+### Review round 8 (`63bdd1ad`, 2026-12-11)
+
+Two blocking findings, both fixed.
+
+1. **The role preflight missed the attachment effect and verification inserts.** The cause was the class, not the case: the preflight's list was a hand-made copy of the provisioning grants. Now one source serves both.
+   - `grantExecutor`, `grantProjection` and `grantManual` are now data: `executorGrantPlan`, `projectionGrantPlan` and `manualGrantPlan`. Each returns its list of GRANT statements, with the same relation guards, and `applyGrantPlan` (`db/grant-plan.ts`) applies them.
+   - The preflight's `RUNTIME_PRIVILEGES` is `requiredPrivileges(manualGrantPlan('runner' | 'apply'))`, checked with `has_table_privilege`, `has_column_privilege`, `has_sequence_privilege` and `has_schema_privilege`. A statement provisioning skips, because a migration hasn't created its relation, is skipped here too.
+   - "A privilege only this role holds" follows from the plans: the runner's UPDATE on `manual_dispatch`, apply's journal inserts.
+   - The scheduler has no grant function. A packaged scheduler is provisioned outside the code, so its check stays DBOS's own requirement.
+   - Regressions:
+     - An apply login missing only INSERT on `executor_attachment_effect` is refused before any configuration or fence.
+     - The preflight list equals what the catalog shows provisioning granted the fixture's runner and apply roles, and each list holds a privilege the other lacks.
+2. **The disabled-command test missed in-place witness changes.** `activationState` now records each witness's bytes, not only its name, so every test using it, the disabled one included, sees an in-place rewrite. The dev tests' database snapshot now includes `executor_target_claim`, so the disabled dev test would catch a bind moved ahead of the guard.
+
+**RED.** The revoke test failed with "the activation was not refused" while the preflight still used the hand-written list. The equality and snapshot tests passed: they guard the design.
+
+**Impact check: what the grant functions grant must not change.**
+
+- **Callers.** Searched with `grep -rn "grantManual(\|grantExecutor(\|grantProjection(" src tests`:
+  - `src/processing/grants.ts:151`;
+  - `src/operations/deployment-provision.ts:27`;
+  - `src/operations/retained-apply.ts:15,16`;
+  - `src/review/grants.ts` (now through the plans);
+  - `src/dev/readonly-setup.ts:45,52`;
+  - `src/dev/setup.ts:77,180,188`;
+  - `tests/support/manual.ts:232`;
+  - `tests/support/dev-legacy.ts:28`;
+  - `tests/support/question-figures.ts:135`;
+  - `tests/qualification/media-load.ts:62`;
+  - `tests/process/figure-renders.test.ts:357`;
+  - and the pg tests media-busy-decoder, media-renditions, dev-retained-grants, executor, media-backfill, evidence-observations, header-work, media-image-selection, header-stage-counts, designation and media.
+  - Every caller keeps the same signature and the same role validation (`invalid_runtime_role`).
+- **Parity, checked directly.** A temporary pg test, run once and not committed, granted two fresh roles in one migrated database with media tables. One role got the functions as they were at `63bdd1ad`, the other the plan-based functions. The test compared their catalog grants (`aclexplode` over tables, sequences, columns and the schema) for `grantManual` api, runner and apply, `grantExecutor` approval, apply and delivery, and `grantProjection`. All seven were identical.
+- **Ordering.** Statements are applied one by one instead of in a few multi-statement queries. Grants commute, and each relation guard is checked just before its statement, as the functions checked theirs.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) and the grant callers' pg tests (designation, header-work, header-stage-counts, evidence-observations, media, media-renditions, media-busy-decoder, media-backfill and media-image-selection) passed 152 of 177 with none failing. The other 25 are media tests skipped without the decoder image; their grant calls go through `grantProjection`, which the parity check covered.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

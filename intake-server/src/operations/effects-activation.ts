@@ -18,7 +18,9 @@ import {
   publishExclusive,
   requireGateRoot,
 } from '#/execution/ownership.ts'
+import { requiredPrivileges } from '#/db/grant-plan.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
+import { manualGrantPlan } from '#/review/grants.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
@@ -273,45 +275,12 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
 }
 
 /**
- * What each login does at runtime that only its own grants allow, from the provisioning grants
- * (`review/grants.ts`'s `grantManual`, over `execution/grants.ts`'s `grantExecutor` and
- * `operations/grants.ts`'s `grantProjection`). A table a database doesn't have yet is skipped.
- * Each list includes a privilege the other roles lack, so a login in the wrong field is refused.
+ * What provisioning grants the runner and apply logins (`grantManual`'s plan), which the preflight
+ * requires, so a grant added there is checked here. Each holds a privilege the other lacks.
  */
-const RUNTIME_GRANTS: Record<
-  'runner' | 'apply',
-  [table: string, column: string | null, privilege: string][]
-> = {
-  runner: [
-    ['manual_dispatch', 'state', 'UPDATE'],
-    ['manual_dispatch', 'safe_code', 'UPDATE'],
-    ['outbox', 'acked_at', 'UPDATE'],
-    ['ui_event', null, 'INSERT'],
-    ['ui_stream', 'head', 'UPDATE'],
-    ['executor_effects_cutover', null, 'SELECT'],
-    ['executor_effects_switch', null, 'SELECT'],
-    ['executor_target_claim', null, 'SELECT'],
-    ['executor_supported_intent', null, 'SELECT'],
-  ],
-  apply: [
-    ['executor_intent', null, 'INSERT'],
-    ['executor_result', null, 'INSERT'],
-    ['executor_effect', null, 'INSERT'],
-    ['executor_verification', null, 'INSERT'],
-    ['executor_attachment_intent', null, 'INSERT'],
-    ['executor_attachment_result', null, 'INSERT'],
-    ['executor_supported_intent', null, 'INSERT'],
-    ['executor_supported_result', null, 'INSERT'],
-    ['executor_supported_effect', null, 'INSERT'],
-    ['executor_supported_assessment', null, 'INSERT'],
-    ['executor_supported_conflict', null, 'INSERT'],
-    ['executor_target_claim', null, 'INSERT'],
-    ['executor_effects_cutover', null, 'SELECT'],
-    ['executor_effects_switch', null, 'SELECT'],
-    ['target', 'revision', 'UPDATE'],
-    ['executor_run', 'id', 'UPDATE'],
-    ['executor_guard', 'active_run', 'UPDATE'],
-  ],
+export const RUNTIME_PRIVILEGES = {
+  runner: requiredPrivileges(manualGrantPlan('runner')),
+  apply: requiredPrivileges(manualGrantPlan('apply')),
 }
 
 /**
@@ -327,14 +296,24 @@ async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 
     )
     return scheduler.rows[0].ok
   }
-  const grants = RUNTIME_GRANTS[purpose]
+  const required = RUNTIME_PRIVILEGES[purpose]
+  // A statement provisioning skips until a migration creates its relation is skipped here too.
   const held = await client.query<{ ok: boolean }>(
     `SELECT coalesce(bool_and(CASE
-       WHEN to_regclass(g.relation) IS NULL THEN true
-       WHEN g.attribute IS NULL THEN has_table_privilege(g.relation,g.privilege)
-       ELSE has_column_privilege(g.relation,g.attribute,g.privilege) END),true) AS ok
-     FROM unnest($1::text[],$2::text[],$3::text[]) AS g(relation,attribute,privilege)`,
-    [grants.map((g) => g[0]), grants.map((g) => g[1]), grants.map((g) => g[2])],
+       WHEN g.if_relation IS NOT NULL AND to_regclass('public.'||g.if_relation) IS NULL THEN true
+       WHEN g.kind='schema' THEN has_schema_privilege(g.object,g.privilege)
+       WHEN g.kind='sequence' THEN has_sequence_privilege('public.'||g.object,g.privilege)
+       WHEN g.attribute IS NULL THEN has_table_privilege('public.'||g.object,g.privilege)
+       ELSE has_column_privilege('public.'||g.object,g.attribute,g.privilege) END),true) AS ok
+     FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[])
+       AS g(kind,object,attribute,privilege,if_relation)`,
+    [
+      required.map((g) => g.on),
+      required.map((g) => g.object),
+      required.map((g) => g.column),
+      required.map((g) => g.privilege),
+      required.map((g) => g.ifRelation),
+    ],
   )
   return held.rows[0].ok
 }
