@@ -167,6 +167,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       })
     }
   }
+  // TODO(#398): misses an identity relying on the lot's observation set, not citing the photo.
   const onPhoto = (versionId: string) => (proposal: WorldProposal) =>
     proposal.cited.some((id) => readings.get(id)?.versionId === versionId) ||
     proposal.notes.includes(noteNow(versionId)?.id ?? '')
@@ -183,6 +184,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
     })
     revision += 1
   }
+  // TODO(#399): sends no evidence notice for the restored photo, as the server does.
   const restore = (versionId: string) => {
     photos.get(versionId)!.removed = false
     revision += 1
@@ -202,6 +204,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
   // An operator edit stales and reports only a `/7` session's proposals; a `/6` one is left as it
   // was (processing/currentness.ts, observationCorrected), and its writes are not checked against
   // observation revisions (agents/tools/handlers.ts, requireCurrentReliance).
+  // TODO(#399): a `/7` correction is not itself announced, with its fields and values.
   const editReading = (id: string) => {
     if (mode === 6) {
       markQuiet()

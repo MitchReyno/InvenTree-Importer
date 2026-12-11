@@ -2892,3 +2892,15 @@ Round 5 confirmed the generator change resolves rounds 1 to 4.
 - **Readers of `makeStale`:** the two call sites, removal and the `/7` reading edit. Under `/6`, the edit path calls `markQuiet` and never `makeStale`, as before. A `/7` note edit stales nothing and sends no notice, as the server does (`media/edit.ts`).
 - **The notice:** `brief_revision` is the world's revision when the notice is sent, which is at least 4 and so a valid `Revision`. The source is the operator, as for both server paths.
 - **Hand-driven `/7` tests:** they use the same `notices()`, so every `/7` notice now passes through `checked`, and the file passes.
+
+### PR-F review round 6 (GPT-6.2 Sol, on `2b32b5e4c`)
+
+Round 6 confirmed round 5's fixes. It found three more ways the sequence world differs from the server. Each predates PR-F and each is a tracked known issue that the plan lists as a non-goal ("changing the sequence oracle is out of scope (#398–#401)"). So none blocks PR-F. Each now has a `TODO` at its code site.
+
+1. **A `/7` reading correction is not itself announced**, with `fields: ['markings', 'identity']` and the reading's before and after values. This is #399 ("a `/7` operator edit that stales no modelled proposal"). It is marked at `editReading`.
+2. **Removing a photo the identity does not cite misses an identity that relies on the lot's observation set.** This is #398 ("removes a lot member the identity did not cite"). It is marked at `onPhoto`.
+3. **Undo sends no evidence notice for the restored photo.** This is #399 ("the server sends restored originals to the lead as evidence notices"). It is marked at `restore`.
+
+**Why round 5's notice fix was made but these were not:** round 5 corrected the shape of a notice the world already sends, which changes no behaviour. These three each need the world to send notices it does not send, or to stale what it does not, which is the work #398 and #399 own.
+
+**After merge:** each of #398–#401 names `tests/synthetic-lead.test.ts` in its Area. Point them at `tests/integration/local/agents/synthetic-lead-sequence.test.ts`. Do the same for #721.
