@@ -76,7 +76,9 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
     ? await supportedStates(client, runId, authority.plan)
     : []
   const resumable = isEffectsPlan(authority.plan)
-    ? states.some((state) => state.certainty === 'none' && !state.conflict)
+    ? states.some(
+        (state) => state.certainty === 'none' && !state.conflict && !state.dependencyUnconfirmed,
+      )
     : journal.operations.some((operation) => operation.certainty === 'none')
   const repairable = journal.attachments.some((attachment) => {
     const stock = journal.operations.find(

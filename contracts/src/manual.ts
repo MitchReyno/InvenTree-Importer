@@ -1,6 +1,11 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, Digest, Revision, PositivePk, Quantity, CursorSequence, IsoTime } from './scalars.ts'
-import { PartOutput, SupportedEffectPreview, SupportedEffectResult } from './effects.ts'
+import {
+  MAX_SUPPORTED_EFFECTS,
+  PartOutput,
+  SupportedEffectPreview,
+  SupportedEffectResult,
+} from './effects.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -75,6 +80,8 @@ const capability = Type.Union([
   Type.Literal('owned-fake-effects/1'),
   Type.Literal('owned-fake-effects/2'),
   Type.Literal('owned-fake-effects/3'),
+  Type.Literal('owned-fake-effects/4'),
+  Type.Literal('inventree-effects/1'),
 ])
 export const ManualPreview = object({
   id: Id,
@@ -89,7 +96,9 @@ export const ManualPreview = object({
   part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
   evidence: Type.Optional(Type.Array(ManualMediaEvidence, { maxItems: 64 })),
   media_inputs_sha256: Type.Optional(Digest),
-  supported_effects: Type.Optional(Type.Array(SupportedEffectPreview, { maxItems: 100 })),
+  supported_effects: Type.Optional(
+    Type.Array(SupportedEffectPreview, { maxItems: MAX_SUPPORTED_EFFECTS }),
+  ),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
 const issueGroup = object({
@@ -155,7 +164,9 @@ export const ManualRun = object({
   ),
   part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
-  supported_effects: Type.Optional(Type.Array(SupportedEffectResult, { maxItems: 100 })),
+  supported_effects: Type.Optional(
+    Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
+  ),
   confirmed_stock_ids: Type.Array(PositivePk),
   attributed_stock_ids: Type.Array(PositivePk),
   cancellation_requested: Type.Boolean(),

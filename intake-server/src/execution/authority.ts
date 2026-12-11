@@ -1,4 +1,4 @@
-import { isEffectsPlan } from './effects/effects-plan.ts'
+import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.ts'
 import { stockIndexBytes } from './effects/effects-output.ts'
@@ -144,6 +144,23 @@ function deploymentProfile(capability: string) {
     : 'owned-disposable'
 }
 
+/** A designated server runs only `/4`: an earlier plan naming its deployment is unsupported. */
+async function refuseEarlierPlanOnDesignated(client: PoolClient, plan: ExecutablePlan) {
+  const row = (
+    await client.query<{ capability: string }>(
+      'SELECT capability FROM executor_deployment WHERE id=$1',
+      [plan.deploymentId],
+    )
+  ).rows[0]
+  if (
+    row &&
+    capabilityHeldBy(row.capability, 'designated-inventree') &&
+    plan.version !== FOURTH_EFFECTS_VERSION
+  ) {
+    throw new Error('unsupported_capability')
+  }
+}
+
 /** T04 calls inside its approval transaction AFTER current draft/review/actor checks.
  * This seam does not itself approve a draft, register a source, or commit the transaction.
  */
@@ -162,6 +179,7 @@ export async function reserveApprovedStock(
       .where(eq(targets.id, plan.targetId))
       .for('update'),
   )
+  await refuseEarlierPlanOnDesignated(client, plan)
   await checkDeployment(client, plan)
   const source = await executeDatabaseQuery(
     queryDatabase(client)

@@ -125,6 +125,32 @@ test('a runner profile that is neither owned loopback nor designated is refused'
   }
 })
 
+test('an owned runner holding owned-fake-effects/4 is accepted, with or without owned media', async () => {
+  const fourth = { ...OWNED, effectsCapability: 'owned-fake-effects/4' }
+  const read = await withConfig(config(fourth), readRunnerConfig)
+  assert.equal(read.profile.effectsCapability, 'owned-fake-effects/4')
+  // `/4` uploads through `/api/attachment/`, so its approved bytes need no owned media endpoint.
+  const blobs = await withConfig(
+    config(fourth, { mediaBlobRoot: '/private/blobs' }),
+    readRunnerConfig,
+  )
+  assert.equal(blobs.mediaBlobRoot, '/private/blobs')
+  assert.equal(blobs.profile.attachmentCapability, undefined)
+})
+
+test('a designated runner may read approved bytes from a blob root, never an owned media endpoint', async () => {
+  const read = await withConfig(
+    config(DESIGNATED, { mediaBlobRoot: '/private/blobs' }),
+    readRunnerConfig,
+  )
+  assert.equal(read.mediaBlobRoot, '/private/blobs')
+  assert.equal(read.profile.attachmentCapability, undefined)
+  await assert.rejects(
+    withConfig(config(OWNED, { mediaBlobRoot: '/private/blobs' }), readRunnerConfig),
+    /media_capability_required/,
+  )
+})
+
 test('the ready line names the runner’s profile kind', () => {
   assert.equal(
     runnerReadyLine({ kind: 'designated-inventree' }),

@@ -2,23 +2,27 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
 import { startSessionBridge, type BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
 import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
-import { CATALOG_PROTOCOL, type GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
-import { claudeCliModels } from '#/agents/model-catalog/normalise.ts'
+import {
+  CATALOG_PROTOCOL,
+  LEGACY_CATALOG_PROTOCOL,
+  type GuestCatalogReader,
+} from '#/agents/shared-vm/model-catalog.ts'
+import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 
 const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
-const fakeCli = resolve(import.meta.dirname, '../fixtures/model-catalog-cli.cjs')
+const token = 'sk-ant-oat01-catalog-sentinel-token'
 
 // Stands in for Lima and the guest engine, as in the provider status test: each `docker exec`
 // pump runs here against the named container's test socket for the status or catalogue socket.
@@ -35,61 +39,72 @@ fi
 exec sleep 600
 `
 
-const CATALOG_TIMING = { readMs: 6000, generationMs: 3000, peerWaitMs: 500 }
+const CATALOG_TIMING = { readMs: 6000, peerWaitMs: 500 }
+
+/** Anthropic's models endpoint as the catalogue container's `fetch` reaches it. */
+type ModelsEndpoint = (headers: Headers, signal: AbortSignal) => Promise<Response>
+
+/** One page in the shape task 1 recorded (the change's notes.md, "Task 1"). */
+function modelsPage(ids: string[]) {
+  return {
+    data: ids.map((id) => ({
+      type: 'model',
+      id,
+      display_name: id.replace('claude-', 'Claude '),
+      created_at: '2026-10-01T00:00:00Z',
+      capabilities: { effort: { supported: true, low: { supported: true } } },
+      max_tokens: 128_000,
+    })),
+    has_more: false,
+    first_id: ids[0] ?? null,
+    last_id: ids.at(-1) ?? null,
+  }
+}
+
+const MODEL_IDS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001']
+const answerAtOnce: ModelsEndpoint = async () => Response.json(modelsPage(MODEL_IDS))
 
 interface Topology {
   root: string
-  sockets: string
-  store: string
-  log: string
-  bin: string
   port: number
   bridge: Awaited<ReturnType<typeof startSessionBridge>>
-  claude: ReturnType<typeof credentialStore>
+  tokens: VersionStore
+  versionId: string
+  /** What the models endpoint answers next; each request's headers are recorded. */
+  endpoint: { answer: ModelsEndpoint; seen: Headers[] }
 }
 
 /** A Claude credential service with its status and catalogue endpoints, a bridge and a relay. */
-async function topology(
-  t: TestContext,
-  mode: 'answer' | 'hang',
-  delayMs = 0,
-  // A gated read holds its reply until the test opens the gate, so it gets a longer budget.
-  gated = false,
-): Promise<Topology> {
+async function topology(t: TestContext, readMs = CATALOG_TIMING.readMs): Promise<Topology> {
   // Short: a Unix socket path is limited to about 100 bytes.
   const root = await mkdtemp('/tmp/catalog-')
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   const bin = join(root, 'bin')
   const sockets = join(root, 'sockets')
-  const scratch = join(root, 'scratch')
-  await Promise.all([mkdir(bin), mkdir(sockets), mkdir(scratch)])
+  await Promise.all([mkdir(bin), mkdir(sockets)])
   await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
   await chmod(join(bin, 'limactl'), 0o755)
-  const log = join(root, 'cli.log')
-  // The reader passes the CLI only an allowlisted environment, so the wrapper sets the fake's.
-  const claudeCli = join(bin, 'claude-fixture')
-  await writeFile(
-    claudeCli,
-    `#!/bin/sh\nMODEL_CATALOG_LOG='${log}' MODEL_CATALOG_MODE=${mode} MODEL_CATALOG_DELAY_MS=${delayMs}${gated ? ` MODEL_CATALOG_GATE='${join(root, 'release')}'` : ''} exec node '${fakeCli}' "$@"\n`,
-  )
-  await chmod(claudeCli, 0o755)
 
-  const store = join(root, 'claude-store')
-  await mkdir(store)
-  const claude = credentialStore(store)
-  t.after(() => claude.close())
-  claude.change(claude.status().revision, 'sk-ant-oat01-catalog-sentinel-token')
+  const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
+  const versionId = await tokens.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  await tokens.setDefault(versionId)
+  const endpoint = { answer: answerAtOnce, seen: [] as Headers[] }
+  const fetcher: typeof fetch = async (_input, init) => {
+    const headers = new Headers(init?.headers)
+    endpoint.seen.push(headers)
+    return endpoint.answer(headers, init!.signal!)
+  }
   const guestPair = join(root, 'bench-guest')
   const status = await startStatusService(
     'claude',
-    claudeStatusReader(store),
+    claudeStatusReader(tokens),
     guestPair,
     join(sockets, 'bench-claude-management.sock'),
   )
   const catalog = await startCatalogService(
     'claude',
-    claudeCatalogReader(store, claudeCli, scratch),
+    claudeCatalogReader(tokens, fetcher),
     guestPair,
     join(sockets, 'bench-claude-catalog.catalog.sock'),
   )
@@ -103,21 +118,37 @@ async function topology(
     port,
     undefined,
     undefined,
-    gated ? { ...CATALOG_TIMING, readMs: 15_000 } : CATALOG_TIMING,
+    { ...CATALOG_TIMING, readMs },
   )
   t.after(() => bridge.close())
   startRelay(t, bin, sockets, port)
   // The relay's catalogue connection comes up within a few seconds.
   let answer: BridgeCatalogAnswer | undefined
   for (let i = 0; i < 60; i++) {
-    answer = await bridge.modelCatalog('claude', 'generation')
-    if (answer.kind === 'generation') {
+    answer = await bridge.modelCatalog('claude', versionId)
+    if (answer.kind === 'read') {
       break
     }
     await delay(500)
   }
-  assert.equal(answer?.kind, 'generation')
-  return { root, sockets, store, log, bin, port, bridge, claude }
+  assert.equal(answer?.kind, 'read')
+  endpoint.seen.length = 0
+  return { root, port, bridge, tokens, versionId, endpoint }
+}
+
+/** An answer held until `release`, which ends with the request's signal like a real fetch. */
+function heldAnswer() {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let started!: () => void
+  const asked = new Promise<void>((resolve) => (started = resolve))
+  const answer: ModelsEndpoint = (_headers, signal) =>
+    new Promise((resolve, reject) => {
+      started()
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      void released.then(() => resolve(Response.json(modelsPage(MODEL_IDS))))
+    })
+  return { answer, asked, release }
 }
 
 function startRelay(t: TestContext, bin: string, sockets: string, port: number) {
@@ -143,91 +174,87 @@ function startRelay(t: TestContext, bin: string, sockets: string, port: number) 
   })
 }
 
-async function cliLog(log: string) {
-  const text = await readFile(log, 'utf8').catch(() => '')
-  return text
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Record<string, unknown>)
-}
-
 test(
   'a catalogue read through the real relay answers while status reads keep their deadline',
   { timeout: 120000 },
   async (t) => {
-    const world = await topology(t, 'answer', 0, true)
-    // A generation-only answer is the store revision and starts no CLI.
-    const generation = await world.bridge.modelCatalog('claude', 'generation')
-    assert.deepEqual(generation, { kind: 'generation', generation: world.claude.status().revision })
-    assert.deepEqual(await cliLog(world.log), [])
+    const world = await topology(t, 15_000)
+    const held = heldAnswer()
+    world.endpoint.answer = held.answer
 
     let readSettled = false
-    const reading = world.bridge.modelCatalog('claude', 'read').finally(() => {
+    const reading = world.bridge.modelCatalog('claude', world.versionId).finally(() => {
       readSettled = true
     })
-    // The CLI holds its reply until the gate opens, so the read is surely still running.
-    for (let i = 0; i < 150; i++) {
-      if ((await cliLog(world.log)).some((frame) => 'received' in frame)) {
-        break
-      }
-      await delay(20)
+    // The endpoint holds its reply until released, so the read is surely still running.
+    await held.asked
+    // The relay's second catalogue connection answers another read meanwhile; it may still be
+    // coming up, so a failed read is asked again while the first stays held.
+    world.endpoint.answer = answerAtOnce
+    let during = await world.bridge.modelCatalog('claude', world.versionId)
+    for (let i = 0; i < 3 && during.kind !== 'read'; i++) {
+      during = await world.bridge.modelCatalog('claude', world.versionId)
     }
-    assert.ok((await cliLog(world.log)).some((frame) => 'received' in frame))
-    // The relay's second catalogue connection answers a generation check meanwhile; it may still
-    // be coming up, so a timed-out check is asked again while the gate stays closed.
-    let during = await world.bridge.modelCatalog('claude', 'generation')
-    for (let i = 0; i < 3 && during.kind !== 'generation'; i++) {
-      during = await world.bridge.modelCatalog('claude', 'generation')
-    }
-    assert.equal(during.kind, 'generation')
+    assert.equal(during.kind, 'read')
     const statusStarted = performance.now()
     const status = await world.bridge.providerStatus()
     assert.ok(performance.now() - statusStarted < 1800)
     assert.equal(status.claude.state, 'saved')
     // Both answered while the read was held, so they ran beside it.
     assert.equal(readSettled, false)
-    await writeFile(join(world.root, 'release'), '')
+    held.release()
     const answer = await reading
-    assert.equal(answer.kind, 'read')
-    assert.ok(answer.kind === 'read')
-    assert.equal(answer.read.generation, world.claude.status().revision)
-    assert.equal(answer.read.cliVersion, '2.1.319')
-    assert.equal(claudeCliModels(answer.read.raw).length, 13)
-    // The CLI got the token and only `initialize`: no user message.
-    const frames = await cliLog(world.log)
-    const received = frames.filter((frame) => 'received' in frame)
-    assert.equal(received.length, 1)
-    assert.deepEqual((received[0].received as { request: unknown }).request, {
-      subtype: 'initialize',
-    })
+    assert.ok(answer.kind === 'read', JSON.stringify(answer))
+    assert.equal(answer.read.versionId, world.versionId)
+    assert.equal(answer.read.source, 'api')
+    assert.equal(answer.read.cliVersion, null)
+    assert.deepEqual(
+      claudeApiModels(answer.read.raw as unknown[]).map((model) => model.id),
+      MODEL_IDS,
+    )
+    // The token went to the models endpoint as a Bearer credential, and nowhere in the answer.
+    for (const headers of world.endpoint.seen) {
+      assert.equal(headers.get('authorization'), `Bearer ${token}`)
+    }
     assert.ok(!JSON.stringify(answer).includes('sentinel'))
   },
 )
 
-test('a Claude token replaced during a read discards it', { timeout: 120000 }, async (t) => {
-  const world = await topology(t, 'answer', 1500)
-  const reading = world.bridge.modelCatalog('claude', 'read')
-  await delay(500)
-  world.claude.change(world.claude.status().revision, 'sk-ant-oat01-replacement-sentinel')
-  assert.deepEqual(await reading, { kind: 'failure', failure: 'unavailable' })
-})
-
 test(
-  'a read that runs out of time answers timeout once its CLI is reaped',
+  'a read names its version: one the guest no longer holds is signed out',
   { timeout: 120000 },
   async (t) => {
-    const world = await topology(t, 'hang')
+    const world = await topology(t)
+    const replacement = await world.tokens.createSecret({
+      secret: 'sk-ant-oat01-replacement-sentinel',
+      checked: 'provider',
+      modelCount: 3,
+    })
+    await world.tokens.setDefault(replacement)
+    await world.tokens.remove(world.versionId, { inUseRowExists: true })
+    assert.deepEqual(await world.bridge.modelCatalog('claude', world.versionId), {
+      kind: 'failure',
+      failure: 'signed_out',
+    })
+    assert.equal(world.endpoint.seen.length, 0)
+    const answer = await world.bridge.modelCatalog('claude', replacement)
+    assert.ok(answer.kind === 'read' && answer.read.versionId === replacement)
+  },
+)
+
+test(
+  'a read that runs out of time answers timeout, and its connection is kept',
+  { timeout: 120000 },
+  async (t) => {
+    const world = await topology(t)
+    world.endpoint.answer = heldAnswer().answer
     const started = performance.now()
-    const answer = await world.bridge.modelCatalog('claude', 'read')
+    const answer = await world.bridge.modelCatalog('claude', world.versionId)
     assert.deepEqual(answer, { kind: 'failure', failure: 'timeout' })
     assert.ok(performance.now() - started < CATALOG_TIMING.readMs + 500)
-    const launched = (await cliLog(world.log)).find((frame) => 'started' in frame)
-    assert.ok(launched)
-    // The CLI ignored SIGTERM; the reader's SIGKILL and reap ended it before the answer.
-    assert.throws(() => process.kill(launched.pid as number, 0), { code: 'ESRCH' })
-    // The connection was kept: the next generation read answers.
-    assert.equal((await world.bridge.modelCatalog('claude', 'generation')).kind, 'generation')
+    // The connection was kept: the next read answers.
+    world.endpoint.answer = answerAtOnce
+    assert.equal((await world.bridge.modelCatalog('claude', world.versionId)).kind, 'read')
   },
 )
 
@@ -247,24 +274,26 @@ test(
       CATALOG_TIMING,
     )
     t.after(() => bridge.close())
+    const versionId = 'd4'.repeat(16)
     // Nothing paired is connected.
-    assert.deepEqual(await bridge.modelCatalog('codex', 'read'), {
+    assert.deepEqual(await bridge.modelCatalog('codex', versionId), {
       kind: 'failure',
       failure: 'vm_unreachable',
     })
 
-    // A turn guest from before this change greets without the catalogue capability.
-    const turn = connect({
+    // An older image's catalogue connection greets with version 1 and is refused.
+    const older = connect({
       ...(await pairing(join(root, 'bench-guest'))),
       port,
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => turn.destroy())
-    await once(turn, 'secureConnect')
-    await new Frames(turn).send({ ready: protocol, codexSubscription: true, providerStatus: true })
-    await delay(200)
-    assert.deepEqual(await bridge.modelCatalog('codex', 'read'), {
+    t.after(() => older.destroy())
+    older.on('error', () => older.destroy())
+    await once(older, 'secureConnect')
+    await new Frames(older).send({ ready: LEGACY_CATALOG_PROTOCOL, provider: 'codex' })
+    await once(older, 'close')
+    assert.deepEqual(await bridge.modelCatalog('codex', versionId), {
       kind: 'failure',
       failure: 'guest_outdated',
     })
@@ -283,27 +312,27 @@ test(
     let received = 0
     silent.on('data', () => received++)
     await delay(200)
-    assert.deepEqual(await bridge.modelCatalog('claude', 'read', AbortSignal.abort()), {
+    assert.deepEqual(await bridge.modelCatalog('claude', versionId, AbortSignal.abort()), {
       kind: 'failure',
       failure: 'timeout',
     })
     await delay(100)
     assert.equal(received, 0)
     const asked = performance.now()
-    assert.deepEqual(await bridge.modelCatalog('claude', 'generation'), {
+    assert.deepEqual(await bridge.modelCatalog('claude', versionId), {
       kind: 'failure',
       failure: 'timeout',
     })
-    assert.ok(performance.now() - asked < CATALOG_TIMING.generationMs + 500)
+    assert.ok(performance.now() - asked < CATALOG_TIMING.readMs + 500)
     await delay(100)
     assert.ok(received > 0)
     assert.ok(silent.destroyed || silent.readableEnded)
 
     // A guest reader whose list exceeds the frame: the guest answers malformed, never a cut list.
     const huge: GuestCatalogReader = {
-      generation: async () => 'generation-1',
-      read: async () => ({
-        generation: 'generation-1',
+      read: async (_signal, read) => ({
+        versionId: read,
+        source: 'cli',
         cliVersion: '0.166.0',
         raw: [
           {
@@ -328,12 +357,13 @@ test(
     pump.pipe(coordinator).pipe(pump)
     let answer: BridgeCatalogAnswer | undefined
     for (let i = 0; i < 40; i++) {
-      answer = await bridge.modelCatalog('codex', 'read')
+      answer = await bridge.modelCatalog('codex', versionId)
       if (answer.kind !== 'failure' || answer.failure !== 'guest_outdated') {
         break
       }
       await delay(100)
     }
+    // The current connection cleared the outdated mark.
     assert.deepEqual(answer, { kind: 'failure', failure: 'malformed' })
   },
 )
