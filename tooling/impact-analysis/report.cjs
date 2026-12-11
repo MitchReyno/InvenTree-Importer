@@ -256,6 +256,12 @@ function renderFile(file, limits) {
       `**Removed exports:** ${symbols.removedExports.map(code).join(', ')}. Each match below is a candidate caller to check: the search matches whole words, not uses.`,
     )
   }
+  if (symbols.removedReExports.length > 0) {
+    const sources = symbols.removedReExports.map((source) => code(`export * from '${source}'`))
+    lines.push(
+      `**Removed re-exports:** ${sources.join(', ')}. Every name those modules provided through this file is a candidate removed export: check what each importer below takes from it.`,
+    )
+  }
   if (symbols.addedExports.length > 0) {
     lines.push(`Added exports: ${symbols.addedExports.map(code).join(', ')}`)
   }

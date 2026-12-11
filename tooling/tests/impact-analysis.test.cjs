@@ -149,6 +149,15 @@ test('exports are read from ESM, CommonJS and Python modules', () => {
   assert.deepEqual([...exportedNames(python, 'python')].sort(), ['Job', 'LIMIT', 'run'])
 })
 
+test('removed exports include inline type exports and whole-module re-exports', () => {
+  const before = "export { type ViewLayout, other } from './x'\nexport * from './Picker'\n"
+  const after = "export { other } from './x'\n"
+  const hunks = [{ oldStart: 1, oldCount: 2, newStart: 1, newCount: 1 }]
+  const symbols = changedSymbols('index.ts', before, after, hunks)
+  assert.deepEqual(symbols.removedExports, ['ViewLayout'])
+  assert.deepEqual(symbols.removedReExports, ['./Picker'])
+})
+
 test('changed symbols name the enclosing declarations and removed exports', () => {
   const before = 'export function keep() {\n  return 1\n}\n\nexport function gone() {}\n'
   const after =
@@ -208,6 +217,8 @@ test('the gate passes with nothing staged and with only exempt changes', (t) => 
 
 test('a leaf that code names is not exempt', (t) => {
   const { write, git, impact } = repository(t, BASE_FILES)
+  // A display setting must not change how the search output is read.
+  git('config', 'grep.column', 'true')
   write('tests/named.test.cjs', "require('node:assert/strict')\n")
   write('docs/read-by-code.md', '# Read by code, changed\n')
   write('app/tests/listed.test.ts', 'export const listed = true\n')

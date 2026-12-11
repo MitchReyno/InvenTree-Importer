@@ -39,7 +39,8 @@ const STEPS = `What to do:
   4. Run \`pnpm impact ack --summary "<what you checked, what you found and fixed>"\`.
   5. Commit again. Editing an acknowledged file afterwards voids its acknowledgement.
 
-Exempt without analysis: test files and docs that nothing else names, OpenSpec plans,
+Exempt without analysis: test files, docs and OpenSpec plans that nothing else names or
+reads (active spec deltas are read by the overlap check, so they need the pass),
 formatting-only edits that Prettier formats identically, and merge results taken
 unchanged from the merged branch. \`pnpm impact status\` shows how each staged file is classed.
 

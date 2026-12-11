@@ -215,7 +215,8 @@ function searchTracked(
   if (patterns.length === 0) {
     return []
   }
-  const args = ['grep', '-n', '-I', '-z', '--no-color', regex ? '-E' : '-F']
+  // Explicit output flags, so a user's grep settings (such as grep.column) cannot change the format.
+  const args = ['grep', '-n', '--no-column', '-I', '-z', '--no-color', regex ? '-E' : '-F']
   if (word) {
     args.push('-w')
   }

@@ -9,7 +9,7 @@ Status: in place. The hook runs wherever the commit hooks are installed (`pnpm h
 1. **Stage the final content.** Stage everything the commit should contain, already formatted. A formatting hook that rewrites a file after you acknowledge it voids that file's acknowledgement, and you repeat steps 2 to 4 for it.
 2. **Run `pnpm impact report`.** For each staged file that needs analysis it lists:
    - the files that import it, directly and up to two steps away;
-   - uses elsewhere of the names the change touches, and the exports it removes. These are candidates found by whole-word search, not a complete list: names shorter than three characters and a few very common names are skipped, and the default view shows the first few sites of each (`--full` shows all);
+   - uses elsewhere of the names the change touches, and the exports and `export *` re-exports it removes. These are candidates found by whole-word search, not a complete list: names shorter than three characters and a few very common names are skipped, and the default view shows the first few sites of each (`--full` shows all);
    - code, scripts, configuration and docs that name the file's path;
    - the tests that reach it;
    - the owning guidelines and checks, and path rules such as mirrored skills or immutable migrations.

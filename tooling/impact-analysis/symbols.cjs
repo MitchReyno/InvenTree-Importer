@@ -86,7 +86,7 @@ function enclosingDeclarations(lines, index, language) {
 function exportListNames(list) {
   return list
     .split(',')
-    .map((item) => item.trim())
+    .map((item) => item.trim().replace(/^type\s+/, ''))
     .filter(Boolean)
     .map((item) =>
       item
@@ -110,7 +110,10 @@ function exportAliases(text, language) {
   }
   for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}/g)) {
     for (const item of match[1].split(',')) {
-      const [local, exported] = item.trim().split(/\s+as\s+/)
+      const [local, exported] = item
+        .trim()
+        .replace(/^type\s+/, '')
+        .split(/\s+as\s+/)
       if (exported) {
         add(local.trim(), exported.trim())
       }
@@ -158,10 +161,22 @@ function exportedNames(text, language) {
   for (const match of text.matchAll(/\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) {
     exportListNames(match[1].replace(/:\s*[^,]+/g, '')).forEach((name) => names.add(name))
   }
+  for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\*\s+as\s+([A-Za-z_$][\w$]*)/g)) {
+    names.add(match[1])
+  }
   for (const match of text.matchAll(/\b(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
     names.add(match[1])
   }
   return names
+}
+
+/** Modules a file re-exports whole with `export * from`, whose names it cannot list. */
+function starReExports(text, language) {
+  if (language !== 'script' || text === null) {
+    return new Set()
+  }
+  const sources = [...text.matchAll(/\bexport\s+(?:type\s+)?\*\s+from\s*(['"])([^'"]+)\1/g)]
+  return new Set(sources.map((match) => match[2]))
 }
 
 function changedLineIndexes(hunks, side, lineCount) {
@@ -196,7 +211,14 @@ function collectTouched(text, hunks, side, language, touched) {
 function changedSymbols(path, oldText, newText, hunks) {
   const language = languageOf(path)
   if (!language) {
-    return { language: null, touched: [], reachable: [], removedExports: [], addedExports: [] }
+    return {
+      language: null,
+      touched: [],
+      reachable: [],
+      removedExports: [],
+      addedExports: [],
+      removedReExports: [],
+    }
   }
   const touched = new Set()
   collectTouched(oldText, hunks, 'old', language, touched)
@@ -226,6 +248,9 @@ function changedSymbols(path, oldText, newText, hunks) {
     reachable: [...reachable].sort(),
     removedExports: [...before].filter((name) => !after.has(name)).sort(),
     addedExports: [...after].filter((name) => !before.has(name)).sort(),
+    removedReExports: [...starReExports(oldText, language)]
+      .filter((source) => !starReExports(newText, language).has(source))
+      .sort(),
   }
 }
 
