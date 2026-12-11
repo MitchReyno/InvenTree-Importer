@@ -2910,3 +2910,79 @@ These ran on the working tree that became the round's fix commit:
 | `integration/pg/agents/shared-vm-lost-report` under `timeout 900` | 5 of 5 |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `pnpm test:intake` | left to CI: the machine's load was about 14 |
+
+## 2026-12-11 — PR-D review round 25 (at 3e9b68b6)
+
+Round 25 found one production defect, one test that could not tell a mutant from the fix, and one comment below the bar, fixed anyway. The production finding is the deadline-at-acceptance class already fixed for detail reads (plan-wide rule: one deadline, checked where the result is accepted), now applied to the probe's entry wait. The fix reuses that rule's check rather than adding a second one.
+
+### Findings and fixes
+
+1. **The probe's entry wait could answer an entry completed after it ended.** `awaitRecordedEnd` (`journal.ts`) swallowed the aborted poll, started another read, and tested for a complete entry before the signal. `origin/main` has no such loop: its probe reads the entry once (`recordedOutcome`), so PR-D (review round 1) introduced it.
+   - The loop now checks that the wait hasn't ended before it starts a read, and again after the read returns, in the same synchronous run as the acceptance. Either way, an ended wait requires reconciliation.
+   - The wait's end is `signal`, or the new `waitBy` deadline on the `performance.now()` clock. The guest sets it once from `PROBE_ENTRY_WAIT_MS`, so a read that returns after 12 s is refused even before the timeout signal's timer runs.
+   - Both checks use a new `overdue(deadline, signal)` helper, which the detail read's acceptance (`endWithDetail`) and `settledBy` now share, so the rule is in one place.
+   - The ended-wait case "reads the entry once more before giving up" is gone; the design, the spec (new scenario "The entry completes after the probe's wait"), `src/agents/ARCHITECTURE.md` and `tooling/deployment/README.md` now say so.
+   - **Tests.** Two guest tests in `shared-vm-turn-end` end the guest's own wait with the connection open:
+     - In the first, the wait ends while a poll is armed. No further read may start; the entry then completes and the probe must end with `turn_requires_reconciliation`, with one read.
+     - In the second, a read starts within the wait and is held across its end while the entry completes. It must be refused.
+
+     A `shared-vm-journal` case covers `waitBy` alone, with a signal that never ends: a read that returns after the deadline is refused, a deadline already passed starts no read, and one still ahead answers.
+2. **The scope's second join was untested after a clean first join.** A new `test-scope` unit case has nothing pending when the sockets close, and a socket whose `destroy()` starts work. That work must end before disposal. With the old conditional second join (`joinedOpen || …`) it fails.
+3. **The dispatch comment** in `coordinator.ts` now states the two gates separately: the capture cutoff goes to a guest that offered `raw_output`, and the deadline to one that offered `deadline_ms`, so an older guest can get the first alone.
+
+### Pre-review impact check
+
+- **Readers of the changed code.**
+  - **`awaitRecordedEnd`.** I searched `src` and `tests` for `awaitRecordedEnd(`. It is called by the guest (`guest-turn.ts`), `shared-vm-journal` and `shared-vm-detail-budget`. All were run, and so were the process files that run a real guest: `shared-vm-terminal`, `shared-vm-policy` and `stage-profile-vm`.
+  - **`settledBy` and `endWithDetail`.** Their accept checks change only in form; the same files cover them.
+- **Siblings: other poll and read loops under a bound.** I searched `src/agents` for `for (;;)`, `while (` and `delay(`. Those that read state again under a deadline:
+
+  | Match | Status |
+  | --- | --- |
+  | `journal.ts` `awaitRecordedEnd` | fixed |
+  | `journal.ts` `readUpTo` | bounded by `settledBy`, whose acceptance checks the deadline |
+  | `guest-turn.ts`'s removal-receipt loop | from `main`. It checks its deadline before each pause, and can accept a receipt read that returns just after it. A receipt is a fact that stays true (the worker was removed), so a late one confirms nothing false; not the same rule |
+  | `coordinator.ts` probe loop (`JOURNAL_PROBE_MS`) | from `main`. Its abort destroys the claimed socket, so no answer is read after it |
+  | `coordinator.ts` connection wait (`delay(100)`) | from `main`. It checks its deadline before each pause and accepts no data |
+  | `raw-output-trailer.ts` `awaitTrailer` | checks its cutoff at acceptance, per round 8 |
+  | the `delay(25)` loops in `coordinator.ts` | from `main`, and they wait for connection state, not recorded data |
+
+  The other loops in `src/agents` are parsers, process supervision or long-lived channels, with no deadline on what they accept.
+- **What moved.** The probe's first read now follows a check of the wait. A probe whose connection already closed reads nothing; it couldn't have sent an answer anyway.
+- **Set and cleared.** `waitBy` is set once per probe and never changed; nothing else stores state.
+
+### Adversarial pass
+
+I made this pass myself on the working tree before the checks:
+
+- **A wait that ends during the poll, during a read, and before the first read.** Each is refused. The first two are the new guest tests; the third is the journal case's passed deadline.
+- **A complete entry read in time, whose detail read then outlives the wait.** The entry was accepted in time. The detail read keeps its own rule and gives the outcome alone, as before.
+- **The timeout signal's timer firing after `waitBy`.** The clock check refuses a read in that gap; the journal case uses a signal that never ends to prove it.
+- **The probe socket closing while a read is in flight.** The signal ends, and the read is refused when it returns.
+- **The second join after a clean first one.** It costs one event-loop turn when nothing is pending.
+
+The pass found nothing beyond the review's findings.
+
+### Mutations
+
+Each was applied to a copy-backed file, the named tests run, then the file restored from the backup and checked with `cmp`.
+
+| Mutation | Result |
+| --- | --- |
+| The old probe loop (`journal.ts` at `3e9b68b6`) | both guest tests fail (a read started after the wait; the probe answered), and the journal case fails |
+| Only the check before a read removed | the first guest test fails (`'read'`), and the journal case fails (one read with the deadline passed) |
+| Only the check after a read removed | the second guest test fails (`'answered'`), and the journal case fails |
+| `overdue` checking the signal alone | the journal case fails |
+| `testScope`'s second join made conditional again | the new close-starts-work unit case fails |
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output`, `shared-vm-turn-end`, `shared-vm-guest-claim`, `scoped-fixtures`, and the `shared-vm-detail-deadline`, `shared-vm-turn-end-codec` and `test-scope` unit tests | 139 of 139 each time |
+| `integration/pg/agents/shared-vm-lost-report` and the process files `shared-vm-terminal`, `shared-vm-policy` and `stage-profile-vm`, each under `timeout 900` | 5, 3, 31 and 8, all passing |
+| `intake-server`'s `test:unit` | 621 of 621 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `pnpm test:intake` | left to CI |

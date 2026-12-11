@@ -209,6 +209,11 @@ export async function recordedEnd(
 export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' | 'readBy'> {
   /** Ends the wait for an entry still being written; the entry then requires reconciliation. */
   signal: AbortSignal
+  /**
+   * When the wait ends, on the `performance.now()` clock, as `signal` also does once its timer
+   * runs. Absent means `signal` alone ends it.
+   */
+  waitBy?: number
 }
 
 /**
@@ -224,14 +229,22 @@ export async function awaitRecordedEnd(
   const files = options.files ?? fileSystem
   const digest = commandDigest(command)
   for (;;) {
-    const entry = entryState(await readText(files, path), digest)
+    // An ended wait starts no read, and a read that returns after it is refused, checked in the
+    // same synchronous run as its acceptance: no entry completed after the wait is answered.
+    if (overdue(options.waitBy, options.signal)) {
+      throw reconciliationRequired()
+    }
+    const text = await readText(files, path)
+    if (overdue(options.waitBy, options.signal)) {
+      throw reconciliationRequired()
+    }
+    const entry = entryState(text, digest)
     if (entry.kind === 'complete') {
       return endWithDetail(path, digest, entry.outcome, files, options)
     }
-    if (entry.kind === 'conflict' || options.signal.aborted) {
+    if (entry.kind === 'conflict') {
       throw reconciliationRequired()
     }
-    // An ended wait still reads the entry once more before giving up.
     await delay(ENTRY_POLL_MS, undefined, { signal: options.signal }).catch(() => {})
   }
 }
@@ -268,7 +281,7 @@ async function endWithDetail(
   // validated with; the deadline and signal are checked where the fields are accepted.
   const fields = recordedDetail(read.value, digest, envelope)
   const end = fields ? envelope.read(outcome, fields) : { outcome }
-  if (performance.now() >= deadline || options.signal?.aborted) {
+  if (overdue(deadline, options.signal)) {
     envelope.dropRecord('late')
     return { outcome }
   }
@@ -359,6 +372,15 @@ async function readUpTo(handle: fileSystem.FileHandle, limit: number) {
 export type CommittedTurn = { end: TurnEnd; detail: Promise<void> }
 
 /**
+ * Whether a bounded wait or read has ended: its `deadline` (on the `performance.now()` clock) has
+ * passed, or its `signal` has ended. Checked where a result is accepted, in the same synchronous
+ * run, since I/O can finish after its deadline yet before the overdue timer runs.
+ */
+function overdue(deadline: number | undefined, signal?: AbortSignal) {
+  return (deadline !== undefined && performance.now() >= deadline) || signal?.aborted === true
+}
+
+/**
  * Waits for `task` until `deadline` (on the `performance.now()` clock) or until `signal` ends, and
  * keeps its value only if, once it settles, neither has passed: a task can finish after its
  * deadline yet before the overdue timer runs. No time left arms no timer. A task still running
@@ -405,9 +427,7 @@ export async function settledBy<Value>(
       task.then((value) => ({ settled: true as const, value })),
       given,
     ])
-    return result.settled && performance.now() < deadline && !signal?.aborted
-      ? result
-      : { settled: false }
+    return result.settled && !overdue(deadline, signal) ? result : { settled: false }
   } finally {
     clearTimeout(timer)
     if (onAbort) {

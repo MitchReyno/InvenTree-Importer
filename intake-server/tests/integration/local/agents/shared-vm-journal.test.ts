@@ -26,10 +26,11 @@ import { testScope } from '../../../support/test-scope.ts'
 // The probe's poll is held to the test too (`pollClock`), and a probe's signal ends only when a
 // test aborts it, so no answer depends on a live timer.
 let polls: ReturnType<typeof pollClock>
+let clock: ReturnType<typeof detailClock>
 beforeEach((t) => {
   const context = t as TestContext
   const clocks = testScope(context)
-  detailClock(context, clocks)
+  clock = detailClock(context, clocks)
   polls = pollClock(context, clocks)
 })
 
@@ -794,6 +795,46 @@ test("another command's entry requires reconciliation at once, without waiting",
     )
   }
   assert.equal(polls.count, 0)
+})
+
+test("a probe's read of a complete entry that returns after its wait's deadline is refused", async (t) => {
+  const { path } = await journalRoot(t)
+  await journalTurnEnd(path, command, async () => memoryKill, { envelope: claude })
+  // The deadline passes while the read is in flight; the signal never ends, so only the
+  // deadline, checked as the read is accepted, can refuse it.
+  const slow: JournalFiles = {
+    ...fs,
+    open: async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode)
+      return Object.assign(Object.create(handle) as typeof handle, {
+        readFile: async (...args: Parameters<typeof handle.readFile>) => {
+          const text = await handle.readFile(...args)
+          clock.advance(10)
+          return text
+        },
+      })
+    },
+  }
+  const signal = new AbortController().signal
+  const waitBy = performance.now() + 5
+  await assert.rejects(
+    awaitRecordedEnd(path, command, { envelope: claude, files: slow, signal, waitBy }),
+    /turn_requires_reconciliation/,
+  )
+  // A deadline already passed starts no read at all; one still ahead answers.
+  let opened = 0
+  const counting: JournalFiles = { ...fs, open: (...args) => ((opened += 1), fs.open(...args)) }
+  const passed = performance.now() - 1
+  await assert.rejects(
+    awaitRecordedEnd(path, command, { envelope: claude, files: counting, signal, waitBy: passed }),
+    /turn_requires_reconciliation/,
+  )
+  assert.equal(opened, 0)
+  const ahead = performance.now() + 60_000
+  assert.deepEqual(
+    (await awaitRecordedEnd(path, command, { envelope: claude, signal, waitBy: ahead })).outcome,
+    'agent_turn_failed',
+  )
 })
 
 test('a probe stops waiting when its signal ends, as the closed connection ends it', async (t) => {

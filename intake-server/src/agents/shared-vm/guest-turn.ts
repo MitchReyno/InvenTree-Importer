@@ -197,9 +197,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
+    const waitBy = performance.now() + PROBE_ENTRY_WAIT_MS
     const end = await awaitRecordedEnd(path, command, {
       ...journal,
       readBy,
+      waitBy,
       signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
     })
     await frames.send(probeAnswer(end))

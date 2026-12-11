@@ -376,6 +376,12 @@ Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL com
 - **WHEN** the guest completes the entry within the probe's wait
 - **THEN** the probe answers with the completed entry, and an entry for a different command is refused at once
 
+#### Scenario: The entry completes after the probe's wait
+
+- **GIVEN** a probe waiting for an entry its guest is still completing, with its connection still open
+- **WHEN** the probe's own wait ends, and the guest completes the entry only afterwards, including while the probe's last read is in flight
+- **THEN** the probe answers nothing from that entry, and the turn awaits reconciliation
+
 ## MODIFIED Requirements
 
 ### Requirement: Memory exhaustion is its own failure

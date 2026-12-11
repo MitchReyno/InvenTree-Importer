@@ -79,3 +79,19 @@ test('work started as joined work settles, after the join saw nothing pending, i
   await teardown()
   assert.deepEqual(order, ['second started', 'second ended', 'disposed'])
 })
+
+test('work a socket close starts, after a clean first join, is joined before disposal', async () => {
+  const { scope, teardown } = scopeUnderTest()
+  const order: string[] = []
+  scope.resource(() => order.push('disposed'))
+  // Nothing is pending when the sockets close; closing this one starts work, as a guest's
+  // connection ending starts its cleanup.
+  scope.socket({
+    destroy: () => {
+      order.push('closed')
+      scope.start(new Promise((resolve) => setImmediate(resolve)).then(() => order.push('ended')))
+    },
+  })
+  await teardown()
+  assert.deepEqual(order, ['closed', 'ended', 'disposed'])
+})

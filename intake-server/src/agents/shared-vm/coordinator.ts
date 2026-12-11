@@ -1165,7 +1165,9 @@ export async function startSessionBridge(
         }
         dispatched = true
         // The cutoff and the turn's deadline go beside the recorded command, as the time left
-        // when it is sent; an older guest is sent neither, since it would digest them.
+        // when it is sent, each only to a guest that offered it, since any other would digest
+        // it: the cutoff to one that offered `raw_output`, the deadline to one that offered
+        // `deadline_ms`. A guest older than the deadline field can offer the first alone.
         const deadline = context.deadline
         await frames.send({
           ...command,

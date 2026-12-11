@@ -3,7 +3,7 @@
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { commandDigest } from '#/agents/shared-vm/journal.ts'
+import { commandDigest, type JournalFiles } from '#/agents/shared-vm/journal.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
@@ -967,6 +967,97 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   assert.equal(await probing, 'turn_requires_reconciliation')
   assert.equal(polls.count, 1, 'no poll fired; the close ended the wait')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
+})
+
+/**
+ * `files` whose reads of the entry at `path` after the first are held until the test releases
+ * them, with `started` resolving once one begins.
+ */
+function heldEntryReads(path: string, files: JournalFiles, scope: TestScope) {
+  const state = { reads: 0 }
+  const next = deferred()
+  const release = scope.gate()
+  const held: JournalFiles = {
+    ...files,
+    open: async (file, flags, mode) => {
+      const handle = await files.open(file, flags, mode)
+      if (String(file) !== path || flags !== 'r') {
+        return handle
+      }
+      return Object.assign(Object.create(handle) as typeof handle, {
+        readFile: async (...args: Parameters<typeof handle.readFile>) => {
+          state.reads += 1
+          if (state.reads > 1) {
+            next.resolve()
+            await release.held
+          }
+          return handle.readFile(...args)
+        },
+      })
+    },
+  }
+  return {
+    files: held,
+    state,
+    /** Resolves when a held read starts. */
+    started: () => next.promise,
+    release: release.release,
+  }
+}
+
+/**
+ * A probe whose own 12 s wait (PROBE_ENTRY_WAIT_MS) the test ends, with the connection still
+ * open, after the guest read the digest-only entry and armed its poll.
+ */
+async function probeWithLocalWait(t: TestContext, scope: TestScope) {
+  const polls = pollClock(t, scope)
+  const wait = scope.onAbort(new AbortController())
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, 'timeout', (ms: number) =>
+    new Error().stack?.includes('serveGuestTurn') ? wait.signal : timeout(ms),
+  )
+  const root = await guestRoot(scope)
+  const { command, path } = await journalledCommand(root)
+  await writeFile(path, commandDigest(command) + '\n')
+  const options = guestOptions(scope, root)
+  const reads = heldEntryReads(path, options.journalFiles, scope)
+  const probe = await pairedGuestSocket(scope, root)
+  const probing = scope.start(
+    serveGuestTurn(probe.socket, { ...options, journalFiles: reads.files }).then(
+      () => 'answered',
+      (error: Error) => error.message,
+    ),
+  )
+  assert.equal((await probe.coordinator.frame()).ready, protocol)
+  probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
+  await polls.armedBefore(1, probing)
+  return { polls, wait, path, reads, probing }
+}
+
+test('a probe whose own wait ends starts no further read, so an entry completed after it is not answered', async (t) => {
+  const scope = testScope(t)
+  const { wait, path, reads, probing } = await probeWithLocalWait(t, scope)
+  wait.abort()
+  // A read started after the wait ended is held; the entry completes, then the read is let go.
+  const late = await Promise.race([reads.started().then(() => 'read'), probing])
+  await appendFile(path, 'done\n')
+  reads.release()
+  assert.equal(late, 'turn_requires_reconciliation', 'no read starts once the wait has ended')
+  assert.equal(await probing, 'turn_requires_reconciliation')
+  assert.equal(reads.state.reads, 1)
+})
+
+test('a probe read that returns after its wait ended is refused, though the entry completed', async (t) => {
+  const scope = testScope(t)
+  const { polls, wait, path, reads, probing } = await probeWithLocalWait(t, scope)
+  // The poll's next read starts within the wait and is held across its end.
+  polls.fire()
+  await reads.started()
+  wait.abort()
+  await appendFile(path, 'done\n')
+  reads.release()
+  assert.equal(await probing, 'turn_requires_reconciliation')
+  assert.equal(reads.state.reads, 2)
 })
 
 /** Short waits, so a probe that finds no answer doesn't sit out a turn's full budget. */
