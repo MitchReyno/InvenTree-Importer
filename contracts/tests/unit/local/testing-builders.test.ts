@@ -312,15 +312,37 @@ test('every builder input is checked whole, so null, an empty ID or a stray key 
   assert.doesNotThrow(() => continued(sessionAttempt(), { current: true }))
 })
 
+test('batchRecords refuses a misspelt option and a lot group that is not a Map', () => {
+  const capture = twoLots()
+  const lot = capture.lots[0].id
+  assert.throws(
+    () => batchRecords(capture, { datasheetSubject: [lot] } as never),
+    /RecordsOptions refuses the built value/,
+  )
+  assert.throws(
+    () => batchRecords(capture, { lotGroups: {} as never }),
+    /RecordsOptions refuses the built value: \/lotGroups/,
+  )
+  assert.doesNotThrow(() =>
+    batchRecords(capture, { datasheetSubjects: [lot], lotGroups: new Map() }),
+  )
+})
+
+test('liveReady takes one read per batch, as the server sends one head each', () => {
+  const capture = twoLots()
+  const moved = { ...capture, cursor: { stream_id: testId('5', 8), sequence: '1' } }
+  assert.throws(() => liveReady([capture, moved]), /\/cursors .* is listed twice/)
+})
+
 test('a supplied value that is present but wrong is refused, not read as absent', () => {
   const capture = twoLots()
   assert.throws(
     () => batchRecords(capture, { processing: null as never }),
-    /ProcessingSnapshot refuses the built value/,
+    /RecordsOptions refuses the built value: \/processing/,
   )
   assert.throws(
     () => batchRecords(capture, { match: null as never }),
-    /BatchMatch refuses the built value/,
+    /RecordsOptions refuses the built value: \/match/,
   )
   assert.throws(
     () => liveReady([capture], { history_id: '' }),

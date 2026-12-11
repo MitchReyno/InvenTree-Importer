@@ -13,7 +13,7 @@ import {
   healthReply,
   TEST_IDS,
 } from '@invimport/contracts/testing'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { fail, fakeIntake, networkFailure, raw, updateRequired } from './fake-intake'
 
 const origin = 'http://intake.test'
@@ -628,4 +628,24 @@ test('a URL the fake cannot parse fails the check even when the app swallows it'
   const intake = fakeIntake({ check: 'manual' })
   await expect(intake.fetch('http://[bad')).rejects.toThrow()
   expect(() => intake.check()).toThrow(/fake failed: TypeError/)
+})
+
+test('a relative URL resolves against the page for reads and commands', async () => {
+  vi.stubGlobal('location', new URL(`${origin}/batches`))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const intake = fakeIntake()
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+  const relative = `/api/v1/batches/${TEST_IDS.batch}/edits`
+  expect((await intake.fetch('/api/v1/health')).status).toBe(200)
+  await intake.fetch(relative, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ expected_revision: '1', change: { kind: 'settings', title: 'A' } }),
+  })
+  expect(intake.requests.at(-1)?.body).toEqual({
+    expected_revision: '1',
+    change: { kind: 'settings', title: 'A' },
+  })
 })

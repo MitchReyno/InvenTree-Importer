@@ -442,7 +442,8 @@ export function fakeIntake(
       template,
       params: {},
       query: url.searchParams,
-      body: await bodyOf(input, init),
+      // A string or URL input is read at its resolved URL, as the browser resolves it.
+      body: await bodyOf(input instanceof Request ? input : url, init),
       headers: new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)),
       history,
     }

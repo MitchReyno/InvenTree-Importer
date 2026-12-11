@@ -1,8 +1,43 @@
+import { Type } from '@sinclair/typebox'
 import type { CaptureSnapshotDto } from '../capture.ts'
-import type { BatchRecordsDto } from '../records.ts'
-import { projectRecords, type RecordsInput } from '../records-projection.ts'
+import { schemas } from '../index.ts'
 import { BatchMatch } from '../match.ts'
+import { FillSource, type BatchRecordsDto } from '../records.ts'
+import { projectRecords, type RecordsInput } from '../records-projection.ts'
+import { Id, PositivePk } from '../scalars.ts'
 import { checked, checkedPart } from './checked.ts'
+
+/** Every option `projectRecords` takes besides the Capture read, closed so a misspelt one is refused. */
+const RecordsOptions = Type.Object(
+  {
+    processing: Type.Optional(schemas.ProcessingSnapshot),
+    // A Map, which a JSON schema cannot describe; checked below.
+    lotGroups: Type.Optional(Type.Unknown()),
+    match: Type.Optional(BatchMatch),
+    partImages: Type.Optional(
+      Type.Array(Type.Object({ lotId: Id, versionId: Id }, { additionalProperties: false })),
+    ),
+    datasheetSubjects: Type.Optional(Type.Array(Id)),
+    fillConfirmations: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            lot_id: Id,
+            part_pk: PositivePk,
+            template_pk: PositivePk,
+            value: Type.String(),
+            source: FillSource,
+          },
+          { additionalProperties: false },
+        ),
+      ),
+    ),
+    stageEffects: Type.Optional(Type.Boolean()),
+    stockDetails: Type.Optional(Type.Boolean()),
+    catalogueCreation: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+)
 
 /**
  * The Records read the server would send for these reads: it runs the same projection the
@@ -14,12 +49,10 @@ export function batchRecords(
 ): BatchRecordsDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', capture)
-  // Only an absent read is skipped; `null` or another wrong value is refused.
-  if (input.processing !== undefined) {
-    checked('ProcessingSnapshot', input.processing)
-  }
-  if (input.match !== undefined) {
-    checkedPart('BatchMatch', BatchMatch, input.match)
+  checkedPart('RecordsOptions', RecordsOptions, input)
+  const groups = input.lotGroups
+  if (groups !== undefined && groups !== null && !(groups instanceof Map)) {
+    throw new Error('RecordsOptions refuses the built value: /lotGroups')
   }
   return checked(
     'BatchRecords',

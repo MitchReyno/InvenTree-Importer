@@ -2288,3 +2288,27 @@ Removing each fix made a test fail. The earlier mistyped-history case moved from
 - **Readers of `live.ts`, `server.ts` and `session.ts`.** The builder tests and the frontend. `bootstrapReply` is also used by the fake.
 - **`fake-intake.ts`.** Read by the frontend tests through `fakeIntake`.
 - **Checks run.** Full frontend, contracts, intake unit and PG parity.
+
+### PR-E round 24 (2026-12-12, GPT-6.2 Sol, reviewed `33bd06f77`)
+
+Two blocking findings and one Low finding, all fixed.
+
+- **#1, relative URLs.** The fake resolved a relative URL for routing but read the body from the unresolved input. It now reads a string or URL input at its resolved URL. A `Request` input keeps its clone-and-override path. The regression stubs `location`, because the unit project runs in Node, and sends a relative read and a relative command.
+- **#2, `batchRecords` options.** Round 23's whole-input rule missed this options object. It now has a closed `RecordsOptions` schema covering every `RecordsInput` field. `lotGroups` must be a `Map` or `null`, since a JSON schema cannot describe a Map.
+  - I checked the exported builders with options again: `nextCapture`, `nextProcessing`, `liveReady`, `bootstrapReply`, `continued` and `batchRecords` all have closed schemas now.
+- **#3 (Low, fidelity).** `liveReady` refuses two reads of one batch as well as two reads of one stream.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 25
+
+- **A caller passing `fillConfirmations` pks in another format.** No caller passes them yet. The schema uses `PositivePk`, as the contract's fill fields do.
+- **The frontend Records tests that use `batchRecords` options.** The full frontend suite was run.
+- **Stubbing `location`.** It is reverted in `onTestFinished`, so no other test sees it.
+
+### PR-E impact check before round 25
+
+- **`records.ts`.** Read by the builder tests and the frontend Records tests.
+- **`live.ts`.** Read by the builder tests.
+- **`fake-intake.ts`.** Read by frontend tests through `fakeIntake`.
+- **Checks run.** Full frontend and contracts.

@@ -45,11 +45,13 @@ export function liveReady(
 ): LiveFrameDto {
   checkedPart('LiveReadyOptions', ReadyOptions, options)
   reads.forEach((read) => checkedPart('StreamRead', StreamReadInput, read))
-  // The server sends one head per stream (`live/projection.ts`).
-  const streams = reads.map((read) => read.cursor.stream_id)
-  const repeated = streams.find((stream, index) => streams.indexOf(stream) !== index)
-  if (repeated) {
-    throw new Error(`LiveFrame refuses the built value: /cursors ${repeated} is listed twice`)
+  // The server sends one head per batch, each on its own stream (`live/projection.ts`).
+  for (const key of [(read: StreamRead) => read.cursor.stream_id, batchOf]) {
+    const named = reads.map(key)
+    const repeated = named.find((name, index) => named.indexOf(name) !== index)
+    if (repeated) {
+      throw new Error(`LiveFrame refuses the built value: /cursors ${repeated} is listed twice`)
+    }
   }
   return checked('LiveFrame', {
     type: 'ready',
