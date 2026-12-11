@@ -246,3 +246,16 @@ Three blocking findings and one minor one, all fixed:
 Impact check before round 14:
 - Readers of statement classification: the fingerprint, the legacy and joined rules and Task 1's fixtures. A function call adds relations to a statement, which can turn a single-owner statement into a joined one; the joined rules already handle that. Task 1.3 should include a function-call case, added below.
 - The migrations define 119 functions, most of them triggers. Only those the application calls get entries.
+
+### Round 14 (2026-12-11, GPT-6.2 Sol, reviewed `9eb761d8`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Function calls are resolved before table-free commands are dropped, and a function's write set decides access and the owning PR (`request_model_catalog_refresh` is a write). Fixtures cover both shapes; Task 1.2 lists the map's keys.
+2. Trigger-mediated access is a documented gap, checked in each owner PR's adversarial pass, with the inbox trigger as the example.
+3. `agents/model-catalog/store.ts` is split, not renamed, because it owns a transaction and a publish-or-discard decision.
+4. The provider-status worker's relisten loop is named in the channel checklist.
+
+Impact check before round 15:
+- Siblings of finding 3 (a whole file renamed into one layer): searched tasks.md for "becomes". `processing/commands.ts` "becomes `jobs.service.ts`" had the same problem the other way round (its SQL would stay in a service); it now splits too. `processing/currentness.ts` already becomes a service "over repositories". The design's test example is about tests, not a rename rule.
+- Readers of statement classification: the access rule, the PR assignment rule for joined writes and Task 1.3.6, all now consistent with function write sets.

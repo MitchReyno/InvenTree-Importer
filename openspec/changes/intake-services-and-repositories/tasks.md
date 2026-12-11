@@ -93,7 +93,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - If Mitch chooses the read-only repository alternative, the import rule and the guideline section change before this task starts.
 
 - [ ] 1.1 Confirm BI-041 PR-B and PR-D have merged. Rerun the table inventory on the current `main` and update the proposal's counts in this PR if they moved by more than a few percent.
-- [ ] 1.2 Write `table-ownership.json` `owners` for every live table.
+- [ ] 1.2 Write `table-ownership.json` `owners` for every live table. The map's keys are `owners`, `migratedModules`, `legacy`, `joined`, `fragments`, `functions` and `exempt`.
   - [ ] 1.2.1 Decide each candidate in the design's ownership table and record the reason.
   - [ ] 1.2.2 List the exempt statements (archive's dynamic relation lock and any other DDL-only statement), each by file and fingerprint with a reason. Confirm that privilege, ownership and catalogue-reference commands, and command-line arguments, are recognised by rule and need no entries.
   - [ ] 1.2.3 Inventory SQL fragment producers (exported functions, private functions and module-scope constants) and their consumers into `fragments`, starting from `media/removal.ts` `versionRemovedSql()`, `media/figure-renders.ts` `VIEW_REFERENCED` and `processing/match/held.ts` `attemptNotHeld()`.
@@ -104,7 +104,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - [ ] 1.3.3 A value import of another module's `*.repository.ts`.
   - [ ] 1.3.4 Stale legacy, joined-read and exempt entries.
   - [ ] 1.3.5 Passing cases: a type-only import, a grant in an exempt file, a listed joined read, and an owner's own repository.
-  - [ ] 1.3.6 A statement calling a stored function that reads another owner's tables is classified as joined, and a called function with no `functions` entry fails.
+  - [ ] 1.3.6 Stored function calls: `SELECT f($1)` naming no table is classified by `f`'s entry; a function that writes makes an outer `SELECT` a write, owned by its write target's PR; a call to another owner's tables makes the statement joined; and a called function with no `functions` entry fails.
 - [ ] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
 - [ ] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
 - [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree. ESLint now loads the ownership map, so add the map and any new config helper to BI-041's formatting fixture (`tooling/tests/formatting.test.mjs`), keep a missing map an error in the real checkout, and run `pnpm test:formatting`.
@@ -196,7 +196,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - The standard owner move for `processing`, outside `processing/match`.
   - Likely aggregates: jobs, attempts, questions, proposals, messages, inputs and currentness.
   - `processing/currentness.ts` (about 53 statements) becomes `currentness.service.ts` over repositories, with its joined reads of capture and agent tables listed.
-  - `processing/commands.ts` becomes `jobs.service.ts`.
+  - `processing/commands.ts` splits into `jobs.service.ts`, which keeps its decisions and transaction control, and job repositories for its SQL.
 - Prerequisites: task 5.
 - Acceptance: the owner PR gates, which include the legacy conditions for `processing` outside `match`.
 - TDD approach: as task 2.
@@ -237,7 +237,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-H.
 - Outcome: `agents`' 17 tables are reached through agent repositories and services, and `processing`'s reads and writes of agent tables go through agent services. `agents/tools/handlers.ts` holds no SQL.
-- Scope and approach: the standard owner move for `agents`. Consumers: `processing` (16 files, including the `agent_session` writes in `attempts.ts` and `session-attempts.ts`), `header` (2) and one file each in `media`, `capture` and `operations`. The agent model catalogue's `store.ts` becomes `model-catalog.repository.ts`.
+- Scope and approach: the standard owner move for `agents`. Consumers: `processing` (16 files, including the `agent_session` writes in `attempts.ts` and `session-attempts.ts`), `header` (2) and one file each in `media`, `capture` and `operations`. The agent model catalogue's `store.ts` is split, not renamed: `observeCatalogGeneration()` opens a transaction and `publishCatalogRead()` locks the row, checks the sign-in fence and decides whether to publish or discard, so those stay in `model-catalog.service.ts`, and only their SQL primitives move into `model-catalog.repository.ts`. PR-H's adversarial pass names the lock-then-fence-then-publish order.
 - Prerequisites: task 7.
 - Acceptance: the owner PR gates, which include the legacy conditions for `agents`.
 - TDD approach: as task 2.
