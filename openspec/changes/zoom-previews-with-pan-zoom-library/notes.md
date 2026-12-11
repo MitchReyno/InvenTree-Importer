@@ -7,6 +7,7 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
 - **The controller is its own module.** `PanZoomStage` renders the library and the stage; the wheel rule, the Safari pinch, settling, the buttons, the keys and the cursor live in `media/pan-zoom-controller.ts`, a plain object the component creates once and reads its props through. That keeps the component small and lets every listener read the latest props without rebinding.
 - **RED by mutation.** Tasks 2.1, 3.1, 4.1 and 5.1 ask to see the tests fail first. The stage tests were written alongside the controller, so their failure was shown afterwards instead: each guard was removed in turn and a named test failed (the latest-input check, the reset pair, the pending wheel target, the holder's unbind). The viewer and dialog tests did fail first: 18 failed after the wiring and before they were rewritten.
 - **Content before measurement.** `PanZoomStage` shows its children unwrapped until it has a content box, so a stage not laid out yet (a hidden panel, jsdom) still shows its picture. A browser measures before paint, so nothing flashes.
+- **Evidence on the PR is the film, not captures.** Task 6.3 asked for captures from the acceptance matrix. Its screenshots are cropped to single elements, mostly a checkerboard, and show little without the page around them, so the PR carries the demo recording of the same surfaces and states the matrix's results under Verification.
 
 ## Unexpected challenges
 
@@ -347,9 +348,12 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - The write gate's sequence test has the same low-bit draw: filed as #728 (Low), with `TODO(#728)` at the site.
 - **2026-12-11T20:08+11:00, impact check for these fixes:** `hold()` is called by every owned ctrl event on the stage (live and now spent), by the off-stage handler and by the Safari events. Only `expireHolder` and `release` (unbind) clear it. A spent gesture's holder lapses 200 ms after its last event, as a live one's does. The generator changes alter every seed's sequence. Both tiers pass 300 seeds.
 
+- **2026-12-11T20:15+11:00, PR-A review round 14 (d7577d96, Codex GPT-6.2-Sol):** no blocking findings, the fourth round in a row. Codex confirmed the spent branch now holds on and off the stage, and found no unmatched D3 activity or stale settle across reset or unbind. Its three non-blocking findings are about the seeded test's checks, not the controller: it checks only the owned side of D2's rule, sends no still wheel events, and accepts a missing settle. They are outside the bar and recorded as #730 (Low), with `TODO(#730)` at the generator, not fixed in the loop. **The loop ends here:** nothing new within the bar.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
 - #708: in WebKit, the arrow keys on the focused viewer don't scroll the page while the pointer rests on the picture. The same on `main`; found by the browser matrix.
 - Pen input follows the library's mouse handling; manual check only (design risks).
+- #730: PanZoomStage's seeded test checks only one side of the wheel-ownership rule and accepts a missing settle. Found in review round 14.
 - #728: the write gate's seeded sequence test draws from its generator's low bits. Found in review round 13; outside this change.

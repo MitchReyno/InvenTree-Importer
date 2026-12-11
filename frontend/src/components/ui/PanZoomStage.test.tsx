@@ -1117,6 +1117,7 @@ describe('buttons and keys (design D4, D5)', async () => {
   })
 })
 
+// TODO(#730): checks only the owned side of D2's wheel rule, sends no still wheels, accepts no settle.
 describe('seeded random sequences', () => {
   const SEEDS = Array.from({ length: 20 }, (_, index) => 20261211 + index)
 
