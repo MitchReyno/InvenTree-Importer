@@ -185,7 +185,8 @@ export async function runClaudeSession(
   const local = new AbortController()
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
-  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
+  const recorder =
+    rawOutput && turnRecorder(host, selection, childEnv, turn.capability, rawOutput.cutoff)
   const child = new AgentChild(
     host.claudeExecutable,
     args,
@@ -382,11 +383,15 @@ function turnRecorder(
   selection: AgentSelectionDto,
   childEnv: NodeJS.ProcessEnv,
   capability: string,
+  cutoff: number,
 ) {
-  return sessionRawOutputRecorder(host, selection, childEnv, {
-    variable: SESSION_CAPABILITY_VARIABLE,
-    value: capability,
-  })
+  return sessionRawOutputRecorder(
+    host,
+    selection,
+    childEnv,
+    { variable: SESSION_CAPABILITY_VARIABLE, value: capability },
+    cutoff,
+  )
 }
 
 /** Qualified `/2` settings; `/1` retains its independent compatibility policy. */
@@ -453,7 +458,8 @@ export async function runCodexSession(
   const local = new AbortController()
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
-  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
+  const recorder =
+    rawOutput && turnRecorder(host, selection, childEnv, turn.capability, rawOutput.cutoff)
   // The subscription route launches through `flock`, whose spawn doesn't prove Codex started.
   const launchedByWrapper = host.guestCodexSubscription === true
   const child = new AgentChild(
