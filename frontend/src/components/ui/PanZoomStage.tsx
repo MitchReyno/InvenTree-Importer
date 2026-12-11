@@ -18,7 +18,7 @@ import {
 } from 'react-zoom-pan-pinch'
 import { createPanZoomController, type PanZoomOptions } from '#/media/pan-zoom-controller'
 import type { Size } from '#/media/photo-frame'
-import type { ZoomRange } from '#/media/zoom'
+import { pixelBox, type ZoomRange } from '#/media/zoom'
 
 /** What a preview can ask of its stage: the zoom buttons. */
 export interface PanZoomHandle {
@@ -35,7 +35,10 @@ interface Props extends DataAttributes {
   tabIndex: number
   range: ZoomRange
   levels: readonly number[]
-  /** The fitted picture box at zoom 1, or null until the preview knows it; zoom waits for it. */
+  /**
+   * The fitted picture box at zoom 1, or null until the preview knows it; zoom waits for it. It is
+   * rounded to whole pixels (`pixelBox`), and one with no area counts as none.
+   */
   content: Size | null
   /** Changes for new content (another page, a retry, another picture), which starts at Fit. */
   contentKey: string
@@ -75,7 +78,7 @@ export function PanZoomStage({
   tabIndex,
   range,
   levels,
-  content,
+  content: given,
   contentKey,
   alignTop = false,
   disabled = false,
@@ -86,6 +89,7 @@ export function PanZoomStage({
   children,
   ...data
 }: Props) {
+  const content = pixelBox(given)
   const library = useRef<ReactZoomPanPinchRef>(null)
   const stage = useRef<HTMLDivElement | null>(null)
   const latest = useRef<PanZoomOptions & { onResize: Props['onResize'] }>({

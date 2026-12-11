@@ -318,6 +318,16 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *Press kind*: written by the two press listeners, read by `applyInputMode`, which runs at the press and after every commit of PanZoomStage. The library's own effect runs before ours in the same commit (child effects first), so ours writes last. The library also rebuilds setup in its init on a remount, and our effect runs after that commit too.
   - *Zoom-state keys*: the dialog's key now depends on `content`, so it is computed before the state; the viewer's on `fit` and `failed`, both defined before it. A failed preview now also resets the viewer's zoom state, which matches the stage, since the stage is disabled with no content then.
 
+- **2026-12-11T19:31+11:00, PR-A review round 10 (d79c27ee, Codex GPT-6.2-Sol):** one blocking finding and two non-blocking. Codex confirmed round 9's press-kind fix matches the library's effect order, and found no D3 lifecycle defect.
+  1. **A new wheel could be swallowed at the bottom of a picture of fractional height.** The library bounds the content by its integer `offsetHeight`; the controller used the fitted 333.4 px, saw 1.6 px of room the library couldn't pan, and kept new down-wheels from the page. `PanZoomStage` now rounds the box to whole pixels (`pixelBox`) for both the controller and the rendered content (D2, "One geometry"). The real-library test now measures the content from its style, with integer `offset*` sizes as a browser gives, and a regression at 500 × 333.4 checks a new wheel at the bottom reaches the page.
+  2. *(Non-blocking, fixed)* The viewer's zoom-state key treated a zero-width box as present. Both parents now key on `pixelBox(content) !== null`, the same test the stage uses, and the viewer computes its stage content once. A viewer regression mirrors the dialog's.
+  3. *(Non-blocking, fixed)* D3's frame-zoom row now names the ends before submission (a discard by Fit, a step, a key pan, new content or unbinding; a drag at the frame).
+  - **Same class as round 9's second finding:** two places deciding the same fact (here the content's size; there whether the stage has a box) must use one helper. `pixelBox` is now the single source for both.
+- **2026-12-11T19:31+11:00, pre-review impact check for round 11:**
+  - *`pixelBox`*: read by PanZoomStage (once per render, for the controller's options, the remount effect's `mounted`, the rendered `contentStyle`) and by both parents' state keys. The searches `content\b` in `PanZoomStage.tsx` and `content=` in both parents found no other reader of the raw box. Rounding moves a fitted box by under half a pixel, so `startPlacement` and the bounds now agree with what the library places.
+  - *The stub tier* passes whole-pixel boxes already, so its tests are unchanged.
+  - *A test that zoomed with no layout*: one viewer test ran with jsdom's 0 × 0 stage and still zoomed, because a box with no area counted as present. It now stubs the stage's size as its neighbours do. The full suite found no other test relying on an empty box.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

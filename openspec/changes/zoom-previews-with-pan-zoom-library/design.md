@@ -111,6 +111,7 @@ At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` cho
 | Plain, and it can't | `native` | `stopPropagation`; the page scrolls |
 
 - **Direction:** the gesture's direction is the sign of each delta. With Shift and no `deltaX`, `deltaY` counts as sideways, as the library does. A diagonal is the preview's if either part can move. "Can move" compares the content's rectangle with the stage's, so it holds for any library position.
+- **One geometry:** the library measures the content's integer `offsetWidth` and `offsetHeight` for its bounds (213–241). `PanZoomStage` rounds the fitted box to whole pixels (`pixelBox`) before both the controller and the rendered content use it, so "can move" and the library's clamp agree to the pixel. A box with no area counts as none.
 - **Later events of a gesture** keep its owner. A `pan` gesture that reaches an edge keeps preventing the page's scroll until it ends (O4). A `zoom` gesture keeps zooming in both directions, and past Fit it is prevented and does nothing.
 - **Leaving the stage:** later events target the page (O6) and are the page's. A plain gesture then scrolls the page. While a `zoom` gesture is under way, a non-passive window listener prevents ctrl-wheel events outside the stage, so a pinch that drifts off the preview never zooms the browser. It is bound from the gesture's first event until its 200 ms gap ends.
 - **Our zoom:** `wheelZoom` turns `deltaY` into a factor: `exp(−deltaY × k)`, with `deltaY` first converted to pixels by `deltaMode` (line × 16, page × the stage height). So a trackpad and a mouse wheel zoom alike in proportion to their movement. The new transform keeps the point under the pointer and is clamped to the range by `boundedTransform`.
@@ -125,7 +126,7 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 | Zoom activity | Begins | Ends |
 | --- | --- | --- |
 | Ctrl-wheel gesture | Its first moving event the stage owns | 200 ms after its last moving event, on the stage or off it, sideways ones included |
-| Frame zoom | A wheel or Safari event composing a pending target | The library applying or cancelling it (the `setTransform` promise), or the first frame the library has no animation (a drag's release drops one without resolving it) |
+| Frame zoom | A wheel or Safari event composing a pending target | Before it is submitted: at once, when Fit, a step, an arrow-key pan, new content or unbinding discards it, or when a drag is under way at the frame that would submit it. After: the library applying or cancelling it (the `setTransform` promise), or the first frame the library has no animation (a drag's release drops one without resolving it) |
 | Safari pinch | `gesturestart` | `gestureend`, or a window blur, which may take the `gestureend` with it |
 | Touch pinch | `onPinchStart` | `onPinchStop`, or a touch cancel |
 | A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | One `onZoomStop`, which comes on a timer (O16); stops retire the open pairs oldest first, since an inner reset's stop can come before its double-click's |

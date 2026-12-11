@@ -29,7 +29,7 @@ import { MediaNoteSummary } from '#/components/media/MediaNoteSummary'
 import { batchHref } from '#/navigation/batch-route'
 import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
-import { requestZoom } from '#/media/zoom'
+import { pixelBox, requestZoom } from '#/media/zoom'
 import { useKeyedState } from '#/media/useKeyedState'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
@@ -194,8 +194,9 @@ export function EvidenceViewer({
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
   // Each mount of the stage, and of its picture, starts at Fit, so its zoom does too, even on a
   // page it showed before.
+  const stageContent = fit && !failed ? { width: fit.width, height: fit.height } : null
   const [zoom, setZoom] = useKeyedState(
-    `${contentKey}:${beside}:${fit !== null && !failed}`,
+    `${contentKey}:${beside}:${pixelBox(stageContent) !== null}`,
     AT_FIT,
   )
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
@@ -373,7 +374,7 @@ export function EvidenceViewer({
                   label="Evidence image; pinch or ctrl+scroll to zoom, scroll or drag to move"
                   range={ZOOM_RANGE}
                   levels={ZOOM_LEVELS}
-                  content={fit && !failed ? { width: fit.width, height: fit.height } : null}
+                  content={stageContent}
                   contentKey={contentKey}
                   alignTop={fit?.scrolls === true}
                   disabled={!fit || failed}

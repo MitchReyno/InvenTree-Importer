@@ -26,16 +26,21 @@ function define(owner: object, name: string, descriptor: PropertyDescriptor) {
   })
 }
 
-/** jsdom has no layout: the stage and the library's wrapper are 500 × 400, the content 500 × 375. */
-function boxOf(element: Element) {
+/**
+ * jsdom has no layout: the stage and the library's wrapper are 500 × 400, and the content is the
+ * size its style gives it. `offset*` sizes are whole pixels, as a browser reports them.
+ */
+function boxOf(element: Element, whole = false) {
   if (
     element.hasAttribute('data-pan-zoom-stage') ||
     element.classList.contains('react-transform-wrapper')
   ) {
     return STAGE
   }
-  if (element.classList.contains('react-transform-component')) {
-    return CONTENT
+  if (element instanceof HTMLElement && element.classList.contains('react-transform-component')) {
+    const width = Number.parseFloat(element.style.width)
+    const height = Number.parseFloat(element.style.height)
+    return whole ? { width: Math.round(width), height: Math.round(height) } : { width, height }
   }
   return { width: 0, height: 0 }
 }
@@ -52,7 +57,7 @@ beforeEach(() => {
   ] as const) {
     define(HTMLElement.prototype, name, {
       get(this: HTMLElement) {
-        return boxOf(this)[side]
+        return boxOf(this, name.startsWith('offset'))[side]
       },
     })
   }
@@ -94,7 +99,7 @@ function applied() {
   return { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) }
 }
 
-function setup() {
+function setup(content: { width: number; height: number } = CONTENT) {
   const handle = createRef<PanZoomHandle>()
   // Each settle against the scale the library had applied when it was published.
   const published: { settled: number; applied: number }[] = []
@@ -110,7 +115,7 @@ function setup() {
       label="Picture"
       range={RANGE}
       levels={[1, 1.5, 2, 2.5, 3]}
-      content={CONTENT}
+      content={content}
       contentKey="a"
       onZoom={() => undefined}
       onResize={() => undefined}
@@ -150,7 +155,8 @@ function wheel(options: {
   x: number
   y: number
 }) {
-  fireEvent.wheel(picture(), {
+  // Whether the page may act on it: false when it was prevented.
+  return fireEvent.wheel(picture(), {
     deltaX: options.deltaX ?? 0,
     deltaY: options.deltaY ?? 0,
     deltaMode: 0,
@@ -261,6 +267,25 @@ test('a mouse drag along the top edge pans, even when its first move heads into 
   expect(applied().x).toBeCloseTo(top.x - 60, 5)
   fireEvent.mouseUp(window, { button: 0, clientX: 190, clientY: 203 })
   await wait(600)
+})
+
+test('at the bottom of a picture of fractional height, a new wheel goes to the page', async () => {
+  const { handle } = setup({ width: 500, height: 333.4 })
+  await wait(50)
+  for (let step = 0; step < 4; step += 1) {
+    act(() => handle.current?.step(1))
+    await wait(400)
+  }
+  expect(applied().scale).toBe(3)
+  for (let i = 0; i < 40; i += 1) {
+    wheel({ deltaY: 120, x: 250, y: 200 })
+    await wait(16)
+  }
+  await wait(1000)
+  const bottom = applied()
+  expect(wheel({ deltaY: 120, x: 250, y: 200 })).toBe(true)
+  await wait(400)
+  expect(applied()).toEqual(bottom)
 })
 
 describe('seeded random sequences against the real library', () => {

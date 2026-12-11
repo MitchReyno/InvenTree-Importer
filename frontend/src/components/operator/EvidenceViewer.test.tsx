@@ -3,7 +3,7 @@ import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import { withEvidence } from '#/operator/evidence-location'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { EvidenceViewer } from './EvidenceViewer'
 import { mediaDisplayLabels } from '#/media/identity-labels'
@@ -59,6 +59,8 @@ async function pickVersion(user: UserEvent, index: number) {
 }
 
 test('selects exact document pages, zooms and keeps that page when polling adds a version', async () => {
+  const restore = stubLayout(680, { width: 340, height: 460 })
+  onTestFinished(restore)
   const user = userEvent.setup()
   const { rerender } = render(<EvidenceViewer batchId="batch" evidence={[evidence]} />)
   await user.selectOptions(screen.getByLabelText('Document page'), '2')
@@ -720,6 +722,48 @@ test('a resize that moves the rail starts the page again at Fit, label and reque
     expect(latestLibrary().state.scale).toBe(1)
     expect(screen.getByText('100%')).toBeVisible()
     expect(screen.getByText('Zoom 100%')).toBeInTheDocument()
+  } finally {
+    restore()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a stage that loses its width and gets it back starts the page again at Fit', async () => {
+  const observers: (() => void)[] = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        observers.push(() => callback([], this as unknown as ResizeObserver))
+      }
+
+      observe() {}
+
+      disconnect() {}
+
+      unobserve() {}
+    },
+  )
+  let restore = stubLayout(680, { width: 340, height: 460 })
+
+  const resize = (width: number) => {
+    restore()
+    restore = stubLayout(680, { width, height: 460 })
+    act(() => observers.forEach((observe) => observe()))
+  }
+
+  try {
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(900, 1200)]} rail={<p>rail</p>} />)
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(screen.getByText('150%')).toBeVisible()
+    resize(0)
+    resize(340)
+    await settleLibrary()
+    expect(document.querySelector('[data-evidence-viewer]')).toHaveAttribute('data-rail', 'beside')
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(screen.getByText('100%')).toBeVisible()
   } finally {
     restore()
     vi.unstubAllGlobals()

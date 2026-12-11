@@ -46,6 +46,19 @@ const EDGE_TOLERANCE_PX = 0.5
 const ARROW_STEP = 0.1
 
 /** A wheel delta in pixels, whatever unit the browser reported it in. */
+/**
+ * The content's box in whole pixels, as the library measures it (`offsetWidth`), or null when it
+ * has no area. The controller and the rendered content both use it, so they agree on the bounds.
+ */
+export function pixelBox(size: Size | null): Size | null {
+  if (!size) {
+    return null
+  }
+  const width = Math.round(size.width)
+  const height = Math.round(size.height)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
 export function wheelDelta(delta: number, deltaMode: number, pageSize: number): number {
   if (deltaMode === 1) {
     return delta * WHEEL_LINE_PX

@@ -18,6 +18,7 @@ import {
 import type { QuestionFigureSize } from '#/media/types'
 import type { Size } from '#/media/photo-frame'
 import { useKeyedState } from '#/media/useKeyedState'
+import { pixelBox } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
 import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
 import {
@@ -103,7 +104,7 @@ export function QuestionFigureDialog({
   const content = fitted(stageSize, aspect.width / aspect.height)
   // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before; so
   // does a stage that lost its box and got it back.
-  const [zoom, setZoom] = useKeyedState(`${shown}:${content !== null}`, AT_FIT)
+  const [zoom, setZoom] = useKeyedState(`${shown}:${pixelBox(content) !== null}`, AT_FIT)
   const percent = Math.round(zoom.shown * 100)
   const announced = Math.round(zoom.settled * 100)
   const zoomed = zoom.shown > FIT
