@@ -1173,3 +1173,43 @@ Each reproduces at `74ca5c06` with the seed added. The run profile is not their 
 - **The intake local harnesses** ran under `deep` in 163 s, every test inside the fast tier's 60 s limit.
 - **The PG harnesses** took 142 s (one-lot) and 124 s (groups) under `ci` on a loaded machine, so ten times that would overrun one 30-minute job. `deep.yml` runs one matrix job per file with a 60-minute budget.
 - **The frontend sequence tests** outrun Vitest's 5 s default at ten times the steps: `PersonalClaudeCredential`'s timed out, and its render broke the three tests after it. The `deep` frontend job passes `--testTimeout=120000`; `quick` and `ci` keep the default.
+
+### PR-D review scope and bar
+
+- **Scope:**
+  - the kit's modules and their exports;
+  - the run profiles and the pinned `ci` table, with every harness moved onto them;
+  - the executed lines, `check`'s search, shrink and replay, and the summary script;
+  - the #425 release order and the #484 chunks;
+  - the duplicate migration, which must not lose, rename or weaken a test;
+  - `deep.yml`, the `ci_paths.py` rules, the image stages, and the docs.
+- **Non-goals:** the builders, the frontend fake server and the end-to-end layer (PR-E and later). Fixing the defects `deep` found (#664, #721, #722). Moving the harnesses added after the plan's base onto profiles.
+- **Bar:** tooling. A finding blocks only if a repository file, script, workflow or planned task hits it. Speed and load findings are recorded as known issues and never block.
+
+### PR-D adversarial pass before round 1 (on `2a3067aa`)
+
+- **What the change does:**
+  - adds the kit and the profiles, moving twelve harnesses and the later raw-output loops onto them;
+  - adds the fast-check port and `check`;
+  - splits the #484 chunks and fixes the #425 release order;
+  - migrates the duplicates onto the kit;
+  - adds `deep.yml`, the `ci_paths` rule and the Dockerfile stages, and updates the docs.
+- **`deep.yml` against the jobs it copies.**
+  - The local and frontend jobs need nothing past the install, as in `test.yml`.
+  - The PG shards build the decoder and probe images, but the three PG harnesses use only `processingFixture`, which touches neither, so the `deep` PG job builds none. PR-D's own `deep` run checks this.
+  - `shell: bash` runs with `pipefail`, so a failing step that is piped through `tee` still fails.
+  - The summary script reads an empty log and prints "No executed lines found."
+  - A missing log makes the summary step fail, but only when an earlier step has already failed the job.
+- **Budgets.** The `deep` measurements (above) led to the per-file PG matrix and the frontend's 120 s test timeout.
+- **Images after the migration.**
+  - The decoder image copies only `src` and installs production dependencies, so media-decoder's new test-kit devDependency never reaches it.
+  - The app image's server stages copy only `src`.
+  - The frontend has not changed since the app image was built.
+- **The kit under `deep`.** Its tests pass 24/24 with `TEST_PROFILE=deep`; they pass their own profile in, not the environment's.
+- **Docs against the code.**
+  - The package guides said `quick` runs "a tenth" of CI's counts. It runs at least 5, so the 10-seed sign-in runs half. Fixed.
+  - The README listed the executed-line parser as a main export. Only the summary script uses it. Fixed.
+  - `owned.ts` is byte-identical to the base helper.
+  - `seedsFrom` checks the pinned list's length, as the README says.
+- **Migration behaviour.** Under `ownedResources`, a failed release keeps what was acquired before it, such as a bridge that fails to close keeping its fixture's database. This is the helper's documented default. The global setup drops databases left behind after 72 hours.
+- **Found and folded in:** the two doc fixes above, the PG matrix and the frontend timeout.
