@@ -21,10 +21,10 @@ Complete and verify a checkbox action, then check it before committing its work,
 | 3. Web API requests and web process | Behavior | 1, 2 | Request IDs and records; request errors; interface lines; envelope |
 | 4. Workers, media, review, execution and operations | Behavior (migration) | 1, 2 | Kept causes; interface lines; envelope |
 | 5. Agents, VM and the session tool server | Behavior (migration) | 1, 2, 3 (reuses its Fastify wiring) | Kept causes (#507); request IDs for the tool server; interface lines |
-| 6. Saved dev logs | Behavior (tooling) | None | The development launcher keeps recent logs |
+| 6. Saved dev logs | Behavior (tooling) | 1 (the shared redactor) | The development launcher keeps recent logs |
 | 7. Sync specs and archive | Lifecycle | Tasks 1–6 merged | — |
 
-Tasks 4 and 6 are independent of each other. Task 6 is independent of everything.
+Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiring, which is also in PR-A.
 
 ## PR delivery map
 
@@ -34,7 +34,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 | PR-A | The layer, the renderer and the web API: silent 500s fixed, request records | Tasks 1, 2, 3 | The layer needs a real consumer to prove its API; the renderer must read the new shape before any service writes it; the web process gives the highest-value outcome | PR-P merged | `main`; `feat/structured-intake-logging-core`; `feat(structured-intake-logging): log requests and unexpected errors` | Fast suite, intake typecheck and lint, relevant PG/process files locally; full tiers in CI; exact-head review |
 | PR-B | Workers, media, review, execution and operations on the layer, with causes kept | Task 4 | One migration pattern across non-agent processes; no shared files with PR-C | PR-A merged | `main`; `feat/structured-intake-logging-workers`; `feat(structured-intake-logging): keep causes in worker logs` | As PR-A, plus the catch-audit record in `notes.md` |
 | PR-C | Agents, VM and the session tool server on the layer; #507 fixed | Task 5 | Touches files active agent-area plans change; rebased last to limit conflicts | PR-A merged; after PR-B if both are open | `main`; `feat/structured-intake-logging-agents`; `feat(structured-intake-logging): keep causes in agent and VM logs` | As PR-B, plus `node --test tooling/tests/relay-turns.test.cjs`, the bundled-guest check, and deployed-runner qualification or an explicit unverified note |
-| PR-D | Saved dev logs with retention | Task 6 | Tooling-only, independent, small | None beyond PR-P | `main`; `feat/structured-intake-logging-dev-logs`; `feat(structured-intake-logging): keep recent dev logs` | `tooling/tests` for the launcher; a manual `pnpm dev` run recorded on the PR |
+| PR-D | Redacted saved dev logs with retention | Task 6 | Tooling-only and small | PR-A merged (the shared redactor) | `main`; `feat/structured-intake-logging-dev-logs`; `feat(structured-intake-logging): keep recent dev logs` | `tooling/tests` for the launcher; a manual `pnpm dev` run recorded on the PR |
 | PR-Z | Sync the delta specs and archive | Task 7 | Closes the change once delivery has merged | PR-A–PR-D merged | `main`; `docs/structured-intake-logging-archive`; `docs(structured-intake-logging): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
 ## 1. Logging layer
@@ -56,22 +56,22 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared", "Error records carry full detail", "Logged failures lead with the server's own error" (its type rules; the boundary wrapping is done per area in tasks 3–5) and "Auth tokens and keys are redacted".
 - TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (`pg` errors, sync flush at exit) are written before relying on them.
 - Verification: `pnpm --filter @invimport/intake-server exec tsx --test <new test files>`, `pnpm typecheck:intake`, `pnpm lint:readability`, and the new PG-tier and process-tier files run individually.
-- Risks and decisions: moving the redactor touches `capture-agent-raw-output`'s code. Keep the re-export and run its tests unchanged. Either fix #534 in the shared redactor or record the limit.
+- Risks and decisions: moving the redactor touches `capture-agent-raw-output`'s code. Keep the re-export and run its tests unchanged. Fix #534 in the shared redactor (a gate for PR-A, which says `Fixes #534`), coordinating with `capture-agent-raw-output`.
 
 - [ ] 1.1 Confirm the design's file layout under `src/events/` against the current `events/settled.ts`, and that no dependency is needed.
 - [ ] 1.2 RED: write the failing tests.
   - [ ] 1.2.1 Envelope fields and order-independent shape; level filter; `invalid_log_level`; `role` binding; write-error containment (closed stream).
   - [ ] 1.2.2 Catalogue: undeclared field dropped and counted; string clipping at 4096 and stacks at 16384 with a marker; a `@ts-expect-error` type test for an undeclared field and a wrong kind.
   - [ ] 1.2.3 `errorRecord`: a `pg` `DatabaseError` stand-in keeps message, `detail`, `constraint` and `table`; a system error keeps `syscall`, `errno`, `address` and `port`; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw.
-  - [ ] 1.2.4 The Rule 1 seeded redaction generator: known secrets (environment credentials, a saved read token, a session capability, a connection-string password) and each credential form (`Bearer`, `Token`, `sk-`, InvenTree token, JWT, URL password) planted raw, JSON-escaped, double-escaped (#534) and URL-encoded in random fields, messages, `detail`, stacks and nested causes. None may survive in the written line. Print the seed and inputs on failure.
+  - [ ] 1.2.4 The Rule 1 seeded redaction generator: known secrets (environment credentials, a saved read token, a session capability, a connection-string password) and each credential form (`Bearer`, `Token`, `sk-`, InvenTree token, JWT, URL password) planted raw, JSON-escaped, double-escaped (#534) and URL-encoded, including values shorter than eight characters and a value ending in `Bearer`, in random fields, messages, `detail`, stacks and nested causes. Every line must parse as JSON, and no decoded string may contain a plant. Print the seed and inputs on failure.
   - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes `framework_error` with the message and the error's record, and no `req` headers; `child({ reqId })` keeps only a UUID.
   - [ ] 1.2.6 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
   - [ ] 1.2.7 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
   - [ ] 1.2.8 `IntakeError`: a guard test that fails on any `extends Error` in `intake-server/src`; `errorRecord` presents a foreign error as `UnexpectedError` naming the event, with the original as its cause, and an `IntakeError`'s `context` fields appear.
-- [ ] 1.3 GREEN: add `IntakeError` and switch all 32 error classes to extend it, keeping each constructor; move the redactor and add its new forms; implement `log.ts` (with the secret registry), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
+- [ ] 1.3 GREEN: add `IntakeError` and switch all 32 error classes to extend it, keeping each constructor; move the redactor, add its new forms and fix #534 there; implement `log.ts` (with the secret registry, which at start registers named credential variables whatever their length, the heuristic scan's others and every `*_URL` password; redaction runs on values before clipping and serialization), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
 - [ ] 1.4 Proof of fit:
   - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive.
-  - [ ] 1.4.2 A PG-tier test: a real unique violation yields `type: "DatabaseError"` and `sqlstate: "23505"`, with no detail or constraint text.
+  - [ ] 1.4.2 A PG-tier test: a real duplicate key through the database layer, wrapped in a test `IntakeError`, logs a record that leads with the wrapper and whose cause holds `code: "23505"`, `detail` and `constraint`.
   - [ ] 1.4.3 Fastify 5.12.7 accepts the adapter as `loggerInstance` and never calls its serializers (a real `Fastify()` instance in a fast test).
 - [ ] 1.5 Refactor and run typecheck, `pnpm lint:readability` and `pnpm format`. Record results and any limits (for example a bundle without source maps) in `notes.md`.
 
@@ -118,11 +118,11 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 3.2.3 IDs are UUIDs, and a client `x-request-id` is ignored.
   - [ ] 3.2.4 Health requests log at `debug`, and route patterns replace paths.
   - [ ] 3.2.5 Fastify's listen, client-error and malformed-body emissions write only `framework_*` records with no address or text.
-  - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, refused and accepted upgrades, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the client got `internal_error`. Print the seed and sequence on failure.
+  - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, an app-level 403 upgrade refusal, a handshake refusal for a malformed key, an accepted upgrade, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the client got `internal_error`. Print the seed and sequence on failure.
   - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the error record.
   - [ ] 3.2.8 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
   - [ ] 3.2.9 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
-- [ ] 3.3 GREEN: wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
+- [ ] 3.3 GREEN: register the web process's credentials where they enter (the saved read token on load, the Settings candidate when its body is parsed at `inventory/credential-routes.ts:54`, before the probe), add a test that a rejected candidate quoted by its probe error is redacted, then wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
 - [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment. Where a foreign error leaves one of these modules (capture, records and review repositories, the inventory transport, the live projection), wrap it in the module's `IntakeError` with `{ cause }` after any raw-code decision, and add a test that the logged record leads with it.
 - [ ] 3.5 Extend the operations process test: saved replacement token, target read failure and forced 500, then all web stderr is scanned for the raw and JSON-escaped token, API key and DB URL.
 - [ ] 3.6 Update `intake-server/ARCHITECTURE.md` ("Never echoed": request records exist and carry only the route pattern, status and duration) and any test that read the moved lines from stdout.
@@ -191,7 +191,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
   - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
   - [ ] 5.2.5 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
-- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) and `55P03` (`session-runner.ts`) decisions, whose tests must pass unchanged. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
+- [ ] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
 - [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
 - [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
 - [ ] 5.6 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
@@ -200,21 +200,22 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 
 - PR delivery: PR-D.
 - Outcome: `pnpm dev` keeps each service's raw lines, owner-only, under `<state>/dev-logs/<run>/<service>.log` outside the checkout. It keeps the ten newest finished runs and never removes a run whose launcher is alive. Each file is capped at `MAX_SERVICE_LOG_BYTES` (20 MiB) with one truncation line. An in-repository or unwritable directory never stops startup.
-- Scope and approach: `tooling/dev/process.cjs` (`launch` writes) and `tooling/dev.cjs` (root verification, run directory, `owner` record, retention), under the design's Rule 3.
-- Prerequisites: None.
-- Acceptance: "The development launcher keeps recent logs privately" (all three scenarios).
+- Scope and approach: `tooling/dev/process.cjs` (`launch` redacts each line, then prints and writes it) and `tooling/dev.cjs` (the launcher's redactor with every credential it reads or passes to a child, canonical root verification, run directory, `owner` record, retention), under the design's Rules 1 and 3.
+- Prerequisites: task 1 (PR-A), for the shared redactor and its credential registry.
+- Acceptance: "The development launcher keeps recent logs" (all its scenarios, including the raw library print).
 - TDD approach: `tooling/tests` cases with a temporary state directory fail first:
   - lines saved per service under the real names (`agents.log`), with `0600` files in a `0700` root;
   - eleven clean exits within the hour prune to ten, an older run with a live owner is kept, an ownerless run counts as finished only after an hour, and a symlinked run entry is never touched;
   - truncation at a small injected cap;
-  - a root inside the repository, a symlinked root and an existing `0755` root are each refused with one warning;
+  - a state directory reached through a symlinked ancestor into the repository is refused with one warning;
+  - an unstructured child line holding the env file's API key, a `Bearer` header and an InvenTree-shaped token is saved and printed with all three redacted;
   - an unwritable directory warns once and starts.
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.
 
 - [ ] 6.1 Baseline: run the launcher's existing `tooling/tests`.
-- [ ] 6.2 RED: add the five cases above.
-- [ ] 6.3 GREEN: implement root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
+- [ ] 6.2 RED: add the cases above.
+- [ ] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
 - [ ] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
 
 ## 7. Sync specs and archive
@@ -225,7 +226,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Verification: `pnpm openspec:overlap --change structured-intake-logging`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
 - [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync the delta into `openspec/specs/server-logging/spec.md`.
+- [ ] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync both deltas (`server-logging` and the `operations-backup-restore` web drain modification), and confirm neither is left pending.
 - [ ] 7.3 Record the final open items in `notes.md`, archive the change and update the index links to the archived path.
 
 ## Delivery evidence and lifecycle follow-up

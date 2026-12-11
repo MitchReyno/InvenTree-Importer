@@ -45,29 +45,30 @@ Constraints:
 
 ## Plan-wide rules
 
-### Rule 1: every line passes one redactor at the single write point
+### Rule 1: nothing reaches a line or a saved file without passing the redactor, and every credential is known before it can fail
 
-Redaction happens in exactly one place: `log.ts` serializes the whole record to its JSON line, then passes that line through the redactor before writing it. The interface-line helpers do the same. No field, error record, Fastify message or nested cause can reach the stream another way, so no case-by-case list of "fields that might hold a token" is needed.
+Rule 1 has three parts.
 
-The redactor is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path for the raw-output code). It replaces:
+**Values, not lines.** `log.ts` builds the record tree, passes every string value in it through the redactor (fields, error messages, `detail`, stacks, causes), then clips and serializes it. A redaction can therefore never cut across JSON syntax, and every line stays valid JSON. Interface lines are plain text and pass the redactor as text.
 
-- **Known values the process holds**, registered when the process obtains them:
-  - credential environment values (`environmentSecrets`: names containing `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, such as `INTAKE_DEV_API_KEY`);
-  - the saved replacement read token, when the web process loads or saves it;
-  - each session capability, when the worker mints it;
-  - provider keys the model-catalogue and credential code read;
-  - the password of every `*_URL` connection string in the environment.
+**Registered where they enter.** Every credential is registered with the process's redactor at the point it enters the process, before any call that can fail with it:
 
-  Each is matched raw, JSON-escaped (the redactor's existing escape layers) and URL-encoded.
-- **Credential forms, without knowing the value:**
-  - the existing `Bearer` reach, `sk-`/`sk-ant-` keys and JWT rules;
-  - new rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`), and the password in a URL's userinfo.
+| Credential | Registered at |
+| --- | --- |
+| Credential environment values | Process start, by explicit name (`INTAKE_DEV_API_KEY` and each provider key variable) whatever their length, plus the existing heuristic scan (`environmentSecrets`) for other names |
+| Connection-string passwords | Process start, from every `*_URL` variable |
+| Saved replacement read token | When the web process loads its file at startup (`loadSavedCredential`) |
+| Candidate read token | When Settings' request body is parsed, before the probe (`inventory/credential-routes.ts:54`) |
+| Session capability | When the worker mints it, and when the tool server parses a `Bearer` header, before its lookup (`agents/tools/server.ts:257`) |
+| Provider keys | When the model-catalogue and credential code read them |
 
-Markers read `[redacted: <kind>]`.
+**The launcher too.** `pnpm dev` imports the same redactor (as it already imports `src/dev/pg-identity.ts` through tsx). It registers every credential it reads from the env file or passes to a child, and redacts every child line before printing or saving it. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
 
-**Test.** A seeded generator plants known secrets and each credential form, raw and in every escape form, into random record fields, error messages, Postgres `detail`, stacks and nested causes. It asserts that none survives in the written line, and prints the seed and inputs on failure.
+The redactor is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
 
-**Known limit.** [#534](https://github.com/MitchReyno/InvenTree-Importer/issues/534) (double JSON escaping can end a `Bearer` redaction early) applies here too, since the redactor is shared. A JSON-encoded record containing an already JSON-encoded message is exactly that case. The generator test includes it, so task 1 either fixes #534 in the shared redactor or records the limit.
+**#534 is a gate.** A message holding JSON text is ordinary here, so the double-escape gap in [#534](https://github.com/MitchReyno/InvenTree-Importer/issues/534) must be closed. Task 1 fixes it in the shared redactor (`Fixes #534` in PR-A), coordinating with `capture-agent-raw-output`, which owns the redactor's other use.
+
+**Test.** A seeded generator plants every registered kind and every credential form into random fields, messages, `detail`, stacks and nested causes. It covers raw, JSON-escaped, double-escaped and URL-encoded forms, values shorter than eight characters, and a value ending in `Bearer`. It parses every output line as JSON and checks every decoded string for each planted secret. A launcher variant feeds the same plants as unstructured child lines and checks the saved file. Each prints its seed and inputs on failure.
 
 ### Rule 2: one recorder per request owns its record
 
@@ -81,7 +82,10 @@ Whichever comes first decides the record:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
-- `request_completed` with status 101, for an accepted upgrade.
+- `request_completed` with status 101, for an accepted upgrade;
+- `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
+
+For a hijacked upgrade, the recorder also watches `request.raw.socket`'s `close`.
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -93,14 +97,16 @@ A request Fastify answers before `onRequest`, such as the drain-time 503 (`fasti
 - a handler throw;
 - a client close before, during and after the handler;
 - a partial upload;
-- refused and accepted upgrades;
+- an application-level upgrade refusal (403), a handshake-level refusal (malformed key) and an accepted upgrade;
 - drain.
 
 After each run it checks the invariant: exactly one record per request that reached `onRequest`, none for one that did not, and a `request_failed` exactly when the client received `internal_error`.
 
-### Rule 3: retention only removes finished runs it created, and never follows a link
+### Rule 3: the log root is canonically outside the checkout, and retention only removes finished runs it created
 
-The launcher saves logs under `<state>/dev-logs`, outside the checkout, creating it `0700` if missing. Run directories are created inside it with `mkdtemp`. Retention touches only entries that:
+The launcher saves logs under `<state>/dev-logs`. It creates the root (`0700`) if missing, then compares `realpath(root)` with `realpath(repository)`. If the root is the repository or inside it, by any route including a symlinked ancestor of `INTAKE_DEV_STATE`, saving is refused with one warning. `stateDirectory()` resolves only lexically (`dev/pg-identity.ts:48–51`), so the check uses real paths. Run directories are created inside the verified root with `mkdtemp`.
+
+Retention touches only entries that:
 
 - match the run-name pattern;
 - are directories, not symlinks (`lstat`);
@@ -116,15 +122,16 @@ It removes them without following links.
 
 The record is kept after exit, so eleven quick clean runs still prune to ten. PID reuse can only keep a run longer, never delete a live one.
 
-**Why outside the checkout, when privacy is not the goal.** The Vite dev server, and the tailnet serve that `pnpm dev` can start, serve files in the checkout that `frontend/vite.config.ts` doesn't deny. Logs stay out of that path at no cost.
+**Why outside the checkout.** The Vite dev server, and the tailnet serve `pnpm dev` can start, serve files in the checkout that `frontend/vite.config.ts` doesn't deny.
 
 **Test.** Under a temporary state directory:
 
+- a state directory reached through a symlinked ancestor that points into a temporary "repository";
 - eleven recent clean exits alongside a live run and an ownerless stale run;
 - a symlinked run entry pointing at another directory;
 - an unwritable root.
 
-Each is kept, pruned or refused as the rule says.
+Each is refused, kept or pruned as the rule says.
 
 ## Decisions and alternatives
 
@@ -200,10 +207,10 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 **Choice.**
 
 - **One base class.** `src/errors/intake-error.ts` defines `IntakeError extends Error`, with a `code` and optional declared `context` fields (such as `batch_id` and `lot_id`). Every error class in `intake-server/src` extends it; there are 32 today, each `extends Error`. Each keeps its constructor, so its throwers and `instanceof` checks are unchanged. A test fails on any `extends Error` left in `src`.
-- **Wrap where an error leaves a module.** A module wraps a foreign error (library, database, runtime) in its own `IntakeError` subclass, with `{ cause }`, where the error crosses its boundary to a caller. The new error names what the module was doing. It wraps only after the module has made its own decisions on the raw error. Today those decisions include:
+- **Wrap where no caller still decides on the raw error.** A module wraps a foreign error (library, database, runtime) in its own `IntakeError` subclass, with `{ cause }`, where the error crosses its boundary. The new error names what the module was doing. A caller up the chain may decide on the raw code, as `session-runner.ts:1476–1486` does for the `55P03` from `requireTurnOwned`'s `FOR SHARE NOWAIT` (`agents/session/slots.ts:274–287`). There the callee throws a typed error instead (such as `SlotLockBusy`, with the raw error as its cause), and the caller checks that type. Before wrapping in a function, each task searches that function's callers for raw-code and foreign-type checks and records the result. Today's raw-code decisions include:
   - `ENOENT` in `media/blob-store.ts`, `media/*-main.ts`, `media/local-launcher.ts` and `dev/pg-identity.ts:59`;
   - `ESRCH` in `agents/child.ts:302`;
-  - `55P03` in `agents/session/session-runner.ts:1483`.
+  - `55P03` in `agents/session/session-runner.ts:1483`, raised in `slots.ts`.
 
   Wrapping happens at the boundaries each migration task already touches, not across every `await`.
 - **Logging points never drop an error.** The 500 handler, worker stop handlers, `settled` escapes and absorbed-work records log whatever they catch. If it isn't an `IntakeError`, `errorRecord` presents it as `{ type: "UnexpectedError", code: "unexpected_error", caught_by: <event> }` with the original as its cause, so every record still leads with our error.
@@ -357,8 +364,9 @@ Further points:
 | --- | --- | --- |
 | Envelope, levels, `always`, `invalid_log_level` | Fast unit tests of `processLog` writing to a temporary fd | The facade's output |
 | Allowlist and clipping | Unit tests and a `@ts-expect-error` type test | Compile-time and runtime field control |
-| Wrapping | A guard test for `extends Error` in `src`; the 500 handler, a worker stop and an absorbed-work record each given a raw library error lead with `unexpected_error`; the `55P03`, `ESRCH` and `ENOENT` decision paths' existing tests pass unchanged | Our error leads; raw-code decisions still work |
-| Rule 1 | The seeded redaction generator above, including the #534 double-escape case; a PG-tier test with a real `pg` unique violation whose record keeps `detail` and `constraint` | No token or key survives; detail is kept |
+| Wrapping | A guard test for `extends Error` in `src`; the 500 handler, a worker stop and an absorbed-work record each given a raw library error lead with `unexpected_error`; the `ESRCH` and `ENOENT` paths' existing tests pass unchanged; a held slot still takes the existing capacity path through `SlotLockBusy` | Our error leads; raw-code decisions still work |
+| Rule 1 | The seeded redaction generator above (every line parsed as JSON, including the #534 double-escape and short-key cases) and its launcher variant; a rejected Settings candidate whose probe error quotes it | No token or key survives in a line or a saved file; lines stay valid JSON |
+| Error records | A PG-tier test: a real duplicate key through the database layer (which unwraps Drizzle to the `pg` error, `db/database.ts:11–20`), wrapped in a test `IntakeError`; the record leads with the wrapper, and its cause holds `code: "23505"`, `detail` and `constraint` | Full detail kept under our error |
 | Sync flush | Process test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging; both records arrive | No loss at exit |
 | Rule 2 (web) | The seeded real-socket sequence test above, plus a 500 under the response's ID, a 409, a client `x-request-id` ignored, health at debug, and Fastify's own client-error and malformed-body emissions | One record per request; Fastify's text dropped |
 | Tool server | Process test over a real connection: a rejected capability lookup gives `tool_request_failed` and a 500; a fault injected inside the transport gives a `tool_request_completed` with status 500 | The pre-transport boundary and the recorder |

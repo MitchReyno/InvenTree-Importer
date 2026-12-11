@@ -132,3 +132,27 @@ Every error class in `intake-server/src` (32 today) extends a new `IntakeError` 
   - Only `intake-server/src` is in scope; `contracts` and `media-decoder` keep their classes.
 - **Logging points wrap foreign errors.** Fastify's `FST_ERR_*` errors reach the adapter as foreign, so they read as `UnexpectedError` caught by `framework_error`, with Fastify's error as the cause. That is consistent with the rule.
 - **Raw-code decisions.** The three listed sites are the ones `rg -n "\.code === '"` finds that decide on a foreign code. `agents/prompt.ts:86` and `session-runner.ts:1563–1567` check our own errors' codes, which wrapping does not hide.
+
+## 2026-12-11T13:55+11:00 — Review round 3 (GPT-6.2 Sol, at 5ec36efc5)
+
+Three Critical and five Important findings. All held against the code; finding 8 was accepted in part.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | Redacting the serialized line can consume JSON syntax; a probe showed a message ending in `Bearer …` producing invalid JSON. | Rule 1: redaction runs on every value before clipping and serialization. The test parses every line. Fixing #534 is now a gate (PR-A, `Fixes #534`). |
+| 2 (Critical) | Credentials are registered after their first fallible use (the Settings candidate is probed before it is saved), and short keys are skipped. | Rule 1: a registration table names where each credential enters the process. Named variables are registered whatever their length. Tests cover a rejected candidate and a short key. |
+| 3 (Critical) | Saved dev logs persist child lines that never passed the redactor (Hono's raw print, DBOS, legacy lines). | Rule 1: the launcher redacts every child line with the same redactor and the credentials it knows, before printing or saving. PR-D now depends on PR-A. |
+| 4 | `ws` refuses a malformed handshake straight to the socket, so the recorder misses it. | Rule 2: the recorder watches the upgrade socket's `close`, and an unaccepted upgrade records `upgrade_refused: true` with no status. A 403 and a handshake refusal are both in the sequence test. |
+| 5 | A symlinked ancestor of `INTAKE_DEV_STATE` can put the log root inside the checkout. | Rule 3: the root and the repository are compared by `realpath`, with a symlinked-ancestor test. |
+| 6 | Wrapping in `slots.ts` would hide the `55P03` its caller decides on. | The wrapping rule now means: wrap where no caller still decides on the raw error. `requireTurnOwned` throws a typed `SlotLockBusy` instead, and each task searches callers before wrapping. |
+| 7 | Task 1's Postgres proof of fit still tested the retired rule. | Rewritten: a real duplicate key, wrapped, whose record leads with the wrapper and keeps `code`, `detail` and `constraint` in its cause. |
+| 8 | PR-A emits startup detail before the `operations-backup-restore` delta is synced, and PR-Z named one delta. | Accepted in part. Deltas sync at archive, as `docs/openspec.md` sets for every change, so code ahead of the main spec during delivery is the normal state. Task 7.2 now syncs both deltas and checks neither is left pending. |
+
+**Still converging on the rules.** Findings 1–5 are new cases of Rules 1–3. Each rule is now stated as an invariant at a single point (the value redaction point, the one recorder, the canonical root), each with a generated or real-socket test. The next round should be checked for whether any new case escapes those single points.
+
+### Impact check of the round 3 fixes
+
+- **Value-level redaction.** Readers of the old line-level step: only `log.ts` and the interface-line helpers. Interface lines are plain text, so they still pass as text, and `bench-turn-claimed` holds no credential form.
+- **Launcher redaction.** The launcher already imports intake TypeScript through tsx (`tooling/dev.cjs:204–208`), so importing the redactor needs no new loader. Ready-marker checks read `text` before redaction (`process.cjs:42`), so readiness is unaffected.
+- **`SlotLockBusy`.** `rg -n "requireTurnOwned" intake-server/src` must list every caller when task 5 starts; the `55P03` check at `session-runner.ts:1483` is the only one known today.
+- **The PR order change.** PR-D now waits for PR-A. Nothing else depended on PR-D.

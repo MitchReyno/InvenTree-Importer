@@ -88,7 +88,7 @@ Every error a log record carries SHALL have one of the server's own error types 
 
 ### Requirement: Auth tokens and keys are redacted
 
-Every string a process writes to its log SHALL pass one redactor first. It SHALL replace each auth token or key the process holds (the inventory read and replacement tokens, the development API key, session capabilities, provider keys and connection-string passwords) in raw, JSON-escaped and URL-encoded forms, and any token shaped like a `Bearer` or `Token` credential, an `sk-` key, an InvenTree token, a JWT or a URL password, with a marker naming its kind.
+Every string value a process logs SHALL pass one redactor before the line is formed, so each record stays valid JSON. It SHALL replace each auth token or key the process holds (inventory tokens, the development API key, session capabilities, provider keys, connection-string passwords) in raw, escaped and URL-encoded forms, and any `Bearer`, `Token`, `sk-`, InvenTree, JWT or URL-password credential.
 
 #### Scenario: A token inside an error message
 
@@ -101,6 +101,12 @@ Every string a process writes to its log SHALL pass one redactor first. It SHALL
 - **GIVEN** a saved replacement token, and a run that exercises Settings, connection status, a target read failure and an unexpected request error
 - **WHEN** every record the web process wrote is inspected
 - **THEN** none contains the token, raw, JSON-escaped or URL-encoded
+
+#### Scenario: A rejected candidate token
+
+- **GIVEN** Settings receives a candidate read token, and the probe fails with an error that quotes it
+- **WHEN** the failure is logged
+- **THEN** the candidate is replaced by a marker, because it was registered when the request was read, before the probe
 
 #### Scenario: A connection string
 
@@ -126,9 +132,9 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 #### Scenario: Upgrades and abandoned requests
 
-- **GIVEN** a refused WebSocket upgrade, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
+- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
 - **WHEN** each ends
-- **THEN** the refused upgrade has `request_completed` with its status, the accepted upgrade has `request_completed` with status 101, and each abandoned request has exactly one `request_aborted`
+- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
 
 #### Scenario: Refused while draining
 
@@ -208,13 +214,19 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 
 ### Requirement: The development launcher keeps recent logs
 
-`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its development state directory, outside the checkout, creating the directories owner-only. It SHALL keep the ten newest finished runs, never remove a running launcher's run, and never follow a symlink when removing. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
+`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its state directory, refusing a root whose real path is inside the checkout, after passing each line through the same redactor. It SHALL keep the ten newest finished runs, never remove a running launcher's run, and never follow a symlink when removing. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
 
 #### Scenario: Reading a crashed run
 
 - **GIVEN** a `pnpm dev` run whose agent worker exited with an error
 - **WHEN** the developer opens the run's `agents.log`
 - **THEN** it holds every line the worker wrote, including the final failure record
+
+#### Scenario: A raw library print
+
+- **GIVEN** a service whose library prints a raw error containing the development API key and a `Bearer` header
+- **WHEN** the launcher saves that line
+- **THEN** the saved line has both replaced by markers
 
 #### Scenario: Retention with a running launcher
 
@@ -224,6 +236,6 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 
 #### Scenario: Symlinked entries and an unwritable root
 
-- **GIVEN** in turn: a run entry in the log root that is a symlink to another directory, and a log root that cannot be written
+- **GIVEN** in turn: a state directory reached through a symlinked folder that points into the checkout, a run entry in the log root that is a symlink to another directory, and a log root that cannot be written
 - **WHEN** `pnpm dev` starts
-- **THEN** the symlink's target is never touched, and with the unwritable root nothing is saved, the terminal shows one warning and the services start
+- **THEN** the root in the checkout and the unwritable root each save nothing, with one warning, and the services start; the symlinked entry's target is never touched
