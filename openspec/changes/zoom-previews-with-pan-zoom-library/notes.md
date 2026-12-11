@@ -218,6 +218,21 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *The unheard-zoom activity* begins only when no activity and none of our own animations is under way, so our snap after a settle doesn't settle again.
   - *Searches:* `grep -n "sequence\|latest(\|startZoom\|endZoom"` finds nothing left in the controller; the docs were searched for "latest input" and "sequence" (design, tasks, ARCHITECTURE).
 
+- **2026-12-11T17:52+11:00, PR-A review round 3 (a406fb13, Codex GPT-6.2-Sol):** four blocking findings and two non-blocking. Codex confirmed the round-2 stub fixes against 4.4.0 and found no case in which the activity rule itself fails; the findings were at the library's boundary and in the snap.
+  1. **A step whose animation a drag's release dropped never ended.** `handlePanningEnd` sets `animation = null` without settling the promise (807–848), so the step's activity stayed open. Our animations now end on their promise or on the first frame the library has no animation (`untilIdle`).
+  2. **The snap was published before it ran.** A press before its frame left the picture above Fit while the settled zoom said Fit. The snap is now an activity of its own, and the settle is published after it: the end it reached, or the scale an interruption left.
+  3. **A window blur mid-drag left the closed hand on.** The library's blur handler ends the pan without `onPanningStop` (3110–3118). The hand now reads the library's `isPanning` (derived, not stored), and a window blur reads it again on the next frame.
+  4. **The stub's wheel pan didn't cancel the running animation**, as every accepted moving wheel pan does (2338–2353, 2835). It does now, and a pan start cancels it and a drag's release drops it, as the library does.
+  5. *(Non-blocking, fixed)* A ctrl+scroll carried across new content could zoom or settle the new picture. New content now marks the gesture spent: its events are still kept from the page but applied to nothing.
+  6. *(Non-blocking, fixed)* The plan named the settled zoom as the dialog's tab-stop source; it is the shown zoom.
+  - **Shared rule for 1, 3 and round 1's finding 4:** the library sometimes ends something (a pan, an animation) without its usual end signal. State that mirrors the library is now read from it where it can end silently (`isPanning`, `instance.animation`), rather than paired from callbacks or promises.
+  - **Seeded test:** a window blur joins the generated events. The snapped-settle invariant becomes "every settle equals the scale the library had applied when it was published", the property Codex asked for, and nothing settles mid-input. 300 seeds × 300 steps pass. Each of 1, 2, 3 and 5 has a hand-written test that fails on a406fb13's controller.
+- **2026-12-11T17:52+11:00, pre-review impact check for round 4:**
+  - *`untilIdle`* wraps every animation of ours through `own()`: the frame zoom, steps, key pans, Fit and the snap (`grep -n "own(\|apply(" pan-zoom-controller.ts`). Its readers are those callers' ends and `ownAnimations`, which can no longer stay raised by a dropped animation.
+  - *The hand* is derived. `dragging` is gone (`grep -n dragging` finds only the `data-pan` value). Refreshed on transforms, the pan callbacks, a pinch start, a touch cancel and the frame after a blur; the blur listener is removed on unbind.
+  - *The snap* begins an activity, so any input during it defers the settle. `snapping` is cleared by every other `begin()` and by `forgetActivities`, so a later quiet spell can snap again.
+  - *A spent gesture.* Set only by `forgetActivities` while a gesture is owned. Cleared by the next gesture's first event, which chooses a new owner. Read by the stage and holder handlers, which prevent and drop its events.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

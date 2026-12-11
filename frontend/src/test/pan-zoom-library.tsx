@@ -19,6 +19,11 @@
  *   passed, even when the animation is cancelled first (`runZoomAnimation`, 1107–1124). It resolves
  *   at once with no events only from the raw initial state, scale 1 at (0, 0) with our props
  *   (`createState`, 1039–1053; 1290–1297), not from the centred start it animates to;
+ * - a pan start cancels the running animation, resolving its promise (`onPanningStart`, 2853–2882);
+ *   a drag's release drops it without resolving (`handlePanningEnd`, 807–848); a window blur
+ *   ends the pan with no `onPanningStop` (`handleWindowBlur`, 3110–3118); `isPanning` says
+ *   whether a pan is under way;
+ * - an accepted wheel pan with a delta cancels the running animation first (2338–2353, 2835);
  * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086), each
  *   stop firing only for a gesture under way (`onPanningStop`'s `isPanning`, 2913–2928); a pinch
  *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
@@ -124,6 +129,8 @@ export class LibraryStub {
 
     const wrapper = () => this.wrapper
 
+    const panning = () => this.panning
+
     const subscribe = (callback: (state: StubTransform) => void) => this.subscribe(callback)
 
     return {
@@ -135,6 +142,9 @@ export class LibraryStub {
       },
       get wrapperComponent() {
         return wrapper()
+      },
+      get isPanning() {
+        return panning()
       },
       onTransform: subscribe,
     }
@@ -162,6 +172,11 @@ export class LibraryStub {
     const running = this.running
     this.running = null
     running?.resolve()
+  }
+
+  /** Drops the running animation without settling its promise, as a drag's release does. */
+  drop() {
+    this.running = null
   }
 
   /** Runs the animation to its final frame, as the library's last step does. */
@@ -207,9 +222,11 @@ export class LibraryStub {
 
   private track(name: Callback) {
     if (name === 'onPanningStart') {
+      this.cancel()
       this.panning = true
     } else if (name === 'onPanningStop') {
       this.panning = false
+      this.drop()
     } else if (name === 'onPinchStart') {
       this.pinching = true
       this.panning = false
@@ -278,7 +295,16 @@ export function TransformWrapper({
   useLayoutEffect(() => {
     stub.place()
     libraries.push(stub)
-    return () => stub.unmount()
+
+    function handleBlur() {
+      stub.panning = false
+    }
+
+    addEventListener('blur', handleBlur)
+    return () => {
+      removeEventListener('blur', handleBlur)
+      stub.unmount()
+    }
   }, [stub])
 
   const content =
@@ -299,6 +325,7 @@ function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
       event.preventDefault()
     }
     if (event.deltaX !== 0 || event.deltaY !== 0) {
+      stub.cancel()
       stub.fire('onPanningStart', event)
     }
   }

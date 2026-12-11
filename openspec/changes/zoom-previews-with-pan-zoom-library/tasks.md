@@ -132,7 +132,7 @@
 - **Scope and approach:** `components/processing/QuestionFigureDialog.tsx` and its test.
   - The `Canvas` keeps its fitted size and drops `--zoom`.
   - `contentKey` is the picture; Whole photo resizes the content without a new key.
-  - The tab stop comes from the settled zoom.
+  - The tab stop comes from the shown zoom.
 - **Prerequisites:** Task 3.
 - **Acceptance:** the task map's dialog scenarios.
 - **TDD approach:** dialog tests fail first:
