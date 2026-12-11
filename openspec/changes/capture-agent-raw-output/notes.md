@@ -879,3 +879,8 @@ PR-E code review round 24 (at `47c175022`): one finding, fixed.
 1. **P2:** `for…of` advanced the line iterator, and so scanned the next stderr line, before `await slice()`. The first line was thus found in the redaction's unit. `checked` now waits for the slicer first and only then takes the next line. Regression test: with a slicer that refuses at once, the text is never scanned (`indexOf` is counted); it fails with the old order.
 
 Suites: unit 355; PG and process 108.
+
+PR-E code review round 25 (at `bb97b92fd`): one finding and one cleanup.
+
+1. **P2, accepted as a limit, not changed:** `pg_stat_database.numbackends` counts parallel workers, which don't use login slots, so a parallel query at startup can make the check find no room when one is free. Telling them apart needs `backend_type` or `leader_pid` on other roles' rows. The runner role sees both as NULL there; checked on the PostgreSQL 17 test container with an unprivileged role. Seeing them would need `pg_monitor`, a provisioning change. The error only ever refuses: raw output stays off until restart, and logs why. `design.md` lists it under the accepted limits.
+2. **P3:** the stale `TODO(#533)` at `child-lifecycle.ts`'s `recordAccepted` effect is replaced by a comment saying the recorder only copies and counts there. #533 is closed by this PR (`Fixes #533`).
