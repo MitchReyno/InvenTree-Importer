@@ -2482,3 +2482,23 @@ Removing each fix made a test fail. My first mutation for #2 was ineffective bec
 - **`capture.ts`.** `contentOf` and `sortedJson`, whose `drop` parameter was removed, are local.
 - **`processing.ts`.** `jobsProblem` is read by `processingJob`, the steps, `processingProblem` and the frontend fixtures.
 - **`fake-intake.ts`.** `answer` is local.
+
+### PR-E round 32 (2026-12-12, GPT-6.2 Sol, reviewed `610686744`)
+
+Two blocking findings, both fixed, and one Low one, filed.
+
+- **#1, builder-owned fields in Processing overrides.** `processingSnapshot(capture, previousRead)` type-checked and accepted the batch, revision and cursor it sets from Capture. It now refuses an override that sets any of them. `batchRecords`, the only other builder with omitted override keys, already checks against a closed schema.
+- **#2, explicit `undefined`.** `nonJsonPath` passed an explicit `undefined`, so `captureLot({ excluded: undefined })` kept a property that JSON drops. It now refuses any property whose value is not an object, string, number, boolean or null. That covers `undefined`, functions, symbols and bigints, and omitting the field remains the valid control.
+- **#3 (Low, filed as #759).** With no database, the fake reads a pending body before its guards. `TODO(#759)` marks the place. No current client streams a body.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 33
+
+- **Builders and fixtures that spread an optional value as `undefined`.** The contracts suite and the full frontend suite pass, so none do.
+- **A `null` value.** `typeof null` is `'object'`, so it is still allowed where its schema allows it.
+
+### PR-E impact check before round 33
+
+- **`nonJsonPath`.** It is read by `checked` and `checkedPart`, so by every builder and by the fake's checked replies through `checked`.
+- **`processingSnapshot`.** It is read by the Processing steps, which pass no owned fields, and by the frontend fixtures.

@@ -33,6 +33,8 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
   return job
 }
 
+const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']
+
 /**
  * The Processing read of `capture`: its cursor and Capture revision are Capture's, because the
  * server reads both in one transaction and copies them (`processingSnapshot`,
@@ -45,6 +47,13 @@ export function processingSnapshot(
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', capture)
   checkedArgument('ProcessingSnapshot', overrides)
+  // The read's batch, revision and cursor are always Capture's, so an override may not set them.
+  const owned = PROCESSING_OWNED.find((field) => Object.hasOwn(overrides, field))
+  if (owned) {
+    throw new Error(
+      `ProcessingSnapshot refuses the built value: /${owned} is set from the Capture read`,
+    )
+  }
   const read: ProcessingSnapshotDto = checked('ProcessingSnapshot', {
     batch_id: capture.id,
     capture_revision: capture.revision,

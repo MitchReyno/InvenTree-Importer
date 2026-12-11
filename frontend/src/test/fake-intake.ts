@@ -478,6 +478,7 @@ export function fakeIntake(
     const template = templateOf(method, url.pathname)
     const route = routeOf(method, url.pathname)
     // A string or URL input is read at its resolved URL, as the browser resolves it.
+    // TODO(#759): with no database, the body is read before the guards, so a pending body delays their 403.
     const sent = await sentOf(input instanceof Request ? input : url, init)
     const request: FakeRequest = {
       method,

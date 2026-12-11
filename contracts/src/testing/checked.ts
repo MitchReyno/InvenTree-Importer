@@ -22,7 +22,10 @@ export function checked<T>(name: ContractName, value: T): T {
 const partAjv = contractAjv()
 const partValidators = new WeakMap<TSchema, ValidateFunction>()
 
-/** The path of the first value under `value` that is not JSON data, such as a `Map` or `Date`. */
+/**
+ * The path of the first value under `value` that is not JSON data, such as a `Map`, a `Date` or an
+ * explicit `undefined`, which JSON drops from an object and turns to null in an array.
+ */
 function nonJsonPath(
   value: unknown,
   path = '',
@@ -40,6 +43,9 @@ function nonJsonPath(
     return path || '/'
   }
   for (const [key, item] of Object.entries(value)) {
+    if (!['object', 'string', 'number', 'boolean'].includes(typeof item)) {
+      return `${path}/${key}`
+    }
     const found = nonJsonPath(item, `${path}/${key}`, [...ancestors, value])
     if (found !== undefined) {
       return found

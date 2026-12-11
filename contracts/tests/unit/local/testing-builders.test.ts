@@ -382,6 +382,25 @@ test('an array subclass or a cycle in a checked input is refused at its path', (
   assert.doesNotThrow(() => checkedPart('Shared', Type.Object({}), { a: shared, b: shared }))
 })
 
+test('an explicit undefined is refused at its path, while omitting the field passes', () => {
+  assert.throws(
+    () => captureLot({ excluded: undefined }),
+    /CaptureLot refuses the built value: \/excluded is not JSON data/,
+  )
+  assert.doesNotThrow(() => captureLot({}))
+})
+
+test('processingSnapshot refuses a previous read passed as overrides, as it sets those fields', () => {
+  const capture = captureSnapshot()
+  const previous = processingSnapshot(capture)
+  assert.throws(
+    () => processingSnapshot(capture, previous),
+    /ProcessingSnapshot refuses the built value: \/batch_id is set from the Capture read/,
+  )
+  const { batch_id: _b, capture_revision: _r, cursor: _c, ...rest } = previous
+  assert.doesNotThrow(() => processingSnapshot(capture, rest))
+})
+
 test('exactly the Examine job has no subject, as the database requires', () => {
   const capture = captureSnapshot()
   assert.throws(
