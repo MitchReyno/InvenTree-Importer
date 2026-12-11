@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoom-library`.
+The plan merged in #676. PR-A is open as #731 on `feat/zoom-previews-with-pan-zoom-library`.
 
 ## Changes to the plan
 

@@ -164,9 +164,9 @@
 
 - [x] 6.1 Delete the replaced modules and exports, then run the checks above and record the bundle size.
 - [x] 6.2 Update `frontend/ARCHITECTURE.md` for both previews.
-- [ ] 6.3 Run design's production acceptance matrix in headless Chrome and WebKit for Review › Lots, the Processing Images viewer and the question dialog, fix any failure, and attach captures.
-- [ ] 6.4 Record the demo and attach it to the PR.
-- [ ] 6.5 List the manual checks in the PR: a trackpad pinch and two-finger pan, a pinch straight after a page scroll, Safari's real pinch, a phone or tablet, and a pen.
+- [x] 6.3 Run design's production acceptance matrix in headless Chrome and WebKit for Review › Lots, the Processing Images viewer and the question dialog, fix any failure, and attach captures.
+- [x] 6.4 Record the demo and attach it to the PR.
+- [x] 6.5 List the manual checks in the PR: a trackpad pinch and two-finger pan, a pinch straight after a page scroll, Safari's real pinch, a phone or tablet, and a pen.
 
 ## 7. Sync specs and archive
 
