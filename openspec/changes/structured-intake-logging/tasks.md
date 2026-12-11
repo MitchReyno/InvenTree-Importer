@@ -131,7 +131,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - [x] 3.5 Extend the operations process test: saved replacement token, target read failure and forced 500, then the restarted web child's captured stderr (`startWeb` resets it) is scanned for the raw and JSON-escaped token, API key, DB URL and the database password alone.
 - [x] 3.6 Update `intake-server/ARCHITECTURE.md` ("Never echoed": request records exist and carry only the request ID, method, route pattern, status when there is one, and duration) and any test that read the moved lines from stdout.
 - [x] 3.7 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync the `operations-backup-restore` delta into `openspec/specs/operations-backup-restore/spec.md` in this PR, since it is the first to write startup detail that the current main spec forbids (`spec.md:161–163`).
-- [ ] 3.8 Run the verification above and record results on the PR.
+- [x] 3.8 Run the verification above and record results on the PR.
 
 ## 4. Workers, media, review, execution and operations
 
