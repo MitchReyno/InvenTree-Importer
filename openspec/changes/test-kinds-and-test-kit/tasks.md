@@ -301,20 +301,20 @@ Verification rows are numbered in the order of the design's verification table.
   - [x] 4.4.2 Reintroduce the defect and confirm that the `ci` profile finds it and that the printed `{ seed, path }` replays it.
   - [x] 4.4.3 Record the decision in `notes.md`. If the proof fails, swap the module to the mulberry32 fallback with the same interface and remove the dependency.
 
-- [ ] 4.5 Profiles in place.
+- [x] 4.5 Profiles in place.
   - [x] 4.5.1 The pinned `ci` table, logged counts, and `TEST_PROFILE=ci` in `test.yml` and every `intake-database.yml` shard.
   - [x] 4.5.2 The other harnesses' knobs on the profile, and the `SEQUENCE_SEED` fix.
-  - [ ] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
+  - [x] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
 
 - [x] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests. Run the loaded runs with `TEST_PROFILE=ci` and no seed overrides, and compare each run's tuples with the baseline; compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
 
 - [x] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 
-- [ ] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs on PR-D itself with every job reaching its summary and failing only on the known defects `notes.md` lists (#664, #721, #722, #735), and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
+- [x] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs on PR-D itself with every job reaching its summary and failing only on the known defects `notes.md` lists (#664, #721, #722, #735), and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
 
 - [x] 4.9 Update the root `TESTING.md` and each package's `TESTING.md` with the kit and profiles, and write `test-kit/README.md`. `Fixes #425` and `Fixes #484` go in the PR body.
 
-- [ ] 4.10 Independent exact-head review; fix and re-review until clean.
+- [x] 4.10 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 4.11 CI green; merge.
 

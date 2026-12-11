@@ -1492,3 +1492,10 @@ No blocking findings, so the loop has converged. It made two Low findings:
 **Not converging.** Rounds 9–12 each found more gaps in the known-issue record and the PR text, never a code defect. The rule they share: every issue the PR lists matches its field, headings, TODO and record, and every claim in the PR text matches the code. I audited all of them at once before round 12, and fixed round 12's findings in one pass. The final round blocks only on a false claim in a repo file or a broken known-issue rule. PR-body wording is fixed when found, but no longer blocks.
 
 **Impact check.** Every edit is a comment, a doc or an issue field. The TODO comments sit next to code they don't change. `HeaderStatus.test.tsx` passes 84/84, and the kit's `owned.test.ts` 3/3.
+
+### PR-D final CI (2026-12-11, `eed06b50`)
+
+- **Required checks:** all green.
+- **4.5.3:** CI's `ci`-profile executed lines match all 20 baseline variants from `74ca5c06` exactly. The intake job prints some lines twice, because its timing step reruns the suite; the repeats are identical. The kit's own tests print probe lines (`quick`, or one seed each), which are not harnesses.
+- **4.8:** `deep` fails only on #722 (frontend), #721 and #664 (local tiers) and #735 (groups cases 12 and 28). Every job reached its executed-tuples summary.
+- **4.10:** round 13 on `eed06b50` had no blocking findings. This commit, which only ticks tasks and adds this record, landed after it.
