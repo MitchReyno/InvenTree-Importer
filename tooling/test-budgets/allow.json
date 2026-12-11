@@ -56,10 +56,6 @@
     "issue": 671
   },
   {
-    "file": "frontend/src/components/review/records/RecordsStage.test.tsx",
-    "issue": 671
-  },
-  {
     "file": "frontend/src/components/processing/fixtures/ProcessingProof.dom.test.ts",
     "issue": 671
   }
