@@ -14,7 +14,7 @@ import {
   type ConnectionOptions,
 } from '#/db/database.ts'
 
-/** Whether settled turns' records are stored; a worker still stores none without room for its connection. */
+/** Whether settled turns' records are stored; a worker whose startup checks fail still stores none. */
 export const RAW_OUTPUT_RETENTION = true
 /**
  * Raw output's connections: the one `RawOutputConnection`, apart from the turns' pool, which the

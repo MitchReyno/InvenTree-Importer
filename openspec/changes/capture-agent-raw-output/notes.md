@@ -1034,3 +1034,12 @@ PR-F review round 2 (GPT-6.2 Sol, at `f0b3008c4`): one P2 and three P3, all fixe
 4. P3: "deleted by a sweep 14 days after capture" merged the read cutoff and deletion. The requirement now states each.
 
 Impact check: delta and main specs got the same text (`openspec validate --specs` passes). Search for other "failed session" raw output wording: `git grep -n "failed session" openspec/specs/{debug-mode,ui-design-system,agents-overview}` — the remaining matches are scenarios about a failed session's current attempt, which stay true. No code changed.
+
+PR-F review round 3 (GPT-6.2 Sol, at `ffadfa3ba`): three P3 and one non-blocking item, all fixed.
+
+1. The guide said the dialog fails to open without the API grant; it opens and says raw output is unavailable right now.
+2. `docs/agent-sessions.md` and the guide said records are kept 14 days; reads hide them at 14 days and the hourly sweep deletes them later.
+3. The capture requirement promised whole lines; a first or last line longer than its part is kept cut, with a marker (`buildHead`, `buildTail`).
+4. Non-blocking: the delivery checklist in `tasks.md` still had PR-E turning retention on. It now lists PR-E and PR-F apart, and task 7.6 and the overlap check are ticked.
+
+Rounds 2 and 3 both found wording that said more or less than the code does. The shared rule: each sentence PR-F adds states only what the code does, conditions included. Audit against it of every sentence PR-F adds (the constant's comment, `agents/ARCHITECTURE.md`, `docs/agent-sessions.md`, the guide, the spec additions): two more fixed. The constant's comment named only a lack of room, though a failed logging check also stops storage. The guide implied the two limits were the whole logging check, which also refuses `auto_explain`, pgAudit and non-UTF-8 encodings.
