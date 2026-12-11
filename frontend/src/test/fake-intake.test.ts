@@ -738,3 +738,52 @@ test('a JSON body over the server limit on the wire fails the check, even when i
   await send(new Blob([bom]))
   expect(() => intake.check()).toThrow(/BatchCreate json_too_large \(262147 bytes\)/)
 })
+
+const problemsOf = (intake: { check: () => void }) => {
+  try {
+    intake.check()
+    return ''
+  } catch (error) {
+    return String(error)
+  }
+}
+
+test('a JSON body the server parser refuses fails the check on a route with no body schema', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+
+  const check = (body?: string) =>
+    intake
+      .fetch(`${origin}/api/v1/connection-status/check`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      })
+      .catch(() => undefined)
+
+  await check()
+  expect(problemsOf(intake)).not.toMatch(/invalid_json/)
+  await check('{"a":1,"a":2}')
+  expect(problemsOf(intake)).toMatch(
+    /invalid request: POST \/api\/v1\/connection-status\/check invalid_json/,
+  )
+})
+
+test('two requests failing together each record their own failure', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => captureSnapshot())
+  await Promise.all([
+    intake.fetch(`${origin}/api/v1/batches/%ZZ`).catch(() => undefined),
+    intake.fetch(`${origin}/api/v1/unrouted`).catch(() => undefined),
+  ])
+  const problems = problemsOf(intake)
+  expect(problems).toMatch(/fake failed: URIError/)
+  expect(problems).toMatch(/\/api\/v1\/unrouted/)
+})
+
+test('an explicit null signal replaces an aborted Request signal, as fetch does', async () => {
+  const intake = fakeIntake()
+  const controller = new AbortController()
+  controller.abort()
+  const aborted = new Request(`${origin}/api/v1/health`, { signal: controller.signal })
+  expect((await intake.fetch(aborted, { signal: null })).status).toBe(200)
+})

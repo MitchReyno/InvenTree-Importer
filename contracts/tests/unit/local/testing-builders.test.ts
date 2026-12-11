@@ -351,6 +351,16 @@ test('nextCapture refuses a baseline no server holds, even when the step would h
   )
 })
 
+test('a step raise held in a Map is refused, not read as no raise', () => {
+  const lot = captureLot()
+  const before = captureSnapshot({ revision: '2', lots: [lot] })
+  assert.throws(
+    () => nextCapture(before, { events: 1, lots: new Map([[lot.id, 1]]) as never }),
+    /CaptureStep refuses the built value: \/lots is not JSON data/,
+  )
+  assert.equal(nextCapture(before, { events: 1, lots: { [lot.id]: 1 } }).lots[0].revision, '2')
+})
+
 test('continuationFor refuses a flag that is present but not a boolean', () => {
   const view = { session_state: 'failed', attempt_state: 'failed', current: false } as const
   assert.throws(

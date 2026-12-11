@@ -145,6 +145,15 @@ const NETWORK_FAILURE = Symbol('network failure')
 class FakeNetworkFailure extends TypeError {}
 /** A request the browser's fetch itself rejects, such as a body already read; not a fake failure. */
 class FakeFetchRefusal extends TypeError {}
+/** Errors whose problem the fake has already recorded, so they are not recorded twice. */
+const recordedErrors = new WeakSet<object>()
+
+function recorded(error: unknown): object {
+  const marked = typeof error === 'object' && error !== null ? error : new Error(String(error))
+  recordedErrors.add(marked)
+  return marked
+}
+
 /** The server's JSON body limit in bytes (`bodyLimit` in `installContracts`). */
 const JSON_BODY_LIMIT = 262144
 
@@ -382,12 +391,12 @@ export function fakeIntake(
         given = await handler(request)
       } catch (error) {
         problems.push(`handler threw: ${label}: ${String(error)}`)
-        throw error
+        throw recorded(error)
       }
       // An exhausted mock returns nothing; that is a broken test, not a reply.
       if (given === null || typeof given !== 'object') {
         problems.push(`invalid reply: ${label} handler returned ${String(given)}`)
-        throw new Error(`fake_intake_invalid_reply: ${label}`)
+        throw recorded(new Error(`fake_intake_invalid_reply: ${label}`))
       }
       return given as Answer
     }
@@ -421,7 +430,7 @@ export function fakeIntake(
           if (isReply(given) && given.status !== 200) {
             const problem = `invalid reply: GET /api/v1/bootstrap ${given.status} with no database, not a 200 Bootstrap`
             problems.push(problem)
-            throw new Error(`fake_intake_invalid_reply: ${problem}`)
+            throw recorded(new Error(`fake_intake_invalid_reply: ${problem}`))
           }
           return isReply(given) ? given : checkedReply(request, given)
         }
@@ -446,7 +455,7 @@ export function fakeIntake(
     }
     const problem = `unrouted: ${request.method} ${request.path}`
     problems.push(problem)
-    throw new Error(`fake_intake_unrouted: ${request.method} ${request.path}`)
+    throw recorded(new Error(`fake_intake_unrouted: ${request.method} ${request.path}`))
   }
 
   const contractProblem = (name: ContractName, value: unknown) =>
@@ -481,13 +490,17 @@ export function fakeIntake(
     requests.push(request)
 
     const operation = template ? clientOperation(method, template) : undefined
+    const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    // The server parses every JSON body, whatever the route, before routing (`installContracts`).
+    if (media === 'application/json' && sent.refused && !operation?.requestSchema) {
+      problems.push(`invalid request: ${method} ${template ?? url.pathname} ${sent.refused}`)
+    }
     if (operation?.requestSchema && request.body === undefined) {
       problems.push(
         `invalid request: ${method} ${template} ${operation.requestSchema} body missing`,
       )
     } else if (operation?.requestSchema) {
       // The server parses only JSON bodies; any other media type is refused with 400 (`installContracts`).
-      const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
       const refused =
         media !== 'application/json'
           ? `content-type ${media ?? 'absent'}, not application/json`
@@ -504,7 +517,7 @@ export function fakeIntake(
 
     const refuse = (problem: string): never => {
       problems.push(`invalid reply: ${label} ${problem}`)
-      throw new Error(`fake_intake_invalid_reply: ${label}`)
+      throw recorded(new Error(`fake_intake_invalid_reply: ${label}`))
     }
 
     // Header names are case-insensitive: one name given twice would send both values.
@@ -583,7 +596,13 @@ export function fakeIntake(
   // A request counts as in flight from `fetch` until its reply is checked. The app's abort rejects
   // the fetch, as a browser's does, but does not stop the server.
   const fakeFetch: typeof fetch = async (input, init) => {
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    // An explicit `signal: null` replaces a `Request`'s own signal, as fetch does.
+    const signal =
+      init !== undefined && 'signal' in init
+        ? (init.signal ?? undefined)
+        : input instanceof Request
+          ? input.signal
+          : undefined
     signal?.throwIfAborted()
     // `serve` parses the URL, where a failure is recorded; this only labels the request.
     const url = input instanceof Request ? input.url : String(input)
@@ -598,13 +617,12 @@ export function fakeIntake(
     // The server keeps handling a request the client gave up on, so it stays in flight until its
     // reply is checked.
     const served = (async () => {
-      const recorded = problems.length
       try {
         return await serve(input, init)
       } catch (error) {
         // Any failure inside the fake fails `check()`, even when the app swallows the rejection.
         const deliberate = error instanceof FakeNetworkFailure || error instanceof FakeFetchRefusal
-        if (problems.length === recorded && !deliberate) {
+        if (!recordedErrors.has(error as object) && !deliberate) {
           problems.push(`fake failed: ${String(error)}`)
         }
         throw error

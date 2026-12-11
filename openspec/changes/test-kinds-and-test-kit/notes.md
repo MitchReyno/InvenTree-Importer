@@ -2389,3 +2389,27 @@ Removing each fix made a test fail.
 - **`checked.ts`.** `checkedPart` is read by every builder. The contracts and builder-parity tests were run.
 - **`continuation.ts`.** `continuationFor` is read by the builder and session tests.
 - **`fake-intake.ts`.** The `sentOf` and `served` exemptions are read only inside the fake.
+
+### PR-E round 28 (2026-12-12, GPT-6.2 Sol, reviewed `93d3f99b6`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, routes with no body schema.** The server parses every JSON body before routing, so the fake now records a refused JSON body on any route, not only on routes with a request schema.
+- **#2, nested values.** This closes the class at any depth: `checked` and `checkedPart` now refuse any non-JSON value (a `Map`, a `Date` or another class instance) anywhere in the input, naming its path.
+  - `lotGroups` is the one input that is a `Map` by contract. It is taken out of `RecordsOptions` and checked on its own.
+- **#3 (Low, fake-edge).** Each error whose problem the fake has recorded is now marked, replacing the shared problem count. Two concurrent failures each record their own problem.
+- **#4 (Low, fake-edge).** An explicit `signal: null` in `init` replaces a `Request`'s own signal, as fetch does.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 29
+
+- **Callers of `checked` and `checkedPart` with non-JSON values.** Every builder passes plain data. Only `lotGroups` holds a `Map`, and it is excluded and checked on its own.
+- **Bodyless commands.** One with no content type is still accepted, as the server accepts it.
+- **The marking `WeakSet`.** It wraps a thrown primitive in an `Error`, so a handler that throws a string is still recorded once.
+
+### PR-E impact check before round 29
+
+- **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.
+- **`records.ts`.** Read by the builder tests and the frontend Records tests.
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.

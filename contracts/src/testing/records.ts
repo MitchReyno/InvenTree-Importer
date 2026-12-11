@@ -5,16 +5,14 @@ import { BatchMatch } from '../match.ts'
 import { FillSource, type BatchRecordsDto } from '../records.ts'
 import { projectRecords, type RecordsInput } from '../records-projection.ts'
 import { Id, PositivePk } from '../scalars.ts'
-import { checked, checkedPart } from './checked.ts'
+import { checked, checkedArgument, checkedPart } from './checked.ts'
 
 const LotGroup = Type.Object({ lot: Id, ids: Type.Array(Id) })
 
-/** Every option `projectRecords` takes besides the Capture read, closed so a misspelt one is refused. */
+/** Every option `projectRecords` takes besides the Capture read and `lotGroups`, closed against typos. */
 const RecordsOptions = Type.Object(
   {
     processing: Type.Optional(schemas.ProcessingSnapshot),
-    // A Map, which a JSON schema cannot describe; checked below.
-    lotGroups: Type.Optional(Type.Unknown()),
     match: Type.Optional(BatchMatch),
     partImages: Type.Optional(
       Type.Array(Type.Object({ lotId: Id, versionId: Id }, { additionalProperties: false })),
@@ -51,7 +49,13 @@ export function batchRecords(
 ): BatchRecordsDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', capture)
-  checkedPart('RecordsOptions', RecordsOptions, input)
+  // `lotGroups` is a `Map`, which is not JSON data; it is checked on its own below.
+  checkedArgument('RecordsOptions', input)
+  checkedPart(
+    'RecordsOptions',
+    RecordsOptions,
+    Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'lotGroups')),
+  )
   const groups = input.lotGroups
   if (groups !== undefined && groups !== null) {
     if (!(groups instanceof Map)) {

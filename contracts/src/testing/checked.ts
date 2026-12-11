@@ -7,6 +7,10 @@ export type ContractName = keyof typeof schemas
 
 /** The value, once its contract accepts it; otherwise an error listing each refused field. */
 export function checked<T>(name: ContractName, value: T): T {
+  const nonJson = nonJsonPath(value)
+  if (nonJson !== undefined) {
+    throw new Error(`${name} refuses the built value: ${nonJson} is not JSON data`)
+  }
   const issues = validationIssues(name, value)
   if (issues.length > 0) {
     const fields = issues.map((issue) => `${issue.path || '/'} (${issue.rule})`).join(', ')
@@ -18,10 +22,24 @@ export function checked<T>(name: ContractName, value: T): T {
 const partAjv = contractAjv()
 const partValidators = new WeakMap<TSchema, ValidateFunction>()
 
-/**
- * `checked` for a shape that is part of a contract but not a named one, validated as the named
- * contracts are (string lengths count code points, as the server's do).
- */
+/** The path of the first value under `value` that is not JSON data, such as a `Map` or `Date`. */
+function nonJsonPath(value: unknown, path = ''): string | undefined {
+  if (value === null || typeof value !== 'object') {
+    return undefined
+  }
+  const prototype = Object.getPrototypeOf(value)
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+    return path || '/'
+  }
+  for (const [key, item] of Object.entries(value)) {
+    const found = nonJsonPath(item, `${path}/${key}`)
+    if (found !== undefined) {
+      return found
+    }
+  }
+  return undefined
+}
+
 /**
  * Refuses an overrides or options argument that is not a plain object, so `null`, an array or a
  * primitive is named rather than spread as no overrides.
@@ -35,10 +53,18 @@ export function checkedArgument<T>(label: string, value: T): T {
   return value
 }
 
+/**
+ * `checked` for a shape that is part of a contract but not a named one, validated as the named
+ * contracts are (string lengths count code points, as the server's do).
+ */
 export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
-  // AJV reads a `Date` or other class instance as an object; an argument must be plain.
+  // AJV reads a `Map`, `Date` or other class instance as an object, at any depth.
   if (schema.type === 'object') {
     checkedArgument(label, value)
+  }
+  const nonJson = nonJsonPath(value)
+  if (nonJson !== undefined) {
+    throw new Error(`${label} refuses the built value: ${nonJson} is not JSON data`)
   }
   let validate = partValidators.get(schema)
   if (!validate) {
