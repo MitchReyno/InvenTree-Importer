@@ -962,7 +962,7 @@
   },
   {
     "from": "intake-server/tests/pg/inventree-1.5.0-fake.test.ts",
-    "kind": "functional",
+    "kind": "integration",
     "tier": "pg",
     "area": "inventory"
   },

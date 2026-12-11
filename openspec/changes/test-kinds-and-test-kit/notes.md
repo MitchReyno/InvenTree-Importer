@@ -898,3 +898,13 @@ Impact check:
 - Checks passed: placement check, intake typecheck, `lint:tests` and `lint:markdown`; `media-decoder` 114 of 114; `decoder-stop-report` 25 of 25.
 - `pnpm test:tooling` passed 592 of 593. The one failure, `turn-keeper.test.cjs` from `main`'s #651, timed out under the suite's load and passed 31 of 31 alone. It is not touched here.
 - The baseline for task 2.4 moves to the merge's base, `740eff30`.
+
+### PR-B round 5 (2026-12-11, GPT-6.2 Sol, reviewed `363f6915`)
+
+1. **`inventree-1.5.0-fake.test.ts` was functional, though its requests go to the InvenTree fake** (blocking). Round 4's script counted a `fetch` to any `origin`, so `${fake.origin}` and `${earlier.origin}` matched.
+   - The script now counts a `fetch` only when it targets the app's own `config.origin`. Run over every file, that changes this one file alone, so no genuine app request was dropped.
+   - The file is now `integration/pg/inventory/`. `inventory-match-fake.test.ts` no longer matches, so `processing-http.test.ts`, which sends its requests to a raw stub, is the only recorded exception.
+
+No other finding. The reviewer mapped all 374 tests from the base to the head with no tier change, and found no lost assertion in the merge.
+
+Impact check: the move keeps the file's depth. `intake-server/TESTING.md` names the new path, and the placement check passes.
