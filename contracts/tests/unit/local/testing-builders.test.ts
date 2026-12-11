@@ -357,6 +357,10 @@ test('continuationFor refuses a flag that is present but not a boolean', () => {
     () => continuationFor({ ...view, paused: null as never }),
     /continuationFor refuses the built value: \/paused/,
   )
+  assert.throws(
+    () => continuationFor({ ...view, ...({ pausd: true } as object) }),
+    /continuationFor refuses the built value: \/pausd/,
+  )
 })
 
 test('a builder refuses an overrides or options argument that is not an object', () => {
@@ -376,6 +380,19 @@ test('a builder refuses an overrides or options argument that is not an object',
   }
   assert.throws(() => liveReady(null as never), /LiveReads refuses the built value/)
   assert.throws(() => liveChanged(capture, null as never), /LiveTopics refuses the built value/)
+  const date = new Date() as never
+  assert.throws(
+    () => bootstrapReply({}, date),
+    /BootstrapOptions refuses the built value: \/ is not/,
+  )
+  assert.throws(
+    () => batchRecords(capture, date),
+    /RecordsOptions refuses the built value: \/ is not/,
+  )
+  assert.throws(
+    () => liveReady([capture], date),
+    /LiveReadyOptions refuses the built value: \/ is not/,
+  )
   assert.doesNotThrow(() => liveReady([]))
 })
 

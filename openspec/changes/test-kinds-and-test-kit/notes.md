@@ -2365,3 +2365,27 @@ Removing each fix made a test fail.
 - **`checked.ts`.** `checkedArgument` is read by the override builders, which the builder tests cover.
 - **`continuation.ts`.** `continuationFor` is read by the builder tests and the session tests.
 - **`fake-intake.ts`.** `sentOf` is read only by `serve`.
+
+### PR-E round 27 (2026-12-12, GPT-6.2 Sol, reviewed `e43672f78`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, continuation flags.** `continuationFor` refuses a key that is not a view field, so a misspelt flag no longer reads as absent and selects another row.
+- **#2, options arguments.** This closes the class rather than one more case: `checkedPart` now refuses a non-plain value for any object schema. That covers every options container (`BootstrapOptions`, `RecordsOptions`, `LiveReadyOptions`) and any future one.
+- **#3 (Low, fake-edge).** The fake measures the JSON limit on the wire bytes before decoding, as Fastify's `bodyLimit` does.
+- **#4 (Low, fake-edge).** The fake builds the effective request from the original, as fetch does. A `Request` sent once is consumed, and sending it again unchanged rejects with a `TypeError`.
+  - That rejection is exempt from the check, as `networkFailure` is.
+  - A replacement body in `init` still works.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 28
+
+- **The `checkedPart` object check on every object schema.** The schemas involved are capture lots and notes, jobs, attempts, steps, options, the raise maps and `LotGroup`. Every builder test passes, since all of them are given plain objects. A `Map` is never passed to `checkedPart`; `lotGroups` is checked separately.
+- **The consumed body.** Building the request from the original now consumes the caller's `Request`. No app test reuses one; the full frontend suite was run to confirm.
+
+### PR-E impact check before round 28
+
+- **`checked.ts`.** `checkedPart` is read by every builder. The contracts and builder-parity tests were run.
+- **`continuation.ts`.** `continuationFor` is read by the builder and session tests.
+- **`fake-intake.ts`.** The `sentOf` and `served` exemptions are read only inside the fake.

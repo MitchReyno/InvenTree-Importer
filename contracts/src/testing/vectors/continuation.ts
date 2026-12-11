@@ -1,3 +1,4 @@
+import { checkedArgument } from '../checked.ts'
 import type { ProcessingStateDto } from '../../processing.ts'
 import type { SessionStateDto } from '../../sessions.ts'
 import type { SessionContinuationDto } from '../../session-continuation.ts'
@@ -168,6 +169,12 @@ export function continuationFor(
   view: Pick<ContinuationVectorView, 'session_state' | 'attempt_state' | 'current'> &
     Partial<Pick<ContinuationVectorView, 'paused' | 'archived'>>,
 ): SessionContinuationDto {
+  // A misspelt flag would read as absent and pick another row, so only the view's fields pass.
+  checkedArgument('continuationFor', view)
+  const stray = Object.keys(view).find((key) => !(VIEW_FIELDS as readonly string[]).includes(key))
+  if (stray !== undefined) {
+    throw new Error(`continuationFor refuses the built value: /${stray}`)
+  }
   // Only an absent flag defaults; `null` or another value is refused.
   for (const field of ['paused', 'archived'] as const) {
     if (view[field] !== undefined && typeof view[field] !== 'boolean') {

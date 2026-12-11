@@ -143,6 +143,10 @@ const NETWORK_FAILURE = Symbol('network failure')
  */
 /** The `TypeError` fetch rejects with when the network fails; the fake sends it on purpose. */
 class FakeNetworkFailure extends TypeError {}
+/** A request the browser's fetch itself rejects, such as a body already read; not a fake failure. */
+class FakeFetchRefusal extends TypeError {}
+/** The server's JSON body limit in bytes (`bodyLimit` in `installContracts`). */
+const JSON_BODY_LIMIT = 262144
 
 export function networkFailure(message = 'Failed to fetch'): { [NETWORK_FAILURE]: string } {
   return { [NETWORK_FAILURE]: message }
@@ -234,17 +238,27 @@ async function sentOf(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<{ body: unknown; headers: Headers; refused?: string }> {
-  // A replacement body leaves the input's own unread, so only a reused body needs the clone.
-  const request =
-    input instanceof Request && init?.body === undefined
-      ? new Request(input.clone(), init)
-      : new Request(input, init)
+  let request: Request
+  try {
+    // As fetch does, this consumes a `Request`'s own body, so sending it again rejects.
+    request = new Request(input, init)
+  } catch (error) {
+    throw new FakeFetchRefusal(String(error))
+  }
   const bytes = new Uint8Array(await request.arrayBuffer())
   const { headers } = request
   if (bytes.length === 0) {
     return { body: undefined, headers }
   }
-  // The server's JSON parser: fatal UTF-8, then `strictJson` (`installContracts`).
+  // The server's JSON parser: its byte limit on the wire, fatal UTF-8, then `strictJson`
+  // (`installContracts`).
+  if (bytes.length > JSON_BODY_LIMIT) {
+    return {
+      body: new TextDecoder().decode(bytes),
+      headers,
+      refused: `json_too_large (${bytes.length} bytes)`,
+    }
+  }
   try {
     return { body: strictJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), headers }
   } catch (error) {
@@ -589,7 +603,8 @@ export function fakeIntake(
         return await serve(input, init)
       } catch (error) {
         // Any failure inside the fake fails `check()`, even when the app swallows the rejection.
-        if (problems.length === recorded && !(error instanceof FakeNetworkFailure)) {
+        const deliberate = error instanceof FakeNetworkFailure || error instanceof FakeFetchRefusal
+        if (problems.length === recorded && !deliberate) {
           problems.push(`fake failed: ${String(error)}`)
         }
         throw error

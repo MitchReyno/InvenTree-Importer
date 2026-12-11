@@ -36,6 +36,10 @@ export function checkedArgument<T>(label: string, value: T): T {
 }
 
 export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
+  // AJV reads a `Date` or other class instance as an object; an argument must be plain.
+  if (schema.type === 'object') {
+    checkedArgument(label, value)
+  }
   let validate = partValidators.get(schema)
   if (!validate) {
     validate = partAjv.compile(schema)

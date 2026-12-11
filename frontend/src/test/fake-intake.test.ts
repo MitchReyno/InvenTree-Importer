@@ -707,3 +707,34 @@ test('a consumed Request can be sent again with a replacement body, as fetch all
   await original.text()
   expect((await intake.fetch(original, { body: editBody.body })).status).toBe(200)
 })
+
+test('a Request sent once cannot be sent again unchanged, as fetch consumes its body', async () => {
+  const intake = fakeIntake()
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+  const original = new Request(EDIT, editBody)
+  expect((await intake.fetch(original)).status).toBe(200)
+  await expect(intake.fetch(original)).rejects.toThrow(TypeError)
+})
+
+test('a JSON body over the server limit on the wire fails the check, even when it decodes smaller', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches', () => captureSnapshot())
+
+  const json = (length: number) => {
+    const body = JSON.stringify({ title: 'Packets', note: '' })
+    return `${body.slice(0, -1)}${' '.repeat(length - body.length)}}`
+  }
+
+  const send = (body: Blob | string) =>
+    intake.fetch(`${origin}/api/v1/batches`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+
+  await send(json(262144))
+  expect(() => intake.check()).not.toThrow()
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(json(262144))])
+  await send(new Blob([bom]))
+  expect(() => intake.check()).toThrow(/BatchCreate json_too_large \(262147 bytes\)/)
+})
