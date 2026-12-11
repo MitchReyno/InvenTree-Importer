@@ -31,9 +31,9 @@ function readLevel(headers: IncomingHttpHeaders) {
  * A read in the shape the requesting build reads: an older build validates against schemas
  * without a later level's fields and refuses a response with them, so it gets each taken out. A
  * build below level 3 doesn't list `crashed` either, so a continuation stopped `crashed` reads
- * `failed`, which advises the same Start fresh, and the interrupted session it belongs to reads
- * `resume_unavailable`, the state that build already counts as failed. Only the response changes;
- * the retained state doesn't.
+ * `failed`, which advises the same Start fresh; the interrupted session it belongs to reads
+ * `resume_unavailable`, and its interrupted attempt or job `failed`, the states that build already
+ * counts as failed. Only the response changes; the retained state doesn't.
  */
 export function forReadLevel<T>(headers: IncomingHttpHeaders, value: T): T {
   const level = readLevel(headers)
@@ -60,6 +60,10 @@ function within<T>(value: T, level: number): T {
       .map(([key, item]) => {
         if (crashed && key === 'session_state' && item === 'interrupted') {
           return [key, 'resume_unavailable']
+        }
+        // Its Agents row reads an ended attempt by the attempt's own state, so that reads failed.
+        if (crashed && key === 'state' && item === 'interrupted') {
+          return [key, 'failed']
         }
         if (
           key === 'continuation' &&

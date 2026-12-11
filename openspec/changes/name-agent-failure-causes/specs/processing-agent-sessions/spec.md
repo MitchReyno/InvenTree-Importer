@@ -188,7 +188,7 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 
 - **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1 or 2
 - **WHEN** it reads that session, alone or in a lot group
-- **THEN** its continuation is `fresh`, stopped `failed`, with no `lot_group`, and its session state reads `resume_unavailable`, so the tab validates it and shows the session as failed
+- **THEN** its continuation is `fresh`, stopped `failed`, with no `lot_group`, and its session state reads `resume_unavailable` and its attempt's state `failed`, so the tab validates it and shows the session as failed on every surface
 
 ### Requirement: A wake queues only a session owed a turn
 

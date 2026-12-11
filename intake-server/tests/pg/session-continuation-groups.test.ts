@@ -977,6 +977,15 @@ test('a Match-held lot of a crash-limited group reads Waiting on Match from ever
     ?.lots?.find((lot) => lot.job_id === held.job_id)
   assert.equal(listed?.held, true)
   assert.deepEqual(listed?.continuation, expected)
+  const row = list.sessions.find((session) => session.attempt_id === attemptId)!
+  const peer = row.lots!.find((lot) => lot.job_id !== held.job_id && lot.membership === 'active')!
+  // The row is keyed to an unheld lot, which Start fresh takes: its continuation has no refusal
+  // and no standing, and the row's eligibility agrees.
+  assert.notEqual(row.job_id, held.job_id)
+  const unheld = { action: 'fresh', needs: [], stopped: 'crashed', lot_group: true }
+  assert.deepEqual(row.continuation, unheld)
+  assert.deepEqual(row.start_fresh, { allowed: true })
+  assert.deepEqual(peer.continuation, unheld)
   const history = (
     await fixture.http(
       `/batches/${batchId}/processing/${held.job_id}/history?attempt_id=${attemptId}`,

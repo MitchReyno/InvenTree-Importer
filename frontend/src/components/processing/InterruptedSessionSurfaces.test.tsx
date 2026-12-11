@@ -177,6 +177,8 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
           state: 'interrupted',
           session_state: SESSION_STATE[pair],
           continuation: continuation(pair),
+          // An interrupted session can always start fresh, as its continuation (no refusal) says.
+          start_fresh: { allowed: true },
           lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
         }),
       ],
@@ -201,6 +203,7 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
       state: 'interrupted',
       session_state: SESSION_STATE[pair],
       continuation: continuation(pair),
+      start_fresh: { allowed: true },
     })
     const rowFromList = listedSessions([listRow], subjects, new Set([H.lot, lotB]))[0]
     for (const row of [rowFromSnapshot, rowFromList]) {
@@ -286,16 +289,20 @@ it('a lot Match holds reads Waiting on Match from the Processing read and the hi
 })
 
 it('a lot Match holds in a crash-limited group reads Waiting on Match from the snapshot, the list and the history', () => {
-  // As the server gives them: the session's Start fresh advice on each lot, refused while Match
-  // holds one, and the held lot's standing beside it on that lot alone.
+  // As the server gives them (the PG test "a Match-held lot of a crash-limited group reads Waiting
+  // on Match from every view" checks each): Start fresh on each lot, refused for the lot Match
+  // holds, whose standing sits beside it; the unheld lot can start fresh.
   const peerStop = {
     action: 'fresh' as const,
     needs: [],
     stopped: 'crashed' as const,
     lot_group: true as const,
-    fresh_refusal: 'match_waiting' as const,
   }
-  const heldStop = { ...peerStop, lot: { standing: 'held' as const, via: null } }
+  const heldStop = {
+    ...peerStop,
+    fresh_refusal: 'match_waiting' as const,
+    lot: { standing: 'held' as const, via: null },
+  }
   const heldLot: SessionGroupLotDto = {
     ...groupLot(H.lot, 'crash_limited'),
     held: true,
@@ -321,6 +328,7 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match from the s
     state: 'interrupted',
     session_state: 'interrupted',
     continuation: peerStop,
+    start_fresh: { allowed: true },
     lots: [heldLot, peerLot],
   })
   validate('AgentSessionList', sessionList({ sessions: [row] }))

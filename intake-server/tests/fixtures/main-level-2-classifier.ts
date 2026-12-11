@@ -1,10 +1,12 @@
 /**
  * How a level-2 browser build (as shipped on `origin/main` at a05034339) classifies a job's or
- * session's state, copied verbatim from its `frontend/src/header/workSegments.ts` (`RETAINED`,
- * `workState`, `sessionAwareState`, `workPill`), with its types reduced to strings. Tests run it
+ * session's state: its shipped selectors, copied verbatim with their types reduced to strings
+ * (`workSegments.ts`'s `RETAINED`, `workState`, `sessionAwareState` and `workPill`, then each
+ * selector below, named by its file). Tests run it
  * on this server's level-2 responses to check what an open older tab shows.
  */
-type WorkState = 'queued' | 'working' | 'waiting_for_you' | 'done' | 'failed' | 'not_started' | 'paused'
+type WorkState =
+  'queued' | 'working' | 'waiting_for_you' | 'done' | 'failed' | 'not_started' | 'paused'
 
 const RETAINED: Record<string, WorkState> = {
   queued: 'queued',
@@ -66,3 +68,74 @@ export function workPill(
     ? { state: workState(own, context), label: 'Interrupted' }
     : { state: workState(own, context) }
 }
+
+// From `frontend/src/agents/session-list.ts` and `frontend/src/components/agents/AgentSessionCell.tsx`.
+
+/** Session states stopped until the operator acts: a message resumes `interrupted`; the rest need a fresh conversation. */
+export const NEEDS_RECOVERY = new Set([
+  'failed',
+  'interrupted',
+  'resume_unavailable',
+  'waiting_for_login',
+])
+
+/** Whether a session's current attempt failed or stopped in a way that offers recovery. */
+export function needsRecovery(session: { state: string; session_state: string | null }) {
+  return NEEDS_RECOVERY.has(session.session_state ?? session.state)
+}
+
+export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])
+
+// From `frontend/src/components/agents/AgentSessionTable.tsx`.
+
+/** A session row's state word: its current attempt's own state, paused while its batch is. */
+export function rowState(session: {
+  state: string
+  session_state: string | null
+  paused?: boolean
+}): WorkState {
+  // An ended attempt's own state is the outcome, even while its worker still holds the slot.
+  if (ENDED.has(session.state)) {
+    return workState(session.state)
+  }
+  if (session.paused && session.session_state !== 'finished') {
+    return 'paused'
+  }
+  return workState(session.session_state ?? session.state)
+}
+
+// From `frontend/src/processing/lot-steps.ts` (the Examine lead summary) and
+// `frontend/src/components/processing/SessionRowItem.tsx` (a Processing session row, whose state
+// is the session's own state).
+
+export function leadState(lead: { state: string; session_state?: string | null }) {
+  return workState(lead.session_state ?? lead.state)
+}
+
+export function sessionRowPill(sessionState: string) {
+  return workPill(sessionState, null)
+}
+
+// From `frontend/src/components/agents/SessionFailureDetails.tsx`, `frontend/src/processing/source.ts`
+// and `frontend/src/components/processing/ProcessingWorkspace.tsx`: whether the session page and
+// drawer show it failed, whether Processing treats it as ended, and whether its card offers Start
+// fresh.
+export const FAILED_SESSION_STATES = new Set([
+  'failed',
+  'interrupted',
+  'resume_unavailable',
+  'waiting_for_login',
+])
+export const ENDED_SESSIONS: ReadonlySet<string> = new Set([
+  'cancelled',
+  'cancelling',
+  'failed',
+  'resume_unavailable',
+])
+export const RECOVERABLE: ReadonlySet<string> = new Set([
+  'cancelled',
+  'failed',
+  'interrupted',
+  'resume_unavailable',
+  'waiting_for_login',
+])

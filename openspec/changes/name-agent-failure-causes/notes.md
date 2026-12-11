@@ -1696,3 +1696,26 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 16 (at 1852c82d)
+
+Three findings introduced by this branch (one High); fixed here.
+
+### Findings and decisions
+
+1. **High: an old Agents tab still badged a crash-limited session Waiting for you.** Main's Agents table reads an ended attempt by the attempt's own `state` and ignores `session_state`. Below level 3, `forReadLevel` now also sends `failed` for the `state` of an object whose continuation is stopped `crashed` and whose state is `interrupted` (the Agents row's attempt, the Processing job, the history attempt, a group lot's job), beside `resume_unavailable` for its `session_state`; retained state is unchanged. The fixture `tests/fixtures/main-level-2-classifier.ts` now copies main's shipped selectors verbatim: `workSegments.ts`' classifier; the Agents table's `rowState` with `ENDED`; `session-list.ts`' `needsRecovery`; the Examine lead summary; Processing's session row pill; and the sets that decide the session page's failed header, Processing's ended sessions and the card's Start fresh (`FAILED_SESSION_STATES`, `ENDED_SESSIONS`, `RECOVERABLE`). The PG test runs every one of them on every object with a state and session state in the level-1 and level-2 reads; all say failed. Mutation RL5 (no `state` projection) fails it at the Agents row.
+   Main's other readers, by grepping its frontend for `workPill(`, `workState(`, `sessionAwareState(`, `needsRecovery(`, `NEEDS_RECOVERY`, `FAILED_SESSION_STATES`, `RECOVERABLE`, `ENDED.has` and `ENDED_SESSIONS`: `AgentSessionCell` (`needsRecovery`, covered), `SessionRowItem` (`NEEDS_RECOVERY` on the session state, covered by `needsRecovery`'s set), `AttemptDivider`, `SessionPageHeader` and `SessionPanel` (`FAILED_SESSION_STATES`, covered), `ProcessingWorkspace` (`RECOVERABLE`, covered), `RecordsStage` and `subjectStatuses` (`ENDED_SESSIONS`, covered), `lot-steps.ts` and `source.ts` counts (`sessionAwareState`/`workPill`, covered), `ProcessingJobCard` and `LotStatusPill` (`workPill`, covered). The header's work items and steps read the server's `resume_unavailable` flag, which this server already sets; `ActivityPopover`'s `stateWord` is the raw diagnostic word; `workSummary.ts` counts header sessions not among the work items, and a crash-limited session's job is a work item with that flag; `EarlierAttempts` reads past attempts, which the crash limit doesn't change; `AgentLine` shows only status lines `subjectStatuses` keeps, and it drops a `resume_unavailable` session.
+2. **The held-lot fixture's Agents row was impossible.** The PG held-lot test now asserts the server's row: keyed to an unheld lot, whose continuation (`fresh`, stopped `crashed`, `lot_group`) has no refusal, with `start_fresh: {allowed: true}`; only the held lot's continuation carries `match_waiting` and its standing. The frontend fixture now matches it. Every row fixture in this PR's frontend tests was checked for `start_fresh` against its continuation: the surfaces test's other rows are interrupted sessions with no refusal, so they now say `allowed: true` too (the helper's default, `session_not_replaceable`, is a running or queued session's).
+3. **The instruction docs named the wrong gate.** `agents/ARCHITECTURE.md` now names both gates: the sweep selects only sessions in batches that aren't paused or archived (`wakePendingSessions`), and each wake asks `resumeOwed`, which refuses a crash-limited session and one owed no turn.
+
+### Mutations (round 16)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL5 | No `state` projection below level 3 | "the sweep stops waking a session whose turns keep crashing on the same message" (main's Agents row says waiting) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

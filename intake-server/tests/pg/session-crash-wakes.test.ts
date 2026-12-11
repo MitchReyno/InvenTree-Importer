@@ -15,7 +15,7 @@ import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
-import { workPill as mainWorkPill } from '../fixtures/main-level-2-classifier.ts'
+import * as main from '../fixtures/main-level-2-classifier.ts'
 import { photoWithNote, type Fixture } from '../support/lot-pipeline.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
@@ -226,17 +226,24 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
             text,
             current
               .replaceAll('"stopped":"crashed"', '"stopped":"failed"')
-              .replaceAll('"session_state":"interrupted"', '"session_state":"resume_unavailable"'),
+              .replaceAll('"session_state":"interrupted"', '"session_state":"resume_unavailable"')
+              .replaceAll('"state":"interrupted"', '"state":"failed"'),
             path,
           )
         }
-        // What an open tab of that build shows: its own classifier (main's, saved) says failed.
-        for (const shown of sessionStates(older.value)) {
-          assert.equal(
-            mainWorkPill(shown.state, shown.session_state).state,
-            'failed',
-            `${path} at level ${level}: ${JSON.stringify(shown)}`,
-          )
+        // What an open tab of that build shows: its own selectors (main's, saved) all say failed.
+        const shownStates = sessionStates(older.value)
+        assert.ok(shownStates.length > 0, path)
+        for (const shown of shownStates) {
+          const label = `${path} at level ${level}: ${JSON.stringify(shown)}`
+          assert.equal(main.workPill(shown.state, shown.session_state).state, 'failed', label)
+          assert.equal(main.rowState(shown), 'failed', `${label}: Agents row`)
+          assert.equal(main.needsRecovery(shown), true, `${label}: Agents recovery`)
+          assert.equal(main.sessionRowPill(shown.session_state).state, 'failed', `${label}: row`)
+          assert.equal(main.leadState(shown), 'failed', `${label}: lead summary`)
+          assert.ok(main.FAILED_SESSION_STATES.has(shown.session_state), `${label}: page`)
+          assert.ok(main.ENDED_SESSIONS.has(shown.session_state), `${label}: ended`)
+          assert.ok(main.RECOVERABLE.has(shown.session_state), `${label}: Start fresh`)
         }
       }
     }
