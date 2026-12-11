@@ -310,7 +310,7 @@ Ready versions decoded before renditions existed SHALL gain renditions rendered 
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
+The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's settled zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. While a sharper image loads, the viewer SHALL keep showing the one it has, never a blank frame, and if the sharper image fails it SHALL keep showing the one it has. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
 
 #### Scenario: Thumbnail surfaces
 
@@ -339,14 +339,14 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 #### Scenario: Viewer zoom
 
 - **GIVEN** the evidence viewer open on a 4032 × 3024 photo
-- **WHEN** its zoom, rounded up to the next 0.5 step, × rendered width × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
+- **WHEN** its Fit width × its settled zoom rounded up to the next 0.5 step × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
 - **THEN** it shows the `view` rendition or smaller while at or below that width, and loads the full-resolution page once it exceeds it.
 
 #### Scenario: A smooth zoom requests images by step
 
-- **GIVEN** the evidence viewer whose page renders 345 px wide at Fit, at a device pixel ratio of 3
-- **WHEN** a wheel zoom moves smoothly from 100 % to 140 %
-- **THEN** the requested image size follows 150 %, the next 0.5 step, and changes only when the zoom crosses a step.
+- **GIVEN** the evidence viewer whose page renders 345 px wide at Fit, at a device pixel ratio of 3, showing its `view` rendition
+- **WHEN** a pinch zoom moves smoothly from 100 % to 240 % and stops
+- **THEN** no larger image is requested during the pinch; once it stops, the request follows 250 %, the next 0.5 step, which needs 2588 pixels and so the full-resolution page, and the photo keeps showing the `view` rendition until the full-resolution page has loaded.
 
 #### Scenario: Viewer on a high-density screen
 

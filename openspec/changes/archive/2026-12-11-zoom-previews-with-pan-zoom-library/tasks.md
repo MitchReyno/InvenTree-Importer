@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Reuse recommendation: adopt `react-zoom-pan-pinch` 4.4.0 for rendering, panning, momentum, touch, double-click and click suppression. Keep our own wheel rule, Safari pinch, zoom settling, buttons and keys.
 - Design: [design.md](design.md): D1–D7, built on the prototype's observations O1–O16.
 - Specs: one RENAMED and four MODIFIED requirements in [photo-framing](specs/photo-framing/spec.md); one MODIFIED requirement in [capture-media](specs/capture-media/spec.md).
-- Change name: `zoom-previews-with-pan-zoom-library`. Item: BI-057 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Change name: `zoom-previews-with-pan-zoom-library`. Item: BI-057 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
 
@@ -59,7 +59,7 @@
   - in `media/zoom.ts`: `wheelOwner` rewritten, and new `wheelZoom` and `boundedTransform`;
   - `media/wheel-gesture.ts` reused.
 - **Prerequisites:** Task 1.
-- **Acceptance:** D1–D3, and the state table's rows for the library transform, the shown and settled zoom, the zoom sequence, the wheel gesture, the zoom holder and the Safari pinch.
+- **Acceptance:** D1–D3, and the state table's rows for the library transform, the shown and settled zoom, the zoom activities, the wheel gesture, the zoom holder and the Safari pinch.
 - **TDD approach:** tests fail first, on behaviour:
   - the `wheelOwner` rows, `wheelZoom` for each `deltaMode`, and `boundedTransform` at both ends;
   - native events not reaching the library, and zoom and pan events prevented;
@@ -78,9 +78,9 @@
   - The adapted seeded sequence test over twenty seeds.
 - **Risks and decisions:** jsdom has no layout or transforms, so movement is proven in the browser (task 6).
 
-- [ ] 2.1 RED: write the tests above; see them fail for the intended reasons.
-- [ ] 2.2 GREEN: add the dependency and implement `PanZoomStage` and the `zoom.ts` rules.
-- [ ] 2.3 Adapt the seeded sequence test, and run twenty seeds.
+- [x] 2.1 RED: write the tests above; see them fail for the intended reasons.
+- [x] 2.2 GREEN: add the dependency and implement `PanZoomStage` and the `zoom.ts` rules.
+- [x] 2.3 Adapt the seeded sequence test, and run twenty seeds.
 
 ## 3. Buttons and keys
 
@@ -97,8 +97,8 @@
   - keys from descendants are ignored.
 - **Verification:** `PanZoomStage.test.tsx`; the seeded test gains button and key events.
 
-- [ ] 3.1 RED: write the tests; see them fail.
-- [ ] 3.2 GREEN: implement `step`, `fit` and the keys.
+- [x] 3.1 RED: write the tests; see them fail.
+- [x] 3.2 GREEN: implement `step`, `fit` and the keys.
 
 ## 4. Evidence viewer
 
@@ -121,9 +121,9 @@
 - **Verification:** the viewer, Images and Review tests. The existing fit, density and `needsFullResolution` tests pass unchanged.
 - **Risks and decisions:** the rail, fit and strip rules don't change.
 
-- [ ] 4.1 RED: update the viewer tests; see them fail.
-- [ ] 4.2 GREEN: wire `PanZoomStage`, the buttons, the settled request, the announcement and the label ("Evidence image; pinch or ctrl+scroll to zoom, scroll or drag to move").
-- [ ] 4.3 Run the viewer, Images and Review tests.
+- [x] 4.1 RED: update the viewer tests; see them fail.
+- [x] 4.2 GREEN: wire `PanZoomStage`, the buttons, the settled request, the announcement and the label ("Evidence image; pinch or ctrl+scroll to zoom, scroll or drag to move").
+- [x] 4.3 Run the viewer, Images and Review tests.
 
 ## 5. Question picture dialog
 
@@ -132,7 +132,7 @@
 - **Scope and approach:** `components/processing/QuestionFigureDialog.tsx` and its test.
   - The `Canvas` keeps its fitted size and drops `--zoom`.
   - `contentKey` is the picture; Whole photo resizes the content without a new key.
-  - The tab stop comes from the settled zoom.
+  - The tab stop comes from the shown zoom.
 - **Prerequisites:** Task 3.
 - **Acceptance:** the task map's dialog scenarios.
 - **TDD approach:** dialog tests fail first:
@@ -143,9 +143,9 @@
 - **Verification:** the processing tests.
 - **Risks and decisions:** the dialog's focus order doesn't change.
 
-- [ ] 5.1 RED: update the dialog tests; see them fail.
-- [ ] 5.2 GREEN: wire `PanZoomStage`, the buttons and the tab stop; remove `--zoom`.
-- [ ] 5.3 Run the processing tests.
+- [x] 5.1 RED: update the dialog tests; see them fail.
+- [x] 5.2 GREEN: wire `PanZoomStage`, the buttons and the tab stop; remove `--zoom`.
+- [x] 5.3 Run the processing tests.
 
 ## 6. Remove the replaced code, update docs, check in the browser
 
@@ -162,11 +162,11 @@
   - headless Chrome and WebKit on the fixture pages;
   - a demo recording with the `demo-record` skill (1920 × 1080, silent, title and end cards).
 
-- [ ] 6.1 Delete the replaced modules and exports, then run the checks above and record the bundle size.
-- [ ] 6.2 Update `frontend/ARCHITECTURE.md` for both previews.
-- [ ] 6.3 Run design's production acceptance matrix in headless Chrome and WebKit for Review › Lots, the Processing Images viewer and the question dialog, fix any failure, and attach captures.
-- [ ] 6.4 Record the demo and attach it to the PR.
-- [ ] 6.5 List the manual checks in the PR: a trackpad pinch and two-finger pan, a pinch straight after a page scroll, Safari's real pinch, a phone or tablet, and a pen.
+- [x] 6.1 Delete the replaced modules and exports, then run the checks above and record the bundle size.
+- [x] 6.2 Update `frontend/ARCHITECTURE.md` for both previews.
+- [x] 6.3 Run design's production acceptance matrix in headless Chrome and WebKit for Review › Lots, the Processing Images viewer and the question dialog, fix any failure, and attach captures.
+- [x] 6.4 Record the demo and attach it to the PR.
+- [x] 6.5 List the manual checks in the PR: a trackpad pinch and two-finger pan, a pinch straight after a page scroll, Safari's real pinch, a phone or tablet, and a pen.
 
 ## 7. Sync specs and archive
 
@@ -179,9 +179,9 @@
   - the archive output shows both deltas applied, and no delta remains pending;
   - no unchecked box.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
-- [ ] 7.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas. Confirm from the output that the RENAMED requirement and every MODIFIED one applied. If the sync is refused or conflicts, stop and resolve it before archiving.
-- [ ] 7.3 Record final open items in `notes.md`, archive the change, update the index link, and set BI-057 to Done with its evidence.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
+- [x] 7.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas. Confirm from the output that the RENAMED requirement and every MODIFIED one applied. If the sync is refused or conflicts, stop and resolve it before archiving.
+- [x] 7.3 Record final open items in `notes.md`, archive the change, update the index link, and set BI-057 to Done with its evidence.
 
 ## Delivery evidence and lifecycle follow-up
 

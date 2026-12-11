@@ -16,8 +16,8 @@ The outcome: both previews pan, fling, pinch and animate through a maintained li
 ## Change identity and linked items
 
 - Change: `zoom-previews-with-pan-zoom-library`
-- Item: BI-057 — Zoom previews with a pan-and-zoom library, in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
-- Follows BI-047 ([archived change](../archive/2026-12-11-zoom-previews-by-wheel-and-drag/)), whose requirements this change modifies.
+- Item: BI-057 — Zoom previews with a pan-and-zoom library, in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
+- Follows BI-047 ([archived change](../2026-12-11-zoom-previews-by-wheel-and-drag/)), whose requirements this change modifies.
 
 ## Current behavior and evidence
 
@@ -39,7 +39,7 @@ The outcome: both previews pan, fling, pinch and animate through a maintained li
   - a portrait or landscape page shows whole.
 - **Image quality:** the viewer requests the image at `fit.width × requestZoom(zoom)` (`sizes`, `needsFullResolution`), so the browser fetches a sharper source at each half step.
 - **Dialog keys:** at Fit the arrow keys change picture, and zoomed they scroll the focused stage.
-- **Requirements:** BI-047's four requirements in [photo-framing](../../specs/photo-framing/spec.md) and "Media previews fit their surface" in [capture-media](../../specs/capture-media/spec.md).
+- **Requirements:** BI-047's four requirements in [photo-framing](../../../specs/photo-framing/spec.md) and "Media previews fit their surface" in [capture-media](../../../specs/capture-media/spec.md).
 
 ## Scope and non-goals
 
