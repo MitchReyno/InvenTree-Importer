@@ -493,11 +493,17 @@ test(
       const other = join(fixture.root, 'other-target-gate')
       await mkdir(join(other, 'witnesses'), { recursive: true, mode: 0o700 })
       await writeFile(join(other, 'activation.json'), '{}', { mode: 0o600 })
+      const otherGate = async () => ({
+        root: (await readdir(other)).sort(),
+        witnesses: (await readdir(join(other, 'witnesses'))).sort(),
+      })
       for (const configDir of [other, join(other, 'witnesses'), join(fixture.root, 'missing')]) {
+        const otherBefore = await otherGate()
         assert.equal(
           await refusalCode(activate(fixture, { configDir })),
           'effects_runner_configuration_directory_refused',
         )
+        assert.deepEqual(await otherGate(), otherBefore, 'nothing written in the other gate')
       }
       // A symlinked alias of the gate is the gate.
       const alias = join(fixture.root, 'gate-alias')
@@ -989,6 +995,80 @@ test(
       )
     } finally {
       await fresh.dispose()
+    }
+  },
+)
+
+test(
+  'a partial witness appearing between the checks and the switch is refused inside the switch, recording no switch',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const code = await refusalCode(
+        activate(fixture, {}, undefined, undefined, undefined, async () => {
+          // An earlier writer that stopped mid-write leaves a witness the /3 writer would refuse.
+          await writeFile(
+            join(fixture.gateRoot, 'witnesses', `${randomUUID()}.json`),
+            '{"intentI',
+            {
+              mode: 0o600,
+            },
+          )
+        }),
+      )
+      assert.equal(code, 'claim_location_witnesses_refused')
+      const state = await activationState(fixture)
+      assert.equal(state.cutovers.length, 1, 'the fence stays')
+      assert.equal(state.switches.length, 0, 'no switch')
+      assert.equal(state.retirements.length, 0, 'no retirement')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a configuration the runner would refuse as too large once written is refused before anything is written',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      // The earlier configuration fits the runner's 16 KiB limit; adding `verifyOnly` doesn't.
+      const config = join(fixture.root, 'runner-large.json')
+      const write = async (padding: number) => {
+        const profile = {
+          ...fixture.runnerConfig.profile,
+          protectedOrigins: [
+            ...fixture.runnerConfig.profile.protectedOrigins,
+            `https://protected.example/${'a'.repeat(padding)}`,
+          ],
+        }
+        await writeFile(config, JSON.stringify({ ...fixture.runnerConfig, profile }), {
+          mode: 0o600,
+        })
+        return Buffer.byteLength(JSON.stringify(await readRunnerConfig(config)))
+      }
+      const target = 16384 - 10
+      let padding = 1000
+      padding += target - (await write(padding))
+      assert.equal(await write(padding), target)
+      assert.ok(
+        Buffer.byteLength(
+          JSON.stringify({ ...(await readRunnerConfig(config)), verifyOnly: true }),
+        ) > 16384,
+      )
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: config })),
+        'effects_runner_configuration_invalid',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      await noFence(fixture)
+    } finally {
+      await fixture.dispose()
     }
   },
 )

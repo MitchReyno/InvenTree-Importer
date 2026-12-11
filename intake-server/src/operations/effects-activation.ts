@@ -21,7 +21,7 @@ import {
 import { executorTransaction } from '#/execution/transaction.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
 
 /**
  * Whether this build may activate a target's `/3` effects deployment. Shipped false: no target
@@ -524,11 +524,20 @@ async function writeConfigs(
   outputs: { stage: string; verify: string },
   configs: ReturnType<typeof runnerConfigs>,
 ) {
+  const planned = [
+    [outputs.stage, JSON.stringify(configs.stage)],
+    [outputs.verify, JSON.stringify(configs.verify)],
+  ] as const
+  // The exact bytes to write, through the runner's own limits, so it can read what is written.
+  for (const [, bytes] of planned) {
+    try {
+      parseRunnerConfig(bytes)
+    } catch {
+      throw new Error('effects_runner_configuration_invalid')
+    }
+  }
   const written: string[] = []
-  for (const [path, config] of [
-    [outputs.stage, configs.stage],
-    [outputs.verify, configs.verify],
-  ] as const) {
+  for (const [path, bytes] of planned) {
     // lstat, not open: a dangling symlink occupies the path though it opens nothing.
     const present = await lstat(path).then(
       () => true,
@@ -542,12 +551,12 @@ async function writeConfigs(
     if (present) {
       // Read as the runner reads it (a regular private file), so an entry it would refuse is refused now.
       const existing = await readRunnerConfig(path)
-      if (canonical(existing) !== canonical(config)) {
+      if (canonical(existing) !== canonical(strictJson(bytes))) {
         throw new Error('effects_runner_configuration_conflict')
       }
       continue
     }
-    await publishExclusive(path, JSON.stringify(config)).catch(async (error: { code?: string }) => {
+    await publishExclusive(path, bytes).catch(async (error: { code?: string }) => {
       // Leave nothing half done: the other configuration, if written, goes too.
       for (const done of written) {
         await unlink(done).catch(() => undefined)

@@ -1,14 +1,17 @@
 import { constants } from 'node:fs'
-import { access, readFile } from 'node:fs/promises'
+import { access, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Pool } from 'pg'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.ts'
 import { replaceDurably } from '#/execution/ownership.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
-import { activateEffectsDeployment } from '#/operations/effects-activation.ts'
+import {
+  activateEffectsDeployment,
+  effectsRunnerConfigNames,
+} from '#/operations/effects-activation.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
-import { readDevState, type FakeDevState } from './state.ts'
+import { parseDevState, readDevState, type FakeDevState } from './state.ts'
 
 /**
  * Moves `pnpm dev`'s owned fake from `owned-fake-effects/1` to `/3` through the packaged
@@ -50,17 +53,35 @@ export async function migrateDevEffects(
     { runnerConfigPath: state.runnerConfigPath, actorId: state.identity.actor },
     options,
   )
+  // The state keeps its own `retained/` spellings, which must name the files the command wrote at
+  // their resolved paths.
+  const names = effectsRunnerConfigNames(result.deploymentId)
+  const paths = {
+    stage: join(root, 'retained', names.stage),
+    verify: join(root, 'retained', names.verify),
+  }
+  for (const [spelled, written] of [
+    [paths.stage, result.stageRunnerConfigPath],
+    [paths.verify, result.verifyRunnerConfigPath],
+  ]) {
+    if ((await realpath(spelled)) !== (await realpath(written))) {
+      throw new Error('development_state_paths_changed')
+    }
+  }
   const migrated: FakeDevState = {
     ...state,
-    runnerConfig: await readRunnerConfig(result.stageRunnerConfigPath),
-    runnerConfigPath: result.stageRunnerConfigPath,
-    verifyRunnerConfigPath: result.verifyRunnerConfigPath,
+    runnerConfig: await readRunnerConfig(paths.stage),
+    runnerConfigPath: paths.stage,
+    verifyRunnerConfigPath: paths.verify,
   }
+  const migratedBytes = JSON.stringify(migrated)
+  // Only a state its own reader accepts replaces the current one.
+  await parseDevState(root, migratedBytes)
   // Setup alone writes the dev state, under the launcher's lock; a state that changed since it was
   // read is not the one this migration was planned from.
   if ((await readFile(join(root, 'app.json'), 'utf8')) !== stateBytes) {
     throw new Error('development_state_changed')
   }
-  await replaceDurably(join(root, 'app.json'), JSON.stringify(migrated))
+  await replaceDurably(join(root, 'app.json'), migratedBytes)
   return 'migrated'
 }

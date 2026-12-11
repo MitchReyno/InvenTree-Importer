@@ -1,7 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
@@ -17,7 +27,7 @@ import { approved, dispatch, prepared, recover, run, start } from '../support/ef
  * A stock `owned-fake-effects/1` development state, as `dev/setup.ts`'s first setup writes it, over
  * a disposable fixture database and owned fake.
  */
-async function stockDevState() {
+async function stockDevState(options: { symlinkedRetained?: boolean } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-dev-effects-')))
   const retained = join(root, 'retained')
   await mkdir(retained, { mode: 0o700 })
@@ -36,8 +46,19 @@ async function stockDevState() {
     channelSecret: randomBytes(32).toString('hex'),
   }
   await writeFile(join(root, 'app.json'), JSON.stringify(state), { mode: 0o600 })
-  const read = (await readDevState(root)) as FakeDevState
-  assert.equal(read.runnerConfig.profile.effectsCapability, EFFECTS_CAPABILITY)
+  try {
+    if (options.symlinkedRetained) {
+      // Retained data moved to another volume after setup, reached through a symlink.
+      await rename(retained, join(root, 'retained-volume'))
+      await symlink(join(root, 'retained-volume'), retained)
+    }
+    const read = (await readDevState(root)) as FakeDevState
+    assert.equal(read.runnerConfig.profile.effectsCapability, EFFECTS_CAPABILITY)
+  } catch (error) {
+    // The fixture's servers would otherwise keep the test process alive.
+    await fixture.dispose()
+    throw error
+  }
   return {
     root,
     fixture,
@@ -190,6 +211,24 @@ test(
       await assert.rejects(dev.migrate(), /invalid_dev_profile/)
       assert.deepEqual(await dev.files(), files)
       assert.deepEqual(await dev.rows(), rows)
+    } finally {
+      await dev.dispose()
+    }
+  },
+)
+
+test(
+  'enabled, a dev state whose retained/ is a symlink migrates to a state its own reader accepts',
+  { timeout: 120000 },
+  async () => {
+    const dev = await stockDevState({ symlinkedRetained: true })
+    try {
+      assert.equal(await dev.migrate(), 'migrated')
+      const state = (await readDevState(dev.root)) as FakeDevState
+      assert.equal(state.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
+      assert.ok(state.runnerConfigPath.startsWith(join(dev.root, 'retained') + '/'))
+      assert.ok(state.verifyRunnerConfigPath?.startsWith(join(dev.root, 'retained') + '/'))
+      assert.equal(await dev.migrate(), 'current')
     } finally {
       await dev.dispose()
     }

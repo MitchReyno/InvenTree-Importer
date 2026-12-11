@@ -681,6 +681,43 @@ The output-parent repoint race stays deferred, as before: a Low known issue at m
 
 Checks on the redesign: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 83 of 83.
 
+### Review round 6 (`1895fdde`, 2026-12-11)
+
+Six blocking findings, sorted under Mitch's runtime-guard review bar: guard escapes block only on ordinary paths, and rarer routes become Low known issues. Four are fixed and two deferred.
+
+**Review bar for round 7 (final):** only ordinary operator paths block. Rare storage, restore-copy and concurrent-external-change routes become Low known issues.
+
+**Fixed:**
+
+1. **An earlier writer could invalidate the witness check before the switch.** A writer draining after the checks could stop mid-witness, be reaped and release its claim, and the switch would then commit. Now `switchEffectsDeployment`, given the caller's `claimRoot`, reconciles that gate's journal again with `reconcileWitnesses`. This runs under the target lock, after the dispatch and host-claim checks and before any retirement or switch is written, and refuses with `claim_location_witnesses_refused`. Regression: a partial witness written between the checks and the switch is refused, with the fence kept and no switch or retirement recorded.
+3. **The dev migration could write an `app.json` its own reader rejects.** With `retained/` symlinked to another volume, the command returns resolved paths, which the reader refuses. The migration now stores the state's own `retained/<name>` spellings, after checking each resolves to the file the command wrote (`development_state_paths_changed` otherwise). It then validates the proposed state with the reader's own checks (`parseDevState`, split out of `readDevState`) before replacing `app.json`. Regression: a dev state whose `retained/` was moved to another volume and symlinked migrates, its reader accepts the result, and a rerun reports `current`.
+4. **Configurations the command writes skipped the runner's size check.** A compact earlier config near 16 KiB exceeds the limit once `verifyOnly` is added. Both exact serialisations now pass `parseRunnerConfig` (split out of `readRunnerConfig`: the reader's byte limit and parse checks) before either is written (`effects_runner_configuration_invalid`). Regression: an earlier config 10 bytes under the limit, whose verify-only config is over it, is refused before anything is written, with no fence.
+6. **The gate-directory regression didn't prove its claim.** That test now snapshots the other gate's root and `witnesses/` before and after each refused invocation.
+
+**Deferred** (Low known issues to register at merge, with the output-parent race above):
+
+- **#2: the dev migration can bind a claim in the wrong database.** If the pool reaches a restored copy of a fresh, unbound dev database, the migration binds the copy's claim before the command's database identity check refuses. This needs a restored copy and a mispointed pool. Fix: move the dev-only bind behind the shared database and deployment checks, under the activation lock.
+- **#5: gate writability doesn't prove hard links.** On a filesystem that renames but refuses hard links, publication moves the predecessor aside after the switch and can neither link the `/3` activation nor restore the predecessor. This depends on the storage. Fix: prove the exclusive link with scratch names in the gate before the fence.
+
+**RED.**
+- The partial-witness test and the 16 KiB test failed with "the activation was not refused".
+- The symlinked-retained test failed with `invalid_dev_paths` from the reader after the migration had switched the target.
+- The strengthened gate-directory test passed, as the code already wrote nothing there.
+- An earlier version of the symlinked test built the state from realpath'd paths, which the reader never accepts. It also left its fixture undisposed when setup failed, so the test file hung until its time limit. The helper now disposes the fixture when its own setup fails.
+
+**Impact check.**
+
+- **`parseRunnerConfig`** is a split of `readRunnerConfig` with the same checks in the same order. Every caller of `readRunnerConfig` (`grep -rn "readRunnerConfig(" src`: the runner, the dev state, the bind wrapper, the upgrade step and the activation) is unaffected. The activation is its only direct caller.
+- **`parseDevState`** is a split of `readDevState`, which keeps its root and file checks. The migration is its only direct caller.
+- **The switch's reconciliation** runs only when `claimRoot` is given, and only the activation passes it. Callers searched with `grep -rn "switchManualEffectsDeployment(\|switchEffectsDeployment(" src`: `review/cutover.ts:71` (passes it through) and `operations/effects-activation.ts` (passes it).
+  - It runs under the target lock, which the writer doesn't take, so a writer could still write between it and the commit. That is the concurrent route the round 7 bar treats as Low. A writer holding the host claim already blocks the switch.
+- **Ordering.**
+  - The output validation runs before the first write and so before the fence.
+  - The dev state checks run after the switch, as before, since the `/3` deployment id names the files. A state the reader refuses leaves `app.json` as it was, and a rerun finds the recorded deployment.
+- **Set and cleared.** No new stored state.
+
+Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 86 of 86. The fast intake suite passed 1807 of 1810. The failures were in `tests/agent-child-lifecycle.test.ts`, which imports only `agents/` and `research/` code that this branch doesn't change: two failed in the suite, and one different test failed in each of two runs of that file alone. Four distinct child-process timing tests failed across the three runs.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

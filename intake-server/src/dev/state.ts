@@ -116,7 +116,7 @@ export async function readDevState(root: string): Promise<DevState> {
   const path = join(root, 'app.json')
   const stat = await lstat(path)
   if (
-    stat.size > 32768 ||
+    stat.size > DEV_STATE_MAX_BYTES ||
     !stat.isFile() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
@@ -124,7 +124,17 @@ export async function readDevState(root: string): Promise<DevState> {
   ) {
     throw new Error('private_dev_state_required')
   }
-  const value: unknown = JSON.parse(await readFile(path, 'utf8'))
+  return parseDevState(root, await readFile(path, 'utf8'))
+}
+
+const DEV_STATE_MAX_BYTES = 32768
+
+/** A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. */
+export async function parseDevState(root: string, text: string): Promise<DevState> {
+  if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
+    throw new Error('private_dev_state_required')
+  }
+  const value: unknown = JSON.parse(text)
   if (
     !value ||
     typeof value !== 'object' ||
