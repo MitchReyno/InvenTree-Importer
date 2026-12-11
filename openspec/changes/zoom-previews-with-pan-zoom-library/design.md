@@ -99,6 +99,8 @@ A non-passive, capture-phase `wheel` listener on the stage sees every wheel even
 
 A ctrl+wheel, Safari pinch, button step, Fit or arrow key while a drag is under way moves nothing, though wheel and key events the picture could use are still kept from the page, and a frame zoom a drag start overtakes is dropped. The library's drag maps the pointer to a position from where it started, at that scale, and it re-anchors only for its own wheel zoom (2297–2304). Our `setTransform` would leave the drag on the old anchor, and the next move would snap the picture back. The bounds it would also need are internal to the library.
 
+Each transform of ours also retires the library's pending wheel-pan alignment (`wheelAnimationTimer`, 2358–2365). Otherwise that timer would align our new transform against the bounds the library cached at the pan's scale, which `setTransform` doesn't update. With the timer cleared, the next wheel pan starts a sequence and recalculates the bounds (2342–2350).
+
 At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` chooses its owner:
 
 | Event | Owner | What happens |
@@ -135,7 +137,7 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 - **Touch cancel** ends a touch pinch (D1).
 - **An interrupted zoom settles where it stopped.** A press or pan that cuts an animation short resolves its promise at the scale reached (O11). That is the actual zoom, so it is the settled one.
 - **Pans don't settle.** They don't change the scale.
-- **Snapping:** a zoom within half a percentage point of either end snaps to that end with a 1 ms `setTransform`, run as an activity of its own; the settle is published once it has run. If something cuts the snap short, the settle publishes the scale the picture was left at, so the settled zoom is always the applied one.
+- **Snapping:** a zoom within half a percentage point of either end snaps to that end with a 1 ms `setTransform`, run as an activity of its own; the settle is published once it has run. If something cuts the snap short, the settle publishes the scale the picture was left at, so the settled zoom is always the applied one. A snap due during a drag waits for the drag to end (D2), and the drag's end settles again.
 - **Our animations end** when their promise resolves or on the first frame the library has no animation: a drag's release drops a running animation without settling its promise (`handlePanningEnd`, 807–848).
 - **A remount** resets both zooms to 1. On unmount the library cancels its animation and resolves the promise (`dist/index.esm.js` 2608–2611, 2674–2679); the settle callback checks that the component is still mounted.
 

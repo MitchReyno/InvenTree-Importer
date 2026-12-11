@@ -8,10 +8,15 @@
  *   the `onTransform` prop (3727), which `PanZoomStage` doesn't pass;
  * - it starts at the start placement: centred, or at the top with `initialPositionY: 'top'`
  *   (`centerOnInit`; design O2), unclamped (3245–3246);
- * - the bounds are `clampPosition`'s at the current scale (`limitToBounds`, `centerZoomedOut`, no
- *   padding, 486); `alignToBounds` animates back inside them when the position is outside
- *   (`handleAlignToBounds`, 771–795): after a pan's release (821, 847), a pinch stop (2454, before
- *   its callback) and 100 ms after the last accepted wheel pan (2358–2365);
+ * - the bounds are `clampPosition`'s (`getBounds`, 231–250; `limitToBounds`, `centerZoomedOut`, no
+ *   padding, 486) at the scale they were last calculated: at init (3339), a drag start (762), each
+ *   pinch move (2427), a double-click zoom (855) and a wheel pan that starts a sequence, while no
+ *   `wheelAnimationTimer` is pending (2342–2350); never by `setTransform` or `resetTransform`;
+ * - `alignToBounds` animates back inside those bounds when the position is strictly outside one,
+ *   to the clamped position rounded to two decimals, unless that equals the current position
+ *   (`handleAlignToBounds`, 771–795; `handlePanToBounds`, 539–559): after a pan's release (821,
+ *   847), a pinch stop (2454, before its callback) and when the `wheelAnimationTimer` fires,
+ *   100 ms after the last accepted wheel pan (2358–2365);
  * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2819–2849;
  *   O4), firing `onPanningStart` with the wheel event and never its stop, which waits on the
  *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel, or any wheel during
@@ -116,7 +121,10 @@ export class LibraryStub {
   private running: Animation | null = null
   /** A dropped animation's promise, which the next cancel resolves. */
   private dropped: (() => void) | null = null
-  private wheelAlignTimer: ReturnType<typeof setTimeout> | undefined
+  /** The library's `wheelAnimationTimer`, which a client may clear. */
+  wheelAnimationTimer: ReturnType<typeof setTimeout> | null = null
+  /** The scale the library's cached bounds were last calculated at. */
+  private boundsScale = 1
   private doubleClickTimer: ReturnType<typeof setTimeout> | null = null
 
   readonly handle = {
@@ -161,13 +169,14 @@ export class LibraryStub {
     }
   }
 
-  private bounded(transform: StubTransform): StubTransform {
+  /** A transform's position clamped to the bounds calculated at `boundsScale`. */
+  private bounded(transform: StubTransform, boundsScale = transform.scale): StubTransform {
     const sizes = this.sizes()
     if (!sizes) {
       return transform
     }
     const { x, y } = clampPosition(
-      transform.scale,
+      boundsScale,
       transform.positionX,
       transform.positionY,
       sizes.stage,
@@ -176,17 +185,23 @@ export class LibraryStub {
     return { scale: transform.scale, positionX: x, positionY: y }
   }
 
-  /** Animates back inside the bounds when the position is outside them (`handleAlignToBounds`). */
+  private recalculateBounds(scale = this.state.scale) {
+    this.boundsScale = scale
+  }
+
+  /** Animates back inside the cached bounds when the position is outside them. */
   alignToBounds() {
-    const current = { ...this.state }
-    const target = this.bounded(current)
-    if (
-      Math.abs(target.positionX - current.positionX) < 0.5 &&
-      Math.abs(target.positionY - current.positionY) < 0.5
-    ) {
+    const { scale, positionX, positionY } = this.state
+    const clamped = this.bounded({ scale, positionX, positionY }, this.boundsScale)
+
+    const round = (value: number) => Math.round(value * 100) / 100
+
+    const x = clamped.positionX === positionX ? positionX : round(clamped.positionX)
+    const y = clamped.positionY === positionY ? positionY : round(clamped.positionY)
+    if (x === positionX && y === positionY) {
       return
     }
-    this.startOwn(target)
+    this.startOwn({ scale, positionX: x, positionY: y })
   }
 
   /** Whether the last double-click's stop timer is still running. */
@@ -209,6 +224,7 @@ export class LibraryStub {
     if (target === 'fit') {
       void this.reset(DOUBLE_CLICK_MS, false)
     } else {
+      this.recalculateBounds(target.scale)
       this.startOwn(target)
     }
   }
@@ -231,7 +247,19 @@ export class LibraryStub {
 
     const subscribe = (callback: (state: StubTransform) => void) => this.subscribe(callback)
 
+    const getWheelTimer = () => this.wheelAnimationTimer
+
+    const setWheelTimer = (timer: ReturnType<typeof setTimeout> | null) => {
+      this.wheelAnimationTimer = timer
+    }
+
     return {
+      get wheelAnimationTimer() {
+        return getWheelTimer()
+      },
+      set wheelAnimationTimer(timer: ReturnType<typeof setTimeout> | null) {
+        setWheelTimer(timer)
+      },
       get state() {
         return state()
       },
@@ -359,6 +387,7 @@ export class LibraryStub {
   private track(name: Callback) {
     if (name === 'onPanningStart') {
       this.cancel()
+      this.recalculateBounds()
       this.panning = true
       this.panStart = { ...this.state }
     } else if (name === 'onPanningStop') {
@@ -379,14 +408,21 @@ export class LibraryStub {
       this.cancel()
     } else if (name === 'onPinchStop') {
       this.pinching = false
+      // Each pinch move calculated the bounds at its scale; the last one stands.
+      this.recalculateBounds()
       this.alignToBounds()
     }
   }
 
   /** An accepted wheel pan: the library aligns 100 ms after the last one (2358–2365). */
   wheelPanned() {
-    clearTimeout(this.wheelAlignTimer)
-    this.wheelAlignTimer = setTimeout(() => {
+    if (this.wheelAnimationTimer === null) {
+      this.recalculateBounds()
+    } else {
+      clearTimeout(this.wheelAnimationTimer)
+    }
+    this.wheelAnimationTimer = setTimeout(() => {
+      this.wheelAnimationTimer = null
       if (this.mounted) {
         this.alignToBounds()
       }
@@ -396,7 +432,10 @@ export class LibraryStub {
   unmount() {
     this.mounted = false
     this.cancel()
-    clearTimeout(this.wheelAlignTimer)
+    if (this.wheelAnimationTimer !== null) {
+      clearTimeout(this.wheelAnimationTimer)
+      this.wheelAnimationTimer = null
+    }
     if (this.doubleClickTimer !== null) {
       clearTimeout(this.doubleClickTimer)
       this.doubleClickTimer = null
@@ -416,6 +455,7 @@ export class LibraryStub {
     )
     this.start = { scale: start.scale, positionX: start.x, positionY: start.y }
     this.state = { ...this.start, previousScale: start.scale }
+    this.recalculateBounds(start.scale)
   }
 }
 

@@ -654,7 +654,8 @@ describe('settling (design D3)', async () => {
   test('a zoom within half a percentage point of Fit snaps to Fit', async () => {
     const { onSettle } = setup()
     act(() => latestLibrary().fire('onPinchStart'))
-    place({ scale: 1.003, x: -1, y: 12 })
+    // Inside the bounds at 100.3%, as a pinch leaves it: centred vertically.
+    place({ scale: 1.003, x: -1, y: (400 - 375 * 1.003) / 2 })
     act(() => latestLibrary().fire('onPinchStop'))
     await nextFrame()
     expect(latestLibrary().lastCall).toEqual({
@@ -672,7 +673,8 @@ describe('settling (design D3)', async () => {
   test('a snap a press cuts short settles where the picture was left', async () => {
     const { onSettle } = setup()
     act(() => latestLibrary().fire('onPinchStart'))
-    place({ scale: 1.003, x: -1, y: 12 })
+    // Inside the bounds at 100.3%, as a pinch leaves it: centred vertically.
+    place({ scale: 1.003, x: -1, y: (400 - 375 * 1.003) / 2 })
     act(() => latestLibrary().fire('onPinchStop'))
     await nextFrame()
     act(() => latestLibrary().fire('onPanningStart'))
@@ -713,6 +715,60 @@ describe('settling (design D3)', async () => {
     // Kept from the page, since the picture could move that way.
     expect(fireEvent.keyDown(stage(), { key: 'ArrowLeft' })).toBe(false)
     expect(latestLibrary().calls).toEqual([])
+  })
+
+  test('a snap due during a drag waits for the drag to end', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onPinchStart'))
+    place({ scale: 2.997, x: -500, y: -300 })
+    act(() => latestLibrary().fire('onPinchStop'))
+    // Pressed before the snap's frame: the drag anchors at 299.7%.
+    act(() => latestLibrary().fire('onPanningStart'))
+    await nextFrame()
+    await nextFrame()
+    expect(latestLibrary().calls).toEqual([])
+    expect(onSettle).not.toHaveBeenCalled()
+    act(() => latestLibrary().fire('onPanningStop'))
+    await nextFrame()
+    expect(latestLibrary().lastCall?.target.scale).toBe(3)
+    await finish()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(3)
+  })
+
+  test('a ctrl+scroll just after a scroll pan isn’t pulled back by the pan’s alignment', async () => {
+    setup()
+    place({ scale: 2, x: -500, y: -350 })
+    wheel(picture(), { deltaY: -40, gap: 1000, x: 500, y: 400 })
+    wheel(picture(), { deltaY: -100, ctrlKey: true, gap: 16, x: 500, y: 400 })
+    await nextFrame()
+    const target = latestLibrary().lastCall?.target
+    expect(target?.positionX).toBeLessThan(-500)
+    await finish()
+    // The pan's alignment would have run 100 ms after it, against the bounds at 200%.
+    await wait(150)
+    await finish()
+    expect(transformOf(latestLibrary())).toEqual({
+      scale: target?.scale,
+      x: target?.positionX,
+      y: target?.positionY,
+    })
+  })
+
+  test('a still release a quarter pixel past a bound aligns, and settles once aligned', async () => {
+    const { onSettle } = setup()
+    place({ scale: 2, x: 0.25, y: -175 })
+    await nextFrame()
+    await nextFrame()
+    onSettle.mockClear()
+    act(() => latestLibrary().fire('onPanningStart'))
+    act(() => latestLibrary().fire('onPanningStop'))
+    expect(latestLibrary().animating).toBe(true)
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+    await finish()
+    await nextFrame()
+    expect(transformOf(latestLibrary()).x).toBe(0)
   })
 
   test('a drag that starts before a ctrl+scroll’s frame drops that frame’s zoom', async () => {
@@ -1005,6 +1061,8 @@ describe('seeded random sequences', () => {
       const log: string[] = []
       let pinching = false
       let panning = false
+      // Our calls to the library when the drag under way began.
+      let callsAtDrag = 0
       let safariOpen = false
       let key = 0
       // Settles before this index belong to content that has gone.
@@ -1089,9 +1147,12 @@ describe('seeded random sequences', () => {
           log.push('library pinch')
           if (!pinching) {
             pinching = true
+            // A second finger ends a pan without its stop (2394–2403).
+            panning = false
             act(() => latestLibrary().fire('onPinchStart'))
           }
-          libraryZoomTo(1 + nextInt(2001) / 1000)
+          // A third of pinches stop just short of an end, where the settle snaps.
+          libraryZoomTo([1.003, 2.997][nextInt(6)] ?? 1 + nextInt(2001) / 1000)
         },
         () => {
           log.push('library pinch stop')
@@ -1147,6 +1208,7 @@ describe('seeded random sequences', () => {
           if (!panning) {
             panning = true
             act(() => latestLibrary().fire('onPanningStart'))
+            callsAtDrag = latestLibrary().calls.length
           }
           const from = transformOf(latestLibrary())
           // A drag stays inside the bounds: no padding with `centerZoomedOut`.
@@ -1220,6 +1282,10 @@ describe('seeded random sequences', () => {
           expect(scale).toBeLessThanOrEqual(RANGE.max)
           for (const { settled, applied } of published) {
             expect(settled).toBeCloseTo(applied, 6)
+          }
+          // Nothing of ours moves the picture under a drag's anchor.
+          if (panning) {
+            expect(latestLibrary().calls.length).toBe(callsAtDrag)
           }
           if (!panning) {
             expect(stage().dataset.pan).not.toBe('dragging')

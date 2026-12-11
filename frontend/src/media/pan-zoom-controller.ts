@@ -103,6 +103,8 @@ export function createPanZoomController(
   let settleFrame: number | null = null
   // Set while the snap a settle asked for runs, so its end publishes rather than snapping again.
   let snapping = false
+  // Set when a snap was due during a drag; the drag's end settles again.
+  let settleAfterDrag = false
   // Our own setTransform and resetTransform animations still running.
   let ownAnimations = 0
   // The library's zoom start/stop pairs still open, oldest first: every start gets exactly one
@@ -161,6 +163,7 @@ export function createPanZoomController(
     activities.add(activity)
     begun += 1
     snapping = false
+    settleAfterDrag = false
     cancelSettle()
     return () => {
       if (opened !== generation || !activities.delete(activity)) {
@@ -211,6 +214,11 @@ export function createPanZoomController(
     const { range, onSettle } = options()
     const snapped = settle(transform.scale, range)
     const atEnd = Math.abs(snapped - transform.scale) < SAME_SCALE
+    if (!atEnd && !snapping && dragging()) {
+      // A snap would move the picture under the drag's anchor.
+      settleAfterDrag = true
+      return
+    }
     if (!atEnd && !snapping) {
       const end = begin()
       snapping = true
@@ -232,6 +240,7 @@ export function createPanZoomController(
     pendingActivity = null
     stepTarget = null
     snapping = false
+    settleAfterDrag = false
     if (wheelKind !== null) {
       wheelKind = 'spent'
     }
@@ -256,10 +265,24 @@ export function createPanZoomController(
   }
 
   function own(animation: Promise<void>): Promise<void> {
+    retireWheelAlignment()
     ownAnimations += 1
     return untilIdle(animation).finally(() => {
       ownAnimations -= 1
     })
+  }
+
+  /**
+   * A wheel pan leaves the library a timer that aligns to the bounds it cached at the pan's scale
+   * (2358–2365); our transform is already in its own bounds. Clearing it also makes the next wheel
+   * pan start a sequence, which recalculates the bounds (2342–2350).
+   */
+  function retireWheelAlignment() {
+    const instance = library()?.instance
+    if (instance?.wheelAnimationTimer != null) {
+      clearTimeout(instance.wheelAnimationTimer)
+      instance.wheelAnimationTimer = null
+    }
   }
 
   /**
@@ -538,13 +561,22 @@ export function createPanZoomController(
     const wrapper = library()?.instance.wrapperComponent
     wrapper?.dispatchEvent(new Event('touchend'))
     endPinch()
-    refresh()
+    dragEnded()
   }
 
   function handleBlur() {
     // The library ends a pan on blur without `onPanningStop` (3110–3118), whichever listener runs
     // first: read it on the next frame.
-    requestAnimationFrame(refresh)
+    requestAnimationFrame(dragEnded)
+  }
+
+  /** Reads the hand again, and settles if a snap waited for the drag. */
+  function dragEnded() {
+    refresh()
+    if (settleAfterDrag && activities.size === 0 && !dragging()) {
+      settleAfterDrag = false
+      settleWhenIdle()
+    }
   }
 
   function endPinch() {
@@ -742,7 +774,7 @@ export function createPanZoomController(
       onPinchStop: endPinch,
       // The hand reads the library's `isPanning`, which a wheel pan never sets.
       onPanningStart: refresh,
-      onPanningStop: refresh,
+      onPanningStop: dragEnded,
     },
   }
 }

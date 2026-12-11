@@ -271,6 +271,17 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *`startPlacement`* has one production caller, the controller's `atStart` report. EvidenceViewer's `alignTop` now follows `fit.scrolls`. The library reads `initialPositionY` from its current setup whenever it applies the initial layout, including once a hidden viewer is measured (3225–3247, 2771–2788).
   - *The stub's alignment* can now move the picture after any release, pinch stop or wheel pan. Every stub test file passes: PanZoomStage, EvidenceViewer and QuestionFigures.
 
+- **2026-12-11T18:40+11:00, PR-A review round 6 (8c646f68, Codex GPT-6.2-Sol):** three blocking findings and one non-blocking.
+  1. **The end snap could run during a drag**, moving the picture under the drag's anchor. This is round 5's D2 rule, missed in one more place. A snap due during a drag now waits for the drag to end: `onPanningStop`, the frame after a window blur, or a touch cancel. A pinch start instead begins an activity whose end settles.
+  2. **The library's wheel-pan alignment could pull back a ctrl+scroll made within 100 ms of a scroll pan**, aligning against the bounds cached at the pan's scale. Each transform of ours now clears `instance.wheelAnimationTimer` (D2).
+  3. **The stub's alignment ignored fractional offsets.** It now uses the library's strict out-of-bounds check, two-decimal rounding and exact no-op test, and caches the bounds where 4.4.0 recalculates them: init, a drag start, each pinch move, a double-click zoom and a fresh wheel sequence, never `setTransform`. This is the audit's class, missed in two details. Two snap tests had placed a pinch 0.06 px out of bounds, which the real library would align; they now place it in bounds.
+  4. *(Non-blocking, fixed)* The index said a scroll hands over at the edge; it now says a new gesture does.
+  - **Shared rule, now tested directly.** No transform of ours may reach the library while a drag is under way. It is an invariant of the seeded test: no call of ours during a generated drag. A third of generated pinches now stop just short of an end, where the settle snaps. On 8c646f68's controller, 6 of 300 seeds fail; on the fix, all pass. Each fix also has a hand-written regression that fails on 8c646f68.
+- **2026-12-11T18:40+11:00, pre-review impact check for round 7:**
+  - *`settleAfterDrag`*: set only in `settleNow` while dragging and a snap is due. Cleared by `begin()`, `forgetActivities` and `dragEnded`. Read by `dragEnded` (`onPanningStop`, the blur frame, touch cancel). A pan the library ends at a pinch start is covered by the pinch's activity.
+  - *`retireWheelAlignment`* runs in `own()`, so for every animation of ours: frame zooms, steps, key pans, Fit, the snap and Fit's raw-start `setTransform` (`grep -n "own(" pan-zoom-controller.ts`). It clears only the wheel-pan alignment; the library's wheel zoom, which also uses the timer, is off.
+  - *The stub's cached bounds* change when alignment fires. Every stub test file passes.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
