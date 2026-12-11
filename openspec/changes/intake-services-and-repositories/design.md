@@ -75,7 +75,7 @@ The candidates found on 2026-12-11 are tables that are never written by their de
 Recommendations for PR-A to confirm:
 
 - **Move** the two `manual_transfer_read_*` tables to `review`, which alone uses them.
-- **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services.
+- **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services. A joined write among them, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, follows the joined rule: it moves into processing's repository in processing's PR, and agents reach it through a processing service.
 - **Move `processing_question_basis` and `processing_group_control_cursor`** only if reading their writers shows they are agent bookkeeping rather than processing records.
 - **Keep the deployment tables with `execution`.** `operations/designate.ts` is a trusted command; it calls an execution service.
 - **Give `processing_match_own_part` to `processing/match`**, whose choice code alone decides it. Its `INSERT … SELECT` becomes a joined write in a match repository in PR-G.
