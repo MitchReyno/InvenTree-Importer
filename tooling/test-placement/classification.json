@@ -1,0 +1,2126 @@
+[
+  {
+    "from": "contracts/tests/agent-sessions.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/attention.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/attribution-json.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/brief.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-exclusion.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-intent.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-location.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-settings.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-stock-edits.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/capture-stock.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/catalogue.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client-agents.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client-effects.test.ts",
+    "kind": "integration",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client-media.test.ts",
+    "kind": "integration",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client-policy-generation.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client-processing.test.ts",
+    "kind": "integration",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/client.test.ts",
+    "kind": "integration",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/contracts.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/forward-fields.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/header.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/live.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/manual-run.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/match-target.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/media-geometry.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/media-group-context.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/media-light.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/model-catalog.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/processing-suggestions.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/provider-status.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/questions.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/raw-output.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/records-projection.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/records-proposed.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/records-stock.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/records.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/same-item.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/sessions.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/stage-outputs.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/step-instructions.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-compile-once.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-conforms.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-issues.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-left-out.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-retry.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-rewrite-failure.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-schemas.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "contracts/tests/validation-shared-used.test.ts",
+    "kind": "contract",
+    "tier": "local"
+  },
+  {
+    "from": "intake-server/tests/agent-child-lifecycle.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/agent-child.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/agent-database-urls.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/agent-selection.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/agent-sessions-supported.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/agents.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/answer-summary.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/api.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "api"
+  },
+  {
+    "from": "intake-server/tests/attention-projection.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "attention"
+  },
+  {
+    "from": "intake-server/tests/attention-routes.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "attention"
+  },
+  {
+    "from": "intake-server/tests/blob-verify.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/brief-read-context.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/build-guest.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/cancel-statement.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "db"
+  },
+  {
+    "from": "intake-server/tests/capability-gates.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/capture-boundaries.test.ts",
+    "kind": "policy",
+    "tier": "local",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/capture-read.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/capture-static.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/catalogue.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/child-differential.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/child-lifecycle.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/claude-session-admission.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/claude-store-reader.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/complete-list.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/config-target-kind.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/connection-status.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/container-memory.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/credential-command-channel.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/credential-command-locks.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/credential-routes.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/datasheet-presence.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/db-prewarm.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "db"
+  },
+  {
+    "from": "intake-server/tests/decoder-admission.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/decoder-stop-report.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/designation-input.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/dev-agent-writer.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-docker.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-listen.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-local-inventree.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-pg-identity.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-postgres.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dev-target.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/dispatcher-client.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/driving-turns.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/effects-plan.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/event-kinds.test.ts",
+    "kind": "policy",
+    "tier": "local",
+    "area": "live"
+  },
+  {
+    "from": "intake-server/tests/executor-plan.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/fake-codex-account.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/group-opening.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/guest-bundle-imports.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/header-routes.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/held-capacity.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/host-decoder.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/inventory-credential.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/inventory-match-reads.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/inventree-1.5.0-parity-recordings.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/inventree-1.5.0-recordings.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/live-frames.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "live"
+  },
+  {
+    "from": "intake-server/tests/match-rules.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/match-work.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/media-blob.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/media-renditions.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/media-startup.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/media-view-output.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/migration-names.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/model-catalog-cli.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/model-catalog-normalise.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/operations-manifest.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/operations-tools.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/operator-review-model.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "operator-review"
+  },
+  {
+    "from": "intake-server/tests/owned-resources.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "support"
+  },
+  {
+    "from": "intake-server/tests/part-attachment-wire.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/agent-effort.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/agent-hints.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/agent-session-rows.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/agent-settings-receipts.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/agent-settings.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/agents.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/answered-questions.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/attention.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "attention"
+  },
+  {
+    "from": "intake-server/tests/pg/batch-activity.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/batch-defaults.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/batch-settings-journey.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-catalogue.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-groups.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-intent.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-locations.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-process.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-settings.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture-stock-details.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/capture.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/connection-health.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/pg/credential-commands.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/db-relax.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "db"
+  },
+  {
+    "from": "intake-server/tests/pg/designation.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/dev-agent-writer.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/pg/dev-connection-limit.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/pg/dev-retained-grants.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/pg/drizzle-capture-review.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "capture"
+  },
+  {
+    "from": "intake-server/tests/pg/drizzle-domain.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/drizzle-locks.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/drizzle-phase-two.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/drizzle-processing-bigint.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/effects-cutover.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/evidence-observations.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/examine-lead.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/examine-trigger.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/executor.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/fill-confirmations.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/pg/foundation.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/pg/header-match-work.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/pg/header-stage-counts.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/pg/header-work.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "header"
+  },
+  {
+    "from": "intake-server/tests/pg/held-capacity.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/history-identity.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/pg/host-decoder.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/identify.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/image-tools.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/inbox.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "inbox"
+  },
+  {
+    "from": "intake-server/tests/pg/inventory-credential-process.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/pg/inventory-match-fake.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/pg/inventree-1.5.0-fake.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/pg/live-bounds-process.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "live"
+  },
+  {
+    "from": "intake-server/tests/pg/live.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "live"
+  },
+  {
+    "from": "intake-server/tests/pg/lot-groups.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/manual.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/pg/match-validation-identity.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/pg/match-validation.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/match.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/media-admission.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-backfill.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-busy-decoder.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-executor.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-image-selection.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-input-scopes.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-removal-processing.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-removal-upgrade.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-removal.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-renditions.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media-startup-authority.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/media.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/model-catalog.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/operations.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/pg/operator-media-retirement.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/pg/operator-retirement.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "operator-review"
+  },
+  {
+    "from": "intake-server/tests/pg/operator-review.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "operator-review"
+  },
+  {
+    "from": "intake-server/tests/pg/preparation-tree.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/pg/processing-compatibility.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/processing-dependencies.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/processing-fixture-lifetime.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/processing-media.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/processing-suggestions.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/processing.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/provider-status.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/question-figures.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/raw-output-connection.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/raw-output-reads.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/raw-output-runner.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/raw-output-storage.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/record-edits.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/pg/record-effects.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/pg/records-proposed.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/pg/research.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/pg/selective-rework.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/send-gate-sequence.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/server-read-optimizations.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/session-continuation-groups.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-continuation.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-evidence-bounds.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-evidence-citations.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-failures.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-history-brief.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-history.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-photo-view-crops.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-photo-views.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-questions.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-replacement.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-retirement.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-schema.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-slots.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-tool-refusal.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/session-tools.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/stable-identity.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/stage-briefs.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/stage-effects.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/stage-outputs.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/stage-preparation.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/stage-profile.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/startup-timeouts.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/step-instructions.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/pg/supervisor-fence.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/supported-effects.test.ts",
+    "kind": "functional",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/test-databases.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/pg/turn-capacity.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/preparation-tree.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/process/agents.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/concurrent-relay-turns.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/dbos.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "workers"
+  },
+  {
+    "from": "intake-server/tests/process/effects-cutover.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/process/executor.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/process/figure-renders.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/process/image-tools.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/manual.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/process/media-decoder.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/process/media-removal.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/process/model-catalog.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/operations.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "operations"
+  },
+  {
+    "from": "intake-server/tests/process/processing.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/process/provider-status.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/research-child.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/process/research-processing.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/process/scheduler-owner.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/process/serial/dev-environment.test.ts",
+    "kind": "system",
+    "tier": "serial",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/process/serial/dev-stack.test.ts",
+    "kind": "system",
+    "tier": "serial",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/process/serial/host-decoder-supervisor.test.ts",
+    "kind": "system",
+    "tier": "serial",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/process/serial/media-resources.test.ts",
+    "kind": "system",
+    "tier": "serial",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/process/session-worker.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/sessions.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-admission.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-cancellation.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-capacity.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-effort.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-gate-cancel.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-greeting-cancel.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-policy.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-raw-output-vm.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-raw-output.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-synthetic-failure.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-terminal.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm-tools.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/shared-vm.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/stage-briefs.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/stage-profile-vm.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/stale-slots.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/process/step-instructions.test.ts",
+    "kind": "system",
+    "tier": "process",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/processing-catalogue.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/processing-http.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/processing-model.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/processing-provenance.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/processing-steps.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "intake-server/tests/projection-gate.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "live"
+  },
+  {
+    "from": "intake-server/tests/provider-status-channel.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/qualification-chat.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/qualification-trace.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-capture.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-connection-open.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-events.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-grants.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-logging.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-property.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-serialize.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-startup-check.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output-writer.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/raw-output.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/record-effects-plan.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/record-media-closure.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/records-existing.test.ts",
+    "kind": "functional",
+    "tier": "local",
+    "area": "records"
+  },
+  {
+    "from": "intake-server/tests/region-crops.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "media"
+  },
+  {
+    "from": "intake-server/tests/relay-launches.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/research-broker.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/research-inventory-adapter.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/research-model.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/research-protocol.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/research-source.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "research"
+  },
+  {
+    "from": "intake-server/tests/review-vectors.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/runner-config.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "review"
+  },
+  {
+    "from": "intake-server/tests/session-admission.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/session-continuation.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/session-effort.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/session-failures.test.ts",
+    "kind": "policy",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/session-resume-ended.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/settled.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "events"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-claude-transcripts.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-codex-catalog.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-codex-login.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential-command.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential-process.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-deliveries.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-evidence.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-frames.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-guest-claim.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-journal.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-native-outcome.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-preview.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-protected-hosts.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-provider-status.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-raw-output.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-startup.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-tool-client.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-tool-images.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-turn-capacity.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-turn-end-codec.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-turn-end.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-worker-outcome.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/stage-effects-plan.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/stage-profile-admission.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/startup.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "app"
+  },
+  {
+    "from": "intake-server/tests/supervisor-fence.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/synthetic-lead-resume.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/synthetic-lead-state.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/synthetic-lead.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/tag-key.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/tooling.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "dev"
+  },
+  {
+    "from": "intake-server/tests/transport-designated.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/transport-single-send.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/transport.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/turn-error.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/vocabulary.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "processing"
+  },
+  {
+    "from": "media-decoder/tests/decoder-main.test.ts",
+    "kind": "integration",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/grid.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/lit-view.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/logo-match.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/preview.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/renditions.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  },
+  {
+    "from": "media-decoder/tests/view.test.ts",
+    "kind": "unit",
+    "tier": "local"
+  }
+]

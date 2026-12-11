@@ -570,7 +570,11 @@ function checkPackage(pkg, capabilitiesOf, report) {
     if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === TIER_SCRIPTS[tier])) {
       report.add('wrong-tier-script', relativeFile)
     }
-    if (tier === 'local' && capabilities.has('db')) {
+    // A local file may import the driver to stub it; reaching database support needs a server.
+    const reachesDatabaseSupport = supportImports.some((support) =>
+      capabilitiesOf(support).capabilities.has('db'),
+    )
+    if (tier === 'local' && reachesDatabaseSupport) {
       report.add('local-reaches-db', relativeFile)
     }
     if (tier === 'pg' && !capabilities.has('db')) {
@@ -688,7 +692,14 @@ function main() {
   console.log('test placement: ok')
 }
 
-module.exports = { CI_TEST_SCRIPTS, PACKAGES, checkPackages, scriptRunnerArguments, scanModule }
+module.exports = {
+  CI_TEST_SCRIPTS,
+  PACKAGES,
+  capabilityMap,
+  checkPackages,
+  scriptRunnerArguments,
+  scanModule,
+}
 
 if (require.main === module) {
   main()

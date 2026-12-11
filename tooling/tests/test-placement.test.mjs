@@ -727,6 +727,14 @@ test('a local file reaching database support fails', () => {
   assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/capture/lots.test.ts'])
 })
 
+test('a local file may import the driver itself to stub it; reaching database support fails', () => {
+  const result = checkFixture({
+    'pkg/tests/integration/local/db/stub.test.ts': `import pg from 'pg'\npg.Client.prototype.connect = () => {}\n`,
+    'pkg/tests/integration/local/db/reach.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nimport pg from 'pg'\nformedBatch(pg)\n`,
+  })
+  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/db/reach.test.ts'])
+})
+
 test('a pg file without database support fails', () => {
   const result = checkFixture({
     'pkg/tests/functional/pg/capture/routes.test.ts': `import { rows } from '../../../support/pure.ts'\nrows\n`,
