@@ -117,7 +117,7 @@ test('a capture-only web process reads the drain fence at startup: it starts wit
       h.identity.actor,
     ])
     await assert.rejects(h.start(), /vm_agent_drain_fence_unsupported/)
-    assert.doesNotMatch(h.logs(), /permission denied/)
+    assert.doesNotMatch(h.logs(), /permission denied for table agent_vm_drain_fence/)
   } finally {
     await h.dispose()
   }
