@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -93,10 +94,12 @@ test(
     assert.equal(await forged, undefined)
 
     // Taking a connection counts against the deadline too.
-    const held = await Promise.all(
-      Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
-    )
+    const held: PoolClient[] = []
     try {
+      // One at a time, so a failed checkout still leaves the others released below.
+      while (held.length < fixture.api.pool.options.max) {
+        held.push(await fixture.api.pool.connect())
+      }
       started = Date.now()
       assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
       assert.ok(Date.now() - started < 1000)

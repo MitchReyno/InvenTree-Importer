@@ -1418,3 +1418,15 @@ Four blocking findings and one Low. The fixes:
 - **Low, #729:** a failure on `fc.pre`'s skip budget prints an unusable replay. Filed, with a TODO at the line.
 
 The loop is capped at this round. Its fixes get one confirming review of the fix commit only, held to the strict bar.
+
+### PR-D round 6 (2026-12-11, GPT-6.2 Sol, confirming review of `c288b14b` only)
+
+One blocking finding and two Low findings, all fixed:
+
+- **Blocking: `tasks.md` still said every CI test job sets `ci`.** This was task 4's scope line, with a looser form in the PR-D row. Both now name `test.yml` and `intake-database.yml`, and say `deep.yml` sets `deep`. `notes.md`'s older entries are a record of their time and were left as they are.
+- **Low: partial pool acquisition.** PG `provider-status` now takes its clients one at a time inside the `try`, so a failed checkout still releases those already taken. The file passes 4/4.
+- **Low: the `killedGroup` tests relied on the helper to stop their own children.** Each sleeper now has its own `t.after` fallback that kills it and waits for the exit. The timeout test hides only the helper's exit listener, the last one registered.
+  - With the group kill removed from `killedGroup`, the kill test fails, the fallback reaps the child, and no sleeper is left.
+  - Kit 39/39, and both typechecks pass.
+
+The loop is capped. This commit gets a confirming review of its own diff only.
