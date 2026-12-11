@@ -235,6 +235,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Contracts:** `contracts/src/live.ts` readiness (`apply`, `apply_target`) and connection status (`target.writes`); `operations/readiness.ts`.
   - **Frontend:** the header server menu, the Settings › InvenTree row, the Ready to add button and footer, and the Added notes.
   - **Media proxy:** `tooling/inventree-dev` gains a media proxy, following InvenTree's own deployment, that authenticates a request first and then serves `/media/`. Today gunicorn serves no `/media/`, so an attachment download gets 302 to `/web` (design "Risks and open decisions", "Attachment downloads on the local stack"). A recorded test shows that a token download returns the uploaded bytes. The fake's unrecorded download (`attachmentFile` in `tests/fixtures/inventree-1.5.0-fake.ts`, and Part images) is then replaced by a replay of that recorded proxy download, and the fake serves files to the reader token only if the recording shows the proxy does.
+  - **Deleted-record 404:** record `GET /api/stock/<pk>/` and `GET /api/part/<pk>/` for a record that doesn't exist. Replace the fake's cited, unrecorded DRF body (`notFound` in `tests/fixtures/inventree-1.5.0-fake.ts`) with the recording, and tighten `recordGone` in `attachments/part-attachment-apply.ts` from "any `detail` but the unknown-route one" to the recorded shape.
 - Prerequisites: tasks 3, 5.
 - Acceptance: "Writable local development InvenTree", "Writes to a real server", "Owned fake target label", "Apply target follows the deployment", "Approvals write to a designated server", "Where approvals write", "Approval names a designated server", "Lost create on a designated server".
 - TDD approach: RED with launcher tests (`tooling/tests/dev-settings.test.cjs`, `dev-stack.test.cjs`), contract tests and frontend tests for each label. GREEN once implemented.
@@ -260,6 +261,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - Confirm that the run covers attachment confirmation (the downloaded bytes against the approved digest) through task 7's media proxy.
   - Attach the evidence (outcome views, InvenTree record screenshots, trimmed journal) to the PR.
   - Update `ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md` so they state that designated writes exist and what was qualified.
+  - Before any external designated write, revisit the priority of #632 (an unknown Part attachment or stage effect can't settle once its Part is deleted). It now applies to `/4` against real servers, where someone else may delete a Part.
 - Prerequisites: tasks 6, 7.
 - Acceptance: the design's "Local qualification" row.
 - TDD approach: not test-first. This is a manual qualification on a real server, whose evidence is the recorded run. Automated coverage comes from tasks 2–7.

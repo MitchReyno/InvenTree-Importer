@@ -148,10 +148,27 @@ export interface AttachmentParent {
   read: () => Promise<Response>
 }
 
+/** InvenTree's 404 for a route it doesn't know (`legacy_stock_attachment_route.json`). */
+const UNKNOWN_ROUTE_DETAIL = 'API endpoint not found'
+
 /**
- * A `/4` attachment left unknown that its verification didn't find reads its record. A 404 means
- * InvenTree deleted the record, and its attachments with it, so the upload settles as never
- * attached; any other answer leaves it unknown for a later verification.
+ * Whether a 404 says the record is gone: a JSON `detail` other than the unknown-route one. The
+ * deleted-record body is unrecorded until `write-to-real-inventree` task 7 records it.
+ */
+function recordGone(bytes: Buffer) {
+  let detail: unknown
+  try {
+    detail = responseObject(bytes).detail
+  } catch {
+    return false
+  }
+  return typeof detail === 'string' && detail !== UNKNOWN_ROUTE_DETAIL
+}
+
+/**
+ * A `/4` attachment left unknown that its verification didn't find reads its record. A 404 that
+ * says the record is gone means InvenTree deleted it, and its attachments with it, so the upload
+ * settles as never attached; any other answer leaves it unknown for a later verification.
  */
 export async function settleMissingParent(
   deps: ApplyDependencies,
@@ -169,7 +186,7 @@ export async function settleMissingParent(
     parent.read,
     recovery,
   )
-  if (read?.status !== 404) {
+  if (read?.status !== 404 || !recordGone(read.bytes)) {
     return
   }
   await recordSupportedConflict(

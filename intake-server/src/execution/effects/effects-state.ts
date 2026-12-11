@@ -286,7 +286,17 @@ export function dependencyReady(
 ) {
   const inspectedBad =
     dependency?.verification === 'missing_or_changed' || dependency?.verification === 'unavailable'
-  return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1 && !inspectedBad
+  return dependencyAttributed(dependency) && !inspectedBad
+}
+
+/**
+ * Whether a dependency is confirmed as one record, whatever an inspection found since. A `/4`
+ * link's resend gates on this alone (`linkRecovery`): its own item read sees what the item holds.
+ */
+export function dependencyAttributed(
+  dependency: Pick<SupportedState, 'certainty' | 'remotePks'> | undefined,
+) {
+  return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1
 }
 
 /**

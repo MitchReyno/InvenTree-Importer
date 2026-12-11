@@ -99,8 +99,9 @@ export async function applyStockLink(
   if (otherUnknown || (current.certainty === 'unknown' && !resend)) {
     return 'stop'
   }
-  // Review offers a resume (`dependencyUnconfirmed`) or a resend (`linkRecovery`) by this rule too.
-  if (!dependencyReady(stock)) {
+  // A resend passed `linkRecovery` above, which needs only an attributed line. A first send or
+  // resume also waits for a matching inspection, as Review's `dependencyUnconfirmed` does.
+  if (!resend && !dependencyReady(stock)) {
     return 'continue'
   }
   const pk = stock.remotePks[0]

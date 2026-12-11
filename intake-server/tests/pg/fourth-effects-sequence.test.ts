@@ -156,8 +156,6 @@ class Crash extends Error {}
 interface World {
   /** Each item another label keyed, with how many requests the fake had answered by then. */
   labels: Map<string, number>
-  /** Items whose stock someone took or deleted. */
-  disturbed: Set<string>
 }
 
 /** The supervisor's stop signal for the current attempt. */
@@ -190,7 +188,6 @@ async function land(
       await (step.kind === 'take_stock'
         ? f.fixture.fake.takeFromItem(item.pk)
         : f.fixture.fake.deleteItem(item.pk))
-      world.disturbed.add(item.pk)
     }
   } else if (step.kind === 'foreign_key') {
     const unkeyed = (await f.fixture.fake.items()).find((item) => item.barcode_hash === '')
@@ -214,7 +211,8 @@ async function land(
  *   exception is a link the operator settled as `link_not_attributed`, which a lost link may
  *   still land on (a recorded residual risk of design D4);
  * - a link is settled unlinked only once its resend went out, or something stopped it: another
- *   label, a changed or deleted item, or an item read that proved nothing;
+ *   label, or an item read that proved nothing (a deleted item reads as 404). A changed
+ *   quantity never stops it;
  * - an unknown create leaves the run requiring recovery, and a run holds at most one unknown
  *   effect (the journal refuses every create while one exists, except the link's own resend).
  */
@@ -233,7 +231,7 @@ async function invariants(f: FourthEffects, runId: string, world: World) {
   const keyedLineItem = keyed.some((item) => stock.remotePks.includes(item.pk))
   if (link.conflict === 'link_not_attributed') {
     const stopped =
-      stock.remotePks.some((pk) => world.labels.has(pk) || world.disturbed.has(pk)) ||
+      stock.remotePks.some((pk) => world.labels.has(pk)) ||
       (await unprovableItemReads(f, runId)) > 0
     assert.ok(links.length === 2 || stopped, 'a link is settled unlinked only after its resend')
   }
@@ -429,7 +427,7 @@ async function sequence(seed: number) {
       evidence: [version],
       attachments: [f.attachment('a', version)],
     })
-    const world: World = { labels: new Map(), disturbed: new Set() }
+    const world: World = { labels: new Map() }
     await f.fixture.fake.fault(RESTING_FAULT)
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       let recoveryIds: string[] = []

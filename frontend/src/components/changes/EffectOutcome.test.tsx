@@ -217,7 +217,7 @@ test('an upload whose record was deleted says the file wasn’t attached', () =>
   )
   expect(
     screen.getByText(
-      'Not attached: the record was deleted in InvenTree, so the file wasn’t attached. It isn’t sent again.',
+      'Not attached: stock item #7101 was deleted in InvenTree, with any copy of this file. It isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()

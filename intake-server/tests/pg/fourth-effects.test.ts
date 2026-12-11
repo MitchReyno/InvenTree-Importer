@@ -854,40 +854,27 @@ for (const [fault, verification] of [
   ['', 'missing_or_changed'],
   ['read_unavailable', 'unavailable'],
 ] as const) {
-  test(`a stock line inspected as ${verification} withdraws the resend and offers the settle`, async () => {
+  test(`a stock line inspected as ${verification} keeps the resend, which still links`, async () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId, key } = await stockInspected(f, fault)
       const stock = await stateOf(f, runId, f.capture.a.id)
       assert.deepEqual([stock.certainty, stock.verification], ['confirmed', verification])
+      // The stock line's own check stays offered beside the resend.
+      assert.equal((await offer(f, runId, stock)).recovery_action, 'verify_effect')
       const link = await stateOf(f, runId, key)
-      assert.equal((await offer(f, runId, link)).recovery_action, 'settle_without_link')
-      await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
-      const settle = await f.recover(runId, key, 'settle_without_link')
-      const final = await f.apply(runId, { recoveryIds: [settle] })
-      assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
-      assert.equal((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+      assert.equal((await offer(f, runId, link)).recovery_action, 'resend_link')
+      const resend = await f.recover(runId, key, 'resend_link')
+      const final = await f.apply(runId, { recoveryIds: [resend] })
+      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      const linked = await stateOf(f, runId, key)
+      assert.deepEqual([linked.certainty, linked.conflict], ['confirmed', null])
+      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
     } finally {
       await f.dispose()
     }
   })
 }
-
-test('a stock line that reads as it was created again offers the resend', async () => {
-  const f = await fourthEffectsFixture()
-  try {
-    const { runId, key } = await stockInspected(f, 'read_unavailable')
-    const verify = await f.recover(runId, f.capture.a.id, 'verify_effect')
-    await f.apply(runId, { recoveryIds: [verify] })
-    assert.equal(
-      (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
-      'resend_link',
-    )
-  } finally {
-    await f.dispose()
-  }
-})
 
 test('a resend whose item is gone is stopped by its read, and the link then settles', async () => {
   const f = await fourthEffectsFixture()
@@ -1004,6 +991,28 @@ test('an unknown /4 Part attachment whose Part was deleted settles as never atta
     assert.equal(state.conflict, 'attachment_parent_missing')
     assert.equal(state.certainty, 'none')
     assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a 404 for a route InvenTree doesn’t know leaves the attachment unknown', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await unknownStockAttachment(f)
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.deleteItem(item.pk)
+    await f.fixture.fake.fault('endpoint_not_found')
+    const unknownRoute = await f.recover(runId, key, 'verify_effect')
+    const stopped = await f.apply(runId, { recoveryIds: [unknownRoute] })
+    assert.equal(stopped.state, 'recovery_required')
+    await f.fixture.fake.fault('')
+    const state = await stateOf(f, runId, key)
+    assert.deepEqual([state.certainty, state.conflict], ['unknown', null])
+    assert.equal((await offer(f, runId, state)).recovery_action, 'verify_effect')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    assert.equal((await f.apply(runId, { recoveryIds: [verify] })).state, 'settled_incomplete')
+    assert.equal((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
   } finally {
     await f.dispose()
   }

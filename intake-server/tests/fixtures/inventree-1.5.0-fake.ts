@@ -369,7 +369,8 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `attachment_drop`: the upload is stored and its reply lost;
  * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
  * - `attachment_redirect`: a download answers a redirect to another host;
- * - `read_unavailable`: a read answers 503.
+ * - `read_unavailable`: a read answers 503;
+ * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -432,6 +433,15 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'POST' && path === '/api/stock/') {
     await stockCreate(pool, response, url, bytes, fault, requestId)
+    return true
+  }
+  if (
+    request.method === 'GET' &&
+    fault === 'endpoint_not_found' &&
+    /^\/api\/(stock|part)\/[1-9][0-9]*\/$/.test(path)
+  ) {
+    // A server that doesn't know the route answers as `legacy_stock_attachment_route.json`.
+    reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
     return true
   }
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)

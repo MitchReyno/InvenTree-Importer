@@ -320,3 +320,30 @@ Impact check:
 
 Checks: PG 216/216 across the twelve files (the 1.5.0 fake file reran after its missing-read case moved to the new 404 test); fast suite 1380/1380; frontend 3045/3045; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
 
+### Round 4 (PR-D, reviewed head `3d2354e0`), 2026-12-11T12:37+11:00
+
+Both areas were clean against the bar. The fixes below are should-fix items.
+
+1. **The resend gate was too strict.** A stock check that found the quantity changed (someone using the lot) or answered `unavailable` withdrew the unused resend, so the link settled unattributed while the item still existed.
+   - `linkRecovery` now gates the resend on `dependencyAttributed` (confirmed with one PK) alone. Apply's resend path passes only what `linkRecovery` offers, so Review, recovery selection, the journal guard and apply keep one predicate. The resend's own item read already stops it when the item is gone or the read proves nothing.
+   - Decision (D4): a link's first send or resume, and a stock attachment's, keep the stricter `dependencyReady`. Nothing of those is in flight, so waiting costs only a fresh verification, and an item the operator found deleted stops offering a resume that would read 404 every time.
+   - Review still offers the stock line's own `verify_effect` beside the resend.
+   - Regressions: "a stock line inspected as missing_or_changed keeps the resend, which still links", and the same for `unavailable`. They replace round 3's "withdraws the resend" tests; the "reads as it was created again" test is dropped as redundant. Both new tests fail on `3d2354e0`'s link recovery, state and apply files.
+   - The sequence test's settle invariant no longer accepts a changed or deleted item as a reason to settle unlinked: only another label, or an item read that proved nothing (which covers a deleted item). In 90 seeds per profile, the seed search did not reach a settle after a quantity change on `3d2354e0`'s code. The hand regressions cover it.
+2. **A 404 for an unknown route counted as a deleted record.** `settleMissingParent` now settles only on a 404 whose JSON `detail` isn't the recorded unknown-route detail ("API endpoint not found", `legacy_stock_attachment_route.json`).
+   - A new fake fault, `endpoint_not_found`, answers that body.
+   - The regression "a 404 for a route InvenTree doesn’t know leaves the attachment unknown" fails when the check is bypassed.
+   - Task 7 now records the deleted-record 404, after which `recordGone` is tightened to the recorded shape.
+3. D4's table gains the lost item read: `resend_link` stays offered, and each try sends a new item read.
+4. Task 8 now revisits #632's priority before any external designated write.
+5. The Added view now says "Not attached: stock item #N was deleted in InvenTree, with any copy of this file."
+
+Impact check:
+
+- `dependencyReady(` callers: `withUnconfirmedDependencies`, the stock attachment gate and the link's first-send gate keep it. `linkRecovery` moved to `dependencyAttributed`.
+- `linkRecovery(` callers (searched): Review's offer, recovery selection, the journal's resend guard, and apply's resend gate and settle. They now all share the attributed rule. Apply's first-send gate skips a resend, which `linkRecovery` has already passed.
+- `settleMissingParent` has two callers, the stock and Part attachment verifies. Both get the route check.
+- Round 3's spec scenario "Stock line found changed", the ARCHITECTURE offer sentence and the state table's dependency row are updated to the new gate.
+
+Checks: PG 216/216 across the twelve files; fast suite 1380/1380; frontend 3045/3045; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
+

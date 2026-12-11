@@ -213,9 +213,9 @@ Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that
 
 #### Scenario: Stock line found changed
 
-- **GIVEN** a lost link with `resend_link` offered, and a verification of its stock line that finds it changed or can't read it
+- **GIVEN** a lost link with `resend_link` offered, and a verification of its stock line that finds its quantity changed or can't read it
 - **WHEN** the operator next chooses a recovery
-- **THEN** `settle_without_link` is offered and `resend_link` is refused.
+- **THEN** `resend_link` is still offered, beside the stock line's own verification, and the resend links the item when its read finds it unkeyed.
 
 #### Scenario: Key on another item at settle
 

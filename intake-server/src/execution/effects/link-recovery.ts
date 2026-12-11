@@ -1,4 +1,4 @@
-import { dependencyReady, type SupportedState } from './effects-state.ts'
+import { dependencyAttributed, type SupportedState } from './effects-state.ts'
 
 /** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
@@ -11,7 +11,7 @@ export interface LinkFacts {
    * another barcode, or answered nothing provable (the item gone, or an unreadable reply).
    */
   resendBlocked: number | null
-  /** The link's stock line, whose readiness gates a resend as it gates apply. */
+  /** The link's stock line, whose attribution gates a resend here and in apply. */
   stockKey: string
   /** The latest read-back receipt and its verify intent. */
   receipt: {
@@ -60,7 +60,8 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   const otherUnknown = states.some(
     (item) => item.certainty === 'unknown' && item.operationKey !== state.operationKey,
   )
-  // Apply resends only what this offers: one unused resend on a ready stock line.
-  const resendable = !facts.resent && dependencyReady(stock) && !otherUnknown
+  // Apply resends only what this offers: one unused resend on an attributed stock line. A stock
+  // line inspected as changed or unreadable still resends; the resend's item read decides.
+  const resendable = !facts.resent && dependencyAttributed(stock) && !otherUnknown
   return resendable ? 'resend_link' : 'settle_without_link'
 }
