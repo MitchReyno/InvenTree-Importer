@@ -4,7 +4,7 @@
 
 - Change: `structured-intake-logging`. Every branch and commit/PR subject includes it.
 - Plan: [proposal](proposal.md) (problem, evidence, reuse assessment recommending an in-house writer behind a typed facade), [design](design.md) (with its three plan-wide rules) and the [`server-logging` spec](specs/server-logging/spec.md).
-- BI item: [BI-052](../../../docs/PLANNED_FUNCTIONALITY.md#bi-052--structured-intake-server-logging). The index owns its status.
+- BI item: [BI-056](../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
 - Known issues: planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507). Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441) and [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
 - Before any code change, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
 

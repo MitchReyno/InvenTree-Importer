@@ -14,7 +14,7 @@ The outcome sought: every unexpected failure the server handles produces one str
 
 Change name: `structured-intake-logging`. Branches and subjects use it, for example `feat/structured-intake-logging-core` and `feat(structured-intake-logging): log unexpected request errors`.
 
-BI item: [BI-052](../../../docs/PLANNED_FUNCTIONALITY.md#bi-052--structured-intake-server-logging). The index owns its status.
+BI item: [BI-056](../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
 
 Related known issues:
 
