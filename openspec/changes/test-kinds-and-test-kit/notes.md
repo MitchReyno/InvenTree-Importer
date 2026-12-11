@@ -2904,3 +2904,26 @@ Round 6 confirmed round 5's fixes. It found three more ways the sequence world d
 **Why round 5's notice fix was made but these were not:** round 5 corrected the shape of a notice the world already sends, which changes no behaviour. These three each need the world to send notices it does not send, or to stale what it does not, which is the work #398 and #399 own.
 
 **After merge:** each of #398–#401 names `tests/synthetic-lead.test.ts` in its Area. Point them at `tests/integration/local/agents/synthetic-lead-sequence.test.ts`. Do the same for #721.
+
+### PR-F review round 7 (GPT-6.2 Sol, on `7443d9e66`)
+
+Both findings are in the new citation unit test, and both are fixed.
+
+1. **Blocking: the byte-budget test used 400-character markings**, but `EvidenceReadings` caps a marking at 256. The test now uses 256, which still exhausts the 24 KiB budget before the 99-reading cap.
+2. **Blocking: the shared-note test gave one note ID to different photos**, but each photo owns its one note (`media_context`). Readings now share a note only by sharing a photo. The comparison case puts each reading on its own photo with its own note. All evidence and note IDs are now UUIDs.
+
+**Checks on the fix.** The three tests pass. Each paired mutation fails exactly its test again:
+
+- `m7`, the cap, fails "an identity cites at most 99 readings…";
+- `m7b`, the budget, fails "long markings stop the citations…";
+- `m10`, a note paid again, fails "a note shared by several readings…".
+
+tsc and eslint are clean.
+
+### PR-F adversarial pass before round 8
+
+I checked the rest of the code this PR adds for fixtures beyond the contracts:
+
+- **`synthetic-lead-world.ts` and `stage-outputs.ts`:** these hold moved code, so the PR adds no new values to them.
+- **The fast-check tape:** it draws only choices among existing generator events.
+- **The citation test:** this was the only new hand-built data, and it is now within `EvidenceReadings` and the note-ownership rule.
