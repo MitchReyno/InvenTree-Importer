@@ -119,6 +119,10 @@ jobs:
         run: pnpm --filter @invimport/contracts test
         env:
           TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts.xml
+      - name: Test contracts at depth
+        run: pnpm --filter @invimport/contracts test:deep
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts-deep.xml
       - name: Test tooling and development supervisor policies
         run: pnpm test:tooling
       - name: Install the qualified OpenSpec CLI
@@ -140,6 +144,7 @@ jobs:
         run: >-
           node tooling/test-budgets/report.cjs
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
+          --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
           --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
           --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
           --json "$RUNNER_TEMP/test-reports/speed.json"

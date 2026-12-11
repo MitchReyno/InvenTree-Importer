@@ -183,20 +183,20 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: other branches' new tests land in old directories; the check catches them.
 
-- [ ] 2.1 Generate `classification.json` and review every row whose kind is not obvious from its capabilities. Record the files whose tier looks wrong.
+- [x] 2.1 Generate `classification.json` and review every row whose kind is not obvious from its capabilities. Record the files whose tier looks wrong.
 
-- [ ] 2.2 RED: switch on enforcement for the three packages and see the check fail on the unmoved tree.
+- [x] 2.2 RED: switch on enforcement for the three packages and see the check fail on the unmoved tree.
 
-- [ ] 2.3 GREEN: move the files.
-  - [ ] 2.3.1 Run `move.cjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
-  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Compare the base's full contracts result with the union of the head's normal and deep commands. The local delta is exactly that case, CI runs it once, and `--max-opt=1` stays on both commands. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline. Teach the placement check (`tooling/test-placement/check.cjs`) that the deep command is the one required CI collector for `tests/contract/local/*.deep.test.ts`, and that `test` must not collect it. Add a regression that accepts exactly that collector and rejects an uncollected deep file and one both commands collect. State the exception in `TESTING.md`'s placement rules.
-  - [ ] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
-  - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
-  - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
+- [x] 2.3 GREEN: move the files.
+  - [x] 2.3.1 Run `move.cjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
+  - [x] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Compare the base's full contracts result with the union of the head's normal and deep commands. The local delta is exactly that case, CI runs it once, and `--max-opt=1` stays on both commands. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline. Teach the placement check (`tooling/test-placement/check.cjs`) that the deep command is the one required CI collector for `tests/contract/local/*.deep.test.ts`, and that `test` must not collect it. Add a regression that accepts exactly that collector and rejects an uncollected deep file and one both commands collect. State the exception in `TESTING.md`'s placement rules.
+  - [x] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
+  - [x] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
+  - [x] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
 
-- [ ] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
+- [x] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
 
-- [ ] 2.5 Rerun the guard's controls through the real intake-server, contracts and media-decoder commands. Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
+- [x] 2.5 Rerun the guard's controls through the real intake-server, contracts and media-decoder commands. Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
 - [ ] 2.6 Independent exact-head review of the code and the classification; fix and re-review until clean.
 
@@ -213,6 +213,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
   - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary `unit-dom` and `feature` lists removed.
+  - The elapsed-time gate on each `node:test` package's `test:unit` run, deferred from PR-B (3.5).
 
 - Prerequisites: task 1.
 
@@ -238,9 +239,11 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
-- [ ] 3.5 Independent exact-head review; fix and re-review until clean.
+- [ ] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
 
-- [ ] 3.6 CI green; merge.
+- [ ] 3.6 Independent exact-head review; fix and re-review until clean.
+
+- [ ] 3.7 CI green; merge.
 
 ## 4. Test-kit core and run profiles
 

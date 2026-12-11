@@ -42,9 +42,9 @@ Repository facts the design relies on:
 
 A test's **kind** says how much of the system it makes real. Its **environment** says what it needs to run. The two are separate, because today's directories conflate them.
 
-| Kind | What is real | What may be faked | Typical size | Example today |
+| Kind | What is real | What may be faked | Typical size | Example before the move |
 | --- | --- | --- | --- | --- |
-| Unit | One module or function, in memory; may read fixture files | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
+| Unit | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
 | Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.test.tsx` |
@@ -101,7 +101,7 @@ Only the kind is decided anew. For example:
 A file whose tier itself looks wrong is recorded in the classification's notes and moved between tiers only in a later, reviewed change, not in the move PR.
 
 - **Areas** are the top-level `src` directories: `agents`, `capture`, `processing`, `media`, `live`, `inventory`, `review`, `operations`, `db`, `http` and so on.
-  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/agents/session/continuation.test.ts`, so its tests can be found from the source path.
+  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/local/agents/session-continuation.test.ts`, so its tests can be found from the source path.
   - Integration, functional and system tests are named after the seam or feature, under the owning area.
 - **Scripts.** Node 24's test runner expands the globs itself. The globs are quoted, so the shell does not expand them, and end in `*.test.ts`: a pattern ending in `/**` also matches directories on Node 24.22.2. A tooling test runs each script's exact arguments against a fixture tier holding a directly nested test, a deeper test and a non-test file, and asserts the collected file list. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
 
@@ -125,8 +125,8 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
-- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage, and only `test:unit` leaves them out.
-- **media-decoder:** `tests/unit/local/` and `tests/integration/local/`.
+- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage. `test:unit` leaves them out.
+- **media-decoder:** `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, the last for the test of its own entry point.
 
 Rejected:
 
@@ -272,7 +272,7 @@ Rejected:
   - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout. Each loaded run sets `TEST_PROFILE=ci` and clears every seed override, so it runs the full corpus rather than the `quick` default. Each run's executed tuples are compared with the baseline.
-- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
+- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (first in `contracts/tests/validation-schemas.test.ts`), moves to its own file, `contracts/tests/contract/local/validation-equivalence.deep.test.ts`. The other tests stay in that file, now `contracts/tests/contract/local/validation-schemas.test.ts`. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
   - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.
@@ -297,7 +297,7 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
 | `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
 | `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
-| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
@@ -359,9 +359,9 @@ A rename-only commit lets Git's rename detection carry edits from other branches
 
 Tasks 6 and 7 split five files by behaviour onto the kit:
 
-- `synthetic-lead.test.ts`
+- `intake-server/tests/integration/local/agents/synthetic-lead.test.ts`
 - `App.test.tsx`
-- `pg/stage-outputs.test.ts`
+- `intake-server/tests/functional/pg/processing/stage-outputs.test.ts`
 - `ProcessingWorkspace.test.tsx`
 - `RecordsStage.test.tsx`
 
@@ -525,6 +525,11 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.
 - **End-to-end stack startup in CI is unproven.** Journey 1 proves it first.
+- **Deferred limit: no elapsed-time gate on the `node:test` packages' `test:unit` yet.**
+  - PR-B enforces their per-file unit budget, as summed case time, but no CI step times a whole `test:unit` run. Import or startup cost spread across files is therefore unchecked for the intake server, contracts and media decoder.
+  - CI runs `test`, not `test:unit`, so the gate needs a separate timed run of `test:unit` in each package's job. That is out of proportion for a pull request that moves files and changes no test's speed.
+  - Deferring it adds no new gap: these packages had no elapsed gate before.
+  - Task 3 builds it beside the frontend's enforced budgets (3.5).
 - **Deferred limit: the screenshot proofs stay outside CI.**
   - Their baseline stays gitignored, which the proposal lists as a problem.
   - Fixing it means Playwright screenshot assertions in a required job, which depends on Mitch's decision to make `e2e` required.
