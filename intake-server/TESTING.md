@@ -1,6 +1,23 @@
-# Testing the intake foundation
+# Testing the intake server
 
-Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [implemented architecture](ARCHITECTURE.md) first. This file specializes those rules for the public HTTP, database, target-transport and durable-runtime seams; it is not a second general style policy. Commands run from repository root with the pinned Node/pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to the intake server: its layout and scripts, its tiers, the PostgreSQL test server, which decoder a test uses and the cases that tell plausible implementations apart. Read the [implemented architecture](ARCHITECTURE.md) too.
+
+Commands run from the repository root with the pinned Node and pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+
+## Layout and scripts
+
+The tests are still in their old layout. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/<kind>/<tier>/<area>`, for example `tests/unit/local/agents/`, `tests/integration/pg/` and `tests/system/process/`. Until then:
+
+| Where | What runs it | What it holds |
+| --- | --- | --- |
+| `tests/*.test.ts` | `test` (the fast tier) | Unit, functional and policy tests that need no database |
+| `tests/pg/` | `test:pg` | Tests against a real PostgreSQL database |
+| `tests/process/` | `test:process:parallel` | Tests that start real worker processes |
+| `tests/process/serial/` | `test:process:serial` | Process tests that change the checkout or shared host state, or measure wall-clock time |
+| `tests/support/`, `tests/fixtures/` | Imported by the tests | Shared helpers, fixtures and browser fixtures |
+| `tests/qualification/` | Imported by qualification tests | Parity checks such as the host decoder's |
+
+`test:policy` runs the source audits: `tests/policy/` once it exists, plus the audit files it names in the fast tier. `test` also runs `tests/policy/`, so CI's fast job covers them. The placement guard loads with `test` and `test:policy` but acts only on files under `tests/unit/` and `tests/policy/`, so it guards nothing here until the move.
 
 ## Distinct test tiers
 

@@ -6,6 +6,11 @@ on:
       intake:
         type: boolean
         required: true
+      # A commit to test instead of the triggering ref; tier-baseline.yml measures a PR's base.
+      ref:
+        type: string
+        required: false
+        default: ''
 
 jobs:
   # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
@@ -41,6 +46,8 @@ jobs:
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
     steps: &intake-shard-steps
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -67,6 +74,8 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
         run: |
           mkdir -p "$REPORT_DIR"
+          TESTED_SHA=$(git rev-parse HEAD)
+          export TESTED_SHA
           python3 - <<'PY'
           import json
           import os
@@ -79,6 +88,7 @@ jobs:
                       "name": os.environ["SHARD_NAME"],
                       "script": os.environ["TIER_SCRIPT"],
                       "shard": os.environ["SHARD_KEY"],
+                      "sha": os.environ["TESTED_SHA"],
                   },
                   indent=2,
               )
@@ -130,6 +140,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Reporting scripts come from the workflow's commit, not the measured one.
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         continue-on-error: true
@@ -142,6 +153,27 @@ jobs:
           SHARD_RESULT: ${{ needs.intake-pg.result }}
           REPORT_TITLE: Intake PostgreSQL
         run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: |
+          args=()
+          for report in .temp/ci-shard-reports/*/junit.xml; do
+            args+=(--junit "intake-server=$report")
+          done
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake PostgreSQL speed" \
+            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-pg
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          retention-days: 14
 
   # Require "Intake database / Intake process". Same skip and failure rules as above.
   intake-process-report:
@@ -163,3 +195,24 @@ jobs:
           SHARD_RESULT: ${{ needs.intake-process.result }}
           REPORT_TITLE: Intake process
         run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: |
+          args=()
+          for report in .temp/ci-shard-reports/*/junit.xml; do
+            args+=(--junit "intake-server=$report")
+          done
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake process speed" \
+            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-process
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          retention-days: 14

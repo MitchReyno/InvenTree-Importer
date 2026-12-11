@@ -1,14 +1,26 @@
 # Implementation notes
 
-Not started: the plan is under review.
+PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 
 ## Changes to the plan
 
-None yet.
+- **Ten DOM unit files, not nine.** Running every `*.test.ts` file in Node without the jsdom setup showed ten need a DOM: `write-gate` reads `location`. `request-targets` passes in Node and is a policy test.
+- **Twelve seeded harnesses, not seven.** The plan's search was case-sensitive and the copies spell the constant `0x6d2b79f5`. Intake has seven mulberry32 copies, including `child-lifecycle` (2,000 seeds × 40 steps), which the plan did not list. The frontend has five LCG harnesses: `write-gate`, `PersonalClaudeCredential`, `ChatGPTSignIn`, `MediaUpload` and `useRetainedCommand`. No count depends on `CI`. Task 4's `ci` table takes all twelve.
+- **Layout example.** The design's example `tests/unit/agents/session/continuation.test.ts` omits the tier; the layout is `tests/unit/local/agents/session/continuation.test.ts`.
+- **`typescript` at the root.** `check.cjs` parses tests with the TypeScript compiler, which the root could not resolve, so `typescript` 6.0.3 is a root development dependency. `vitest` 5.0.5 is one too, because the unused-code check reads `tooling/test-placement/vitest-guard.mjs` as root code and it imports `vitest`.
+- **Machine-readable budgets.** Budgets live in `tooling/test-budgets/budgets.json`, which the report reads; `TESTING.md` explains them and will state the numbers from 1.7.
+- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may.
+- **Component and feature share a CI run.** Run apart they took 113 s and 71 s, losing the overlap that kept the job near its old length. The fast projects still run alone, so their elapsed time is gated.
+- **Three undocumented smoke scripts.** `fixture-smoke.sh`, `journal-recovery.sh` and `tool-worker-smoke.sh` were in no README section; the new "Manual smoke scripts" section describes them from their headers.
 
 ## Unexpected challenges
 
-None yet.
+- **The toolchain spawns workers.** `tsx` starts an esbuild worker to transform each file, which the guard blocked. Calls whose nearest non-internal frame is toolchain code (esbuild, tsx, get-tsconfig, vitest, vite, tinypool) are exempt.
+- **Nested `node:test` runs.** A child `node --test` inherits `NODE_TEST_CONTEXT` and skips its files, and TAP output does not map tests to files. The guard controls each run in a fixture of their own with that variable removed, and are judged by exit status, the guard's diagnostic and the pass counts.
+- **Vitest probes write into `frontend/src`.** The Vitest guard tests write a probe file there for the duration of the test and delete it. A frontend run at the same moment could collect it.
+- **`formatting.test.mjs` was broken on `main`.** Its fixture links `backend`, so `uv run` resynced the shared environment and rewrote its scripts' shebangs to the fixture's temporary path; it also lacked `typed-rules.mjs`, the placement ESLint module, the package `tsconfig.json` files and a `media-decoder/src` file. It now runs with `UV_NO_SYNC=1` and copies those inputs.
+- **The budget tests came after the report.** `test-budgets.test.mjs` was written once `report.cjs` existed, so it was not seen failing first. It was run against an empty `report.cjs` afterwards: 12 of 16 tests failed, and the 4 that passed test the runner, not the report. With the frontend path join of PR-A round 1, finding 2, reintroduced, 2 failed. The file was restored from a copy each time.
+- **Frontend failures under load.** Two full runs on a busy machine failed 17 and 69 tests, all timeouts or later DOM lookups; every failing file passed alone. A quiet full run passed all 2,796 tests, with the same name multiset as the baseline.
 
 ## Decisions made during implementation
 
@@ -35,6 +47,7 @@ None yet.
     - leave a claimed issue fix that the plan does not deliver.
 
     Wording and minor consistency findings are fixed when cheap and do not block. The bar is set for test and CI tooling, which needs less than a deployed path.
+- **2026-12-11, PR-A guard bar narrowed by Mitch after round 3.** A runtime guard escape blocks only when an ordinary unit test could reach it by accident: through a public module export, a documented Vitest hook or a common library. Deliberate evasions and rarer routes, such as internal bindings, catching the guard's error at import and then skipping every test, or exotic handle tricks, are recorded as Low known issues after merge. `TESTING.md` says the guard is not a sandbox.
 
 ## Review rounds
 
@@ -317,3 +330,446 @@ Impact check of these fixes:
 - **The base-SHA trigger.** It reads only `pull_request` events, and dispatch runs keep their `sha` input.
 
 Pattern across rounds 6–10: one class recurred, effects reached indirectly. It was closed by a design change in round 8 (the runtime guard), and rounds 9–10 found only wiring of that guard. Every other finding was a one-off wiring or fixture fidelity detail: workflow refs, globs, routes, fixture histories. Over 10 rounds, the overall design changed twice: tier preservation in round 1 and the runtime guard in round 8.
+
+## PR-A review rounds
+
+### PR-A round 1 (2026-12-11, GPT-6.2 Sol, reviewed `d61a924d`)
+
+Scope and bar: task 1 of `tasks.md`. A finding blocks if it loses, skips or weakens a test, breaks a required check, lets a guarded file make a blocked effect unnoticed or blocks the toolchain, makes a documented claim false, or leaves a ticked task undelivered. Nine blocking findings, all fixed:
+
+1. **CI never ran `lint:tests`.** Fixed: a `Check test placement` step in the TypeScript lint job, with a route test for guard, budget and test-file changes.
+2. **Every frontend timing was unclassified.** The collection list has frontend-relative paths and the Vitest report absolute ones. Fixed by resolving the list against the frontend. The test fixture had made both formats agree, so it now uses the formats each tool writes.
+3. **`execFile`'s promisified form and `mkdtempDisposable` bypassed the guard.** Fixed: the custom promisifier is wrapped and the disposable temporary-directory calls are guarded. Controls check the diagnostic, and that the child never ran.
+4. **Vitest could pass a file after a violation**, through `test.fails`, a passing retry or a `beforeAll` cleanup. Fixed: a file-level record the per-test check cannot clear, checked in the setup file's `beforeAll` cleanup. A probe showed that cleanup runs after every hook of the file and that a throw there fails the file.
+5. **A quoted or split directive could grant an exception.** Fixed: `allow.cjs` reads only leading `//` lines with the reason on the same line, for both the guard and the static check; a malformed directive fails.
+6. **The static check ignored `#/` imports.** Fixed: `#/x` resolves to `<package>/src/x`, and support is any package's `src/test`.
+7. **JSX in a `.test.ts` file went unseen**, because it does not parse as TypeScript. Fixed: such a file is read again as TSX; a type assertion stays clean.
+8. **The timed runs came before the collection check.** Fixed: CI writes the collection list first and the runner plans from it, failing on an empty project before timing and skipping a declared-empty one with a note.
+9. **Task 1.2 was ticked though the budget suite was never seen failing.** Recorded above, with the negative runs.
+
+Findings 3, 4 and 5 are one class: ways past the guard. The new controls were run against the pre-fix guard and hook: all eight failed.
+
+Impact check of these fixes:
+
+- **Readers of the violation record.** The Vitest `afterEach` takes the per-test list. The setup file's `beforeAll` cleanup and the `node:test` exit handler read the file-level list. `activate` resets both.
+- **The allow parser.** Its readers are the guard and `check.cjs`. A search for `test-placement-allow` finds one other consumer, `comment_changes.py`, which treats the line as code and still does.
+- **Support detection and `#/`.** Intake has no `src/test`, and its `#/` imports resolve into `src`, which is not support; the repository check still passes.
+- **The runner's new argument.** Its callers are the Frontend job, which passes the list, and the tooling tests.
+
+### PR-A round 2 (2026-12-11, GPT-6.2 Sol, reviewed `dc535892`)
+
+Same scope and bar. Five blocking findings and one non-blocking, all fixed:
+
+1. **More filesystem paths past the guard:** descriptor writes (`writeSync`, `ftruncateSync`) and `readFile` with a write flag. A probe confirmed that, under the round 1 guard, `readFile` and `fs.promises.readFile` with `{ flag: 'w' }` emptied the file; `readFileSync` was already caught.
+2. **Vitest teardown after the verdict.** File-scoped fixture teardown and the end of `aroundAll` run after the setup file's `beforeAll` cleanup.
+3. **A block comment closing on a code line** let a later directive count as a header exception.
+4. **A test renamed to `.spec`** would stop running with every check green.
+5. **Per-file timings not published**: the summary showed the slowest 15, and the database tiers had no speed report.
+6. **The baseline verifier counted reports** but did not check which shard each came from (non-blocking).
+
+**The loop was not converging on one class.** Findings 1 and 2 repeat round 1's findings 3 and 4, so these were closed by design changes rather than one more case each:
+
+- **Guard coverage is a table checked against Node.** `COVERAGE` in `guard.mjs` lists every function export of the seven watched modules. Each is blocked, blocked when its open flags write, blocked unless it writes to standard output or error, reached only through a guarded prototype method, or reviewed as read-only. `test-placement-coverage.test.mjs` fails when an export is unlisted, listed twice or not wrapped as listed. The table brought in the classes (`WriteStream`, `Utf8Stream`, `ReadStream` with write flags, `dgram.Socket`, `ChildProcess`), `cluster.fork` and the underscored handle makers. Guarded classes forward `instanceof` to the original. Internal bindings stay out of scope, as `TESTING.md` says.
+- **The Vitest verdict moved to the runner.** `vitest-runner.mjs` extends Vitest's `TestRunner` and fails the file in `onAfterRunSuite`. A probe showed it runs after fixture teardown and after `aroundAll` resumes, and that failing the file there exits 1.
+
+The other fixes:
+
+- `allow.cjs` keeps the code after a closing `*/`, so it ends the header.
+- The collection inventory counts `.spec` files, and the static check reports one as `unknown-test-name`.
+- Every speed report writes its full per-file and per-test data with `--json`, kept as a `test-speed-*` artifact. The PostgreSQL and process rollups now run the report over every shard's JUnit.
+- The verifier compares the exact `(script, shard)` multiset with the workflow matrix.
+
+**Departure from task 1.5.6.** Only the shard jobs check out `inputs.ref`. The two rollup jobs run this commit's reporting scripts, which an older measured commit lacks.
+
+Every new control was run against the round 1 code and failed there. The exceptions were the `readFileSync` and `WriteStream` controls, which the round 1 guard already caught; the write-flag control now uses the asynchronous `readFile` forms, which it did not.
+
+Impact check of these fixes:
+
+- **Readers of the file verdict.** The Vitest runner reads `fileViolations` and deactivates. The setup file only activates and checks each test, and `node:test` still reports at exit.
+- **The coverage table's consumers.** `installPatches` and the coverage test both read the table. The guarded frontend projects (57 files, 529 tests) pass with the wrapped classes.
+- **The header parser.** It still has the same two readers, the guard and `check.cjs`.
+- **The `.spec` rule.** Its readers are the frontend name check, the package walk and the collection inventory. No `.spec` file exists in the repository.
+- **The rollup checkout change.** The shards still test the measured commit and record its SHA, which the verifier checks.
+
+### PR-A round 3 (2026-12-11, GPT-6.2 Sol, reviewed `6946fa98`)
+
+Same scope and bar. Six blocking findings, all fixed:
+
+1. **The coverage test would fail on Ubuntu.** `fs.lchmod` exists only where the platform has `O_SYMLINK`, which Linux lacks. Fixed: `platformOnly` names may be absent, and the coverage test also runs with `lchmod` removed to model Linux. With the `platformOnly` lists removed, that run fails.
+2. **A read-only `FileHandle` could change metadata**, and numeric flags with `O_TRUNC` were treated as read-only. Fixed: the `FileHandle` prototype is in the coverage table and patched on the first open, and `O_TRUNC` counts as a write.
+3. **The Vitest verdict missed collection and worker teardown.** A file that records a violation while it is collected and then registers only skipped tests runs no suite hooks, and a worker-scoped fixture tears down after the runner's last hook (`onAfterRunFiles`). Probes showed both. Fixed: the runner also fails the file in `onCollected`, and the static check rejects worker-scoped fixtures in guarded files and in the support code they import.
+4. **A `.test.mts` rename went uncollected**, the same class as round 2's `.spec`. Fixed by testing the rule: the static check expands each package's `test*` script globs and reports any test-like file under `tests/` that none of them collects (`uncollected-test`), whatever its extension, name or depth.
+5. **Stubs outlived the last test of a file.** The config's restore options act before the next test. Fixed once for all 26 files that stub: `src/test/restore-stubs.ts` restores globals, environment variables and spies after every test, in every frontend project but `scripts`.
+6. **The guides overstated the summary.** `frontend/TESTING.md`, the root guide and the design now say what the summary shows, what the artifact keeps and that an empty project is skipped.
+
+Every new check was run against the round 2 code (guard, runner, static check, an empty restore file) and failed there.
+
+**The guard is still not converging.** Findings 2 and 3 are a third round of guard escapes and lifecycle gaps, after two design changes. They are also further from normal use: metadata changes through a read-only handle, a file that catches the guard's error at import and skips every test, and worker-scoped fixtures, which no frontend test uses. A runtime patch cannot be shown complete. Mitch narrowed the bar from round 4 (see the decision above). A guard escape blocks only when an ordinary unit test could reach it by accident, through a public export, a documented hook or a common library. Deliberate evasions and rarer routes become Low known issues after merge.
+
+Impact check of these fixes:
+
+- **The `FileHandle` patch.** It runs inside the guarded `fs/promises.open`, which every handle comes from. Other callers of `open` are the toolchain, which passes through, and tests. The patch happens once per process.
+- **`onCollected`.** It reads the same file-level record as `onAfterRunSuite`. A file that fails in both reports twice.
+- **The `uncollected-test` rule.** It reads each package's `package.json` scripts. The repository passes it, so every current test file is collected, and fixture packages without a manifest skip it.
+- **The stub cleanup.** It runs in the `unit`, `unit-dom`, `component`, `feature` and `policy` projects; the full frontend run is the check.
+
+
+### PR-A round 4 (2026-12-11, GPT-6.2 Sol, reviewed `e6c1f43c`)
+
+The guard was reviewed under the narrowed bar. Four blocking findings, all fixed, and one below the bar:
+
+1. **The guard refused `fs.open(path, callback)`.** That overload reads, but the guard took the callback for a flag. Fixed: a callback in the flag position means the default read flag. A passing control opens a file through the callback and promisified forms.
+2. **The speed report dropped JUnit cases whose names hold `>`.** Node writes `>` unescaped inside attribute values, and the reader ended the tag there. Fixed: a tag ends at the first `>` outside quotes, and attribute values are decoded. The test uses Node 24's real output for a name with `>`, `&`, quotes and `<`.
+3. **The collection inventory looked only in `src` and `scripts`.** A test at the frontend root, such as `vite.config.test.ts`, would go uncollected without failing the check. Fixed: the inventory covers the whole package and leaves out `node_modules`, `dist`, `coverage` and dot directories.
+4. **Stubs were restored before per-test teardown.** `afterEach` runs before fixture disposal, `onTestFinished` and the end of `aroundEach`, and a probe confirmed that order. Fixed: `frontend/scripts/vitest-runner.mjs` restores in `onAfterRunTask`, after all per-test teardown. It extends the placement runner and runs in every project but `scripts`, and it replaces `src/test/restore-stubs.ts`. A regression checks that a fixture still sees its stub while it tears down and that the next test starts clean.
+
+Below the bar: a worker fixture whose `scope` comes from a constant is not caught by the static rule. No frontend test uses worker fixtures. It will be filed as a Low known issue after merge.
+
+Each new check failed against round 3's behaviour: the old guard, collection check and report, and stubs restored at `onAfterTryTask`.
+
+Impact check of these fixes:
+
+- **The open fix.** Only the `argument` form of `openFlagsOf` changed. `fs.open` and `openSync` use it, and the FileHandle `open` passes its flag through it. A function in the flag slot is never a valid flag, so no write form starts passing.
+- **The JUnit reader.** It is used by the intake job's report and the PostgreSQL and process rollups. Cases without `file` are still skipped, and the existing report tests pass.
+- **The inventory.** The CI frontend job and `pnpm lint:tests` read it. The current checkout gives the same 268 files.
+- **The runner.** `deactivate()` now also clears the file's records, so nothing after the verdict can read them. Guard state cannot pass between files: a probe showed each file running in a fresh process (`pool: forks`, isolation on), so a fully skipped file, which gets no `onAfterRunSuite`, leaves nothing behind. `onAfterRunTask` runs after `onAfterTryTask`, the guard's per-test check. Restoring there also covers files in `component` and `feature`, which did not use the guard before.
+
+### PR-A round 5 (2026-12-11, GPT-6.2 Sol, reviewed `cdb3ba6b`)
+
+Four blocking findings, all fixed:
+
+1. **File-backed SQLite writes got past the guard.** `node:sqlite` writes without calling the patched `fs` exports, and an existing helper (`credentialStore` in the intake server) opens a database file. This is an ordinary path under the narrowed bar. Fixed: `node:sqlite` is in the coverage table. `DatabaseSync` is refused at construction unless the database is in memory or opened read-only, so a database built with `open: false` and opened later is also refused. `backup` is blocked. Regressions check that a direct open and a deferred open both fail and create no file, and that an in-memory database passes.
+2. **A test skipped while it runs kept its stubs.** Vitest's skip path never calls `onAfterRunTask`. Fixed: the frontend runner also restores in `onAfterRetryTask` when the test ended skipped. That runs after its `afterEach`, fixtures and `onTestFinished`, though before the end of `aroundEach`, as `frontend/TESTING.md` now says. A regression checks that the fixture still sees the stub and `afterAll` does not.
+3. **A policy test that CI never runs passed the placement check.** The `uncollected-test` rule counted every `test*` script, but CI never runs `test:policy`. This is the fourth round to find a test file that nothing runs (`.spec` in round 2, other extensions in round 3, files outside `src` in round 4). The shared rule is "every file named like a test is run by a script CI runs", and the check now states it directly. It counts only `CI_TEST_SCRIPTS` (`test`, `test:pg`, `test:process:parallel`, `test:process:serial`). A test checks that each of those scripts is named in a workflow. Each package's `test` script now also collects `tests/policy/**`, so policy tests run in the fast job.
+4. **Type-only re-exports counted as runtime imports.** `export { type Pool } from 'pg'` gave a support file the `db` capability. Fixed: an export whose specifiers are all type-only is skipped, as imports already were. A mixed re-export still counts.
+
+Each new check failed against `cdb3ba6b`'s guard, static check and runner.
+
+Impact check of these fixes:
+
+- **The SQLite rule.** The guard now imports `node:sqlite` in every guarded process. It loads without a warning on Node 24. Guarded files in the repository use no SQLite today, and the intake helper's tests are still in the legacy layout, where the guard acts on nothing.
+- **`onAfterRetryTask`.** It runs once per attempt. Cleanup happens there only when the attempt ended skipped, so passing and failing tests are unchanged and still restore in `onAfterRunTask`.
+- **The scripts change.** The fast `test` of the intake server, contracts and media decoder adds a glob that matches nothing today. Node accepts a quoted glob with no matches, and the fast intake suite was run on the change. `test:policy` is unchanged.
+- **The re-export rule.** It touches only `export … from` declarations. `pnpm lint:tests` passes on the repository.
+
+### PR-A round 6 (2026-12-11, GPT-6.2 Sol, reviewed `34b8ad92`)
+
+Three blocking findings and one Low:
+
+1. **A test skipped while it runs can still leave a stub, by way of `aroundEach`.** Its stubs are restored before `aroundEach` resumes, so that teardown sees the original. A stub it sets after that lasts into `afterAll`, because Vitest's skip path calls no runner hook after `aroundEach`. **Decision: not fixed, recorded as a Low known issue after merge.** This is the third round in a row on restoration timing for skipped tests, and the stopping rule says to stop patching case by case. Vitest gives no runner boundary after `aroundEach` on the skip path, so no runner hook can close it. No frontend test uses `aroundEach` or skips itself while running. `frontend/TESTING.md` now names this exact case, so the documented guarantee holds.
+2. **A test under a Node package's `src/` went uncollected silently.** This is the inventory half of round 5's rule, "every file named like a test is run by a script CI runs". Fixed: the inventory now walks the whole package, leaving out `node_modules`, `dist`, `coverage` and dot directories. No package has a test-like file outside `tests/` today.
+3. **An aliased re-export hid a file write.** `export { writeFile as save } from 'node:fs/promises'` passed no names to the capability lookup. Fixed: value re-exports pass their original names, and `export *` passes every writing name. Regressions cover an aliased writing re-export, `export *` and a read-only re-export.
+4. **Low, below the bar: `VACUUM INTO` from an in-memory SQLite database writes a file.** It needs explicit export SQL. To be filed as a Low known issue after merge.
+
+Findings 2 and 3 failed against `34b8ad92`'s static check.
+
+Impact check: the static check's inventory and its capability map are both read by `pnpm lint:tests` and the CI placement step, and the repository still passes. The re-export change touches only `export … from` declarations. Before this change, a value re-export of a non-`fs` module already counted as a runtime import; it still does.
+
+### PR-A round 7 (2026-12-11, GPT-6.2 Sol, reviewed `b54005b1`)
+
+Four blocking findings, all fixed:
+
+1. **A test under `tests/support/` went uncollected.** The inventory skipped support modules before checking collection. Fixed: every test-like file is checked for collection before any support filtering.
+2. **The static check's write list had drifted from the guard's.** `chmod` was missing, and so was `fs.promises.writeFile`. The two lists were kept separately, which is a one-rule-two-places defect. Fixed by design: the coverage table moved to `tooling/test-placement/coverage.cjs`. The guard reads it, and the static check builds its list from the table's always-writing entries for `fs` and `fs/promises`. Flag-dependent calls such as `readFile` are left to the guard. The static check now also follows `fs.promises.x` and a `promises` binding imported from `fs`.
+3. **`node:dns` was unguarded.** It reaches the native resolver without the patched `net` or `dgram` methods. Fixed: `dns` and `dns/promises` are in the table. Queries and `lookup` are blocked, constructing a `Resolver` is blocked, and resolver configuration is read-only. The static map counts `dns` and `cluster` too.
+4. **Concurrent cases could undo each other's stubs.** Fixed with a rule, not a concurrency-aware runner: the static check rejects `.concurrent` on `test`, `it`, `describe` and `suite` in frontend files, directly or through support code. No frontend test uses it. `frontend/TESTING.md` says tests in a file run one at a time.
+
+Each fix's regression failed against `b54005b1`'s guard and static check.
+
+Impact check:
+
+- **The shared table.** The guard's behaviour is unchanged apart from the DNS entries. The coverage test reads the same exported `COVERAGE`. The static write list grew from 26 names to every always-writing name, including `chmod`, `chown`, `link`, `utimes` and `writev`. The repository still passes.
+- **DNS.** Every guarded process now loads `node:dns`. `net.connect` already resolves through it inside guarded files, and those connects were already refused.
+- **The concurrency rule** reads the capability map, which folds support modules in, as the worker-fixture rule does.
+
+### PR-A round 8 (2026-12-11, GPT-6.2 Sol, reviewed `2687cc00`)
+
+Three blocking findings, all fixed:
+
+1. **`test(name, { concurrent: true }, fn)` got past the concurrency rule.** The static rule only matched `.concurrent`. Fixed by checking the real thing: the frontend runner's `onCollected` fails a file when any collected task is concurrent, whatever syntax asked for it. The static rule stays as an early warning.
+2. **A violation in a later exit listener left the file passing.** The probe found a second, wider cause. `nearestCaller` skipped any stack frame containing `<anonymous>`, so a listener's frame (`process.<anonymous> (file:…)`) was skipped. The next frame was tsx's `process.emit` wrapper, which counts as toolchain, so the call was let through. CommonJS top-level frames (`Object.<anonymous>`) were exposed the same way. Fixed: only a frame with no file is treated as internal. A violation recorded after the exit verdict now prints its message and sets `process.exitCode = 1` itself. The regression runs a passing test whose exit listener catches a refused `execFileSync`; the file now fails.
+3. **The static map missed destructuring and CommonJS.** `const { writeFile } = fs.promises` and `require('pg')` carried no capability. Fixed: a `require` of a literal path counts as an import, together with its destructured names or namespace binding, and destructuring from an `fs` namespace or `fs.promises` counts its names. Read-only controls (`readFile`, `node:path`) stay clean.
+
+Each regression failed against `2687cc00`'s guard, static check and runner.
+
+Impact check: the frame change affects every guarded call. The full frontend run and the placement suites are the check that no toolchain call is newly refused. tsx, Vitest and esbuild frames still match `TOOLCHAIN_FRAME`. The `require` rule reads only string-literal arguments. The runner's concurrency check runs on every file in `unit`, `unit-dom`, `component`, `feature` and `policy`, and no current test is concurrent.
+
+### PR-A round 9 (2026-12-11, GPT-6.2 Sol, reviewed `a042135f`)
+
+Three blocking findings and one Low:
+
+1. **The guard broke `fs.ReadStream(path)` called without `new`.** A guarded class was a subclass, and a class cannot be called without `new`. Fixed by design: `wrapClass` returns a `Proxy` of the original. Calls without `new`, subclassing, statics, `instanceof` and the name all behave as before, and both `apply` and `construct` are checked. The regressions read through the callable `ReadStream` and refuse the callable `WriteStream`, leaving the target unchanged.
+2. **The static check missed `require('node:fs').promises` and nested destructuring.** **Decision: not fixed, recorded as a Low known issue after merge.** This is the fourth round in a row of syntax forms the static support rule does not follow. That rule is early warning only: `TESTING.md` says the runtime guard decides a unit or policy file's effects, and the guard refuses these writes when they run. `TESTING.md` now lists the forms the static check recognises.
+3. **The `scripts` project lacked the frontend runner.** Fixed: `scripts` uses it too, for restoration and the one-at-a-time check, without the placement guard. A regression in that project checks that a stubbed environment variable is gone by `afterAll`, and that concurrent cases fail the file.
+4. **Low, below the bar: diagnostic writers** (`process.report.writeReport`, `v8.writeHeapSnapshot`) write files without the `fs` exports. To be filed as a Low known issue after merge.
+
+Findings 1 and 3 failed against `a042135f`.
+
+Impact check: every `blockedClasses`, `openFlags` and `fileDatabase` class now goes through the proxy: `Worker`, `BoundSocket`, the fs stream classes, `DatabaseSync` and `Resolver`. The coverage test reads `GUARDED` through the proxy's `get` trap. The full frontend run, the placement suites and `pnpm test:intake` were run on the change.
+
+### PR-A round 10 (2026-12-11, GPT-6.2 Sol, reviewed `a8ae4a89`)
+
+One blocking finding and one Low:
+
+1. **A synchronous XHR in `unit-dom` started an unguarded worker.** jsdom runs synchronous XHR on a worker, through the `Worker` constructor it saved when it loaded. The guard was installed later, by the setup file. A probe showed jsdom is already loaded when even the runner module loads. Fixed: `tooling/test-placement/install.mjs` installs the patches without activating them. It is preloaded into each worker of the `unit`, `unit-dom` and `policy` projects through `execArgv`, before Vitest and jsdom load. Activation per file is unchanged. A `unit-dom` regression sends a synchronous request to a `data:` URL; it fails against `a8ae4a89` and is refused now.
+2. **Low, below the bar: `dgram.Socket` `bindSync` and `connectSync`** reach the native socket without the wrapped methods. Ordinary callers use `createSocket`, which is blocked. To be filed as a Low known issue after merge.
+
+Impact check: the patches now exist before Vitest's worker code loads, so Vitest internals hold guarded functions. They pass through while no file is active, and toolchain frames (`vitest`, `@vitest/*`, `tinypool`, `vite`) pass through when one is. The full frontend run is the check that no runner call is refused. `component`, `feature` and `scripts` do not preload the guard.
+
+### PR-A round 11 (2026-12-11, GPT-6.2 Sol, reviewed `d1dbc3c5`)
+
+Three blocking findings:
+
+1. **Sharp's `toFile` wrote past the guard.** Sharp writes from native code, and it is a direct dependency of the media decoder and intake server. Fixed: when the guard activates, it resolves Sharp from the guarded file and wraps `Sharp.prototype.toFile`, the only output method that writes a file. The regressions refuse `toFile` and create no file, and let `toBuffer` pass.
+2. **Stubs set in an `aroundEach` that skips before running the test stay installed.** **Decision: not fixed, recorded as a Low known issue after merge.** This is the fourth case in the skipped-test restoration class, and Vitest gives the runner no point after an `aroundEach` hook unwinds. `frontend/TESTING.md` now says that an `aroundEach` hook that can skip, or that sets stubs around the test, restores its own stubs in `finally`. No frontend test uses `aroundEach`.
+3. **An invalid numeric reference in a test name crashed the speed report.** Node writes a name such as `&#1114112;` as it is, and `String.fromCodePoint` threw on it. Fixed: a reference beyond U+10FFFF is kept as written. The regression uses the reporter's form.
+
+Findings 1 and 3 failed against `d1dbc3c5`.
+
+Impact check: Sharp is patched once per process, and only in a guarded file that resolves Sharp. The frontend has no Sharp. `runControl` now links the intake server's `node_modules` into each fixture. The other controls do not import packages, so they behave as before. The report change affects only references beyond U+10FFFF.
+
+### PR-A round 12 (2026-12-11, GPT-6.2 Sol, reviewed `0a7884a7`)
+
+Two blocking findings and one Low. No guard escape was found:
+
+1. **Changing only the frontend runner or Vitest config skipped the tests that probe them.** Those probes are in `pnpm test:tooling`, which runs in the Intake job, but `frontend/scripts/vitest-runner.mjs` and `frontend/vite.config.ts` selected only Frontend. Fixed: both now select the Intake job too, with a path-selection regression. The asymmetry test now uses `frontend/index.html` as its frontend-only example.
+2. **`contracts/TESTING.md` missed the `integration/local` target and overstated the deep move.** Fixed: the guide lists all four target locations and names the four listener suites. It names the one case that moves to a `*.deep.test.ts` file and says the required job still runs it.
+3. **Low, below the bar: `@napi-rs/canvas` `savePng` writes from native code.** The package does not declare it in its types. To be filed as a Low known issue after merge.
+
+
+### PR-A round 13 (2026-12-11, GPT-6.2 Sol, reviewed `390f5b7d`)
+
+Four blocking findings and one non-blocking, all fixed:
+
+1. **Two more inputs of the tooling probes selected only Frontend.** These were `frontend/eslint.config.js` and `frontend/src/test-setup.ts`. Fixed: they are routed with the runner and config, with the same path-selection regression. The asymmetry test now uses `frontend/src/main.tsx` as its frontend-only example.
+2. **The collection rule pooled every CI script.** A `pg` test that a broad fast-tier glob collected passed even though `test:pg` did not run it. Fixed: patterns are kept per script. A placed file must be collected by its tier's script (`local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel`, `serial` by `test:process:serial`) and by no other (`wrong-tier-script`). Legacy files are not placed, so they are unaffected until the move.
+3. **`frontend/TESTING.md` promised restoration of all mocks.** `restoreAllMocks` restores spies but leaves a standalone `vi.fn()`'s implementation. Fixed by narrowing the promise to spies, stubbed globals and stubbed environment variables, and telling authors to reset shared `vi.fn()` mocks in `beforeEach`.
+4. **A test case quoted in a JUnit diagnostic counted as a real case.** Node 24 writes `t.diagnostic()` text as XML comments. Fixed: comments are removed before cases are read.
+5. **Non-blocking: a missing elapsed file crashed the report.** It is now listed as a missing report, like the others. Malformed JSON in an existing file still throws.
+
+Findings 2, 4 and 5 failed against `390f5b7d`.
+
+Impact check: the repository passes the per-script rule, since every package is still in the legacy layout. The report's comment stripping runs before case matching and changes nothing for a report without comments.
+
+
+### PR-A round 14 (2026-12-11, GPT-6.2 Sol, reviewed `43aee66f`)
+
+Four blocking findings, all fixed:
+
+1. **A test's own `esbuild.transform()` started a process past the guard.** Every call whose nearest caller was esbuild counted as toolchain. Fixed: esbuild and get-tsconfig count only when a runner (tsx, Vitest, Vite, tinypool) called them. The guard reads the stack with a raised frame limit, so the runner's frame is not cut off. The regression is a control file that tsx loads through esbuild and whose own `transform` is refused.
+2. **`.pre-commit-config.yaml` alone selected no checks**, though `pnpm test:formatting` runs the real hooks. Fixed: it selects Formatting, with a single-path regression.
+3. **A `.spec.ts` file skipped the tier check.** Only `*.test.ts` files were placed. Fixed: in a package, a collected test-like file not named `*.test.ts` is `unknown-test-name`, so only placed names can run.
+4. **Vitest's restore options cleared an `aroundEach` hook's stubs before the test.** Those options act in `onBeforeTryTask`, after `aroundEach` has entered. Fixed: the options are off, and the frontend runner restores in `onBeforeRunTask`, which comes before `aroundEach`. Retries of one test now share one restoration, as `frontend/TESTING.md` says; the frontend configures no retries.
+
+Each regression failed against `43aee66f`.
+
+Impact check: the toolchain change affects every guarded call. The full frontend run, the placement suites and `pnpm test:intake` are the check that no runner work is refused. Restoration before each test moved from Vitest's config to the runner and still covers every project. `restoreMocks` never reset standalone `vi.fn()` implementations, so dropping it changes nothing there.
+
+
+### PR-A round 15 (2026-12-11, GPT-6.2 Sol, reviewed `24106cb1`)
+
+Three blocking findings and one Low, all fixed:
+
+1. **A test's own Vite `transformWithEsbuild` started esbuild past the guard.** Vite counted as a runner. This is the same class as round 14's esbuild finding: a library that the runners also use. Fixed: Vite joins esbuild and get-tsconfig as a tool that counts only when a runner (tsx, Vitest, tinypool) called it. The regression is a frontend probe whose own Vite transform is refused, while Vite still transforms that file for the runner.
+2. **Two listed `fs` forms were missed by the static check:** `const { promises } = require('node:fs')`, and `import fs, * as files from 'node:fs'`, where the namespace alias was dropped. Both are forms `TESTING.md` says the check recognises. Fixed: a destructured `promises` from `require` and every whole-module alias are registered.
+3. **The guard read `flag` and `flags` interchangeably.** It refused `readFileSync(path, { flags: 'w' })`, which Node treats as a read. Fixed: the coverage table says which option each call takes, `flag` for file readers and `flags` for streams, and the guard reads only that one. A control reads with each ignored spelling.
+4. **Low, fixed because it was cheap: a structured `Error.prepareStackTrace` stopped a violation being recorded.** The guard now reads Node's own stack text and restores the test's settings in `finally`.
+
+Each regression failed against `24106cb1`.
+
+Impact check: the toolchain change affects every guarded call through Vite. The full frontend run and `pnpm test:intake` are the check that Vitest's own work still passes. Each `openFlags` entry now names its option, which the coverage test still checks against Node's exports.
+
+
+### PR-A round 16 (2026-12-11, GPT-6.2 Sol, reviewed `1bdeac52`)
+
+Three blocking findings, all fixed:
+
+1. **The guard refused a read-only stream given a descriptor.** `createReadStream('', { fd, flags: 'r+' })` reads, because Node ignores `flags` when it opens nothing. Fixed: a stream given a descriptor or FileHandle is not checked for flags. The read control now includes it.
+2. **The static check read an unquoted `**` glob as recursive.** The shell expands an unquoted glob before Node sees it, and without `globstar` its `**` matches one level. Fixed: an unquoted glob's `**` is read as `*`, so a nested file it would miss is reported as uncollected. Every glob in the repository is quoted today.
+3. **The Python hook toolchain selected no Formatting run.** `backend/pyproject.toml`, `backend/uv.lock` and `backend/.python-version` install the Ruff and pre-commit hooks that `pnpm test:formatting` runs. Fixed: they select Formatting, each with a selector case. This is the same routing class as round 14's `.pre-commit-config.yaml`.
+
+Findings 1 and 2 failed against `1bdeac52`.
+
+
+### PR-A round 17 (2026-12-11, GPT-6.2 Sol, reviewed `f6d462fc`, after merging `main`)
+
+Two blocking findings, both fixed:
+
+1. **Round 16's descriptor exemption also covered `readFile`.** With a path, `readFile` and `readFileSync` ignore `fd` and still honour `flag: 'w'`, so a truncating read got past the guard. Fixed: only streams (`flags`) skip the check when given a descriptor. A control refuses both path-based reads and leaves the target unchanged.
+2. **The tooling suite's coverage test shared the runner's flat scan.** A nested or `.js` tooling test was skipped by both, with CI green. Fixed: the coverage test inventories test-like files under `tooling/tests` recursively, on its own, and fails on any file the runner does not see. A temporary nested `.test.js` failed it, and was then removed.
+
+The merge of `main` (`f6d462fc`) resolved one conflict, in `tooling/deployment/README.md`. Both sides had added a section, and both are kept. The full local checks passed on the merged tree; collection found main's new frontend files (unit 48, component 207).
+
+**Found by CI on `f6d462fc`, not by review: the smoke check parsed a sourced library with `dash`.** `tooling/deployment/tests/dispatch/witness.sh` has no shebang, because `smoke.sh` and `live-tools.sh` source it from bash. The check parsed any file without a shebang as `sh`. That is bash on macOS, where it passed, and `dash` on Ubuntu, where it failed on a `for ((…))` loop. Fixed: a file with no shebang is parsed with the shell of the scripts that source it, and `sh` when none do. The regressions assert the shell chosen, not a parse failure, since macOS's `sh` would hide one. The same CI run's `Intake PostgreSQL 3/4` failure was the known flaky #426 (`provider-status.test.ts`), unrelated to this change.
+
+
+### PR-A round 18 (2026-12-11, GPT-6.2 Sol, reviewed `6625c13f`)
+
+Two blocking findings and one non-blocking, all fixed:
+
+1. **A tooling test the runner rejects was routed away from the test that rejects it.** A nested `.test.js` or a `.spec.ts` under `tooling/tests/` selected only Formatting, but round 17's inventory test runs in the Intake job. Fixed: any non-Markdown file under `tooling/tests/` selects Intake, with selector cases for both examples.
+2. **An import cycle among support modules made database placement depend on scan order.** The capability walk cached a module part-way through a cycle, without the capability the cycle led back to. Fixed: each module's own scan is cached, and a file's capabilities are collected over every support module it reaches, so a cycle cannot cut the walk short. The regression orders its files through the kind folders, `functional` before `integration`, and checks both orders. It failed in the first order against `6625c13f`.
+3. **Non-blocking: `tooling/deployment/README.md` did not mention the sourced-library rule.** It now says how a file with no shebang is parsed.
+
+Both blocking fixes' regressions failed against `6625c13f`.
+
+Impact check: the capability map's interface is unchanged (`{ capabilities, scanned, supportImports }`), and every rule that reads it passes on the repository. A file's capabilities are now cached only as complete results. The new route only adds the Intake job for `tooling/tests/` paths that did not select it before.
+
+
+### PR-A round 19 (2026-12-11, GPT-6.2 Sol, reviewed `c8ade067`)
+
+Two blocking findings: one fixed, one recorded below the bar.
+
+1. **A spy on a stubbed global could leave the stub in place.** After `vi.stubGlobal('fetch', fake)` and `vi.spyOn(globalThis, 'fetch')`, the bulk unstub restored the real `fetch`, then restoring the spy put the fake back. Both registries were then empty, so no later cleanup could undo it. Fixed: the frontend runner wraps `vi.stubGlobal` and `vi.spyOn` (on `globalThis` or `window`) to remember each global's own property before its first stub or spy, and puts it back after the bulk cleanup. The regression covers both orders and an added global, and checks in `afterAll` after the last test. It failed against `c8ade067`.
+2. **Decided, not fixed: Vite's and esbuild's build APIs write from native code past the guard.** No test in the repository calls either. This is the same class as `@napi-rs/canvas` `savePng` (round 13): a dependency writing natively. Under the 2026-12-11 bar, a native writer that no ordinary test reaches is a Low known issue, to be filed after merge with `savePng`. Sharp was fixed only because tests already use it.
+
+Impact check: `restore()` runs before each test, after it, and after a test skipped while running. Each now also restores the remembered globals. Only stubs made through `vi.stubGlobal`, and spies made through `vi.spyOn` on `globalThis` or `window`, are remembered. A stub made in a setup file is still undone before the first test, as before.
+
+
+### PR-A round 20 (2026-12-11, GPT-6.2 Sol, reviewed `a32af14e`)
+
+One blocking finding, fixed as a class. One non-blocking finding is recorded below the bar.
+
+1. **A getter spy and a setter spy on one property left the getter mocked.** Vitest restores each spy from a descriptor taken when that spy was made, so the second restore put back the first spy's getter. This is the second round in a row to find restoration-order cases (round 19: a spy on a stubbed global). The shared rule is that every property a stub or spy touches must end the test as it was before the first touch, whatever order Vitest's registries replay in. Fixed as that rule, not as another case: the frontend runner wraps `vi.stubGlobal` and `vi.spyOn`, keeps the original own descriptor for each object and property, and puts every one back after the bulk cleanup. A property that had none is deleted. A property Vitest could not replace either, such as a module namespace export, is left unchanged. The regression checks both accessors in `afterAll`; it failed against `a32af14e`. Round 19's regression still passes.
+2. **Non-blocking, Low: the speed report decodes a literal character reference in a test name.** Node 24 writes a test named `&#65;` into JUnit without escaping it, and the report decodes it to `A`. Two such names could then look the same in the speed artifact. File totals and the run itself are unaffected. To be filed as a Low known issue after merge.
+
+The reviewer agreed that round 19's Vite and esbuild decision fits the bar.
+
+Impact check: `restore()` runs at the same three points as before. A spy on an inherited method had no own property, so its own property is deleted, which leaves the object as it was. A test that assigns to a property it spied on now has that property reset after the test, which matches the rule. A stub made in a setup file is still undone before the first test.
+
+
+### PR-A round 21 (2026-12-11, GPT-6.2 Sol, reviewed `d106a3ee`)
+
+Three blocking findings, all in the restoration class, plus one out-of-scope Low finding. This is the third round in a row to find restoration cases (rounds 19, 20 and 21), so the loop was not converging on this class. Decided under the 2026-12-11 bar: fix the case an ordinary test can reach, and document the rest as limits.
+
+1. **Fixed: one property under two spellings was recorded twice.** `vi.spyOn(items, 0, 'get')` and `vi.spyOn(items, '0', 'set')` touch one property, and the second record put the getter spy back. The runner now records string keys as strings and keeps symbols as they are. The regression failed against `d106a3ee`.
+2. **Documented limit, Low: a spy on a method inherited from a frozen prototype stays installed.** Vitest installs a non-configurable own property that nothing can delete. Nothing in the suite spies on a frozen prototype's method.
+3. **Documented limit, Low: `vi.stubEnv` while `process` is stubbed can write to the real environment.** Restoring the real `process` first lets Vitest's env restore write the fake's earlier value onto `process.env`. No test stubs `process` itself.
+4. **Out of scope, Low: `process.execve` is not guarded.** Only the host decoder bootstrap uses it, behind a supervisor.
+
+`frontend/TESTING.md` now states the restoration rule and names limits 2 and 3, with guidance to avoid both. Vitest's own `restoreMocks` and `unstubGlobals` options, which this change replaced, behave the same in those cases. Items 2, 3 and 4 are to be filed as Low known issues after merge.
+
+Impact check: the key normalisation changes only how the runner records a property, not what Vitest is given.
+
+
+### PR-A round 22 (2026-12-11, GPT-6.2 Sol, reviewed `1c845d0d`)
+
+Three blocking findings: two fixed, and one documented as a limit and recorded as Low.
+
+1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
+2. **`pnpm lint:tests` did not run the frontend placement rule.** Only `lint:frontend` ran it. Fixed: `lint:tests` also runs the frontend ESLint config over `src/**/*.test.ts`, which takes about 6 seconds. CI's `Lint / TypeScript` job runs `lint:tests`; it is selected by frontend and intake changes and installs the whole workspace. A regression checks the command; it failed against `1c845d0d`'s `package.json`. `TESTING.md` now says that the rule covers frontend unit files.
+3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
+
+The round 22 full local run had one frontend timeout, in `OperatorReview.test.tsx` ("Batch keeps an autosaved instruction draft after a foreign revision…"), at the 5-second limit while the machine was loaded. The file then passed 66 of 66 three times in a row, run alone. This is the same load-timeout class as #419 (full-flow component tests), and is to be added to that issue after merge.
+
+### PR-A round 23 (2026-12-11, GPT-6.2 Sol, reviewed `1b6900ca`)
+
+One blocking finding, fixed:
+
+1. **A change to `frontend/tsconfig.json` alone skipped the Intake job that runs the typed ESLint probes.** The probes lint a temporary file under `frontend/src`, which that config must include. Fixed: the file selects Intake alongside the frontend runner and configs, with a selector case. The asymmetry test's frontend-only example is now `frontend/src/build.ts`. The regression failed against `1b6900ca`.
+
+Impact check: the change only adds the Intake job for one path. Every other file is unchanged from `1b6900ca`, whose full local run is recorded under round 22. The `.github/scripts` tests passed.
+
+
+### PR-A round 24 (2026-12-11, GPT-6.2 Sol, reviewed `54e26e28`)
+
+Two blocking findings, both fixed:
+
+1. **A test moved into a dot directory would be missed.** The frontend collection inventory skipped every dot directory, so `frontend/.tests/example.test.ts` would have gone uncollected without a report. Fixed: the inventory searches dot directories and skips only `.git`, dependencies and build output. The sibling search (`startsWith('.')` across `tooling/`) found the same skip in `check.cjs`'s `walk`, which the uncollected-test inventory uses; that inventory now searches dot directories too. The other callers of `walk` are scoped to `tests/` or `src/`, and are unchanged. `tooling/openspec/overlap.mjs` skips dot entries because it mirrors the OpenSpec CLI, so it is unchanged. Both regressions failed against `54e26e28`.
+2. **A library sourced by both bash and `sh` scripts was parsed only as bash.** Fixed: a file with no shebang is parsed with every distinct shell among the scripts that source it, and with `sh` when nothing sources it. A failure names the shell. A mixed-caller regression was added, and the README says each caller's shell.
+
+Impact check: the placement check and the collection check still pass on the repository, so no dot directory holds a test today. The smoke check still parses all 11 scripts.
+
+
+### PR-A round 25 (2026-12-11, GPT-6.2 Sol, reviewed `3078f587`)
+
+Two blocking findings and one non-blocking, all fixed. All three were in round 24's fixes.
+
+1. **A hidden test inside a CI glob counted as collected.** Round 24 made the inventory find tests in dot directories. The glob reader still let a wildcard match a dot-named segment, which Node's glob and the shell do not. `tests/integration/pg/.draft/hidden.test.ts` was therefore taken as collected by `test:pg`. Fixed: a wildcard at the start of a segment, `*` or `**`, does not match a name that starts with a dot. The regression failed against `3078f587`.
+2. **A library sourced through another library got `sh`.** Shell detection stopped at the immediate caller. Fixed: shells are passed down the sourcing graph until nothing changes, which also handles cycles and several callers. A library that no script with a shebang reaches gets `sh`. The nested-cycle regression failed against `3078f587`.
+3. **Non-blocking: the smoke summary counted shell failures as scripts.** It now counts distinct failing scripts, and still prints each shell's diagnostic.
+
+Impact check: `globPattern` is used for both quoted and unquoted globs, and both follow the dot rule. The placement check still passes on the repository, and the smoke check parses all 11 scripts.
+
+
+### PR-A round 26 (2026-12-11, GPT-6.2 Sol, reviewed `f2ed42f4`)
+
+Three blocking findings. Two were in the smoke check's shell inference, and are closed by a design change. One was in the test inventories, and is fixed.
+
+1. **The inventories skipped `dist` and `coverage` at any depth.** A test under `tests/unit/local/coverage/` or `src/coverage/` was missed. Fixed: build output and coverage are skipped only at a package's root. `node_modules` and `.git` are still skipped at any depth. Both regressions failed against `f2ed42f4`. The other callers of `walk` pass no skip set, so they are unchanged.
+2. **and 3. Shell inference over the sourcing graph had more gaps:** a shebang stopped propagation, and libraries with the same basename shared callers. This was the third round in a row with smoke-check shell inference cases (rounds 24, 25 and 26), so patching was not converging. Changed the design so the class cannot occur. The checker no longer infers a shell from callers: every `.sh` file declares its own, in a shebang or, for a sourced library, in ShellCheck's standard `# shellcheck shell=<name>` directive. A file that declares neither fails the check. `dispatch/witness.sh` declares `bash`. The sourcing-graph code and its tests are removed, and the README describes the rule.
+
+Impact check: the smoke check parses all 11 scripts. The placement and collection checks pass on the repository, so no nested `dist` or `coverage` directory holds a test today.
+
+
+### PR-A round 27 (2026-12-11, GPT-6.2 Sol, reviewed `f08b47c0`)
+
+Two blocking findings, both fixed:
+
+1. **The declared-shell rule read shells loosely.** `# shellcheck shell=bashh` was taken as `sh`, and a directive inside a heredoc counted as the file's declaration. Fixed: the shebang's interpreter is read exactly, including `#!/usr/bin/env bash`. A directive counts only in the file's leading comment block, and only `bash` or `sh` is accepted; any other name fails the check and says why. The regression covers an `env` shebang, a typo, an unsupported shebang and a heredoc directive. It failed against `f08b47c0`.
+2. **The static check missed two forms of `fs.promises`.** One was a helper re-exporting `promises` from `fs`. The other was a string-keyed `const { 'promises': io } = require('node:fs')`. Fixed: re-exporting `promises` passes every write on, because the helper's own code shows nothing about how the namespace is used. A string-keyed `promises` binds the namespace as the bare key does. A plain import of `promises` that only reads still stays clean, and a string-keyed read control confirms it. Both regressions failed against `f08b47c0`.
+
+Impact check: all 11 smoke scripts still declare a supported shell and parse. The placement check passes on the repository.
+
+
+### PR-A round 28 (2026-12-11, GPT-6.2 Sol, reviewed `7b24a037`)
+
+Three blocking findings, all fixed:
+
+1. **A default re-export of `fs` hid its writes.** `export { default as io } from 'node:fs/promises'` passes on the whole module. Fixed: re-exporting `default` from an `fs` module passes every write on, as `promises` does. The existing read-only re-export control stays clean.
+2. **A destructuring above its `fs` import was missed.** Imports are bound before any statement runs, but the scan registered namespaces in source order. Fixed: a pre-pass collects `fs` namespace bindings from the module's imports before the scan.
+3. **The smoke check dropped shebang options that change Bash syntax.** `#!/usr/bin/env -S bash -O extglob` was parsed with bare `bash -n`. Fixed: the options after the interpreter in the shebang are passed to the parse, and an `extglob` regression parses.
+
+All three regressions failed against `7b24a037`.
+
+Decision: rounds 27 and 28 both found syntax forms the static check missed. This is the class decided on 2026-12-11. The static check is an early warning, and the runtime guard decides. From round 29, a further syntax form the static check misses is out of scope as a Low known issue, unless an ordinary test could reach it with no runtime guard behind it. The review brief says so.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse with their own options.
+
+The round 28 full local run had five frontend timeouts and one intake timeout, all at their time limits. The frontend ones were four in `PersonalClaudeCredential.test.tsx` and one in `BatchRevision.test.tsx`. The intake one was `synthetic-lead.test.ts`'s seeded sequence test, at its 60-second limit. The machine's load average was about 125 at the time, from processes outside this run. Rerun alone, the two frontend files passed 45 of 45 and `synthetic-lead.test.ts` passed 135 of 135. Round 28 changed only the static check and the smoke checker, and neither runs in these tests.
+
+
+### PR-A round 29 (2026-12-11, GPT-6.2 Sol, reviewed `540c4085`)
+
+Two blocking findings, both fixed, and one Low that was also fixed because the change was one line.
+
+1. **Round 28's option forwarding passed any shebang option to the parse.** A quoted option such as `-O 'extglob'` reached Bash with its quotes, so a valid script failed. `--` made Bash read `-n` as the file name. `-s` made Bash read standard input and pass a broken script. Fixed: only the options that change what parses (`-O name`, `-o name`, `+O`, `+o`) are forwarded, with their quotes removed. The checker always ends the command with its own `-n -- <script>`; Bash, `sh` and `dash` all accept `--`. The regression covers a quoted option, `--` and `-s`. It failed against `540c4085`.
+2. **`media-decoder` had no policy kind.** Its `test` and `test:policy` scripts run `tests/policy/`, but the static check rejected any file there. Fixed: `policy` is in its kinds, and `media-decoder/TESTING.md` says where a policy test goes. A regression checks that every package whose scripts run `tests/policy/` accepts the kind. With `policy` removed again, it fails.
+3. **Low, fixed: the import pre-pass missed a named `promises` import above its use.** The pre-pass now binds named `promises` imports, as the main scan does.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse. `PACKAGES` is now exported for the regression; nothing else reads it.
+
+
+### PR-A round 30 (2026-12-11, GPT-6.2 Sol, reviewed `20f02894`)
+
+Two blocking findings: one closed by a design change and one fixed. One out-of-scope Low finding is recorded.
+
+1. **Grouped shebang flags lost their syntax option.** `#!/usr/bin/env -S bash -eO extglob` was parsed with bare `bash -n`. This was the third round in a row with a shebang-option case (rounds 28, 29 and 30), so the rule changed instead of the parser. The checker no longer reads or forwards any option from a shebang, so none can stop the parse. Bash is always parsed with `-O extglob`: that option only adds syntax, so no valid script fails under it. Every parse still ends with the checker's own `-n -- <script>`. The regression covers plain, grouped and quoted `extglob` declarations, `--` and `-s`; it failed against `20f02894`. The README states the rule.
+2. **A `.js` specifier hid a TypeScript support module.** `../../support/database.js`, which `tsx` resolves to `database.ts`, was not followed, so a local integration test reached a database unflagged. No runtime guard covers a local integration test. Fixed: the resolver also tries the TypeScript counterpart of `.js`, `.jsx`, `.mjs` and `.cjs`, as the runners do. The regression failed against `20f02894`. The package and frontend checks share the resolver.
+3. **Out of scope, Low: `inspector.open()` starts a native listener past the guard.** Reaching it requires enabling a debugger on purpose. To be filed as a Low known issue after merge.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse.
+
+
+### PR-A round 31 (2026-12-11, GPT-6.2 Sol, reviewed `ac6c9a04`)
+
+Decision (Mitch, 2026-12-11): from this round, a finding blocks only if a file, script or workflow in the repository today, or a task planned for a later PR of this change, would hit it. Hypothetical layouts, syntax and flag combinations are Low known issues, filed after merge. The loop stops at the first round with no blocker under this bar. Every round is preceded by a recorded adversarial pass.
+
+Two blocking findings under that bar, both fixed:
+
+1. **A spy on a fake timer brought the fake clock back after teardown.** `BatchSettingsPanel.test.tsx` installs fake timers, spies on `setTimeout` and `clearTimeout`, and calls `vi.useRealTimers()` in `afterEach`. Restoring the spy then reinstated the fake `setTimeout`. Fixed: the runner records the real clock globals (`setTimeout`, `Date`, `performance` and the rest) when it loads. After each cleanup, if Vitest reports no fake timers, it puts back any of them that is not the real one. A test that leaves fake timers on keeps them. The regression runs in `unit` and `unit-dom`. It failed against `ac6c9a04`.
+2. **A guarded call made from inside a Vitest matcher was taken for runner work.** Vitest bundles its matchers with its runner. `expect(boundRemove).toThrow(expect.objectContaining(...))` therefore called `rmSync` with a Vitest frame nearest. Fixed: a Vitest frame exempts a call only when no project file is on the stack. Runner-owned work runs under no test frame; a matcher called from a test always has one. `tsx` keeps the nearest-frame rule, because its compile cache is written from inside a test file's `require`. A probe of three `toThrow` forms in both DOM and non-DOM projects found all six refused. The regression uses the form that slipped through. It failed against `ac6c9a04`.
+
+Adversarial pass before round 32:
+- Timer fix: no setup file (`test-setup.ts`, the guard setup) replaces a clock global, so none is reverted. The real globals are captured after the DOM environment is installed; the `unit-dom` run of the regression confirms this.
+- Guard fix: both runner files (`tooling/test-placement/vitest-runner.mjs`, `frontend/scripts/vitest-runner.mjs`) sit outside `node_modules`. Neither calls a guarded API. No frontend test uses snapshots, which Vitest writes during a run. The full frontend run below checks for any runner-owned call that is now refused.
+
+The round 31 full local run had seven frontend failures (timeouts and slow renders) while the load average was 20 to 26. The four files involved (`ProcessingSessionRows`, `BatchRevision`, `HeaderStatus`, `App.media`) passed 94 of 94 when run alone. Each test file runs in its own process, so the runner change would fail the same way alone.
+
+### PR-A round 32 (2026-12-11, GPT-6.2 Sol, reviewed `f7333759`)
+
+No blocking finding in PR-A's own code under the round 31 bar. The one finding was a limit of planned work. Task 2.3.2 (PR-B) moves the contracts equivalence case into a `*.deep.test.ts` file with its own required CI command, and the placement check would reject that file. PR-B builds the file and its command, so the limit was added to task 2.3.2, as the global rule for unbuilt behaviour requires: teach the check that the deep command is the file's one collector, add its regression, and state the exception in `TESTING.md`. The review loop stops here, as agreed. The follow-up commit after `f7333759` changed only `tasks.md` and these notes; the CI-found fix below came after it.
+
+Found by CI, not by review: the backend command-surface test (`backend/tests/test_project_workflow_sync.py`) failed on every head since round 22. Round 22 had root `lint:tests` call `pnpm --filter @invimport/frontend exec eslint`, and the test requires every `--filter @invimport/frontend <name>` to name a frontend script. Fixed: the frontend has its own `lint:tests` script, and the root calls it. The regression now checks both scripts. The local check script did not run backend tests; it does now. CI on `ac6c9a04` also failed `Intake PostgreSQL 1/4` on the known intermittent #426, its third failure on this PR.
+
+Tasks 1.1, 1.5.6, 1.7 and 1.8 are done from CI on `7068cff9` (all jobs green) and the tier-baseline run. All seven of its reports name the base, `447ec315`. The budgets are 2.6 s per unit file and 15.9 s per component file, twice the 95th percentiles of 1.29 s and 7.90 s. The full measurement is in the PR body.

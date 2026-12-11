@@ -345,6 +345,16 @@ Designation gives one target authority to write to a real InvenTree server. Appr
 
 The command makes only identity reads, and checks the target, origin and gate, before it writes anything. It prints `designation_complete` or one `designation_refused` line with a code (and, for `designation_permission_missing`, the missing rulesets). It never prints a token or a token file path, and refuses a server that sends a token back (`designation_token_echoed`). A target is designated once. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then. The activation appears whole or not at all. The runner refuses to dispatch if its write token belongs to any user other than the designated writer (`writer_identity_changed`).
 
+### Manual smoke scripts
+
+The shell scripts in `tests/` and `tests/dispatch/` are manual qualification. They need a paired VM, a disposable Linux engine or Docker Compose, so no CI job runs them. The sections above give the arguments of most of them. Three are described only here:
+
+- `tests/fixture-smoke.sh` starts the release fixture from `tests/fixture.compose.yaml` under its own Compose project and checks it, independently of a developer's Compose project. It needs Docker Compose.
+- `tests/journal-recovery.sh <runner image>` runs inside a qualification VM, with disposable containers and one fresh named volume.
+- `tests/tool-worker-smoke.sh [host]` runs inside a network-disabled worker and checks that the egress proxy refuses public hosts when no turn policy is set. The host defaults to `inventory.invalid`.
+
+`pnpm test:deployment:smoke` checks that every one of them parses, with the shell it declares. A script declares its shell in its shebang. A library that other scripts source, such as `dispatch/witness.sh`, has no shebang and declares its shell with a `# shellcheck shell=bash` (or `sh`) line; a file that declares neither fails the check. Bash scripts are parsed with `extglob` on; options in a shebang are not used. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
+
 ### Qualification, restart and troubleshooting
 
 On the Pi, finish image import and digest verification before starting agent sessions. Drain the dedicated VM before running the restart fixture. From this directory run `tests/guest-restart.sh` with the dedicated VM name, candidate runner image and compatible previous runner image. It changes the VM boot ID, reads the persisted terminal journal with both images and refuses repeated execution. The host Compose project continues running during a guest reboot.

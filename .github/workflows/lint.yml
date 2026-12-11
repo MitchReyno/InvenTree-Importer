@@ -59,6 +59,8 @@ jobs:
         run: pnpm lint:readability
       - name: Check tooling scripts for undefined names
         run: pnpm lint:tooling
+      - name: Check test placement
+        run: pnpm lint:tests
       - name: Test readability checks
         run: pnpm test:readability
       - name: Check for unused code
@@ -100,7 +102,7 @@ jobs:
       # Fast tests that read server source as text; the Test job runs them for code changes.
       - name: Source audits
         if: ${{ inputs.intake-static && !inputs.intake }}
-        run: pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts tests/session-failures.test.ts tests/capture-boundaries.test.ts
+        run: pnpm --filter @invimport/intake-server test:policy
 
   markdown:
     name: Markdown
@@ -131,3 +133,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check web and code formatting
         run: pnpm format:check
+      # The formatting tests run the real pre-commit hooks, which need the backend environment.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install Python project
+        run: uv sync --project backend --locked
+      - name: Test formatting and hooks
+        run: pnpm test:formatting
