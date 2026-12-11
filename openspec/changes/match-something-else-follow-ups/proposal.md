@@ -26,7 +26,7 @@ Paths are under `intake-server/src` unless noted. This change also relies on wha
   - The text stays in the answer bytes, and nothing sends it to an agent.
   - No test answers Something else and then checks the hold.
 - **Holds.** A held lot is never runnable, so a Research group never delivers to it (`agents/session/group-turn.ts`, `lot-delivery.ts`).
-- **Waking agents.** A finished Examine lead can already be woken by an inbox item: the wake sweep resumes `finished` sessions with unread items (`agents/session/session-execution.ts`, `session-runner.ts`), and `tests/functional/pg/processing/stage-outputs.test.ts` covers it.
+- **Waking agents.** A finished Examine lead can already be woken by an inbox item: the wake sweep resumes `finished` sessions with unread items (`agents/session/session-execution.ts`, `session-runner.ts`), and `tests/functional/pg/processing/stage-outputs-revisions.test.ts` covers it.
 - **Inbox kinds** are constrained in storage (`agent_session_inbox_kind_check`, migration `0030`) and in the `SessionInboxItem` contract (`contracts/src/sessions.ts`).
 
 ## Scope and non-goals
