@@ -2,6 +2,7 @@ import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,
   HISTORY_HEADER,
+  Id,
   UPDATE_REQUIRED_HEADER,
   validationIssues,
   type BootstrapDto,
@@ -287,11 +288,13 @@ export function fakeIntake(
     phase: FakePhase,
     history: string = TEST_IDS.history,
     csrf: string | null = null,
-  ): Generation => ({
-    phase,
-    history: phase === 'no_database' ? null : history,
-    csrf,
-  })
+  ): Generation => {
+    // The server reads a UUID history at startup (`history_identity`, `intake-server/src/main.ts`).
+    if (!new RegExp(Id.pattern!).test(history)) {
+      throw new Error(`fake_intake_history_invalid: ${history} is not a history ID`)
+    }
+    return { phase, history: phase === 'no_database' ? null : history, csrf }
+  }
 
   // TODO(#750): every generation's bootstrap serves this token, so a restart does not rotate it.
   const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
@@ -425,7 +428,11 @@ export function fakeIntake(
     // The server that receives the request answers it, whatever happens after this point.
     const server = generation
     const { history } = server
-    const url = new URL(input instanceof Request ? input.url : String(input))
+    // A relative URL resolves against the page, as a browser's fetch does.
+    const url = new URL(
+      input instanceof Request ? input.url : String(input),
+      globalThis.location?.href,
+    )
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const template = templateOf(method, url.pathname)
     const route = routeOf(method, url.pathname)
@@ -541,8 +548,12 @@ export function fakeIntake(
   const fakeFetch: typeof fetch = async (input, init) => {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
     signal?.throwIfAborted()
+    // `serve` parses the URL, where a failure is recorded; this only labels the request.
     const url = input instanceof Request ? input.url : String(input)
-    const key = `#${++sent} ${(init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()} ${new URL(url).pathname}`
+    const path = URL.canParse(url, globalThis.location?.href)
+      ? new URL(url, globalThis.location?.href).pathname
+      : url
+    const key = `#${++sent} ${(init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()} ${path}`
     inFlight.add(key)
     const aborted = new Promise<never>((_, reject) => {
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true })

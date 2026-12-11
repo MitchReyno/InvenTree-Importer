@@ -2252,3 +2252,39 @@ Removing each fix made a test fail.
 
 - **`contracts/src/capture.ts`.** It is read by server validation, the client and the frontend, through the `CaptureSnapshot` schema. The full frontend suite, the intake unit suite and tsc were run.
 - **Generated files.** These were regenerated, and `contracts:check` is clean.
+
+### PR-E round 23 (2026-12-12, GPT-6.2 Sol, reviewed `2a0a08761`)
+
+Three blocking findings and two Low findings, all fixed.
+
+**The class is closed by design.**
+- **The pattern.** Findings #2 and #3 were the sixth round in a row on one class: a builder reads an input before checking it. This time the inputs were option objects and step descriptions, where `null` or an empty key was read as absent.
+- **The fix.** Each round's search found a few more sites, so every builder input is now checked whole against a TypeBox schema at entry:
+  - `CaptureStepInput` and `ProcessingStepInput` in `steps.ts`. Raise maps are keyed by the ID pattern; TypeBox's `Record` drops a key pattern, so the schema is written out.
+  - `StreamRead` and `LiveReadyOptions` in `live.ts`.
+  - `BootstrapOptions` in `server.ts`, which also fixes `database: null` being read as `false`.
+  - `ContinuationView` in `session.ts`.
+- **What it replaces.** The schemas replace `checkRaise` and the integer check in `checkEvents`. They also replace the separate `step.capture` check, because the step schema includes `CaptureSnapshot` and reports `/capture/...`.
+- **Coverage.** Every exported builder's parameters are now covered by a contract, part or input schema. `errorReply` and `healthReply` build fixed shapes; `errorReply`'s arguments go into the checked `ErrorDto`.
+
+**The fake.**
+- **#1.** The history is checked against the UUID pattern when the fake is set up or `setPhase` changes it.
+- **#4 (Low).** A URL the fake cannot parse fails inside the recorded path; the in-flight label falls back to the raw URL. A relative URL resolves against the page.
+
+**#5 (Low): one head per stream.** `liveReady` refuses two reads of one stream (`live/projection.ts` sends one head per batch, and each batch has one stream).
+
+Removing each fix made a test fail. The earlier mistyped-history case moved from request time to setup time.
+
+### PR-E adversarial pass before round 24
+
+- **`additionalProperties: false` on steps.** It could refuse a key an existing caller passes. The full frontend suite, contracts and intake unit tests show none does.
+- **The `ProcessingStep` schema includes `CaptureSnapshot`.** A `capture` read that the schema accepts but that is impossible still goes to `refuseImpossible`.
+- **`liveReady` callers that list a Capture read and a Processing read of one batch.** Only the builder tests call it, and that was the corrected control.
+- **Relative URL resolution.** Every existing test uses an absolute origin, so none changes.
+
+### PR-E impact check before round 24
+
+- **Readers of `steps.ts`.** `capture.ts` and `processing.ts`.
+- **Readers of `live.ts`, `server.ts` and `session.ts`.** The builder tests and the frontend. `bootstrapReply` is also used by the fake.
+- **`fake-intake.ts`.** Read by the frontend tests through `fakeIntake`.
+- **Checks run.** Full frontend, contracts, intake unit and PG parity.

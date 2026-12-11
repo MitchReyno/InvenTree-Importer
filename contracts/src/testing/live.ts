@@ -1,17 +1,30 @@
 import type { LiveCursorDto, LiveFrameDto, LiveTopicDto } from '../live.ts'
 import { LIVE_PROTOCOL } from '../live.ts'
-import { checked } from './checked.ts'
+import { Type } from '@sinclair/typebox'
+import { CursorSequence, Id } from '../scalars.ts'
+import { checked, checkedPart } from './checked.ts'
 
 /** A read that names its batch and the stream position it was read at. */
 export type StreamRead = { cursor: LiveCursorDto } & ({ id: string } | { batch_id: string })
 
 const batchOf = (read: StreamRead) => ('batch_id' in read ? read.batch_id : read.id)
 
+const Cursor = Type.Object({ stream_id: Id, sequence: CursorSequence })
+const StreamReadInput = Type.Union([
+  Type.Object({ cursor: Cursor, batch_id: Id }),
+  Type.Object({ cursor: Cursor, id: Id }),
+])
+const ReadyOptions = Type.Object(
+  { truncated: Type.Optional(Type.Boolean()), history_id: Type.Optional(Type.String()) },
+  { additionalProperties: false },
+)
+
 /**
  * The `changed` frame announcing the window that ends at `read`'s cursor. The server sends no
  * progress yet, so no window's status is covered (`intake-server/src/live/routes.ts`).
  */
 export function liveChanged(read: StreamRead, topics: readonly LiveTopicDto[]): LiveFrameDto {
+  checkedPart('StreamRead', StreamReadInput, read)
   return checked('LiveFrame', {
     type: 'changed',
     protocol: LIVE_PROTOCOL,
@@ -30,6 +43,14 @@ export function liveReady(
   reads: readonly StreamRead[],
   options: { truncated?: boolean; history_id?: string } = {},
 ): LiveFrameDto {
+  checkedPart('LiveReadyOptions', ReadyOptions, options)
+  reads.forEach((read) => checkedPart('StreamRead', StreamReadInput, read))
+  // The server sends one head per stream (`live/projection.ts`).
+  const streams = reads.map((read) => read.cursor.stream_id)
+  const repeated = streams.find((stream, index) => streams.indexOf(stream) !== index)
+  if (repeated) {
+    throw new Error(`LiveFrame refuses the built value: /cursors ${repeated} is listed twice`)
+  }
   return checked('LiveFrame', {
     type: 'ready',
     protocol: LIVE_PROTOCOL,

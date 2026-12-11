@@ -2,7 +2,7 @@ import type { CaptureSnapshotDto } from '../capture.ts'
 import { CaptureSnapshot } from '../capture.ts'
 import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
-import { checkEvents, checkRaise, raised } from './steps.ts'
+import { CaptureStepInput, checkEvents, raised } from './steps.ts'
 
 /** When the default batch was created. */
 const CREATED_AT = '2026-11-02T00:00:00.000Z'
@@ -227,13 +227,11 @@ export function nextCapture(
 ): CaptureSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', before)
+  checkedPart('CaptureStep', CaptureStepInput, step)
   // Before the callback, which could drop a repeat and hide it from the result's check.
   refuseRepeatedRows(before)
   const lots = step.lots ?? {}
   const parts = step.parts ?? {}
-  checkRaise(step.batch)
-  Object.values(lots).forEach(checkRaise)
-  Object.values(parts).forEach(checkRaise)
   checkEvents(
     step.events,
     step.batch !== undefined || Object.keys(lots).length > 0 || Object.keys(parts).length > 0,

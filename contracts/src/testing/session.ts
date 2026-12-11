@@ -1,4 +1,5 @@
 import { SessionHistoryAttempt, type SessionHistoryAttemptDto } from '../sessions.ts'
+import { Type } from '@sinclair/typebox'
 import { checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { continuationFor } from './vectors/continuation.ts'
@@ -24,12 +25,22 @@ export function sessionAttempt(
 }
 
 /** The attempt with the continuation the server sends for it, from the shared vectors. */
+const ContinuationView = Type.Object(
+  {
+    current: Type.Boolean(),
+    paused: Type.Optional(Type.Boolean()),
+    archived: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+)
+
 export function continued(
   attempt: SessionHistoryAttemptDto,
   view: { current: boolean; paused?: boolean; archived?: boolean },
 ): SessionHistoryAttemptDto {
   // The given attempt first, so a bad state is named rather than looked up as a missing vector.
   checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, attempt)
+  checkedPart('ContinuationView', ContinuationView, view)
   return checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, {
     ...attempt,
     continuation: continuationFor({

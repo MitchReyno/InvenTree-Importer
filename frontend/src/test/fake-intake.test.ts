@@ -607,12 +607,25 @@ test('the phase can change mid-test, as a restore or a database loss does', asyn
 })
 
 test('a failure inside the fake fails the check even when the app swallows it', async () => {
-  const mistyped = fakeIntake({ history: 'before-restore', check: 'manual' })
-  await expect(mistyped.fetch(`${origin}/api/v1/bootstrap`)).rejects.toThrow()
-  expect(() => mistyped.check()).toThrow(/fake failed: .*history_id/)
-
   const undecodable = fakeIntake({ check: 'manual' })
   undecodable.on('GET /api/v1/batches/{id}', () => captureSnapshot())
   await expect(undecodable.fetch(`${origin}/api/v1/batches/%ZZ`)).rejects.toThrow()
   expect(() => undecodable.check()).toThrow(/fake failed: URIError/)
+})
+
+test('a history the server could not hold is refused when the fake is set up', () => {
+  expect(() => fakeIntake({ history: 'before-restore', check: 'manual' })).toThrow(
+    /fake_intake_history_invalid/,
+  )
+  const intake = fakeIntake({ check: 'manual' })
+  expect(() => intake.setPhase('online', { history: 'after-restore' })).toThrow(
+    /fake_intake_history_invalid/,
+  )
+  intake.check()
+})
+
+test('a URL the fake cannot parse fails the check even when the app swallows it', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  await expect(intake.fetch('http://[bad')).rejects.toThrow()
+  expect(() => intake.check()).toThrow(/fake failed: TypeError/)
 })

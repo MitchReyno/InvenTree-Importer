@@ -282,6 +282,36 @@ test('a step refuses a repeat in its earlier read, even when the callback drops 
   )
 })
 
+test('every builder input is checked whole, so null, an empty ID or a stray key is refused', () => {
+  const lots = twoLots()
+  const read = processingSnapshot(lots)
+  const refusals: [() => unknown, RegExp][] = [
+    [() => nextCapture(lots, { events: 1, lots: { '': 1 } }), /CaptureStep refuses/],
+    [() => nextCapture(lots, { events: 1, parts: { '': 1 } }), /CaptureStep refuses/],
+    [() => nextCapture(lots, { events: 1, batch: null as never }), /CaptureStep refuses/],
+    [() => nextCapture(lots, { events: 1, extra: 1 } as never), /CaptureStep refuses/],
+    [() => nextProcessing(read, { events: 1, capture: null as never }), /ProcessingStep refuses/],
+    [() => nextProcessing(read, { events: 1, jobs: { '': 1 } }), /ProcessingStep refuses/],
+    [() => liveReady([lots], { truncated: null as never }), /LiveReadyOptions refuses/],
+    [() => liveReady([lots, nextCapture(lots, { events: 1 })]), /\/cursors .* is listed twice/],
+    [() => liveChanged({ cursor: null } as never, []), /StreamRead refuses/],
+    [() => bootstrapReply({}, { database: null as never }), /BootstrapOptions refuses/],
+    [() => continued(sessionAttempt(), { current: null as never }), /ContinuationView refuses/],
+  ]
+  for (const [build, refused] of refusals) {
+    assert.throws(build, refused)
+  }
+  assert.doesNotThrow(() => nextCapture(lots, { events: 1, lots: { [lots.lots[0].id]: 1 } }))
+  assert.doesNotThrow(() => nextProcessing(read, { events: 1 }))
+  const other = captureSnapshot({
+    id: testId('a', 9),
+    cursor: { stream_id: testId('5', 9), sequence: '1' },
+  })
+  assert.doesNotThrow(() => liveReady([lots, other], { truncated: false }))
+  assert.doesNotThrow(() => bootstrapReply({}, { database: true }))
+  assert.doesNotThrow(() => continued(sessionAttempt(), { current: true }))
+})
+
 test('a supplied value that is present but wrong is refused, not read as absent', () => {
   const capture = twoLots()
   assert.throws(
@@ -332,7 +362,7 @@ test('a builder checks what the caller supplies before deriving from it', () => 
   const read = processingSnapshot(lots)
   assert.throws(
     () => nextProcessing(read, { events: 1, capture: { ...lots, revision: 'x' } }),
-    /CaptureSnapshot refuses the built value: \/revision/,
+    /ProcessingStep refuses the built value: \/capture\/revision/,
   )
   assert.throws(
     () =>
@@ -808,7 +838,10 @@ test('a step owns revisions and the cursor: a change that sets one, or a step na
     () => nextCapture(before, { events: 1, lots: { [TEST_IDS.job]: 1 } }),
     /capture_step_unknown_lot/,
   )
-  assert.throws(() => nextCapture(before, { events: -1 }), /step_events_invalid/)
+  assert.throws(
+    () => nextCapture(before, { events: -1 }),
+    /CaptureStep refuses the built value: \/events/,
+  )
   assert.throws(
     () => nextProcessing(processingSnapshot(before), { events: 1, jobs: { [TEST_IDS.job]: 1 } }),
     /processing_step_unknown_job/,

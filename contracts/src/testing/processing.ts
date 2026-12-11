@@ -3,7 +3,7 @@ import type { ProcessingJobDto, ProcessingSnapshotDto } from '../processing.ts'
 import { ProcessingJob } from '../processing.ts'
 import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
-import { checkEvents, checkRaise, raised } from './steps.ts'
+import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
 
 /**
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
@@ -177,11 +177,8 @@ export function nextProcessing(
 ): ProcessingSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('ProcessingSnapshot', before)
-  if (step.capture) {
-    checked('CaptureSnapshot', step.capture)
-  }
+  checkedPart('ProcessingStep', ProcessingStepInput, step)
   const jobs = step.jobs ?? {}
-  Object.values(jobs).forEach(checkRaise)
   checkEvents(step.events, Object.keys(jobs).length > 0)
   const known = new Set(before.jobs.map((job) => job.id))
   for (const id of Object.keys(jobs)) {

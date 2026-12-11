@@ -1,6 +1,7 @@
 import type { BootstrapDto } from '../index.ts'
 import { Bootstrap } from '../index.ts'
-import { checked } from './checked.ts'
+import { Type } from '@sinclair/typebox'
+import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 
 /**
@@ -22,10 +23,17 @@ export function bootstrapProblem(reply: BootstrapDto): string | undefined {
  * The bootstrap reply of a configured server. Without a database it has no history, so overrides
  * cannot add one, and no media.
  */
+const BootstrapOptions = Type.Object(
+  { database: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+)
+
 export function bootstrapReply(
   overrides: Partial<BootstrapDto> = {},
-  { database = true }: { database?: boolean } = {},
+  options: { database?: boolean } = {},
 ): BootstrapDto {
+  checkedPart('BootstrapOptions', BootstrapOptions, options)
+  const database = options.database ?? true
   const reply: BootstrapDto = {
     mode: Bootstrap.properties.mode.const,
     banner: Bootstrap.properties.banner.const,
